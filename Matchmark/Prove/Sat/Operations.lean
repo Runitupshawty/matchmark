@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Bitwise
 import Matchmark.Prove.Sat.Sum
+import Matchmark.Prove.Sat.Shift
 
 /-!
 # What the operations do with bits
@@ -22,6 +23,12 @@ open RV32
 /-- What an operation puts in new rows: the result, then numbers that help to describe it. -/
 def opRows (op : Op) (a b : Word) : List Word :=
   op.eval a b :: match op with
+    | .sll => [BitVec.shiftLeftRec a b 0, BitVec.shiftLeftRec a b 1,
+      BitVec.shiftLeftRec a b 2, BitVec.shiftLeftRec a b 3]
+    | .srl => [BitVec.ushiftRightRec a b 0, BitVec.ushiftRightRec a b 1,
+      BitVec.ushiftRightRec a b 2, BitVec.ushiftRightRec a b 3]
+    | .sra => [BitVec.sshiftRightRec a b 0, BitVec.sshiftRightRec a b 1,
+      BitVec.sshiftRightRec a b 2, BitVec.sshiftRightRec a b 3]
     | .add => [carries a b]
     -- `a - b` is the number that gives `a` when `b` is added
     | .sub => [carries (a - b) b]
@@ -29,6 +36,7 @@ def opRows (op : Op) (a b : Word) : List Word :=
 
 /-- The number of rows, which does not depend on the values. -/
 def opSize : Op → Nat
+  | .sll | .srl | .sra => 5
   | .add | .sub => 2
   | _ => 1
 
@@ -43,6 +51,9 @@ def opFamilies (op : Op) (x y z : Nat) : Option (List Family × List Known) :=
   match op with
   | .add => some (adderFamilies x y (z + 1) z, adderKnown (z + 1))
   | .sub => some (adderFamilies z y (z + 1) x, adderKnown (z + 1))
+  | .sll => some (leftFamilies x y z, [])
+  | .srl => some (rightFamilies x y z, [])
+  | .sra => some (signedFamilies x y z, [])
   | .xor => some (xorFamilies x y z, [])
   | .and => some (bothFamilies true x y z, [])
   | .or => some (bothFamilies false x y z, [])
@@ -63,6 +74,15 @@ theorem opFamilies_hold {op : Op} {x y z : Nat} {fs : List Family} {ks : List Kn
       rw [h0]
       exact hz 1 (by decide)
     exact ⟨adderFamilies_hold (by rw [h0, BitVec.sub_add_cancel]) h1, adderKnown_holds h1⟩
+  case sll =>
+    exact ⟨leftFamilies_hold (hz 0 (by decide)) (hz 1 (by decide)) (hz 2 (by decide))
+      (hz 3 (by decide)) (hz 4 (by decide)), by simp⟩
+  case srl =>
+    exact ⟨rightFamilies_hold (hz 0 (by decide)) (hz 1 (by decide)) (hz 2 (by decide))
+      (hz 3 (by decide)) (hz 4 (by decide)), by simp⟩
+  case sra =>
+    exact ⟨signedFamilies_hold (hz 0 (by decide)) (hz 1 (by decide)) (hz 2 (by decide))
+      (hz 3 (by decide)) (hz 4 (by decide)), by simp⟩
   case xor => exact ⟨xorFamilies_hold (hz 0 (by decide)), by simp⟩
   case and => exact ⟨andFamilies_hold (hz 0 (by decide)), by simp⟩
   case or => exact ⟨orFamilies_hold (hz 0 (by decide)), by simp⟩

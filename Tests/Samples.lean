@@ -47,10 +47,18 @@ def misaligned : Claim := claim [0x0020f513#32] [0x00000513#32]
 
 /--
 `srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0` against `srai t0, a0, 31; add a0, a0, t0; xor a0,
-a0, t0`. Both do the same, but there is no proof yet.
+a0, t0`. Both do the same.
 -/
 def absolute : Claim := claim [0x41f55293#32, 0x00554533#32, 0x40550533#32]
   [0x41f55293#32, 0x00550533#32, 0x00554533#32]
+
+/--
+The larger of two unsigned numbers without a branch, once from `sltu t0, a0, a1` and once from
+`sltu t0, a1, a0`. Both do the same, but there is no proof yet.
+-/
+def larger : Claim := claim
+  [0x00b532b3#32, 0x405002b3#32, 0x00b54333#32, 0x00537333#32, 0x00654533#32]
+  [0x00a5b2b3#32, 0x405002b3#32, 0x00b54333#32, 0x00537333#32, 0x0065c533#32] [] [5#5, 6#5]
 
 /-- The proof that a search has to find, or an error. -/
 def proofOf (found : IO (Except String System.FilePath)) : IO System.FilePath := do

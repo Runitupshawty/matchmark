@@ -39,11 +39,12 @@ The model leaves things out. Anything that would need them gets no verdict:
 - compressed (16-bit) instructions, multiplication and floating point.
 
 In one point RISC-V processors differ. Those without compressed instructions can only jump to a
-multiple of four; for them a return to any other address is an error. In the model it works. So this is
-what the verdicts mean for these processors:
+multiple of four; for them a return to any other address is an error. In the model it works. The address
+that counts is the one that `ret` goes to: `ra` with its lowest bit cleared. So this is what the
+verdicts mean for these processors:
 
-- `equivalent`: if the return address is not a multiple of four, both sides end with this error, and
-  with the same values in the compared registers.
+- `equivalent`: if the code returns to an address that is not a multiple of four, both sides end with
+  this error, and with the same values in the compared registers.
 - `different`: nothing changes, because both sides return to a multiple of four for the input that is
   named.
 

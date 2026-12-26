@@ -2,7 +2,7 @@
 title: Prove claims that use shifts
 milestone: 2
 order: 20
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Prove/Sat/Shift.lean, Matchmark/Prove/Sat/Operations.lean, Matchmark/Prove/Library.lean, Tests/Equivalent.lean, Tests/Samples.lean, Tests/Cli.lean, examples
@@ -55,3 +55,4 @@ claim with a condition `.below` that the tactics cannot prove, or drop the group
 Put the clauses and their proof in a new file `Matchmark/Prove/Sat/Shift.lean` and add it to `files` in
 `Matchmark/Prove/Library.lean`. The task `prove-comparisons` adds comparisons to the same tables in
 `Operations.lean`. Whoever is second keeps both.
+
