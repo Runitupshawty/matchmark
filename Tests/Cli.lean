@@ -80,6 +80,28 @@ def armShown : Result :=
       fun (label, c, regs, shown) => check s!"an Arm input shows {label}" <|
         armDifferences c (regs, ⟨false, false, false, false⟩) == shown
 
+/-- Whether a command line prints text that starts like this, and nothing on the other output. -/
+def prints (args : List String) (code : UInt32) (output error : String) : IO Result := do
+  let [printed, reported] ← (List.range 2).mapM fun _ => IO.mkRef { : IO.FS.Stream.Buffer } | return .all []
+  let ended ← IO.withStdout (.ofBuffer printed) <| IO.withStderr (.ofBuffer reported) <| run args
+  let [printed, reported] ← [printed, reported].mapM fun buffer =>
+    return String.fromUTF8! (← buffer.get).data | return .all []
+  let fits (text start : String) := text.startsWith start && text.isEmpty == start.isEmpty
+  return check s!"{args}: exit code {ended}\n{printed}--- standard error ---\n{reported}" <|
+    ended == code && fits printed output && fits reported error
+
+/-- What the command prints where. `claim` keeps errors out of the file that its output goes to. -/
+def outputs (dir : FilePath) : IO Result := do
+  let claim (name : String) := ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", name]
+  return .all <| ← [
+    prints (claim "example") 0 "{\"right\":" "",
+    prints (claim "missing") 3 "" "error\n",
+    prints ["claim"] 3 "" "error\nclaim needs two ELF files",
+    prints ("--json" :: claim "example") 3 "" "{\"answer\":\"error\"",
+    prints ["show", (dir / "claim").toString] 3 "error\n" "",
+    prints ["show", (dir / "swapped.json").toString] 0 "Left:\n" "",
+    prints ["compare", "claim", "--seconds", "0"] 3 "error\n--seconds" ""].mapM id
+
 def certificates (dir same differs : FilePath) : IO Result := do
   let path (name : String) := (dir / name).toString
   let compare (claim folder : String) (proposal : Proposal) : IO (String × UInt32) :=
@@ -265,6 +287,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
+      outputs dir,
       certificates dir same differs] ++ refused
 
 end Tests.Cli

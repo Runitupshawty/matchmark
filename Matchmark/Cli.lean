@@ -275,4 +275,14 @@ def respond (args : List String) (search : Search := Prove.propose) : IO (String
     | .ok (.recheck dir claim) => return write (← recheck dir claim)
   catch e => return write (.without "error" 3 e.toString)
 
+/--
+Prints what the command line asks for and returns the exit code. The output of `claim` is meant for a
+file, so its errors go to standard error, where they are seen.
+-/
+def run (args : List String) : IO UInt32 := do
+  let (text, code) ← respond args
+  let isClaim := (args.filter (· ≠ "--json")).head? == some "claim"
+  if isClaim && code != 0 then IO.eprint text else IO.print text
+  return code
+
 end Matchmark.Cli
