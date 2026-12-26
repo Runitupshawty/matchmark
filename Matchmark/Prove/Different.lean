@@ -31,7 +31,7 @@ private def step (values : Values) : Instr → Values
   | .reg op rd rs1 rs2 => values.set! rd.toNat (op.eval (get values rs1) (get values rs2))
   | .imm op rd rs1 value => values.set! rd.toNat (op.eval (get values rs1) value)
   | .lui rd value => values.set! rd.toNat value
-  | .branch .. | .jump .. | .ret => values
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => values
 
 /-- What a word of the code does. Decoded once, with the index that a branch or a jump leads to. -/
 private inductive PreparedInstr where
@@ -44,7 +44,7 @@ private inductive PreparedInstr where
 private def prepare (code : List Word) : Array PreparedInstr :=
   (code.zipIdx.map fun (word, index) => (show PreparedInstr from
     match decode word with
-    | none => .unsupported
+    | none | some (.load ..) | some (.store ..) => .unsupported
     | some (.branch c a b offset) => .branch c a b (RV32.target code index offset)
     | some (.jump offset) => .jump (RV32.target code index offset)
     | some .ret => .ret
@@ -80,13 +80,13 @@ private def runPrepared (code : Array PreparedInstr) (limit : Nat) (input : Valu
 /-- The register an instruction writes. Writing `x0` does nothing. -/
 private def written : Instr → Reg
   | .reg _ rd .. | .imm _ rd .. | .lui rd _ => rd
-  | .branch .. | .jump .. | .ret => 0#5
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => 0#5
 
 private def reads : Instr → List Reg
   | .reg _ _ rs1 rs2 => [rs1, rs2]
   | .imm _ _ rs1 _ => [rs1]
   | .branch _ a b _ => [a, b]
-  | .lui .. | .jump .. | .ret => []
+  | .lui .. | .jump .. | .load .. | .store .. | .ret => []
 
 /-- The registers whose values before the code can matter for the `wanted` ones after it. -/
 private def neededFor (wanted : List Reg) (code : List Instr) : List Reg :=

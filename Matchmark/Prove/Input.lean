@@ -51,7 +51,7 @@ def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
       | none => pure ()
       | some word =>
         match decode word with
-        | none => unsupported := index :: unsupported
+        | none | some (.load ..) | some (.store ..) => unsupported := index :: unsupported
         | some .ret => return none
         | some (.branch _ _ _ offset) =>
           hasBranch := true
