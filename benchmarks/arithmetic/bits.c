@@ -42,3 +42,16 @@ u32 at_most_one__compare(u32 x) { return (x & (x - 1u)) == 0u; }
 u32 at_most_one__bits(u32 x) { u32 y = x & (x - 1u); return 1u ^ ((y | (0u - y)) >> 31); }
 u32 equal_bytes__subtract(u32 x, u32 y) { u32 z = x ^ y; return (((z - 0x01010101u) & ~z & 0x80808080u) != 0u); }
 u32 equal_bytes__add(u32 x, u32 y) { u32 z = x ^ y; u32 t = ((z & 0x7f7f7f7fu) + 0x7f7f7f7fu) | z | 0x7f7f7f7fu; return t != 0xffffffffu; }
+
+/* Pack bytes, extract fields, and rotate by a caller-supplied count. */
+u32 pack_bytes__or(u32 a, u32 b, u32 c) { return (a & 255u) | ((b & 255u) << 8) | ((c & 255u) << 16); }
+u32 pack_bytes__sum(u32 a, u32 b, u32 c) { return (a & 255u) + ((b & 255u) << 8) + ((c & 255u) << 16); }
+u32 pack_bytes__xor(u32 a, u32 b, u32 c) { return (a & 255u) ^ ((b & 255u) << 8) ^ ((c & 255u) << 16); }
+u32 pack_halves__or(u32 a, u32 b) { return (a & 65535u) | (b << 16); }
+u32 pack_halves__sum(u32 a, u32 b) { return (a & 65535u) + (b << 16); }
+u32 extract_signed__shift(u32 x, u32 n) { n &= 15u; return (u32)((i32)(x << (16u - n)) >> 24); }
+u32 extract_signed__mask(u32 x, u32 n) { u32 y = (x >> ((n & 15u) + 8u)) & 255u; return (y & 127u) - (y & 128u); }
+u32 rotate__shifts(u32 x, u32 n) { n &= 31u; return (x << n) | (x >> ((0u - n) & 31u)); }
+u32 rotate__split(u32 x, u32 n) { n &= 31u; return (x << n) | ((x >> 1) >> ((31u - n) & 31u)); }
+u32 different_bits__fold(u32 x, u32 y) { u32 z = x ^ y; return (z | (0u - z)) >> 31; }
+u32 different_bits__compare(u32 x, u32 y) { return x != y; }
