@@ -134,16 +134,45 @@ def differences (c : Claim) (input : Input) : List (String × String × String) 
   return values.filterMap fun (place, left, right) =>
     if left = right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")
 
+
+def armRun (code : List (BitVec 16)) : Nat → Nat → Armv6M.State → Option Armv6M.Exit
+  | 0, _, _ => none
+  | fuel + 1, index, state =>
+    match Armv6M.step code index state with
+    | some (.exit e) => some e
+    | some (.at next state) => armRun code fuel next state
+    | none => none
+
+def armDifferences (c : Armv6M.Claim)
+    (input : List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) : List (String × String × String) := Id.run do
+  unless (input.1.map Prod.fst).eraseDups.length == input.1.length do return []
+  let state : Armv6M.State := ⟨fun r => (input.1.lookup r).getD 0#32, input.2⟩
+  unless c.assume.all (fun cond => decide (cond.Holds state)) do return []
+  let some a := armRun c.left c.left.length 0 state | return []
+  let some b := armRun c.right c.right.length 0 state | return []
+  let regs := (List.finRange 15).filter (· ∉ c.mayDiffer)
+  let values := ("the return address", a.target, b.target) :: regs.map fun r =>
+    (ClaimFile.armRegName r, a.state.regs r, b.state.regs r)
+  let differing := values.filterMap fun (place, left, right) =>
+    if left == right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")
+  let flags := if c.compareFlags then [Armv6M.Flag.n, .z, .c, .v] else []
+  return differing ++ flags.filterMap fun f =>
+    let left := f.read a.state.flags
+    let right := f.read b.state.flags
+    if left == right then none else some (s!"flag {ClaimFile.armFlagName f}", s!"{left}", s!"{right}")
+
 /-- The answer for a proof that the judge accepted. -/
 def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
-  let shown := c.input.elim [] fun input => (differences c.claim input).map (input, ·)
+  let shown := match c.claim with
+    | .rv32 claim => c.input.elim [] fun input => (differences claim input).map (input, ·)
+    | .armv6m _ => []
   { word := Certificate.verdictName c.verdict
     code := match c.verdict with | .equivalent => 0 | .different => 1
     text :=
       (shown.take 1).map (fun (input, _) => s!"With {Show.input input}:") ++
       shown.map (fun (_, place, left, right) =>
         s!"  {place} is {left} after the left code and {right} after the right code") ++
-      [Show.scope c.claim, s!"Proof accepted by: {", ".intercalate checkers}"]
+      [((match c.claim with | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim)), s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
       (shown.take 1).map (fun (input, _) => ("input", Certificate.inputJson input)) ++
       (if shown.isEmpty then [] else [("differences", .arr <| shown.toArray.map
@@ -160,7 +189,8 @@ def needJudge : IO Unit := do
 
 def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (search : Search) :
     IO Answer := do
-  let claim ← ClaimFile.load path
+  let claimAny ← ClaimFile.loadAny path
+  let .rv32 claim := claimAny | return .without "unknown" 2 "Matchmark does not search for proofs about Armv6-M code yet."
   certificate.forM Certificate.checkFree
   needJudge
   IO.FS.withTempDir fun dir => do
@@ -174,7 +204,7 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (s
     | .notJudged reason =>
       return .without "unknown" 2 s!"The search came up with a proof that was not judged: {reason}"
     | .accepted checkers =>
-      let c : Certificate := { claim, verdict, input, madeBy := Certificate.thisProgram }
+      let c : Certificate := { claim := .rv32 claim, verdict, input, madeBy := Certificate.thisProgram }
       if verdict == .different && (input.elim true (differences claim · |>.isEmpty)) then
         return .without "unknown" 2 "The proposed input does not show a difference."
       let answer := Answer.verdict c checkers
@@ -186,25 +216,29 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (s
 
 def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
   unless ← dir.isDir do throw <| IO.userError s!"there is no folder {dir}"
-  let wanted ← wanted.mapM fun path => return (path, ← ClaimFile.load path)
+  let wanted ← wanted.mapM fun path => return (path, ← ClaimFile.loadAny path)
   needJudge
   let rejected := Answer.without "rejected" 2
   match ← (Certificate.read dir).toBaseIO with
   | .error e => return rejected e.toString
   | .ok c =>
     if let some (path, claim) := wanted then
-      if claim ≠ c.claim then return rejected s!"The certificate is not for the claim in {path}."
-    match ← Judge.judge c.claim c.verdict (Certificate.proof dir) with
+      if ClaimFile.renderAny claim != ClaimFile.renderAny c.claim then return rejected s!"The certificate is not for the claim in {path}."
+    match ← Judge.judgeFor c.claim c.verdict (Certificate.proof dir) with
     | .notJudged reason => throw <| IO.userError reason
     | .rejected reason =>
       let maker := if c.madeBy = Certificate.thisProgram then "" else
         s!"\nIt was made by {c.madeBy}, and this is {Certificate.thisProgram}."
       return rejected s!"The proof is no good: {reason}{maker}"
     | .accepted checkers =>
-      if c.verdict == .different && (c.input.elim true (differences c.claim · |>.isEmpty)) then
+      let noDifference := match c.claim with
+        | .rv32 claim => c.input.elim true (differences claim · |>.isEmpty)
+        | .armv6m claim => c.armInput.elim true (armDifferences claim · |>.isEmpty)
+      if c.verdict == .different && noDifference then
         return rejected "The certificate's input does not show a difference."
       let answer := Answer.verdict c checkers
-      return { answer with text := Show.code c.claim :: answer.text }
+      let code := match c.claim with | .rv32 claim => Show.code claim | .armv6m claim => Show.armCode claim
+      return { answer with text := code :: answer.text }
 
 /-- What the command prints, and its exit code. -/
 def respond (args : List String) (search : Search := Prove.propose) : IO (String × UInt32) := do
@@ -220,7 +254,7 @@ def respond (args : List String) (search : Search := Prove.propose) : IO (String
     | .ok (.claim left right name) =>
       if json then return write (.without "error" 3 "claim does not accept --json")
       return (← Elf.claim left right name, 0)
-    | .ok (.show path) => return (Show.claim (← ClaimFile.load path), 0)
+    | .ok (.show path) => return (Show.claimAny (← ClaimFile.loadAny path), 0)
     | .ok (.compare path certificate seconds) =>
       return write (← compare path certificate seconds search)
     | .ok (.recheck dir claim) => return write (← recheck dir claim)
