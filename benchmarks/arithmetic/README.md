@@ -33,7 +33,8 @@ python3 tools/pairs.py run --jobs 4
 python3 tools/pairs.py run --only hash_1-O1-O2 --output one-result.md
 ```
 
-The default table is [results.md](results.md). The tool asks at most four questions concurrently,
+The checked-in [results.md](results.md) records the run on 2026-12-25. All 100 pairs settled
+within 120 seconds on that run; this alone does not complete the roadmap milestone. The tool asks at most four questions concurrently,
 with a 120-second search limit and a separate 150-second process limit per question. It records
 `unknown` and its reason; a timeout or a process error is reported separately and makes the command
 fail. Times are elapsed wall-clock seconds on the machine running the benchmark, not portable
