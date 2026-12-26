@@ -26,7 +26,7 @@ def swapped : Claim := claim [0x00b50533#32] [0x00a58533#32]
 def swappedProof : Draft where
   verdict := .equivalent
   proof :=
-"  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun r _ => ?_⟩
+"  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun ⟨r, mem⟩ _ => ?_⟩
   have same : exec r (.reg .add 10#5 10#5 11#5) = exec r (.reg .add 10#5 11#5 10#5) := by
     simp only [exec, Op.eval]; rw [BitVec.add_comm]
   refine ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), ?_, fun i _ => ?_⟩

@@ -11,6 +11,23 @@ ROOT = Path(__file__).resolve().parent.parent
 MODEL = Path('Matchmark/Trusted/RV32.lean')
 # Commutative operand swaps, such as swapping the inputs of add, change nothing and are omitted.
 MISTAKES = [
+    ('memory signed byte', "(v.extractLsb' 0 8).signExtend 32", "(v.extractLsb' 0 8).setWidth 32"),
+    ('memory byte order', 'op.extend (readMem s.mem a op.size)',
+     'op.extend ((readMem s.mem a op.size >>> 8) ||| (readMem s.mem a op.size <<< 24))'),
+    ('memory store offset fields swapped', "(w.extractLsb' 25 7) ++ (w.extractLsb' 7 5)",
+     "(w.extractLsb' 7 5) ++ (w.extractLsb' 25 7)"),
+    ('memory ignores access size', '(a - g.base).toNat + n ≤ g.size', '(a - g.base).toNat + 1 ≤ g.size'),
+    ('memory ignores writable', '(!store || g.writable)', 'true'),
+    ('memory ignores address', '(a - g.base).toNat + n ≤ g.size', 'n ≤ g.size'),
+    ('memory ignores alignment', 'decide (a.toNat % n = 0) && ', ''),
+    ('memory signed half', "(v.extractLsb' 0 16).signExtend 32", "(v.extractLsb' 0 16).setWidth 32"),
+    ('memory load ignores offset', 'rd rs1 offset) =>\n    let a := read r rs1 + offset',
+     'rd rs1 offset) =>\n    let a := read r rs1'),
+    ('memory store ignores offset', 'rs1 rs2 offset) =>\n    let a := read r rs1 + offset',
+     'rs1 rs2 offset) =>\n    let a := read r rs1'),
+    ('memory store writes hidden x0', '(read r rs2) op.size', '(r rs2) op.size'),
+    ('memory store goes down', 'writeMem m (a + 1#32)', 'writeMem m (a - 1#32)'),
+    ('memory load needs a writable part', 'allowed parts a op.size false', 'allowed parts a op.size true'),
     ('branch condition eq', '| .eq, a, b => a == b', '| .eq, a, b => a != b'),
     ('branch condition ne', '| .ne, a, b => a != b', '| .ne, a, b => a == b'),
     ('branch condition lt', '| .lt, a, b => a.slt b', '| .lt, a, b => a.ult b'),
@@ -39,7 +56,7 @@ MISTAKES = [
     ('target nonnegative', 'byte ≥ 0 ∧ byte % 4 = 0', 'byte % 4 = 0'),
     ('target alignment', 'byte % 4 = 0', 'byte % 2 = 0'),
     ('target bound', 'byte / 4 < code.length', 'byte / 4 ≤ code.length'),
-    ('branch not taken', 'else some (.at (index + 1) r)', 'else (target code index offset).map (Next.at · r)'),
+    ('branch not taken', 'else some (.at (index + 1) s)', 'else (target code index offset).map (Next.at · s)'),
     ('signed comparison uses unsigned', 'if a.slt b then', 'if a.ult b then'),
     ('return keeps low bit', 'read r 1#5 &&& 0xfffffffe#32', 'read r 1#5'),
     ('return to 2 counts as aligned', 'e.target &&& 3#32', 'e.target &&& 1#32'),
@@ -69,8 +86,8 @@ MISTAKES = [
     ('register opcode changed', 'opcode = 0x33#7', 'opcode = 0x32#7'),
     ('immediate opcode changed', 'opcode = 0x13#7', 'opcode = 0x12#7'),
     ('lui mask loses one bit', 'w &&& 0xfffff000#32', 'w &&& 0xffffe000#32'),
-    ('immediate is zero extended', "(w.extractLsb' 20 12).signExtend 32", "(w.extractLsb' 20 12).setWidth 32"),
-    ('immediate field shifted', "(w.extractLsb' 20 12).signExtend 32", "(w.extractLsb' 19 12).signExtend 32"),
+    ('immediate is zero extended', ".imm op rd rs1 ((w.extractLsb' 20 12).signExtend 32)", ".imm op rd rs1 ((w.extractLsb' 20 12).setWidth 32)"),
+    ('immediate field shifted', ".imm op rd rs1 ((w.extractLsb' 20 12).signExtend 32)", ".imm op rd rs1 ((w.extractLsb' 19 12).signExtend 32)"),
     ('shift immediate altered', '(rs2.setWidth 32)', '((rs2 + 1).setWidth 32)'),
     ('register operands swapped', '.reg op rd rs1 rs2\n  else', '.reg op rd rs2 rs1\n  else'),
     ('register execution swaps inputs', 'op.eval (read r rs1) (read r rs2)', 'op.eval (read r rs2) (read r rs1)'),
@@ -91,7 +108,7 @@ MISTAKES = [
     ('shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 2#3 ∨ funct3 = 5#3'),
     ('right shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 1#3 ∨ funct3 = 4#3'),
     ('immediate decode uses alternate funct7', '(decodeOp funct3 0#7)', '(decodeOp funct3 0x20#7)'),
-    ('step advances two instructions', 'some (.at (index + 1) (exec r i))', 'some (.at (index + 2) (exec r i))'),
+    ('step advances two instructions', 'some (.at (index + 1) ⟨exec r i, s.mem⟩)', 'some (.at (index + 2) ⟨exec r i, s.mem⟩)'),
 ]
 
 # These mistakes target the Arm statement and its Lean-text writer.
@@ -142,9 +159,10 @@ def prepare(folder):
     for path in ('lakefile.toml', 'lean-toolchain'):
         shutil.copy2(ROOT / path, folder / path)
     (folder / 'PlantCheck.lean').write_text('''import Tests.ModelCheck
+import Tests.Memory
 open Tests Tests.ModelCheck
 def main : IO UInt32 := do
-  let decode ← file "Tests/data/decode.txt" 23624 checkDecode
+  let decode ← file "Tests/data/decode.txt" 26824 checkDecode
   let execute ← file "Tests/data/execute.txt" 4200 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
   let branch ← branchFile
@@ -153,6 +171,7 @@ def main : IO UInt32 := do
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"
   if !direct.failures.isEmpty then IO.println "NOTICED: direct model test"
+  if !Tests.Memory.checks.failures.isEmpty then IO.println "NOTICED: direct memory test"
   IO.println "CHECK COMPLETED"
   return 0
 ''')
@@ -268,7 +287,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='matchmark-mistakes-') as tmp:
         folder = Path(tmp)
         prepare(folder)
-        baseline = run(['lake', 'build', 'Tests.ModelCheck'], folder)
+        baseline = run(['lake', 'build', 'Tests.ModelCheck', 'Tests.Memory'], folder)
         if baseline.returncode:
             print('baseline build failed:\n' + baseline.stdout, file=sys.stderr)
             return 2
@@ -282,7 +301,7 @@ def main():
                 print(f'{name}: expected exactly one matching place', file=sys.stderr)
                 return 2
             (folder / MODEL).write_text(source.replace(old, new, 1))
-            build = run(['lake', 'build', 'Tests.ModelCheck'], folder)
+            build = run(['lake', 'build', 'Tests.ModelCheck', 'Tests.Memory'], folder)
             if build.returncode:
                 print(f'{name}: build failed, not counted as noticed\n{build.stdout}', file=sys.stderr)
                 return 2

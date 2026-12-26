@@ -164,26 +164,28 @@ The run of the code that starts with the registers `start` gets to instruction `
 `r`: what it ends with from there, it ends with from the start. Behind the last instruction it has returned.
 -/
 def Gets (code : List Word) (start : Regs) (index : Nat) (r : Regs) : Prop :=
-  if index = code.length then Returns code ⟨read r 1#5 &&& 0xfffffffe#32, r⟩ 0 start
-  else ∀ e, Returns code e index r → Returns code e 0 start
+  ∀ mem : Mem, if index = code.length then Returns code [] ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩ 0 ⟨start, mem⟩
+  else ∀ e, Returns code [] e index ⟨r, mem⟩ → Returns code [] e 0 ⟨start, mem⟩
 
 /-- One step further. -/
 theorem Gets.at {code : List Word} {start r r' : Regs} {index index' : Nat} (h : Gets code start index r)
     (hi : index < code.length) (hi' : index' < code.length)
-    (hs : RV32.step code index r = some (.at index' r')) : Gets code start index' r' := by
-  unfold Gets at h ⊢
+    (hs : ∀ mem, RV32.step code [] index ⟨r, mem⟩ = some (.at index' ⟨r', mem⟩)) : Gets code start index' r' := by
+  intro mem
+  have h := h mem
   rw [ite_eq_right (by omega)] at h ⊢
-  exact fun e he => h e (.step hs he)
+  exact fun e he => h e (.step (hs mem) he)
 
 /-- A return leads behind the last instruction. -/
 theorem Gets.exit {code : List Word} {start r : Regs} {index : Nat} (h : Gets code start index r)
     (hi : index < code.length)
-    (hs : RV32.step code index r = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r⟩)) :
+    (hs : ∀ mem, RV32.step code [] index ⟨r, mem⟩ = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩)) :
     Gets code start code.length r := by
-  unfold Gets at h ⊢
+  intro mem
+  have h := h mem
   rw [ite_eq_right (by omega)] at h
   rw [ite_eq_left rfl]
-  exact h _ (.ret hs)
+  exact h _ (.ret (hs mem))
 
 /-! ### Putting a place into the list -/
 
@@ -464,7 +466,8 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
     · -- `ret`
       rename_i hd
       cases h
-      have hs : RV32.step code p.index r = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r⟩) := by
+      have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩) := by
+        intro mem
         simp [RV32.step, hd]
       have there : ({ p with index := code.length } : Place).Holds vs (Gets code start) here r :=
         ⟨fun h => (hp.run h).exit (inside hd) hs, hp.guard, hp.row⟩
@@ -474,7 +477,8 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
       rename_i offset hd
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨index, ht, rfl⟩ := h
-      have hs : RV32.step code p.index r = some (.at index r) := by
+      have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some (.at index ⟨r, mem⟩) := by
+        intro mem
         simp [RV32.step, hd, ht]
       have there : ({ p with index } : Place).Holds vs (Gets code start) here r :=
         ⟨fun h => (hp.run h).at (inside hd) (target_lt ht) hs, hp.guard, hp.row⟩
@@ -490,8 +494,9 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
           have go : here = true → Gets code start
               (if c.eval (read r a) (read r b) then index else p.index + 1) r := by
             intro h
-            have hs : RV32.step code p.index r = some
-                (.at (if c.eval (read r a) (read r b) then index else p.index + 1) r) := by
+            have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some
+                (.at (if c.eval (read r a) (read r b) then index else p.index + 1) ⟨r, mem⟩) := by
+              intro mem
               cases hb : c.eval (read r a) (read r b) <;> simp [RV32.step, hd, ht, hb]
             refine (hp.run h).at (inside hd) ?_ hs
             split
@@ -519,11 +524,14 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
       · rename_i hnext
         simp only [Option.map_eq_some_iff] at h
         obtain ⟨t, ht, rfl⟩ := h
-        have hs : RV32.step code p.index r = some (.at (p.index + 1) (exec r i)) := by
+        have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some (.at (p.index + 1) ⟨exec r i, mem⟩) := by
+          intro mem
           cases i with
           | ret => exact absurd rfl hret
           | jump offset => exact absurd rfl (hjump offset)
           | branch c a b offset => exact absurd rfl (hbranch c a b offset)
+          | load _ _ _ _ => cases ht
+          | store _ _ _ _ => cases ht
           | reg | imm | lui => simp [RV32.step, hd]
         have ⟨sound1, fits⟩ := having_holds sound0 hp ht
         have le : vs <+: vs ++ newRows r i := List.prefix_append ..
@@ -581,6 +589,7 @@ theorem Paths.start_fits {code : List Word} {t : State} {facts : Index Fact}
         (Gets code r) true r := by
       refine ⟨fun _ => ?_, ⟨by simp, fun rows hr => ?_⟩, fun i rows hr => (fits rows hr).row i⟩
       · unfold Gets
+        intro mem
         rw [ite_eq_right hc]
         exact fun _ h => h
       · have : rows (t.row 0) = 0#32 := (fits rows hr).row 0#5

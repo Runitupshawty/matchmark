@@ -220,7 +220,7 @@ the run is still at one of the other places.
 theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : List Place}
     {vs : List Word} {r : Regs} (h : s.ended code = some (p, others)) (fits : s.Fits vs (Gets code r)) :
     ∃ r', (∀ i : Reg, Puts vs (p.row i.toNat) (read r' i)) ∧
-      (Returns code ⟨read r' 1#5 &&& 0xfffffffe#32, r'⟩ 0 r ∨
+      ((∀ mem, Returns code [] ⟨read r' 1#5 &&& 0xfffffffe#32, r', mem⟩ 0 ⟨r, mem⟩) ∨
         ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
@@ -290,7 +290,7 @@ contradict each other, and some input counts, then both pieces of code do the sa
 theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input)
     (limit room depth : Nat) (proof : Proof) (h : check c limit room depth proof = true) :
     c.Equivalent := by
-  refine ⟨⟨input, allowed⟩, fun r hr => ?_⟩
+  refine ⟨⟨input, allowed⟩, fun ⟨r, mem⟩ hr => ?_⟩
   unfold check at h
   cases hp : problem c limit with
   | none =>
@@ -389,7 +389,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
         right
         intro reg hreg he
         exact hi (BitVec.eq_of_toNat_eq he ▸ hreg)
-  refine ⟨_, _, enda, endb, ?_, fun i hi => equal i (.inr hi)⟩
+  refine ⟨_, _, enda mem, endb mem, ?_, fun i hi => equal i (.inr hi)⟩
   rw [equal 1#5 (.inl rfl)]
 
 end Matchmark.Prove.Sat

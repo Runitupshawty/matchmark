@@ -2,7 +2,7 @@
 title: Add memory to the processor model
 milestone: 3
 order: 80
-status: open
+status: done
 needs: branches-in-the-model
 size: medium
 touches: Matchmark/Trusted/RV32.lean, Matchmark/Trusted/Claim.lean, Matchmark/Prove, Matchmark/Show.lean, Tests, Tests/data/decode.txt, tools/model_check.py, docs/model-check.md, docs/trusted-base.md

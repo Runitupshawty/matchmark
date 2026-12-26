@@ -27,62 +27,62 @@ structure Case where
   proof : ¬ claim.Equivalent ∧ ¬ claim.Different
 
 /-- Code does not return from an instruction that it cannot run. -/
-theorem stuck {code : List Word} {index : Nat} (h : ∀ r, step code index r = none) (e : Exit)
-    (r : Regs) : ¬ Returns code e index r := by
+theorem stuck {code : List Word} {index : Nat} (h : ∀ r, step code [] index r = none) (e : Exit)
+    (r : State) : ¬ Returns code [] e index r := by
   intro returns
   cases returns with
   | ret h' => rw [h] at h'; cases h'
   | step h' _ => rw [h] at h'; cases h'
 
 /-- Code does not return if it does not return after the next step. -/
-theorem goesOn {code : List Word} {index index' : Nat} {next : Regs → Regs}
-    (h : ∀ r, step code index r = some (.at index' (next r)))
-    (stuck : ∀ e r, ¬ Returns code e index' r) (e : Exit) (r : Regs) :
-    ¬ Returns code e index r := by
+theorem goesOn {code : List Word} {index index' : Nat} {next : State → State}
+    (h : ∀ r, step code [] index r = some (.at index' (next r)))
+    (stuck : ∀ e r, ¬ Returns code [] e index' r) (e : Exit) (r : State) :
+    ¬ Returns code [] e index r := by
   intro returns
   cases returns with
   | ret h' => rw [h] at h'; cases h'
   | step h' rest => rw [h] at h'; cases h'; exact stuck _ _ rest
 
 /-- `j .` goes on for ever. -/
-theorem endless (e : Exit) (r : Regs) : ¬ Returns [0x0000006f#32] e 0 r := by
-  have never {index : Nat} {r : Regs} (h : Returns [0x0000006f#32] e index r) : index ≠ 0 := by
-    have again (r : Regs) : step [0x0000006f#32] 0 r = some (.at 0 r) := rfl
+theorem endless (e : Exit) (r : State) : ¬ Returns [0x0000006f#32] [] e 0 r := by
+  have never {index : Nat} {r : State} (h : Returns [0x0000006f#32] [] e index r) : index ≠ 0 := by
+    have again (r : State) : step [0x0000006f#32] [] 0 r = some (.at 0 r) := rfl
     induction h with
     | ret h => rintro rfl; rw [again] at h; cases h
     | step h _ ih => rintro rfl; rw [again] at h; cases h; exact ih rfl
   exact fun h => never h rfl
 
 /-- Both verdicts need both sides to return. -/
-theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left e 0 r) :
+theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left [] e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same r hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
 
-theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right e 0 r) :
+theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right [] e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same r hr; h _ _ hb,
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ hb,
     fun ⟨_, _, _, _, _, hb, _⟩ => h _ _ hb⟩
 
 /-- Both verdicts need an input that counts. -/
 theorem noInput {c : Claim} (h : ∀ r, ¬ c.Allows r) : ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, _⟩ => h r hr, fun ⟨r, _, _, hr, _⟩ => h r hr⟩
+  ⟨fun ⟨⟨r, hr⟩, _⟩ => h r hr, fun ⟨r, _, _, hr, _⟩ => h r.regs hr⟩
 
 /-- `different` needs an input for which the return address is a multiple of four. -/
 theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.Different := by
   -- what the two sides do for any input
-  have left (r : Regs) := returns_of_instructions (code := Samples.misaligned.left)
-    (is := [.imm .and 10#5 1#5 2#32]) (by decide +kernel) r
-  have right (r : Regs) := returns_of_instructions (code := Samples.misaligned.right)
-    (is := [.imm .add 10#5 0#5 0#32]) (by decide +kernel) r
+  have left (r : Regs) (m : Mem) := returns_of_instructions (code := Samples.misaligned.left)
+    (is := [.imm .and 10#5 1#5 2#32]) (by decide +kernel) r m
+  have right (r : Regs) (m : Mem) := returns_of_instructions (code := Samples.misaligned.right)
+    (is := [.imm .add 10#5 0#5 0#32]) (by decide +kernel) r m
   constructor
   · intro same
-    obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult (fun _ => 2#32) (by intro _ h; cases h)
-    cases ha.unique (left _)
-    cases hb.unique (right _)
+    obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult ⟨fun _ => 2#32, fun _ => 0#8⟩ (by intro _ h; cases h)
+    cases ha.unique (left _ _)
+    cases hb.unique (right _ _)
     exact absurd (agree 10#5 (by intro h; cases h)) (by decide +kernel)
-  · rintro ⟨r, a, b, _, ha, hb, aligned, _, disagree⟩
-    cases ha.unique (left r)
-    cases hb.unique (right r)
+  · rintro ⟨⟨r, mem⟩, a, b, _, ha, hb, aligned, _, disagree⟩
+    cases ha.unique (left r mem)
+    cases hb.unique (right r mem)
     have ra (value : Word) : read (write r 10#5 value) 1#5 = r 1#5 := rfl
     simp only [Exit.Aligned, after, List.foldl, exec, ra] at aligned
     -- the bit that goes to `a0` is zero
