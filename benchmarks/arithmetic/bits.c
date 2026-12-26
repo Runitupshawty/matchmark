@@ -55,3 +55,10 @@ u32 rotate__shifts(u32 x, u32 n) { n &= 31u; return (x << n) | (x >> ((0u - n) &
 u32 rotate__split(u32 x, u32 n) { n &= 31u; return (x << n) | ((x >> 1) >> ((31u - n) & 31u)); }
 u32 different_bits__fold(u32 x, u32 y) { u32 z = x ^ y; return (z | (0u - z)) >> 31; }
 u32 different_bits__compare(u32 x, u32 y) { return x != y; }
+
+u32 adjacent_swap__mask(u32 x) { return ((x & 0x55555555u) << 1) | ((x >> 1) & 0x55555555u); }
+u32 adjacent_swap__xor(u32 x) { u32 d = (x ^ (x >> 1)) & 0x55555555u; return x ^ d ^ (d << 1); }
+u32 swap_byte_pairs__mask(u32 x) { return ((x & 0x00ff00ffu) << 8) | ((x >> 8) & 0x00ff00ffu); }
+u32 swap_byte_pairs__xor(u32 x) { u32 d = (x ^ (x >> 8)) & 0x00ff00ffu; return x ^ d ^ (d << 8); }
+u32 odd_parity__fold(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return (x & 1u) ^ 1u; }
+u32 odd_parity__nibble(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; return (0x9669u >> (x & 15u)) & 1u; }
