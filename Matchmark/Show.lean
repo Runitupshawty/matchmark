@@ -86,4 +86,42 @@ def scope (c : Claim) : String :=
 def claim (c : Claim) : String :=
   s!"{code c}\n{scope c}\n"
 
+
+def armWord (w : BitVec 16) : String :=
+  let r (n : Armv6M.LowReg) := s!"r{n.toNat}"
+  match Armv6M.decode w with
+  | none => "(not covered by the model)"
+  | some (.adds d n m) => s!"adds {r d}, {r n}, {r m}"
+  | some (.subs d n m) => s!"subs {r d}, {r n}, {r m}"
+  | some (.movs d i) => s!"movs {r d}, #{i.toNat}"
+  | some (.ands d m) => s!"ands {r d}, {r m}"
+  | some (.lsrs d m) => s!"lsrs {r d}, {r m}"
+  | some .bxLr => "bx lr"
+
+def armCode (c : Armv6M.Claim) : String :=
+  let side (name : String) (words : List (BitVec 16)) :=
+    name :: words.map fun w => s!"  {w.toHex}  {armWord w}"
+  "\n".intercalate (side "Left:" c.left ++ side "Right:" c.right)
+
+def armScope (c : Armv6M.Claim) : String :=
+  let conds := c.assume.map fun
+    | .eq r v => s!"{ClaimFile.armRegName r} = 0x{v.toHex}"
+    | .below r v => s!"{ClaimFile.armRegName r} below 0x{v.toHex} (unsigned)"
+    | .bit r i v => s!"bit {i.val} of {ClaimFile.armRegName r} = {if v then 1 else 0}"
+    | .flag f v => s!"flag {ClaimFile.armFlagName f} = {if v then 1 else 0}"
+  let inputs := if conds.isEmpty then "every input" else "every input with " ++ " and ".intercalate conds
+  let regs := if c.mayDiffer.isEmpty then "" else
+    " except " ++ ", ".intercalate (c.mayDiffer.map ClaimFile.armRegName)
+  let flags := if c.compareFlags then "; flags must match" else "; flags may differ"
+  let odd := c.assume.any fun
+    | .eq r v => r.val == 14 && v.getLsbD 0
+    | .bit r i v => r.val == 14 && i.val == 0 && v
+    | _ => false
+  let warning := if odd then "" else "\nThe code does not return for an even lr, so nothing can be equivalent."
+  s!"Inputs: {inputs}\nCompared: the return address and all registers{regs}{flags}{warning}"
+
+def claimAny : Challenge.AnyClaim → String
+  | .rv32 c => claim c
+  | .armv6m c => s!"{armCode c}\n{armScope c}\n"
+
 end Matchmark.Show
