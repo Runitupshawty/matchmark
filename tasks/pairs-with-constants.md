@@ -2,7 +2,7 @@
 title: Add pairs of functions that calculate with constants
 milestone: 2
 order: 44
-status: open
+status: done
 needs: pair-two-ways
 size: medium
 touches: benchmarks/arithmetic/constants.c, benchmarks/arithmetic/constants.json
