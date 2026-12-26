@@ -180,7 +180,9 @@ def branch_cases():
             else:
                 x, y = rng.getrandbits(32), rng.getrandbits(32)
             rs1, rs2 = rng.randrange(1, 32), rng.randrange(1, 32)
-            if i % 12 == 0:
+            if i < 25:
+                rs1, rs2 = 10, 11
+            elif i % 12 == 0:
                 rs1 = 0
             elif i % 12 == 1:
                 rs2 = 0
