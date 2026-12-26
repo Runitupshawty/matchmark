@@ -62,14 +62,21 @@ def proved : List (String × Claim) := [
   -- `mv t0, a0; mv a0, a1; mv a1, t0` and the same with `t1`
   ("a swap through another register",
     claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
-      [] [5#5, 6#5])]
+      [] [5#5, 6#5]),
+  -- what comes after the first `ret` never runs: `addi a0, a0, 1; ret`, and a word that is no
+  -- instruction
+  ("code behind a `ret`", { swapped with left := swapped.left ++ [0x00150513#32, ret, 0#32] })]
+
+/-- Claims that hold, but only a SAT solver says so. -/
+def solved : List (String × Claim) := [("the larger of two numbers", larger)]
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
   ("arithmetic and logical right shifts differ", claim [0x40b55533#32] [0x00b55533#32]),
   ("left shifts by one and two differ", claim [0x00151513#32] [0x00251513#32]),
   ("another result", claim [0x00150513#32] [0x00250513#32]),
-  ("another return address", claim [0x00200093#32] [] [] [1#5]),
+  -- `li ra, 4`
+  ("another return address", claim [0x00400093#32] [] [] [1#5]),
   ("another result below a limit", claim [0x06352513#32] [0x00100513#32] [.below 10#5 100#32]),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; xor t0, t0, t1; sltiu a0, t0, 1`
   -- against `li a0, 0`: a single input in four billion shows the difference
@@ -94,6 +101,9 @@ def suite : Suite where
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
       group proved (fun _ outcome => outcome matches .proved _) ++
+      group solved (fun _ outcome => match outcome with
+        | .solved reason => reason.startsWith "Left to prove: " && !reason.contains "\n"
+        | _ => false) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++

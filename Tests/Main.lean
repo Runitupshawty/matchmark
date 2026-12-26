@@ -11,6 +11,7 @@ import Tests.Equivalent
 import Tests.Input
 import Tests.Judge
 import Tests.ModelCheck
+import Tests.NoVerdict
 import Tests.Project
 import Tests.Show
 
@@ -27,6 +28,7 @@ def suites : List Suite := [
   Input.suite,
   Judge.suite,
   ModelCheck.suite,
+  NoVerdict.suite,
   Project.suite,
   Show.suite]
 

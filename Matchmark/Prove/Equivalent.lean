@@ -42,8 +42,8 @@ private def draftFromSteps (start : Input) (families derived : Nat) : Draft wher
   lemmas := "load_steps steps \"steps.txt\"\n"
   proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_check claim ({start.source})
-    (by unfold Claim.Allows; decide +kernel) {Sat.depthFor families} {Sat.depthFor (derived + 1)}
-    steps (by decide +kernel)"
+    (by decide +kernel) {Sat.depthFor families} {Sat.depthFor (derived + 1)} steps
+    (by decide +kernel)"
 
 /-- Looks for a proof with clauses about single bits. -/
 private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
@@ -63,16 +63,16 @@ private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome
     | .ok exported => return .proved exported
     | .error _ => return .solved "Lean's kernel did not get through the SAT solver's steps."
 
-/-- The proof with tactics. `finish` is the one for the equations that are left at the end. -/
-private def draft (c : Claim) (start : Input) (finish : String) : Draft :=
-  let instructions (code : List Word) := (code.filterMap decode).filter (· ≠ .ret)
-  let left := instructions c.left
-  let right := instructions c.right
+/--
+The proof with tactics, for these instructions on the two sides. `finish` is the tactic for the
+equations that are left at the end.
+-/
+private def draft (left right : List Instr) (start : Input) (finish : String) : Draft :=
   -- the registers after the code, when they held `r` before
   let final (code : List Instr) := code.foldl (fun s i => s!"(exec {s} ({reprStr i}))") "r"
   let exit (code : List Instr) := s!"⟨read {final code} 1#5 &&& 0xfffffffe#32, {final code}⟩"
-  let steps (code : List Instr) := String.join <| code.map fun i =>
-    s!"    rw [Symbolic.run_step (i := ({reprStr i})) (by decide +kernel) (by decide)]\n"
+  let returns (code : List Instr) :=
+    s!"returns_of_instructions (is := [{", ".intercalate (code.map reprStr)}]) (by decide +kernel) r"
   let written := (left ++ right).filterMap fun
     | .reg _ rd .. | .imm _ rd .. | .lui rd _ => if rd = 0#5 then none else some rd
     | .ret => none
@@ -87,11 +87,9 @@ private def draft (c : Claim) (start : Input) (finish : String) : Draft :=
 s!"  refine ⟨⟨{start.source}, by simp [Claim.Allows, claim, Cond.Holds, RV32.read]⟩, ?_⟩
   intro r conditions
   simp [Claim.Allows, claim, Symbolic.holds_below, Symbolic.holds_eq, RV32.read] at conditions
-  refine ⟨{exit left}, {exit right}, ?_, ?_, ?_, ?_⟩
-  · change run {Challenge.list Challenge.word c.left} r = _
-{steps left}    rw [Symbolic.run_ret (by decide +kernel)]
-  · change run {Challenge.list Challenge.word c.right} r = _
-{steps right}    rw [Symbolic.run_ret (by decide +kernel)]
+  refine ⟨{exit left}, {exit right},
+    {returns left},
+    {returns right}, ?_, ?_⟩
   · simp [RV32.read, write, exec, Op.eval, conditions]
     all_goals {finish}
   · intro i compared
@@ -120,8 +118,10 @@ private def counterexample (messages : String) : Input :=
 
 /-- Looks for a proof with tactics. -/
 private def withTactics (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
+  let some left := instructions w.claim.left | return .failed "the left code does not return"
+  let some right := instructions w.claim.right | return .failed "the right code does not return"
   let began ← IO.monoMsNow
-  match ← w.try (draft w.claim start "settle") (max 1 (seconds / 2)) with
+  match ← w.try (draft left right start "settle") (max 1 (seconds / 2)) with
   | .ok exported => return .proved exported
   | .error messages =>
     let goal := leftToProve messages
@@ -131,7 +131,7 @@ private def withTactics (w : Workshop) (start : Input) (seconds : Nat) : IO Outc
       | some goal => s!"Left to prove: {goal}"
       | none => s!"The search stopped: {firstError messages}"
     let spent := ((← IO.monoMsNow) - began) / 1000
-    match ← w.try (draft w.claim start "first | rfl | bv_decide") (max 1 (seconds - spent)) with
+    match ← w.try (draft left right start "first | rfl | bv_decide") (max 1 (seconds - spent)) with
     | .ok _ => return .solved reason
     | .error answer =>
       let input := counterexample answer

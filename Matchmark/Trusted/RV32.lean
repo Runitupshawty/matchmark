@@ -9,9 +9,13 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 What a small part of a 32-bit RISC-V processor (RV32I) does, one instruction at a time. Every
 verdict is a statement about this model, so a mistake here is a mistake in every verdict.
 
-Covered: the register-register and register-immediate arithmetic instructions, `lui`, and a final
-`ret`. Everything else (memory, branches, jumps, `auipc`, system instructions) decodes to `none`,
-and code containing it never gets a verdict.
+Covered: the register-register and register-immediate arithmetic instructions, `lui` and `ret`.
+Everything else (memory, branches, jumps, `auipc`, system instructions) decodes to `none`, and code
+that gets to such an instruction never gets a verdict.
+
+RV32I processors differ in one thing: only those with compressed instructions can jump to an address
+that is not a multiple of four. For the others that is an error. `ret` goes to every even address here,
+and `Exit.Aligned` tells whether all processors can go there.
 
 Source: The RISC-V Instruction Set Manual, Volume I, chapter "RV32I Base Integer Instruction Set".
 -/
@@ -116,16 +120,47 @@ structure Exit where
   target : Word
   regs : Regs
 
+/-- Whether the code jumped back to a multiple of four, as every processor can. -/
+def Exit.Aligned (e : Exit) : Prop := e.target &&& 3#32 = 0#32
+
+/-- What comes after an instruction. -/
+inductive Next
+  /-- the instruction with this number, counted from 0, and what the registers hold then -/
+  | at (index : Nat) (r : Regs)
+  /-- the code returned -/
+  | exit (e : Exit)
+
 /--
-Runs straight-line code from its first word. `none` means it contains something the model does not
-cover, or does not end with its only `ret`.
+Runs the instruction with this number. `none` means that the code has no such instruction, or that
+the model does not cover it.
 -/
-def run : List Word → Regs → Option Exit
-  | [], _ => none
-  | w :: rest, r =>
-    match decode w with
-    | none => none
-    | some .ret => if rest.isEmpty then some ⟨read r 1#5 &&& 0xfffffffe#32, r⟩ else none
-    | some i => run rest (exec r i)
+def step (code : List Word) (index : Nat) (r : Regs) : Option Next :=
+  match code[index]?.bind decode with
+  | none => none
+  | some .ret => some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r⟩)
+  | some i => some (.at (index + 1) (exec r i))
+
+/--
+From instruction `index` on, with the registers `r`, the code gets to a `ret` and ends with `e`. Code
+that gets stuck or runs forever ends with nothing.
+-/
+inductive Returns (code : List Word) (e : Exit) : Nat → Regs → Prop
+  | ret {index : Nat} {r : Regs} (h : step code index r = some (.exit e)) : Returns code e index r
+  | step {index : Nat} {r : Regs} {index' : Nat} {r' : Regs}
+      (h : step code index r = some (.at index' r')) (rest : Returns code e index' r') :
+      Returns code e index r
+
+/-- Code cannot end in two ways. -/
+theorem Returns.unique {code : List Word} {a b : Exit} {index : Nat} {r : Regs}
+    (ha : Returns code a index r) (hb : Returns code b index r) : a = b := by
+  induction ha with
+  | ret h =>
+    cases hb with
+    | ret h' => rw [h] at h'; cases h'; rfl
+    | step h' _ => rw [h] at h'; cases h'
+  | step h _ ih =>
+    cases hb with
+    | ret h' => rw [h] at h'; cases h'
+    | step h' rest => rw [h] at h'; cases h'; exact ih rest
 
 end Matchmark.RV32

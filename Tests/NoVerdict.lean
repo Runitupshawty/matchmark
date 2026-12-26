@@ -1,0 +1,120 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Different
+import Matchmark.Prove.Equivalent
+import Tests.Samples
+
+/-!
+Claims that must not get a verdict. Each comes with a proof that neither `Equivalent` nor `Different`
+is true of it. So whatever a search proposes, there is no proof that the judge could accept.
+-/
+
+namespace Tests.NoVerdict
+
+open Matchmark Matchmark.Prove RV32
+
+/-- `add a0, a0, a1` -/
+def add : Word := 0x00b50533#32
+def ret : Word := 0x00008067#32
+/-- This word is not an instruction on any RISC-V processor. -/
+def illegal : Word := 0x00000000#32
+
+structure Case where
+  label : String
+  claim : Claim
+  proof : ¬ claim.Equivalent ∧ ¬ claim.Different
+
+/-- Code does not return from an instruction that it cannot run. -/
+theorem stuck {code : List Word} {index : Nat} (h : ∀ r, step code index r = none) (e : Exit)
+    (r : Regs) : ¬ Returns code e index r := by
+  intro returns
+  cases returns with
+  | ret h' => rw [h] at h'; cases h'
+  | step h' _ => rw [h] at h'; cases h'
+
+/-- Code does not return if it does not return after the next step. -/
+theorem goesOn {code : List Word} {index index' : Nat} {next : Regs → Regs}
+    (h : ∀ r, step code index r = some (.at index' (next r)))
+    (stuck : ∀ e r, ¬ Returns code e index' r) (e : Exit) (r : Regs) :
+    ¬ Returns code e index r := by
+  intro returns
+  cases returns with
+  | ret h' => rw [h] at h'; cases h'
+  | step h' rest => rw [h] at h'; cases h'; exact stuck _ _ rest
+
+/-- Both verdicts need both sides to return. -/
+theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left e 0 r) :
+    ¬ c.Equivalent ∧ ¬ c.Different :=
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same r hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
+
+theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right e 0 r) :
+    ¬ c.Equivalent ∧ ¬ c.Different :=
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same r hr; h _ _ hb,
+    fun ⟨_, _, _, _, _, hb, _⟩ => h _ _ hb⟩
+
+/-- Both verdicts need an input that counts. -/
+theorem noInput {c : Claim} (h : ∀ r, ¬ c.Allows r) : ¬ c.Equivalent ∧ ¬ c.Different :=
+  ⟨fun ⟨⟨r, hr⟩, _⟩ => h r hr, fun ⟨r, _, _, hr, _⟩ => h r hr⟩
+
+/-- `different` needs an input for which the return address is a multiple of four. -/
+theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.Different := by
+  -- what the two sides do for any input
+  have left (r : Regs) := returns_of_instructions (code := Samples.misaligned.left)
+    (is := [.imm .and 10#5 1#5 2#32]) (by decide +kernel) r
+  have right (r : Regs) := returns_of_instructions (code := Samples.misaligned.right)
+    (is := [.imm .add 10#5 0#5 0#32]) (by decide +kernel) r
+  constructor
+  · intro same
+    obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult (fun _ => 2#32) (by intro _ h; cases h)
+    cases ha.unique (left _)
+    cases hb.unique (right _)
+    exact absurd (agree 10#5 (by intro h; cases h)) (by decide +kernel)
+  · rintro ⟨r, a, b, _, ha, hb, aligned, _, disagree⟩
+    cases ha.unique (left r)
+    cases hb.unique (right r)
+    have ra (value : Word) : read (write r 10#5 value) 1#5 = r 1#5 := rfl
+    simp only [Exit.Aligned, after, List.foldl, exec, ra] at aligned
+    -- the bit that goes to `a0` is zero
+    have bit : r 1#5 &&& 2#32 = 0#32 := by
+      have : r 1#5 &&& 2#32 = (r 1#5 &&& 0xfffffffe#32 &&& 3#32) &&& 2#32 := by
+        simp only [BitVec.and_assoc]; rfl
+      rw [this, aligned]; rfl
+    have same : exec r (.imm .and 10#5 1#5 2#32) = exec r (.imm .add 10#5 0#5 0#32) :=
+      congrArg (write r 10#5) bit
+    exact disagree (by simp [Claim.Agree, after, same])
+
+def cases : List Case := [
+  { label := "no code"
+    claim := { left := [], right := [], assume := [], mayDiffer := [] }
+    proof := leftStuck (stuck fun _ => rfl) },
+  { label := "code that runs past its end, against itself"
+    claim := { left := [add], right := [add], assume := [], mayDiffer := [] }
+    proof := leftStuck (goesOn (fun _ => rfl) (stuck fun _ => rfl)) },
+  { label := "code that runs past its end, against code that returns"
+    claim := { left := [ret], right := [add, add], assume := [], mayDiffer := [] }
+    proof := rightStuck (goesOn (fun _ => rfl) (goesOn (fun _ => rfl) (stuck fun _ => rfl))) },
+  { label := "an instruction that the model does not cover, against itself"
+    claim := { left := [add, illegal, ret], right := [add, illegal, ret], assume := [], mayDiffer := [] }
+    proof := leftStuck (goesOn (fun _ => rfl) (stuck fun _ => rfl)) },
+  { label := "an instruction that the model does not cover, against nothing"
+    claim := { left := [ret], right := [illegal, ret], assume := [], mayDiffer := [] }
+    proof := rightStuck (stuck fun _ => rfl) },
+  { label := "a condition that nothing meets"
+    claim := { left := [ret], right := [add, ret], assume := [.below 10#5 0#32], mayDiffer := [] }
+    proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) },
+  { label := "a difference only where the return address is not a multiple of four"
+    claim := Samples.misaligned
+    proof := misaligned }]
+
+def suite : Suite where
+  name := "claims without a verdict"
+  -- the proofs are checked when this file is compiled, and the searches must not find one
+  run := Samples.sideBySide <| cases.map fun c => do
+    let (input, _) ← Different.find c.claim 300
+    let outcome ← IO.FS.withTempDir fun dir => do
+      Equivalent.prove (← Workshop.setUp dir c.claim) 60
+    return check c.label (input.isNone && !(outcome matches .proved _))
+
+end Tests.NoVerdict

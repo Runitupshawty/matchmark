@@ -31,5 +31,8 @@ Numbering the rows can stay as it is: the rows of the repeated instruction simpl
 any clause. So `codeRows` and `allRows` do not change. `State` gets a list of what is known, and
 `State.Fits` says that each entry is true: `rows z = op.eval (rows x) (rows y)`.
 
+Today even two identical pieces of code with 400 instructions of all kinds come out as `unknown`: the
+solver does not finish in a minute.
+
 The kernel goes through this list, so a plain list that is searched from its newest entry is fine for a
 few hundred instructions. Measure before making it faster.

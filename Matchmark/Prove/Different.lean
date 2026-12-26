@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Input
+import Matchmark.Prove.Run
 import Matchmark.Prove.Workshop
 
 /-!
@@ -57,32 +58,30 @@ private structure Question where
   /-- the registers whose first values can matter -/
   sources : List Reg
 
-private def Question.of (c : Claim) : Question :=
-  let left := c.left.filterMap decode
-  let right := c.right.filterMap decode
+/-- `none` means that some side does not return. -/
+private def Question.of (c : Claim) : Option Question := do
+  let left ← instructions c.left
+  let right ← instructions c.right
   let changed := ((left ++ right).map written).eraseDups.filter (· ≠ 0#5)
   let watched := changed.filter (· ∉ c.mayDiffer)
   -- the return address counts even if the claim lets `ra` differ
   let wanted := if 1#5 ∈ changed then 1#5 :: watched else watched
   let sources := (neededFor wanted left ++ neededFor wanted right).eraseDups.filter (· ≠ 0#5)
-  { claim := c, left, right, watched, sources }
+  return { claim := c, left, right, watched, sources }
 
-/-- Where the results of two runs differ. -/
-private inductive Place
-  | returnAddress
-  | register (reg : Reg)
-
-/-- The first difference that this input shows. Inputs that do not count show none. -/
-private def Question.difference (q : Question) (input : Values) : Option Place :=
+/-- Whether this input shows a difference. Inputs that do not count show none. -/
+private def Question.differs (q : Question) (input : Values) : Bool :=
   let counts := q.claim.assume.all fun
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
-  if !counts then none
+  if !counts then false
   else
     let a := q.left.foldl step input
     let b := q.right.foldl step input
-    if (get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 then some .returnAddress
-    else (q.watched.find? fun reg => get a reg ≠ get b reg).map .register
+    -- both have to return to a multiple of four
+    (get a 1#5 ||| get b 1#5) &&& 2#32 = 0#32 &&
+      ((get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 ||
+        q.watched.any fun reg => get a reg ≠ get b reg)
 
 private def valuesOf (input : Input) : Values :=
   input.foldl (fun values (reg, value) => values.set! reg.toNat value) (.replicate 32 0#32)
@@ -147,48 +146,41 @@ private def Question.search (q : Question) (start : Values) (deadline : Nat)
 
 /--
 An input that shows a difference and is easier to read than this one, or the same one. `none` if
-this one does not show a difference.
+this one does not show a difference, not even with a return address that is a multiple of four.
 -/
 def simplify (c : Claim) (input : Input) : Option Input := do
-  let q := Question.of c
-  let shows (values : Values) : Bool := (q.difference values).isSome
-  let values := valuesOf input
-  guard (shows values)
+  let q ← Question.of c
+  let given := valuesOf input
+  let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32)].find? q.differs
   let simpler := inputOf values |>.foldl (init := values) fun values (reg, value) =>
     -- small numbers first, then those with only a few leading bits
     let options := [0#32, 1#32, 2#32] ++ (List.range 32).reverse.map fun n => value >>> n <<< n
-    match options.find? fun v => v.toNat < value.toNat && shows (values.set! reg.toNat v) with
+    match options.find? fun v => v.toNat < value.toNat && q.differs (values.set! reg.toNat v) with
     | some v => values.set! reg.toNat v
     | none => values
   return inputOf simpler
 
 /-- Tries inputs for about this long. Returns one that shows a difference, and their number. -/
 def find (c : Claim) (milliseconds : Nat) : IO (Option Input × Nat) := do
+  let some q := Question.of c | return (none, 0)
   let some start := Input.meeting c.assume | return (none, 0)
-  let q := Question.of c
   let deadline := (← IO.monoMsNow) + milliseconds
   let tried ← IO.mkRef 0
   let found ← q.search (valuesOf start) deadline fun values => do
     tried.modify (· + 1)
-    return (q.difference values).isSome
+    return q.differs values
   return (found.bind fun values => simplify c (inputOf values), ← tried.get)
 
 /-- Proves that this input shows a difference. -/
 def prove (w : Workshop) (input : Input) (seconds : Nat) : IO (Except String FilePath) := do
-  let some place := (Question.of w.claim).difference (valuesOf input)
-    | return .error "this input does not show a difference"
-  let agree := match place with
-    | .returnAddress => "agreement.1"
-    | .register reg => s!"agreement.2 {Challenge.reg reg} (by decide +kernel)"
+  let steps := max w.claim.left.length w.claim.right.length
+  unless shows w.claim input.regs steps do
+    return .error "this input does not show a difference"
   w.try (seconds := seconds) {
     verdict := .different
+    imports := ["Matchmark.Prove.Run"]
     proof :=
-s!"  let r : Regs := {input.source}
-  refine ⟨r, (run claim.left r).getD ⟨0, r⟩, (run claim.right r).getD ⟨0, r⟩, ?_, rfl, rfl, ?_⟩
-  · simp [Claim.Allows, claim, Cond.Holds, RV32.read, r]
-  · intro agreement
-    have same := {agree}
-    revert same
-    decide +kernel" }
+s!"  exact Matchmark.Prove.different_of_shows (r := {input.source}) (n := {steps})
+    (by decide +kernel)" }
 
 end Matchmark.Prove.Different

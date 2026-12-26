@@ -24,6 +24,7 @@ open System (FilePath)
 
 /-- The lemmas, with the modules that they rest on: path and content. -/
 def files : List (String × String) := Project.files ++ [
+  ("Matchmark/Prove/Run.lean", include_str "Run.lean"),
   ("Matchmark/Prove/Symbolic.lean", include_str "Symbolic.lean"),
   ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),
   ("Matchmark/Prove/Sat/Rows.lean", include_str "Sat/Rows.lean"),

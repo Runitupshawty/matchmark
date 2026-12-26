@@ -82,6 +82,12 @@ def certificates (dir same differs : FilePath) : IO Result := do
     tamper copy (dir / "other-version-and-proof") "proof.export" fun _ => some ""
     return expect "another version is named" (← respond ["recheck", path "other-version-and-proof"])
       "rejected" 2 "It was made by matchmark 99.0"
+  let alias := do
+    let copy := dir / "alias-input"
+    tamper (dir / "two") copy "certificate.json" fun text =>
+      some (text.replace "\"a0\":" "\"x10\": \"0x00000000\", \"a0\":")
+    return expect "two names for one input register" (← respond ["recheck", copy.toString])
+      "rejected" 2 "input does not show a difference"
   return .all [
     expect "a certificate for the same" made "equivalent" 0 "Certificate: ",
     expect "a certificate for a difference" madeToo "different" 1 "Certificate: ",
@@ -94,12 +100,14 @@ def certificates (dir same differs : FilePath) : IO Result := do
       recheck "a certificate for a difference" [path "two"] "different" 1
         "a0 is 0x00000003 after the left code and 0x00000004 after the right code",
       recheck "no certificate" [path "nowhere"] "error" 3 "there is no folder ",
-      otherVersion] ++ tampered]
+      otherVersion, alias] ++ tampered]
 
 def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("unsupported.json", claim [0x02b50533#32] [])]
+    -- the last one has the word `mul a0, a0, a1`
+    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("larger.json", larger),
+      ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
@@ -141,7 +149,13 @@ def suite : Suite where
         ("\nWith a0 = 0x00000001, a1 = 0x00000003, all other registers 0:\n" ++
           "  a0 is 0x00000003 after the left code and 0x00000004 after the right code\n"),
       compare "an input that shows nothing is not shown" "orAdd.json" (.different [] differs)
-        "different" 1 "different\nInputs: every input\n",
+        "unknown" 2 "The proposed input does not show a difference.",
+      compare "a nonzero zero register is not shown" "orAdd.json"
+        (.different (orAddInput ++ [(0#5, 1#32)]) differs)
+        "unknown" 2 "The proposed input does not show a difference.",
+      compare "a return address that is not a multiple of four is not shown" "orAdd.json"
+        (.different ((1#5, 2#32) :: orAddInput) differs)
+        "unknown" 2 "The proposed input does not show a difference.",
       compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
         "unknown" 2 "The search came up with a proof, but it does not prove this claim",
       compare "a proof for another claim" "orAdd.json" (.equivalent same) "unknown" 2
@@ -150,7 +164,9 @@ def suite : Suite where
       compare "no claim file" "missing.json" (.equivalent same) "error" 3 "missing.json",
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
-      real "unsupported.json" "unknown" 2 "",
+      real "larger.json" "unknown" 2 "Left to prove: ",
+      real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
+      real "unsupported.json" "unknown" 2 "02b50533",
       json, full,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",

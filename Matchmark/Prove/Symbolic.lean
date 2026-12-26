@@ -3,7 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Lean
-import Matchmark.Trusted.Claim
+import Matchmark.Prove.Run
 
 /-! Lemmas and tactics for the proofs that `Matchmark/Prove/Equivalent.lean` writes. -/
 
@@ -12,14 +12,6 @@ set_option autoImplicit false
 namespace Matchmark.Prove.Symbolic
 
 open RV32
-
-theorem run_step {w : Word} {rest : List Word} {r : Regs} {i : Instr}
-    (h : decode w = some i) (hi : i ≠ .ret) : run (w :: rest) r = run rest (exec r i) := by
-  cases i <;> simp_all [run]
-
-theorem run_ret {w : Word} {r : Regs} (h : decode w = some .ret) :
-    run [w] r = some ⟨read r 1#5 &&& 0xfffffffe#32, r⟩ := by
-  simp [run, h]
 
 /-- A write leaves every other register as it was. -/
 theorem read_write_other {r : Regs} {i j : Reg} {v : Word} (h : i ≠ j) :

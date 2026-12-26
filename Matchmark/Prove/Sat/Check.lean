@@ -2,8 +2,8 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove.Run
 import Matchmark.Prove.Sat.Operations
-import Matchmark.Trusted.Claim
 
 /-!
 # From a computed answer to a proof about a claim
@@ -21,42 +21,6 @@ set_option autoImplicit false
 namespace Matchmark.Prove.Sat
 
 open RV32
-
-/-- The instructions before the final `ret`. `none` means that the model cannot run the code. -/
-def instructions : List Word → Option (List Instr)
-  | [] => none
-  | w :: rest =>
-    match decode w with
-    | none => none
-    | some .ret => if rest.isEmpty then some [] else none
-    | some i => (instructions rest).map (i :: ·)
-
-/-- The registers after these instructions. -/
-def after (code : List Instr) (r : Regs) : Regs := code.foldl exec r
-
-theorem run_eq {code : List Word} {is : List Instr} (h : instructions code = some is) (r : Regs) :
-    run code r = some ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r⟩ := by
-  induction code generalizing is r with
-  | nil => cases h
-  | cons w rest ih =>
-    unfold instructions at h
-    unfold run
-    split at h
-    · cases h
-    · rename_i hw
-      rw [hw]
-      split at h
-      · cases h
-        simp_all [after]
-      · cases h
-    · rename_i i hi hw
-      rw [hw]
-      cases hr : instructions rest with
-      | none => simp [hr] at h
-      | some js =>
-        simp [hr] at h
-        subst h
-        cases i <;> simp_all [after]
 
 /-- The numbers that an instruction puts in new rows. -/
 def newRows (r : Regs) : Instr → List Word
@@ -424,7 +388,8 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
         right
         intro reg hreg he
         exact hi (BitVec.eq_of_toNat_eq he ▸ hreg)
-  refine ⟨_, _, run_eq hleft r, run_eq hright r, ?_, fun i hi => equal i (.inr hi)⟩
+  refine ⟨_, _, returns_of_instructions hleft r, returns_of_instructions hright r, ?_,
+    fun i hi => equal i (.inr hi)⟩
   rw [equal 1#5 (.inl rfl)]
 
 end Matchmark.Prove.Sat

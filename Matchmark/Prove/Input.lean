@@ -35,16 +35,14 @@ def Input.meeting (conditions : List Cond) : Option Input :=
     | .below .. => none
   if ∀ cond ∈ conditions, cond.Holds input.regs then some input else none
 
-/-- Why the model cannot run this code, if it cannot. -/
+/-- Why this code does not return, if it does not. What comes after its first `ret` never runs. -/
 def codeObstacle (side : String) (code : List Word) : Option String :=
-  let decoded := code.map decode
-  match decoded.findIdx? (·.isNone), decoded.findIdx? (· == some .ret) with
-  | some n, _ =>
-    some s!"the model does not cover instruction {n + 1} of the {side} code, {(code.getD n 0).toHex}"
-  | none, none => some s!"the {side} code does not end with `ret`"
-  | none, some n =>
-    if n + 1 = code.length then none
-    else some s!"the {side} code goes on after its `ret`, which is instruction {n + 1}"
+  match code.findIdx? fun w => decode w = none ∨ decode w = some .ret with
+  | none => some s!"the {side} code does not end with `ret`"
+  | some n =>
+    let w := code.getD n 0
+    if decode w = some .ret then none
+    else some s!"the model does not cover instruction {n + 1} of the {side} code, {w.toHex}"
 
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=
