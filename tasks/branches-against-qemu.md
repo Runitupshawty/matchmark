@@ -2,7 +2,7 @@
 title: Compare branches with QEMU
 milestone: 3
 order: 30
-status: open
+status: done
 needs: branches-in-the-model
 size: small
 touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data/execute.txt, Tests/data/versions.txt, docs/model-check.md
