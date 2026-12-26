@@ -15,16 +15,16 @@ class DisassemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'f: relocation'):
             pairs.instructions('  0: R_RISCV_CALL target\n', 'f')
 
-    def test_rejects_branch_and_multiply(self):
-        for op in ('beq', 'mul', 'lw'):
-            with self.subTest(op=op), self.assertRaisesRegex(ValueError, 'f: unsupported instruction ' + op):
-                pairs.instructions(f'  0: 00000033 {op} a0,a1,a2\n', 'f')
+    def test_keeps_branches_and_instructions_outside_model(self):
+        text = ('  0: 00b50463 beq a0,a1,8\n'
+                '  4: 00008067 jalr zero,0(ra)\n'
+                '  8: 02b50533 mul a0,a0,a1\n'
+                '  c: 00008067 jalr zero,0(ra)\n')
+        self.assertEqual(len(pairs.instructions(text, 'f')), 4)
 
-    def test_rejects_compressed_and_code_after_return(self):
+    def test_rejects_compressed_instructions(self):
         with self.assertRaisesRegex(ValueError, 'unsupported instruction'):
             pairs.instructions('  0: 8082 c.jr ra\n  2: 00008067 jalr zero,0(ra)\n', 'f')
-        with self.assertRaisesRegex(ValueError, 'instruction after return'):
-            pairs.instructions('  0: 00008067 jalr zero,0(ra)\n  4: 00008067 jalr zero,0(ra)\n', 'f')
 
     def test_rejects_missing_return(self):
         with self.assertRaisesRegex(ValueError, 'missing return'):

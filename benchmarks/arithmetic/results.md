@@ -1,106 +1,11 @@
 # Arithmetic benchmark
 
-100 of 100 pairs settled; 100 within 120 seconds.
+1 of 5 pairs settled; 1 within 120 seconds.
 
 | Pair | Verdict | Seconds | Reason |
 |---|---|---:|---|
-| bittrick_1-O1-O2 | equivalent | 22.52 |  |
-| byteorder_1-O1-O2 | equivalent | 22.60 |  |
-| checksums_1-O1-O2 | equivalent | 22.17 |  |
-| compare_1-O1-O2 | equivalent | 22.67 |  |
-| fixed_1-O1-O2 | equivalent | 13.74 |  |
-| hash_1-O1-O2 | equivalent | 13.90 |  |
-| pack_1-O1-O2 | equivalent | 13.83 |  |
-| unpack_1-O1-O2 | equivalent | 13.70 |  |
-| bittrick_2-O1-O2 | equivalent | 14.61 |  |
-| byteorder_2-O1-O2 | equivalent | 15.49 |  |
-| checksums_2-O1-O2 | equivalent | 15.45 |  |
-| compare_2-O1-O2 | equivalent | 14.67 |  |
-| fixed_2-O1-O2 | equivalent | 14.26 |  |
-| hash_2-O1-O2 | equivalent | 14.24 |  |
-| pack_2-O1-O2 | equivalent | 13.52 |  |
-| unpack_2-O1-O2 | equivalent | 13.55 |  |
-| bittrick_3-O1-O2 | equivalent | 9.31 |  |
-| byteorder_3-O1-O2 | equivalent | 10.04 |  |
-| checksums_3-O1-O2 | equivalent | 9.95 |  |
-| compare_3-O1-O2 | equivalent | 10.29 |  |
-| fixed_3-O1-O2 | equivalent | 8.70 |  |
-| hash_3-O1-O2 | equivalent | 8.54 |  |
-| pack_3-O1-O2 | equivalent | 8.50 |  |
-| unpack_3-O1-O2 | equivalent | 8.28 |  |
-| bittrick_4-O1-O2 | equivalent | 10.28 |  |
-| byteorder_4-O1-O2 | equivalent | 10.96 |  |
-| checksums_4-O1-O2 | equivalent | 10.97 |  |
-| compare_4-O1-O2 | equivalent | 11.66 |  |
-| fixed_4-O1-O2 | equivalent | 10.05 |  |
-| hash_4-O1-O2 | equivalent | 10.25 |  |
-| pack_4-O1-O2 | equivalent | 10.23 |  |
-| unpack_4-O1-O2 | equivalent | 9.71 |  |
-| bittrick_5-O1-O2 | equivalent | 7.16 |  |
-| byteorder_5-O1-O2 | equivalent | 7.37 |  |
-| checksums_5-O1-O2 | equivalent | 7.34 |  |
-| compare_5-O1-O2 | equivalent | 7.25 |  |
-| fixed_5-O1-O2 | equivalent | 6.95 |  |
-| hash_5-O1-O2 | equivalent | 7.20 |  |
-| pack_5-O1-O2 | equivalent | 6.97 |  |
-| unpack_5-O1-O2 | equivalent | 7.16 |  |
-| bittrick_6-O1-O2 | equivalent | 7.96 |  |
-| byteorder_6-O1-O2 | equivalent | 7.76 |  |
-| checksums_6-O1-O2 | equivalent | 7.91 |  |
-| compare_6-O1-O2 | equivalent | 7.92 |  |
-| fixed_6-O1-O2 | equivalent | 8.29 |  |
-| hash_6-O1-O2 | equivalent | 8.09 |  |
-| pack_6-O1-O2 | equivalent | 7.71 |  |
-| unpack_6-O1-O2 | equivalent | 7.73 |  |
-| bittrick_7-O1-O2 | equivalent | 7.00 |  |
-| byteorder_7-O1-O2 | equivalent | 7.33 |  |
-| checksums_7-O1-O2 | equivalent | 7.23 |  |
-| compare_7-O1-O2 | equivalent | 7.17 |  |
-| fixed_7-O1-O2 | equivalent | 7.52 |  |
-| hash_7-O1-O2 | equivalent | 8.22 |  |
-| pack_7-O1-O2 | equivalent | 8.20 |  |
-| unpack_7-O1-O2 | equivalent | 8.14 |  |
-| bittrick_8-O1-O2 | equivalent | 7.81 |  |
-| byteorder_8-O1-O2 | equivalent | 7.61 |  |
-| checksums_8-O1-O2 | equivalent | 7.58 |  |
-| compare_8-O1-O2 | equivalent | 7.41 |  |
-| fixed_8-O1-O2 | equivalent | 7.90 |  |
-| hash_8-O1-O2 | equivalent | 7.30 |  |
-| pack_8-O1-O2 | equivalent | 7.35 |  |
-| unpack_8-O1-O2 | equivalent | 7.31 |  |
-| bittrick_9-O1-O2 | equivalent | 7.13 |  |
-| byteorder_9-O1-O2 | equivalent | 7.98 |  |
-| checksums_9-O1-O2 | equivalent | 7.86 |  |
-| compare_9-O1-O2 | equivalent | 8.05 |  |
-| fixed_9-O1-O2 | equivalent | 11.52 |  |
-| hash_9-O1-O2 | equivalent | 10.78 |  |
-| pack_9-O1-O2 | equivalent | 10.68 |  |
-| unpack_9-O1-O2 | equivalent | 10.55 |  |
-| bittrick_10-O1-O2 | equivalent | 12.53 |  |
-| byteorder_10-O1-O2 | equivalent | 13.14 |  |
-| checksums_10-O1-O2 | equivalent | 12.98 |  |
-| compare_10-O1-O2 | equivalent | 12.64 |  |
-| fixed_10-O1-O2 | equivalent | 10.56 |  |
-| hash_10-O1-O2 | equivalent | 9.28 |  |
-| pack_10-O1-O2 | equivalent | 8.93 |  |
-| unpack_10-O1-O2 | equivalent | 9.13 |  |
-| bittrick_11-O1-O2 | equivalent | 7.61 |  |
-| byteorder_11-O1-O2 | equivalent | 7.61 |  |
-| checksums_11-O1-O2 | equivalent | 7.59 |  |
-| compare_11-O1-O2 | equivalent | 7.39 |  |
-| fixed_11-O1-O2 | equivalent | 7.08 |  |
-| hash_11-O1-O2 | equivalent | 7.15 |  |
-| pack_11-O1-O2 | equivalent | 7.43 |  |
-| unpack_11-O1-O2 | equivalent | 7.32 |  |
-| bittrick_12-O1-O2 | equivalent | 7.72 |  |
-| byteorder_12-O1-O2 | equivalent | 7.67 |  |
-| checksums_12-O1-O2 | equivalent | 7.77 |  |
-| compare_12-O1-O2 | equivalent | 7.55 |  |
-| fixed_12-O1-O2 | equivalent | 7.38 |  |
-| hash_12-O1-O2 | equivalent | 7.93 |  |
-| pack_12-O1-O2 | equivalent | 7.97 |  |
-| unpack_12-O1-O2 | equivalent | 7.82 |  |
-| rounding_1-O1-O2 | equivalent | 8.73 |  |
-| rounding_2-O1-O2 | equivalent | 8.55 |  |
-| clamp_3-O1-O2 | equivalent | 9.08 |  |
-| clamp_4-O1-O2 | equivalent | 8.96 |  |
+| min | unknown | 1.17 | the model does not cover instruction 1 of the left code, 00b57463 |
+| max | unknown | 1.17 | the model does not cover instruction 1 of the left code, 00a5f463 |
+| average | unknown | 11.42 | 1789321 inputs gave the same results, and a SAT solver found that no input can differ. That is not yet a proof that Lean's kernel can check. Left to prove: (a0 ^^^ a1) >>> 1 + (a0 &&& a1) = a0 >>> 1 + a1 >>> 1 + (a0 &&& a1 &&& 1) |
+| parity | unknown | 73.42 | 6827000 inputs gave the same results, but there is no proof that all inputs do. A SAT solver named an input, but the results for it are the same. |
+| clear | equivalent | 11.17 |  |

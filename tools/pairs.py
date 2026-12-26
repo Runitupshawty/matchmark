@@ -34,11 +34,6 @@ def instructions(disassembly, name):
         word, op, operands = match.groups()
         if len(word) != 8:
             raise ValueError(f'{name}: unsupported instruction {word} {op} {operands}')
-        if words and words[-1] == '00008067':
-            raise ValueError(f'{name}: instruction after return: {op} {operands}')
-        if op not in ALLOWED and not (op == 'jalr' and operands.replace(' ', '') in
-                                       ('zero,0(ra)', 'zero,ra,0')):
-            raise ValueError(f'{name}: unsupported instruction {op} {operands}')
         words.append(word)
     if not words or words[-1] != '00008067':
         raise ValueError(f'{name}: missing return')
@@ -55,26 +50,25 @@ def build():
             obj = Path(tmp) / 'code.o'
             flags = ['-march=rv32i', '-mabi=ilp32', '-ffreestanding', '-ffunction-sections', option]
             subprocess.run(['riscv64-elf-gcc', *flags, '-c', str(source), '-o', str(obj)], check=True)
+            exe = Path(tmp) / 'code.elf'
+            subprocess.run(['riscv64-elf-ld', '-m', 'elf32lriscv', '--no-relax',
+                            '--unique=.text.*', '-e', '0', str(obj), '-o', str(exe)], check=True)
             for name in names:
                 listing = subprocess.check_output(['riscv64-elf-objdump', '-dr', '-M', 'no-aliases',
-                                                   '-j', '.text.' + name, str(obj)], text=True)
+                                                   '-j', '.text.' + name, str(exe)], text=True)
                 variants[name][option] = instructions(listing, name)
+    groups = [('min', 'min_compare', 'min_mask'), ('max', 'max_compare', 'max_mask'),
+              ('average', 'average_split', 'average_halves'), ('parity', 'parity_fold', 'parity_table'),
+              ('clear', 'clear_and', 'clear_xor')]
     pairs = []
-    for name, versions in variants.items():
-        made = 0
-        for left, right in itertools.combinations(OPTIONS, 2):
-            if versions[left] != versions[right]:
-                pairs.append({'name': f'{name}-{left[1:]}-{right[1:]}', 'function': name,
-                              'left': versions[left], 'right': versions[right],
-                              'mayDiffer': ['a1-a7', 't0-t6'], 'compiler': compiler,
-                              'options': {'common': flags[:-1], 'left': left, 'right': right}})
-                made += 1
-                if made == 1:
-                    break
-        if made != 1:
-            raise ValueError(f'{name}: no distinct pair')
+    for name, left_name, right_name in groups:
+        left, right = variants[left_name]['-O2'], variants[right_name]['-O2']
+        pairs.append({'name': name, 'function': name, 'left': left, 'right': right,
+                      'mayDiffer': ['a1-a7', 't0-t6'], 'compiler': compiler,
+                      'options': {'common': flags[:-1], 'left': '-O2', 'right': '-O2'},
+                      'sources': [left_name, right_name]})
     DATA.write_text(json.dumps(pairs, indent=2) + '\n')
-    print(f'{len(pairs)} pairs from {len(names)} functions')
+    print(f'{len(pairs)} pairs from {len(groups)} functions')
 
 
 def ask(pair, command, limit):
