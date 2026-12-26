@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Search
 import Matchmark.Prove.ArmRun
+import Matchmark.Prove.Workshop
 
 /-! Searching for a difference in Armv6-M code. -/
 set_option autoImplicit false
@@ -103,5 +104,29 @@ def find (c : Armv6M.Claim) (milliseconds : Nat) : IO Search.Trials := do
   let some left := prepare c.left | return {}
   let some right := prepare c.right | return {}
   (question c left right start).find start milliseconds
+
+/-- Why the search cannot return a verdict for this claim. -/
+def obstacle (c : Armv6M.Claim) : Option String :=
+  if (prepare c.left).isNone then some "the left code contains an unsupported instruction or does not end with bx lr"
+  else if (prepare c.right).isNone then some "the right code contains an unsupported instruction or does not end with bx lr"
+  else if (meeting c.assume).isNone then some "no returning input meets the conditions"
+  else none
+
+/-- Source for the state that the proof checks. -/
+def Input.source (i : Input) : String :=
+  let regs := String.join (i.1.map fun (r, w) =>
+    s!"if i = {Challenge.armReg r} then {Challenge.word w} else ")
+  s!"⟨(fun i => {regs}0#32), ⟨{i.2.n}, {i.2.z}, {i.2.c}, {i.2.v}⟩⟩"
+
+/-- Compile a proof for an input that the model itself confirms. -/
+def prove (w : Workshop) (c : Armv6M.Claim) (v : Values) (seconds : Nat) :
+    IO (Except String System.FilePath) := do
+  let steps := max c.left.length c.right.length
+  unless armShows c (state v) steps do return .error "this input does not show a difference"
+  let i := input v
+  w.try (seconds := seconds) {
+    verdict := .different
+    imports := ["Matchmark.Prove.ArmRun"]
+    proof := s!"  exact Matchmark.Prove.armDifferent_of_shows (s := {i.source}) (n := {steps}) (by decide +kernel)" }
 
 end Matchmark.Prove.ArmDifferent
