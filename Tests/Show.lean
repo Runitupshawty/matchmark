@@ -60,6 +60,38 @@ Inputs: every input
 Compared: the return address and all registers
 "
 
+def armSample : Armv6M.Claim where
+  left := [0x4008#16, 0x4770#16]
+  right := [0xf000#16, 0x4770#16]
+  assume := [.eq 0 7#32, .below 13 0x20001000#32, .bit 14 0 true, .flag .c false]
+  mayDiffer := [2, 3, 12, 14]
+  compareFlags := true
+
+def armText : String :=
+"Left:
+  4008  ands r0, r1
+  4770  bx lr
+Right:
+  f000  (not covered by the model)
+  4770  bx lr
+Inputs: every input with r0 = 0x00000007 and sp below 0x20001000 (unsigned) and bit 0 of lr = 1 and flag C = 0
+Compared: the return address and all registers except r2, r3, r12, lr; flags must match
+"
+
+def armPlain : String :=
+"Left:
+Right:
+Inputs: every input
+Compared: the return address and all registers; flags may differ
+The code does not return for an even lr, so nothing can be equivalent.
+"
+
+/-- Conditions, and whether they leave only odd values for `lr`. -/
+def armOdd : List (Armv6M.Cond × Bool) := [
+  (.eq 14 3#32, true), (.eq 14 2#32, false), (.eq 13 3#32, false), (.below 14 2#32, false),
+  (.bit 14 0 true, true), (.bit 14 0 false, false), (.bit 14 1 true, false), (.bit 13 0 true, false),
+  (.flag .n true, false)]
+
 def recordedText : List Nat → Option (Nat × String)
   | [w, 1, d, n, m] => some (w, s!"adds r{d}, r{n}, r{m}")
   | [w, 2, d, n, m] => some (w, s!"subs r{d}, r{n}, r{m}")
@@ -85,9 +117,11 @@ def suite : Suite where
     check "Arm ands" (Show.armWord 0x4008#16 == "ands r0, r1"),
     check "Arm lsrs" (Show.armWord 0x40c8#16 == "lsrs r0, r1"),
     check "Arm return" (Show.armWord 0x4770#16 == "bx lr"),
-    check "Arm warns about even lr" ((Show.armScope ⟨[], [], [], [], false⟩).contains "even lr"),
-    check "Arm says flags may differ" ((Show.armScope ⟨[], [], [], [], false⟩).contains "flags may differ"),
-    check "Arm does not warn when lr bit zero is one" (!(Show.armScope ⟨[], [], [.bit ⟨14, by decide⟩ ⟨0, by decide⟩ true], [], true⟩).contains "even lr"),
+    check "an Arm claim" (Show.claimAny (.armv6m armSample) == armText),
+    check "an Arm claim without conditions" (Show.claimAny (.armv6m ⟨[], [], [], [], false⟩) == armPlain),
+    .all (armOdd.map fun (cond, odd) => check s!"a warning about even lr with {repr cond}"
+      ((Show.armScope ⟨[], [], [cond], [], false⟩).contains "even lr" != odd)),
+    check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
     check "a claim without conditions" (Show.claim ⟨[], [], [], []⟩ == plain),
     check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==

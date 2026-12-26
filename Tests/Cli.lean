@@ -64,6 +64,21 @@ def changes : List (String × String × (String → Option String) × String) :=
     "The proof is no good"),
   ("proof.export", "nothing", fun _ => none, "proof.export")]
 
+/-- What an input shows about `movs r0, #0` against `movs r0, #1`. -/
+def armShown : Result :=
+  let c := Tests.Judge.armDifference
+  let r0 := ("r0", "0x00000000", "0x00000001")
+  let z := ("flag Z", "true", "false")
+  .all <| [
+    ("a register", c, [(14, 1#32)], [r0]),
+    ("a flag, if flags count", { c with compareFlags := true }, [(14, 1#32)], [r0, z]),
+    ("no register that may differ", { c with mayDiffer := [0], compareFlags := true }, [(14, 1#32)], [z]),
+    ("nothing if the code does not return", c, [(14, 2#32)], []),
+    ("nothing if a condition does not hold", { c with assume := [.flag .n true] }, [(14, 1#32)], []),
+    ("nothing if a register is given twice", c, [(14, 1#32), (14, 1#32)], [])].map
+      fun (label, c, regs, shown) => check s!"an Arm input shows {label}" <|
+        armDifferences c (regs, ⟨false, false, false, false⟩) == shown
+
 def certificates (dir same differs : FilePath) : IO Result := do
   let path (name : String) := (dir / name).toString
   let compare (claim folder : String) (proposal : Proposal) : IO (String × UInt32) :=
@@ -133,7 +148,26 @@ def suite : Suite where
           tamper (dir / "arm-cert") copy "claim.json" fun _ => some claim
           return expect s!"Arm certificate with changed {name}" (← respond ["recheck", copy.toString])
             "rejected" 2 "does not prove this claim"
-      return .all <| [expect "Arm different certificate rechecks" different "different" 1 "r0 is 0x00000000",
+      let inputs ← ([
+        ("an even lr", swap "\"lr\": \"0x00000001\"" "\"lr\": \"0x00000002\"",
+          "input does not show a difference"),
+        ("two names for lr", swap "\"lr\":" "\"r14\": \"0x00000001\", \"lr\":",
+          "input does not show a difference"),
+        ("a missing flag", swap "\"N\":" "\"r1\":", "input flag N is missing"),
+        ("no input", swap "\"input\":" "\"other\":", "input does not show a difference")] :
+          List (String × (String → Option String) × String)).mapM fun (name, change, message) => do
+          let copy := dir / s!"arm-diff-{name}"
+          tamper (dir / "arm-diff-cert") copy "certificate.json" change
+          return expect s!"Arm certificate with {name}" (← respond ["recheck", copy.toString])
+            "rejected" 2 message
+      return .all <| inputs ++ [armShown,
+        expect "Arm certificate for this claim" (← respond ["recheck", (dir / "arm-cert").toString,
+          "--claim", armPath.toString]) "equivalent" 0 "",
+        expect "Arm certificate for another claim" (← respond ["recheck", (dir / "arm-diff-cert").toString,
+          "--claim", armPath.toString]) "rejected" 2 "The certificate is not for the claim in ",
+        expect "Arm certificate for a RISC-V claim" (← respond ["recheck", (dir / "arm-cert").toString,
+          "--claim", (dir / "swapped.json").toString]) "rejected" 2 "The certificate is not for the claim in ",
+        expect "Arm different certificate rechecks" different "different" 1 "r0 is 0x00000000",
         check "Arm certificate input flags round trip" (readBack.armInput == armDiff.armInput),
         expect "Arm certificate rechecks" rechecked "equivalent" 0 "bx lr",
         expect "Arm proof search is not available" unknown "unknown" 2 "does not search",
