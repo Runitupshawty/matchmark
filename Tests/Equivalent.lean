@@ -31,6 +31,38 @@ example : (Sat.step cached (.reg .sub 12#5 11#5 10#5)).map (·.row 12) = some 32
 def longCode : List RV32.Word :=
   (List.replicate 100 [0x00b50533#32, 0x00151513#32]).flatten
 
+/--
+`bne a0, a1, 1f; add a0, a0, a2; xori a0, a0, 5; j 2f; 1: sub a0, a1, a2; xori a0, a0, 5; 2: addi a0, a0, 7`
+against the same with `beq` and the two parts in the other order. The last instruction of the second part on
+the right side is given. It runs only if `a0` is equal to `a1`.
+-/
+def otherOrder (last : RV32.Word) : Claim := claim
+  [0x00b51863#32, 0x00c50533#32, 0x00554513#32, 0x00c0006f#32, 0x40c58533#32, 0x00554513#32, 0x00750513#32]
+  [0x00b50863#32, 0x40c58533#32, 0x00554513#32, 0x00c0006f#32, 0x00c50533#32, last, 0x00750513#32]
+
+/-- `mv a0, a2`, once behind the branch `skip` over it, and once behind the branch `take` to it. -/
+def opposite (skip take : RV32.Word) : Claim :=
+  claim [skip, 0x00060513#32] [take, 0x0080006f#32, 0x00060513#32]
+
+/-- `bltu a0, a1, 1f; li a0, 0; 1: ret`. It leaves `a0` alone if the branch is taken. -/
+def limited : List RV32.Word := [0x00b56463#32, 0x00000513#32]
+
+def withBranches : List (String × Claim) := [
+  -- `bgez a0, 1f; neg a0, a0; 1: ret`
+  ("an absolute value with a branch",
+    { absolute with left := [0x00055463#32, 0x40a00533#32, ret], mayDiffer := [5#5] }),
+  ("the parts of an `if` in the other order", otherOrder 0x00554513#32),
+  -- `bltu a0, a1, 1f; mv a0, a1; ret; 1: slli a0, a0, 3; ret` against the same with `j 2f` for the first `ret`
+  ("two `ret`s against one", claim [0x00b56663#32, 0x00058513#32, ret, 0x00351513#32]
+    [0x00b56663#32, 0x00058513#32, 0x0080006f#32, 0x00351513#32]),
+  ("`beq` against `bne`", opposite 0x00b50463#32 0x00b51463#32),
+  ("`blt` against `bge`", opposite 0x00b54463#32 0x00b55463#32),
+  ("`bltu` against `bgeu`", opposite 0x00b56463#32 0x00b57463#32),
+  -- `beqz a1, 1f; addi a0, a0, 1; 1: beqz a2, 2f; addi a0, a0, 2; 2: ret`, and the second `if` first
+  ("two `if`s in the other order", claim [0x00058463#32, 0x00150513#32, 0x00060463#32, 0x00250513#32]
+    [0x00060463#32, 0x00250513#32, 0x00058463#32, 0x00150513#32]),
+  ("a branch that is always taken", claim limited [] [.below 10#5 100#32, .eq 11#5 100#32])]
+
 def proved : List (String × Claim) := [
   ("200 identical sums and shifts", claim longCode longCode),
   ("swapped xor", claim [0x00b54533#32] [0x00a5c533#32]),
@@ -114,7 +146,18 @@ def refuted : List (String × Claim) := [
   -- against `li a0, 0`: a single input in four billion shows the difference
   ("a rare input", claim
     [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x0062c2b3#32, 0x0012b513#32] [0x00000513#32]
-    [] [5#5, 6#5])]
+    [] [5#5, 6#5]),
+  -- `xori a0, a0, 4` in place of `xori a0, a0, 5`
+  ("a difference on one of the ways", otherOrder 0x00454513#32),
+  ("`blt` against `bgeu`", opposite 0x00b54463#32 0x00b57463#32),
+  ("a branch that is not always taken", claim limited [] [.below 10#5 101#32, .eq 11#5 100#32])]
+
+/-- `1: addi a0, a0, -1; bnez a0, 1b` against itself -/
+def loop : Claim := claim [0xfff50513#32, 0xfe051ee3#32] [0xfff50513#32, 0xfe051ee3#32]
+
+/-- How many clauses the solver gets for a claim. -/
+def clauses (c : Claim) : Option Nat :=
+  (Sat.problem c c.left.length).map (·.cnf.clauses.size)
 
 def suite : Suite where
   name := "search for equivalence proofs"
@@ -132,11 +175,19 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
-      group proved (fun _ outcome => outcome matches .proved _) ++
+      group (proved ++ withBranches) (fun _ outcome => outcome matches .proved _) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
-        (fun _ outcome => outcome matches .failed _)
+        (fun _ outcome => outcome matches .failed _) ++
+      group [("a loop", loop)] (fun _ outcome => match outcome with
+        | .failed reason => reason.contains "loops"
+        | _ => false) ++
+      -- the numbers from before there were branches, which must not make other claims harder
+      [("swapped", swapped, 437), ("absolute", absolute, 1577), ("larger", larger, 1965)].map
+        fun (label, c, most) => do
+          let count := clauses c
+          return check s!"{label}: {count} clauses and not {most} at most" (count.any (· ≤ most))
 
 end Tests.Equivalent
