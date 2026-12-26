@@ -27,3 +27,14 @@ u32 checksum16__fold(u32 x, u32 y) { u32 s = (x & 65535u) + (y & 65535u); return
 u32 checksum16__subtract(u32 x, u32 y) { u32 a = x & 65535u, b = y & 65535u; u32 s = (a + b) & 65535u; return s + (s < a); }
 u32 scale_three_quarters__subtract(u32 x) { return x - ((x >> 2) + ((x & 3u) != 0u)); }
 u32 scale_three_quarters__split(u32 x) { return (x >> 2) * 3u + (((x & 3u) * 3u) >> 2); }
+
+/* Signed division rounds toward zero; use unsigned arithmetic for the bias. */
+u32 signed_div8__bias(i32 x) { u32 n = (u32)x; return (u32)((i32)(n + ((u32)(x >> 31) & 7u)) >> 3); }
+u32 signed_div8__magnitude(i32 x) { u32 m = (u32)(x >> 31); u32 a = ((u32)x ^ m) - m; return ((a >> 3) ^ m) - m; }
+u32 signed_div8__remainder(i32 x) { u32 n = (u32)x, m = (u32)(x >> 31); return (u32)((i32)(n + ((m & n) ? (8u - (n & 7u)) & 7u : 0u)) >> 3); }
+u32 saturate_byte__compare(u32 x) { return x > 255u ? 255u : x; }
+u32 saturate_byte__mask(u32 x) { u32 m = 0u - (u32)((x >> 8) != 0u); return (x | m) & 255u; }
+u32 scale_half_up__split(u32 x) { return (x >> 1) + (x & 1u); }
+u32 scale_half_up__negate(u32 x) { return x - (x >> 1); }
+u32 fold_byte__sum(u32 x) { return (x & 255u) + ((x >> 8) & 255u) + ((x >> 16) & 255u) + (x >> 24); }
+u32 fold_byte__halves(u32 x) { u32 a = (x & 0x00ff00ffu) + ((x >> 8) & 0x00ff00ffu); return (a & 65535u) + (a >> 16); }
