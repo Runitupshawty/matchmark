@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and measure compiler-generated arithmetic pairs."""
 import argparse
+from collections import Counter
 import concurrent.futures
 import itertools
 import json
@@ -15,7 +16,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / 'benchmarks/arithmetic'
-DATA = DIR / 'pairs.json'
+DATA = DIR / 'easy.json'
 OPTIONS = ['-O1', '-O2', '-O3', '-Os']
 ALLOWED = {'add', 'addi', 'sub', 'and', 'andi', 'or', 'ori', 'xor', 'xori',
            'sll', 'slli', 'srl', 'srli', 'sra', 'srai', 'slt', 'slti',
@@ -23,59 +24,149 @@ ALLOWED = {'add', 'addi', 'sub', 'and', 'andi', 'or', 'ori', 'xor', 'xori',
 
 
 def instructions(disassembly, name):
-    """Read one section and reject relocations and instructions outside the model."""
+    """Read a function; relocations and control flow outside it are errors."""
     if re.search(r'^\s*[0-9a-f]+:\s+R_', disassembly, re.M):
         raise ValueError(f'{name}: relocation in function')
-    words = []
+    lines = []
     for line in disassembly.splitlines():
-        match = re.match(r'^\s*[0-9a-f]+:\s+([0-9a-f]+)\s+(\S+)\s*(.*)', line)
-        if not match:
-            continue
-        word, op, operands = match.groups()
-        if len(word) != 8:
-            raise ValueError(f'{name}: unsupported instruction {word} {op} {operands}')
-        if words and words[-1] == '00008067':
-            raise ValueError(f'{name}: instruction after return: {op} {operands}')
-        if op not in ALLOWED and not (op == 'jalr' and operands.replace(' ', '') in
-                                       ('zero,0(ra)', 'zero,ra,0')):
+        match = re.match(r'^\s*([0-9a-f]+):\s+([0-9a-f]+)\s+(\S+)\s*(.*)', line)
+        if match:
+            address, word, op, operands = match.groups()
+            if len(word) != 8:
+                raise ValueError(f'{name}: unsupported instruction {word} {op} {operands}')
+            lines.append((int(address, 16), word, op, operands))
+    addresses = {a for a, _, _, _ in lines}
+    returns = 0
+    for address, word, op, operands in lines:
+        value = int(word, 16)
+        if op in ('beq', 'bne', 'blt', 'bge', 'bltu', 'bgeu', 'jal'):
+            if op == 'jal' and (value >> 7) & 31:
+                raise ValueError(f'{name}: call {op} {operands}')
+            if op == 'jal':
+                offset = ((value >> 31) << 20 | ((value >> 12) & 255) << 12 |
+                          ((value >> 20) & 1) << 11 | ((value >> 21) & 1023) << 1)
+                offset = (offset ^ (1 << 20)) - (1 << 20)
+            else:
+                offset = ((value >> 31) << 12 | ((value >> 7) & 1) << 11 |
+                          ((value >> 25) & 63) << 5 | ((value >> 8) & 15) << 1)
+                offset = (offset ^ (1 << 12)) - (1 << 12)
+            if address + offset not in addresses:
+                raise ValueError(f'{name}: branch or jump outside function')
+        elif word == '00008067':
+            returns += 1
+        elif op not in ALLOWED:
             raise ValueError(f'{name}: unsupported instruction {op} {operands}')
-        words.append(word)
-    if not words or words[-1] != '00008067':
+    if not returns:
         raise ValueError(f'{name}: missing return')
-    return words
+    return [word for _, word, _, _ in lines]
 
 
-def build():
-    source = DIR / 'functions.c'
-    names = re.findall(r'^u32 (\w+)\(', source.read_text(), re.M)
+def signature(words):
+    """A multiset with register fields and control-flow distances removed."""
+    result = []
+    for word in words:
+        value = int(word, 16)
+        opcode = value & 127
+        if opcode == 0x63:  # branch: rs1, rs2 and immediate
+            value &= 0x707f
+        elif opcode == 0x6f:  # jump: rd and immediate
+            value &= 0x7f
+        elif opcode in (0x33,):
+            value &= ~((31 << 7) | (31 << 15) | (31 << 20))
+        elif opcode in (0x13, 0x67):
+            value &= ~((31 << 7) | (31 << 15))
+        elif opcode == 0x37:
+            value &= ~(31 << 7)
+        result.append(value)
+    return Counter(result)
+
+
+def sources(names):
+    if names:
+        paths = [DIR / (name + '.c') for name in names]
+        if any(not p.is_file() or p.parent != DIR for p in paths):
+            raise ValueError('unknown C file')
+        return paths
+    return sorted(DIR.glob('*.c'))
+
+
+def functions(source):
+    found = re.findall(r'^\s*(?:u32|i32|uint32_t|int32_t|unsigned int|int)\s+(\w+)\s*\(([^)]*)\)\s*\{', source.read_text(), re.M)
+    if not found:
+        raise ValueError(f'{source.name}: no functions found')
+    groups = {}
+    for name, args in found:
+        base = name.split('__', 1)[0]
+        arity = len(args.split(',')) if args.strip() and args.strip() != 'void' else 0
+        if not 1 <= arity <= 3:
+            raise ValueError(f'{name}: expected one to three arguments')
+        groups.setdefault(base, []).append((name, arity))
+    for base, ways in groups.items():
+        if len({n for n, _ in ways}) != len(ways) or len({a for _, a in ways}) != 1:
+            raise ValueError(f'{base}: duplicate names or inconsistent argument counts')
+    return groups
+
+
+def build(names=None):
     compiler = subprocess.check_output(['riscv64-elf-gcc', '--version'], text=True).splitlines()[0]
-    variants = {name: {} for name in names}
-    with tempfile.TemporaryDirectory() as tmp:
-        for option in OPTIONS:
-            obj = Path(tmp) / 'code.o'
-            flags = ['-march=rv32i', '-mabi=ilp32', '-ffreestanding', '-ffunction-sections', option]
-            subprocess.run(['riscv64-elf-gcc', *flags, '-c', str(source), '-o', str(obj)], check=True)
-            for name in names:
-                listing = subprocess.check_output(['riscv64-elf-objdump', '-dr', '-M', 'no-aliases',
-                                                   '-j', '.text.' + name, str(obj)], text=True)
-                variants[name][option] = instructions(listing, name)
-    pairs = []
-    for name, versions in variants.items():
-        made = 0
-        for left, right in itertools.combinations(OPTIONS, 2):
-            if versions[left] != versions[right]:
-                pairs.append({'name': f'{name}-{left[1:]}-{right[1:]}', 'function': name,
-                              'left': versions[left], 'right': versions[right],
-                              'mayDiffer': ['a1-a7', 't0-t6'], 'compiler': compiler,
-                              'options': {'common': flags[:-1], 'left': left, 'right': right}})
-                made += 1
-                if made == 1:
-                    break
-        if made != 1:
-            raise ValueError(f'{name}: no distinct pair')
-    DATA.write_text(json.dumps(pairs, indent=2) + '\n')
-    print(f'{len(pairs)} pairs from {len(names)} functions')
+    flags = ['-march=rv32i', '-mabi=ilp32', '-ffreestanding', '-ffunction-sections', '-mno-relax']
+    for source in sources(names):
+        groups = functions(source)
+        variants = {name: {} for ways in groups.values() for name, _ in ways}
+        with tempfile.TemporaryDirectory() as tmp:
+            for option in OPTIONS:
+                obj = Path(tmp) / 'code.o'
+                subprocess.run(['riscv64-elf-gcc', *flags, option, '-c', str(source), '-o', str(obj)], check=True)
+                for name in variants:
+                    listing = subprocess.check_output(['riscv64-elf-objdump', '-dr', '-M', 'no-aliases', '-j', '.text.' + name, str(obj)], text=True)
+                    variants[name][option] = instructions(listing, name)
+        pairs = []
+        for base, ways in groups.items():
+            candidates = list(itertools.combinations([n for n, _ in ways], 2)) if len(ways) > 1 else [(ways[0][0], ways[0][0])]
+            for left, right in candidates:
+                levels = list(itertools.product(['-O2', '-O1', '-O3', '-Os'], repeat=2)) if left != right else list(itertools.combinations(OPTIONS, 2))
+                chosen = next(((l, r) for l, r in levels if (signature(variants[left][l]) != signature(variants[right][r]) if left != right else variants[left][l] != variants[right][r])), None)
+                if chosen is None:
+                    raise ValueError(f'{left} and {right}: no distinct pair')
+                l, r = chosen
+                name = f'{left}-vs-{right}' if left != right else f'{left}-{l[1:]}-{r[1:]}'
+                pairs.append({'name': name, 'function': base, 'ways': [left, right], 'left': variants[left][l], 'right': variants[right][r], 'mayDiffer': ['a1-a7', 't0-t6'], 'compiler': compiler, 'options': {'common': flags, 'left': l, 'right': r}})
+        source.with_suffix('.json').write_text(json.dumps(pairs, indent=2) + '\n')
+        print(f'{source.stem}: {len(pairs)} pairs from {len(groups)} functions')
 
+
+def try_sources(names=None):
+    for source in sources(names):
+        groups = functions(source)
+        checks = []
+        for ways in groups.values():
+            if len(ways) < 2:
+                continue
+            for (left, arity), (right, _) in itertools.combinations(ways, 2):
+                args = ', '.join(f'v[{i}]' for i in range(arity))
+                checks.append(f'if ({left}({args}) != {right}({args})) {{ printf("{left} != {right}: %08x %08x %08x\\n", v[0], v[1], v[2]); return 1; }}')
+        harness = r'''
+#include <stdint.h>
+#include <stdio.h>
+#include <inttypes.h>
+#include "SOURCE"
+int main(void) {
+  uint32_t v[3], seed = 0x12345678u;
+  const uint32_t edge[] = {0, 1, 2, 0x7fffffff, 0x80000000u, 0xfffffffeu, 0xffffffffu};
+  for (unsigned i = 0; i < 343 + 1000000; ++i) {
+    if (i < 343) { v[0] = edge[i / 49]; v[1] = edge[(i / 7) % 7]; v[2] = edge[i % 7]; }
+    else for (int j = 0; j < 3; ++j) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; v[j] = seed; }
+    CHECKS
+  }
+  return 0;
+}
+'''.replace('SOURCE', str(source)).replace('CHECKS', '\n    '.join(checks))
+        with tempfile.TemporaryDirectory() as tmp:
+            cfile, exe = Path(tmp) / 'try.c', Path(tmp) / 'try'
+            cfile.write_text(harness)
+            subprocess.run(['cc', '-std=c11', '-O1', '-fsanitize=undefined', '-fno-sanitize-recover', str(cfile), '-o', str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
+        print(f'{source.stem}: ways agree on edge and random inputs')
 
 def ask(pair, command, limit):
     claim = {k: pair[k] for k in ('left', 'right', 'mayDiffer')}
@@ -112,7 +203,10 @@ def ask(pair, command, limit):
 
 
 def run(args):
-    pairs = json.loads(DATA.read_text())
+    pairs = [p for source in sources(args.names) for p in json.loads(source.with_suffix('.json').read_text())]
+    if args.command is None:
+        subprocess.run(['lake', 'build'], cwd=ROOT, check=True)
+        args.command = shlex.quote(str(ROOT / '.lake/build/bin/matchmark')) + ' compare --seconds 120'
     if args.only:
         pairs = [p for p in pairs if p['name'] == args.only]
         if not pairs:
@@ -122,7 +216,9 @@ def run(args):
     settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
     within = sum(a in ('equivalent', 'different') and seconds <= 120
                  for _, a, seconds, _ in answers)
-    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled; {within} within 120 seconds.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
+    branch = lambda p: any(int(w, 16) & 127 in (0x63, 0x6f) for side in ('left', 'right') for w in p[side])
+    branched = sum(branch(p) for p in pairs)
+    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled; {within} within 120 seconds.\n\n{len(pairs) - branched} pairs without branches or jumps; {branched} with branches or jumps.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
     table += ''.join(f'| {n} | {a} | {s:.2f} | {reason.replace(chr(124), chr(92) + chr(124))} |\n' for n, a, s, reason in answers)
     Path(args.output).write_text(table)
     print(f'{settled} of {len(answers)} settled; table: {args.output}')
@@ -131,15 +227,16 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['build', 'run'])
+    parser.add_argument('action', choices=['build', 'try', 'run'])
+    parser.add_argument('names', nargs='*')
     parser.add_argument('--only')
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 5))
     parser.add_argument('--limit', type=float, default=150)
-    parser.add_argument('--command', default=f'{shlex.quote(str(ROOT / ".lake/build/bin/matchmark"))} compare --seconds 120')
+    parser.add_argument('--command')
     parser.add_argument('--output', default=str(DIR / 'results.md'))
     args = parser.parse_args()
     try:
-        return build() if args.action == 'build' else run(args)
+        return build(args.names) if args.action == 'build' else try_sources(args.names) if args.action == 'try' else run(args)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         parser.exit(1, f'{error}\n')
 
