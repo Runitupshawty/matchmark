@@ -22,17 +22,6 @@ namespace Matchmark.Prove.Sat
 
 open RV32
 
-/-- Where things stand when code is followed along all its ways. -/
-structure Paths where
-  /-- the open places, the one with the smallest index first, and no two with the same index -/
-  places : List Place
-  /-- the number of rows so far -/
-  next : Nat
-  families : List Family
-  known : List Known
-  results : List Result
-  constants : List Constant
-
 /-- What `step` needs to do an instruction, with the registers in these rows. -/
 def Paths.state (s : Paths) (row : Nat → Nat) : State where
   row := row
@@ -42,7 +31,7 @@ def Paths.state (s : Paths) (row : Nat → Nat) : State where
   results := s.results
   constants := s.constants
 
-/-- The same places, with the rows, clauses and results of `t`. -/
+/-- The same places and facts, with the rows, clauses and results of `t`. -/
 def Paths.having (s : Paths) (t : State) : Paths where
   places := s.places
   next := t.next
@@ -50,6 +39,7 @@ def Paths.having (s : Paths) (t : State) : Paths where
   known := t.known
   results := t.results
   constants := t.constants
+  facts := s.facts
 
 /--
 Puts a place into a list that is in the order of the indices. If there is one with the same index, it
@@ -71,19 +61,14 @@ def Paths.arrive (s : Paths) (p : Place) : Paths :=
   match s.meeting p with
   | none => { s with places := put p s.places }
   | some q =>
-    let (both, fs) := q.join p s.next
-    { s with
-      places := put both s.places
-      next := s.next + (1 + (q.apart p).length)
-      families := fs ++ s.families }
+    let (c, guard, s) := s.either q.guard p.guard
+    let (rows, s) := s.chooseAll c q.row p.row (List.range 32)
+    { s with places := put { index := p.index, guard, row := fun i => rows.getD i 0 } s.places }
 
 /-- A literal that says whether the branch is taken, and the state with the rows that it needs. -/
 def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (Lit × Paths) :=
   let x := p.row a.toNat
   let y := p.row b.toNat
-  let equal (value : Bool) :=
-    some (⟨s.next + 1, 0, value⟩,
-      { s with next := s.next + 2, families := equalFamilies x y s.next ++ s.families })
   -- a comparison whose result goes to `x0`
   let below (op : Op) (value : Bool) :=
     match step (s.state p.row) (.reg op 0#5 a b) with
@@ -91,8 +76,10 @@ def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (L
     | some t =>
       (t.results.find? fun d => decide (d.Matches op x y)).map fun d => (⟨d.z, 0, value⟩, s.having t)
   match c with
-  | .eq => equal true
-  | .ne => equal false
+  | .eq => some (s.equal x y)
+  | .ne =>
+    let (same, s) := s.equal x y
+    some (same.flip, s)
   | .lt => below .slt true
   | .ge => below .slt false
   | .ltu => below .sltu true
@@ -100,8 +87,9 @@ def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (L
 
 /-- From place `p` the run goes on at `taken` if `c` is true, and at `next` if it is false. -/
 def Paths.fork (s : Paths) (p : Place) (c : Lit) (taken next : Nat) : Paths :=
-  let (yes, no, fs) := p.split c taken next s.next
-  ({ s with next := s.next + 2, families := fs ++ s.families }.arrive no).arrive yes
+  let (no, s) := s.both p.guard c.flip
+  let (yes, s) := s.both p.guard c
+  (s.arrive { p with index := next, guard := no }).arrive { p with index := taken, guard := yes }
 
 /--
 Does one instruction, at the first of the open places. A `ret` leads to a place behind the last
@@ -143,37 +131,19 @@ def Paths.follow (code : List Word) : Nat → Paths → Option Paths
 
 /--
 The start: one place, at the first instruction, with the registers in the rows of `t`. Its guard is always
-true, because `x0` is zero.
+true, because `x0` is zero. The `facts` are about rows that are there already.
 -/
-def Paths.start (code : List Word) (t : State) : Option Paths :=
+def Paths.start (code : List Word) (t : State) (facts : List Fact) : Option Paths :=
   if code.isEmpty then none else some {
     places := [{ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row }]
     next := t.next
     families := t.families
     known := t.known
     results := t.results
-    constants := t.constants }
+    constants := t.constants
+    facts }
 
 /-! ## What is true for one input -/
-
-/-- The first rows hold the numbers `vs`. What comes behind them is open. -/
-def Starts (vs : List Word) (rows : Nat → Word) : Prop :=
-  ∀ q < vs.length, rows q = vs.getD q 0#32
-
-/-- What is true of the first rows stays true when rows are added. -/
-theorem Starts.of_append {vs more : List Word} {rows : Nat → Word} (h : Starts (vs ++ more) rows) :
-    Starts vs rows := by
-  intro q hq
-  rw [h q (by simp; omega)]
-  simp [List.getD, List.getElem?_append_left hq]
-
-/-- What `more` puts behind them. -/
-theorem Starts.behind {vs more : List Word} {rows : Nat → Word} (h : Starts (vs ++ more) rows) {j : Nat}
-    (hj : j < more.length) : rows (vs.length + j) = more.getD j 0#32 := by
-  rw [h _ (by simp; omega)]
-  simp [List.getD, List.getElem?_append_right]
-
-theorem starts_getD (vs : List Word) : Starts vs fun q => vs.getD q 0#32 := fun _ _ => rfl
 
 /--
 The run of the code that starts with the registers `start` gets to instruction `index` with the registers
@@ -200,39 +170,6 @@ theorem Gets.exit {code : List Word} {start r : Regs} {index : Nat} (h : Gets co
   rw [ite_eq_right (by omega)] at h
   rw [ite_eq_left rfl]
   exact h _ (.ret hs)
-
-/--
-With the numbers `vs` in the first rows, the guard of the place is `here`, and its rows hold the
-registers `r`. If the guard is true, the run gets to the place with these registers.
--/
-structure Place.Holds (p : Place) (vs : List Word) (Here : Nat → Regs → Prop) (here : Bool) (r : Regs) :
-    Prop where
-  bit : p.guard.bit < 32
-  run : here = true → Here p.index r
-  guard : ∀ rows, Starts vs rows → p.guard.eval rows = here
-  row : ∀ rows, Starts vs rows → ∀ i : Reg, rows (p.row i.toNat) = read r i
-
-theorem Place.Holds.append {p : Place} {vs more : List Word} {Here : Nat → Regs → Prop} {here : Bool}
-    {r : Regs} (h : p.Holds vs Here here r) : p.Holds (vs ++ more) Here here r :=
-  ⟨h.bit, h.run, fun rows hr => h.guard rows hr.of_append, fun rows hr => h.row rows hr.of_append⟩
-
-/-- The numbers decide what the guard is. -/
-theorem Place.Holds.unique {p : Place} {vs : List Word} {Here : Nat → Regs → Prop} {a b : Bool}
-    {r r' : Regs} (ha : p.Holds vs Here a r) (hb : p.Holds vs Here b r') : a = b :=
-  (ha.guard _ (starts_getD vs)).symm.trans (hb.guard _ (starts_getD vs))
-
-/-- What is true for one input if the first rows hold `vs`. `Here` says where its run gets to. -/
-structure Paths.Sound (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop where
-  next : s.next = vs.length
-  families : ∀ rows, Starts vs rows → ∀ f ∈ s.families, f.Holds rows
-  known : ∀ rows, Starts vs rows → ∀ k ∈ s.known, k.Holds rows
-  results : ∀ rows, Starts vs rows → ∀ d ∈ s.results, d.Holds rows
-  constants : ∀ rows, Starts vs rows → ∀ c ∈ s.constants, c.Holds rows
-  places : ∀ p ∈ s.places, ∃ here r, p.Holds vs Here here r
-
-/-- The run is at one of the places. -/
-def Paths.Open (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop :=
-  ∃ p ∈ s.places, ∃ r, p.Holds vs Here true r
 
 /-! ### Putting a place into the list -/
 
@@ -285,170 +222,107 @@ theorem put_keeps {p q : Place} {ps : List Place} (h : q ∈ ps) :
 
 /-! ### Every step keeps this true -/
 
-theorem Paths.arrive_holds {s : Paths} {p : Place} {vs : List Word} {Here : Nat → Regs → Prop}
-    {here : Bool} {r : Regs} (sound : s.Sound vs Here) (hp : p.Holds vs Here here r) :
-    ∃ more, (s.arrive p).Sound (vs ++ more) Here ∧
-      (here = true ∨ s.Open vs Here → (s.arrive p).Open (vs ++ more) Here) := by
+variable {s : Paths} {p : Place} {vs : List Word} {Here : Nat → Regs → Prop} {here : Bool} {r : Regs}
+
+theorem Paths.Sound.put (sound : s.Sound vs Here) (hp : p.Holds vs Here here r) :
+    Paths.Sound { s with places := put p s.places } vs Here :=
+  ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts, fun q hq => by
+    rcases mem_put hq with rfl | hq
+    · exact ⟨_, _, hp⟩
+    · exact sound.places q hq⟩
+
+/-- The run is still at one of the places after `put`, or it was at the one that went away. -/
+theorem Paths.Open.put (h : s.Open vs Here) (p : Place) :
+    Paths.Open { s with places := put p s.places } vs Here ∨
+      ∃ q r, s.meeting p = some q ∧ q.Holds vs Here true r := by
+  obtain ⟨q, hq, r, h⟩ := h
+  exact (put_keeps hq).imp (fun hq => ⟨q, hq, r, h⟩) fun hq => ⟨q, r, hq, h⟩
+
+theorem Paths.arrive_holds (sound : s.Sound vs Here) (hp : p.Holds vs Here here r) :
+    ∃ vs', vs <+: vs' ∧ (s.arrive p).Sound vs' Here ∧
+      (here = true ∨ s.Open vs Here → (s.arrive p).Open vs' Here) := by
   unfold Paths.arrive
   split
-  · rename_i hm
-    refine ⟨[], ?_, ?_⟩ <;> rw [List.append_nil]
-    · refine ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, ?_⟩
-      intro q hq
-      rcases mem_put hq with rfl | hq
-      · exact ⟨_, _, hp⟩
-      · exact sound.places q hq
-    · rintro (rfl | ⟨q, hq, r', h⟩)
-      · exact ⟨p, mem_put_self _ _, r, hp⟩
-      · rcases put_keeps (p := p) hq with hk | hf
-        · exact ⟨q, hk, r', h⟩
-        · unfold Paths.meeting at hm
-          rw [hm] at hf
-          cases hf
-  · rename_i q hm
-    unfold Paths.meeting at hm
-    have hq := List.mem_of_find?_eq_some hm
-    have same : q.index = p.index := by simpa using List.find?_some hm
-    obtain ⟨there, r', hq'⟩ := sound.places q hq
-    -- the numbers for the new rows
-    let more : List Word := (if there || here then 1#32 else 0#32) ::
-      (q.apart p).map fun i => if there then read r' (.ofNat 5 i) else read r (.ofNat 5 i)
-    have small {i : Nat} (hi : i < 32) : (BitVec.ofNat 5 i).toNat = i := by
-      simpa using Nat.mod_eq_of_lt hi
-    have hmore (rows : Nat → Word) (hr : Starts vs rows) : q.joinRows p rows = more := by
-      simp only [Place.joinRows, more, hq'.guard rows hr, hp.guard rows hr]
-      congr 1
-      refine List.map_congr_left fun i hi => ?_
-      have hi := (Place.mem_apart.1 hi).1
-      have h1 := hq'.row rows hr (.ofNat 5 i)
-      have h2 := hp.row rows hr (.ofNat 5 i)
-      rw [small hi] at h1 h2
-      rw [h1, h2]
-    have new (rows : Nat → Word) (hr : Starts (vs ++ more) rows) :
-        ∀ j < (q.joinRows p rows).length, rows (s.next + j) = (q.joinRows p rows).getD j 0#32 := by
-      rw [hmore rows hr.of_append, sound.next]
-      exact fun j hj => hr.behind hj
-    have both : (q.join p s.next).1.Holds (vs ++ more) Here (there || here)
-        (if there then r' else r) := by
-      refine ⟨by simp [Place.join], ?_, ?_, ?_⟩
-      · intro h
-        cases there with
-        | true => exact hq'.run rfl
-        | false =>
-          have : here = true := by simpa using h
-          simpa [Place.join, same] using hp.run this
-      · intro rows hr
-        have := (Place.join_holds (Here := fun _ _ => True) hq'.bit hp.bit same (new rows hr)).2.1
-        rw [this, hq'.guard rows hr.of_append, hp.guard rows hr.of_append]
-      · intro rows hr i
-        have := Place.join_row (p := q) (q := p) i.isLt (new rows hr)
-        rw [this, hq'.guard rows hr.of_append, hq'.row rows hr.of_append, hp.row rows hr.of_append]
-        cases there <;> rfl
-    refine ⟨more, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-    · simp only [sound.next, more, List.length_append, List.length_cons, List.length_map]
-      omega
-    · intro rows hr f hf
-      rcases List.mem_append.1 hf with hf | hf
-      · exact (Place.join_holds (Here := fun _ _ => True) hq'.bit hp.bit same (new rows hr)).1 f hf
-      · exact sound.families rows hr.of_append f hf
-    · exact fun rows hr => sound.known rows hr.of_append
-    · exact fun rows hr => sound.results rows hr.of_append
-    · exact fun rows hr => sound.constants rows hr.of_append
-    · intro a ha
-      rcases mem_put ha with rfl | ha
-      · exact ⟨_, _, both⟩
-      · obtain ⟨b, r'', h⟩ := sound.places a ha
-        exact ⟨b, r'', h.append⟩
-    · rintro (rfl | ⟨a, ha, r'', h⟩)
-      · exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
-      · rcases put_keeps (p := (q.join p s.next).1) ha with hk | hf
-        · exact ⟨a, hk, r'', h.append⟩
-        · have : some q = some a := by
-            rw [← hm, ← hf]
-            simp [Place.join, same]
-          cases this
-          have := hq'.unique h
-          subst this
-          exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
+  · rename_i none
+    refine ⟨vs, List.prefix_rfl, sound.put hp, ?_⟩
+    rintro (rfl | h)
+    · exact ⟨p, mem_put_self _ _, r, hp⟩
+    · refine (h.put p).resolve_right ?_
+      rintro ⟨q, _, hq, _⟩
+      cases none.symm.trans hq
+  · rename_i q meeting
+    obtain ⟨there, r', hq⟩ := sound.places q (List.mem_of_find?_eq_some meeting)
+    have same : q.index = p.index := by simpa using List.find?_some meeting
+    have h := either_holds sound hq.guard hp.guard
+    split
+    rename_i c guard s1 he
+    rw [he] at h
+    obtain ⟨vs1, le1, sound1, places1, hg, chosen, hc, choice⟩ := h
+    have small {i : Nat} (hi : i ∈ List.range 32) : (BitVec.ofNat 5 i).toNat = i := by
+      simpa using Nat.mod_eq_of_lt (List.mem_range.1 hi)
+    have h := chooseAll_holds (regs := List.range 32) (va := fun i => read r' (.ofNat 5 i))
+      (vb := fun i => read r (.ofNat 5 i)) sound1 hc
+      (fun i hi => by simpa only [small hi] using (hq.row (.ofNat 5 i)).mono le1)
+      (fun i hi => by simpa only [small hi] using (hp.row (.ofNat 5 i)).mono le1)
+    split
+    rename_i rows s2 hrows
+    rw [hrows] at h
+    obtain ⟨vs2, le2, sound2, places2, hr⟩ := h
+    have le := le1.trans le2
+    have both : ({ index := p.index, guard, row := fun i => rows.getD i 0 } : Place).Holds vs2 Here
+        (there || here) (if chosen then r' else r) := by
+      refine ⟨fun h => ?_, hg.mono le2, fun i => ?_⟩
+      · have := choice h
+        cases chosen with
+        | true => exact same ▸ hq.run this
+        | false => exact hp.run this
+      · have := hr i.toNat i.toNat (by simp [i.isLt])
+        cases chosen <;> simpa using this
+    refine ⟨vs2, le, sound2.put both, ?_⟩
+    rintro (rfl | h)
+    · exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
+    · refine ((h.mono le (places2.trans places1)).put _).elim id ?_
+      rintro ⟨a, r'', ha, h⟩
+      -- the place that went away is `q`
+      unfold Paths.meeting at ha meeting
+      rw [show s2.places = s.places from places2.trans places1] at ha
+      cases meeting.symm.trans ha
+      cases (hq.guard.mono le).unique h.guard
+      exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
 
 /-- What `step` needs to know at a place. -/
-theorem Paths.Sound.state {s : Paths} {p : Place} {vs : List Word} {Here : Nat → Regs → Prop}
-    {here : Bool} {r : Regs} (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
+theorem Paths.Sound.state (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
     {rows : Nat → Word} (hr : Starts vs rows) : (s.state p.row).Fits rows r :=
-  ⟨hp.row rows hr, sound.families rows hr, sound.known rows hr, sound.results rows hr,
+  ⟨fun i => hp.row i rows hr, sound.families rows hr, sound.known rows hr, sound.results rows hr,
     sound.constants rows hr⟩
 
-/-- Open places stay open when rows are added. -/
-theorem Paths.Open.append {s s' : Paths} {vs more : List Word} {Here : Nat → Regs → Prop}
-    (h : s.Open vs Here) (same : s'.places = s.places) : s'.Open (vs ++ more) Here := by
-  obtain ⟨p, hp, r, h⟩ := h
-  exact ⟨p, same ▸ hp, r, h.append⟩
-
 /-- An instruction that calculates puts its numbers in new rows, no matter whether the run gets there. -/
-theorem Paths.having_holds {s : Paths} {p : Place} {t : State} {i : Instr} {vs : List Word}
-    {Here : Nat → Regs → Prop} {here : Bool} {r : Regs} (sound : s.Sound vs Here)
+theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs Here)
     (hp : p.Holds vs Here here r) (h : Sat.step (s.state p.row) i = some t) :
     (s.having t).Sound (vs ++ newRows r i) Here ∧
       ∀ rows, Starts (vs ++ newRows r i) rows → t.Fits rows (exec r i) := by
+  have le : vs <+: vs ++ newRows r i := List.prefix_append ..
   have fits (rows : Nat → Word) (hr : Starts (vs ++ newRows r i) rows) :=
-    step_fits h (sound.state hp hr.of_append) fun j hj => by
+    step_fits h (sound.state hp (hr.of_prefix le)) fun j hj => by
       change rows (s.next + j) = _
       rw [sound.next]
       exact hr.behind hj
   refine ⟨⟨?_, fun rows hr => (fits rows hr).1.families, fun rows hr => (fits rows hr).1.known,
-    fun rows hr => (fits rows hr).1.results, fun rows hr => (fits rows hr).1.constants, ?_⟩,
-    fun rows hr => (fits rows hr).1⟩
+    fun rows hr => (fits rows hr).1.results, fun rows hr => (fits rows hr).1.constants,
+    fun d hd => (sound.facts d hd).mono le, fun q hq => ?_⟩, fun rows hr => (fits rows hr).1⟩
   · have := (fits _ (starts_getD _)).2
     rw [List.length_append, ← sound.next]
     exact this
-  · intro q hq
-    obtain ⟨b, r', h⟩ := sound.places q hq
-    exact ⟨b, r', h.append⟩
+  · obtain ⟨b, r', h⟩ := sound.places q hq
+    exact ⟨b, r', h.mono le⟩
 
-/-- A literal with the other sign says the opposite. -/
-theorem Lit.eval_value (rows : Nat → Word) (row bit : Nat) (value : Bool) :
-    Lit.eval rows ⟨row, bit, value⟩ = (Lit.eval rows ⟨row, bit, true⟩ == value) := by
-  cases value <;> simp [Lit.eval]
-
-theorem Paths.condition_holds {s s' : Paths} {p : Place} {c : Branch} {a b : Reg} {taken : Lit}
-    {vs : List Word} {Here : Nat → Regs → Prop} {here : Bool} {r : Regs} (sound : s.Sound vs Here)
-    (hp : p.Holds vs Here here r) (h : s.condition p c a b = some (taken, s')) :
-    ∃ more, s'.Sound (vs ++ more) Here ∧ s'.places = s.places ∧ taken.bit < 32 ∧
-      ∀ rows, Starts (vs ++ more) rows → taken.eval rows = c.eval (read r a) (read r b) := by
-  -- `beq` and `bne`
-  have equal (value : Bool)
-      (hc : c.eval (read r a) (read r b) = (decide (read r a = read r b) == value))
-      (h : (⟨s.next + 1, 0, value⟩, { s with
-        next := s.next + 2
-        families := equalFamilies (p.row a.toNat) (p.row b.toNat) s.next ++ s.families }) = (taken, s')) :
-      ∃ more, s'.Sound (vs ++ more) Here ∧ s'.places = s.places ∧ taken.bit < 32 ∧
-        ∀ rows, Starts (vs ++ more) rows → taken.eval rows = c.eval (read r a) (read r b) := by
-    cases h
-    let more : List Word :=
-      [read r a ^^^ read r b, if read r a = read r b then 1#32 else 0#32]
-    have new (rows : Nat → Word) (hr : Starts (vs ++ more) rows) :=
-      equalFamilies_hold (rows := rows) (x := p.row a.toNat) (y := p.row b.toNat) (z := s.next)
-        (by
-          rw [hp.row rows hr.of_append, hp.row rows hr.of_append, sound.next]
-          exact hr.behind (j := 0) (by simp [more]))
-        (by
-          rw [hp.row rows hr.of_append, hp.row rows hr.of_append, sound.next]
-          exact hr.behind (j := 1) (by simp [more]))
-    refine ⟨more, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, rfl, by simp, ?_⟩
-    · simp [more, sound.next]
-    · intro rows hr f hf
-      rcases List.mem_append.1 hf with hf | hf
-      · exact (new rows hr).1 f hf
-      · exact sound.families rows hr.of_append f hf
-    · exact fun rows hr => sound.known rows hr.of_append
-    · exact fun rows hr => sound.results rows hr.of_append
-    · exact fun rows hr => sound.constants rows hr.of_append
-    · intro q hq
-      obtain ⟨b, r', h⟩ := sound.places q hq
-      exact ⟨b, r', h.append⟩
-    · intro rows hr
-      rw [Lit.eval_value, (new rows hr).2, hp.row rows hr.of_append, hp.row rows hr.of_append, hc]
-  -- the other four
+theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
+    (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
+    (h : s.condition p c a b = some (taken, s')) :
+    ∃ vs', vs <+: vs' ∧ s'.Sound vs' Here ∧ s'.places = s.places ∧
+      Settles vs' taken (c.eval (read r a) (read r b)) := by
+  have equal := equal_holds sound (hp.row a) (hp.row b)
+  -- the four that look which number is smaller
   have below (op : Op) (value : Bool)
       (hc : ∀ v, v = op.eval (read r a) (read r b) →
         (v.getLsbD 0 == value) = c.eval (read r a) (read r b))
@@ -457,8 +331,8 @@ theorem Paths.condition_holds {s s' : Paths} {p : Place} {c : Branch} {a b : Reg
         | some t => (t.results.find? fun d =>
             decide (d.Matches op (p.row a.toNat) (p.row b.toNat))).map fun d =>
               ((⟨d.z, 0, value⟩ : Lit), s.having t)) = some (taken, s')) :
-      ∃ more, s'.Sound (vs ++ more) Here ∧ s'.places = s.places ∧ taken.bit < 32 ∧
-        ∀ rows, Starts (vs ++ more) rows → taken.eval rows = c.eval (read r a) (read r b) := by
+      ∃ vs', vs <+: vs' ∧ s'.Sound vs' Here ∧ s'.places = s.places ∧
+        Settles vs' taken (c.eval (read r a) (read r b)) := by
     split at h
     · cases h
     · rename_i t ht
@@ -466,19 +340,22 @@ theorem Paths.condition_holds {s s' : Paths} {p : Place} {c : Branch} {a b : Reg
       obtain ⟨d, hd, h⟩ := h
       cases h
       have ⟨sound', fits⟩ := having_holds sound hp ht
-      refine ⟨_, sound', rfl, by simp, fun rows hr => hc _ ?_⟩
+      have le : vs <+: vs ++ newRows r (.reg op 0#5 a b) := List.prefix_append ..
+      refine ⟨_, le, sound', rfl, by simp, fun rows hr => hc _ ?_⟩
       have hm : d.Matches op (p.row a.toNat) (p.row b.toNat) := by
         simpa using List.find?_some hd
       have := Result.match_holds hm ((fits rows hr).results d (List.mem_of_find?_eq_some hd))
-      rw [this, hp.row rows hr.of_append, hp.row rows hr.of_append]
+      rw [this, (hp.row a).mono le rows hr, (hp.row b).mono le rows hr]
   unfold Paths.condition at h
   cases c with
   | eq =>
-    refine equal true ?_ (Option.some.inj h)
-    by_cases he : read r a = read r b <;> simp [Branch.eval, he]
+    rw [Option.some.inj h] at equal
+    exact equal
   | ne =>
-    refine equal false ?_ (Option.some.inj h)
-    by_cases he : read r a = read r b <;> simp [Branch.eval, he]
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨vs1, le1, sound1, places1, hs⟩ := equal
+    exact ⟨vs1, le1, sound1, places1, hs.flip⟩
   | lt =>
     refine below .slt true ?_ h
     rintro _ rfl
@@ -497,67 +374,32 @@ theorem Paths.condition_holds {s s' : Paths} {p : Place} {c : Branch} {a b : Reg
     cases hb : (read r a).ult (read r b) <;> simp [Op.eval, Branch.eval, hb]
 
 /-- A branch: the run goes on at the one place or at the other. -/
-theorem Paths.fork_holds {s : Paths} {p : Place} {c : Lit} {taken next : Nat} {vs : List Word}
-    {Here : Nat → Regs → Prop} {here cv : Bool} {r : Regs} (sound : s.Sound vs Here)
-    (hp : p.Holds vs Here here r) (hc : c.bit < 32)
-    (hv : ∀ rows, Starts vs rows → c.eval rows = cv)
-    (go : here = true → Here (if cv then taken else next) r) :
-    ∃ more, (s.fork p c taken next).Sound (vs ++ more) Here ∧
-      (here = true ∨ s.Open vs Here → (s.fork p c taken next).Open (vs ++ more) Here) := by
-  -- the two new guards
-  let guards : List Word :=
-    [if here && cv then 1#32 else 0#32, if here && !cv then 1#32 else 0#32]
-  have split (rows : Nat → Word) (hr : Starts (vs ++ guards) rows) :=
-    Place.split_holds (p := p) (c := c) (taken := taken) (next := next) (z := s.next) (rows := rows)
-      (Here := fun _ _ => True) hp.bit hc
-      (by
-        rw [hp.guard rows hr.of_append, hv rows hr.of_append, sound.next]
-        exact hr.behind (j := 0) (by simp [guards]))
-      (by
-        rw [hp.guard rows hr.of_append, hv rows hr.of_append, sound.next]
-        exact hr.behind (j := 1) (by simp [guards]))
-      (fun _ _ => trivial)
-  let s1 : Paths := { s with
-    next := s.next + 2, families := (p.split c taken next s.next).2.2 ++ s.families }
-  have sound1 : s1.Sound (vs ++ guards) Here := by
-    refine ⟨?_, ?_, fun rows hr => sound.known rows hr.of_append,
-      fun rows hr => sound.results rows hr.of_append,
-      fun rows hr => sound.constants rows hr.of_append, ?_⟩
-    · simp [s1, guards, sound.next]
-    · intro rows hr f hf
-      rcases List.mem_append.1 hf with hf | hf
-      · exact (split rows hr).1 f hf
-      · exact sound.families rows hr.of_append f hf
-    · intro q hq
-      obtain ⟨b, r', h⟩ := sound.places q hq
-      exact ⟨b, r', h.append⟩
-  have yes : (p.split c taken next s.next).1.Holds (vs ++ guards) Here (here && cv) r := by
-    refine ⟨by simp [Place.split], ?_, ?_, fun rows hr => hp.row rows hr.of_append⟩
-    · intro h
-      simp only [Bool.and_eq_true] at h
-      simpa [Place.split, h.2] using go h.1
-    · intro rows hr
-      rw [(split rows hr).2.1, hp.guard rows hr.of_append, hv rows hr.of_append]
-  have no : (p.split c taken next s.next).2.1.Holds (vs ++ guards) Here (here && !cv) r := by
-    refine ⟨by simp [Place.split], ?_, ?_, fun rows hr => hp.row rows hr.of_append⟩
-    · intro h
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
-      simpa [Place.split, h.2] using go h.1
-    · intro rows hr
-      rw [(split rows hr).2.2.1, hp.guard rows hr.of_append, hv rows hr.of_append]
-  obtain ⟨more, sound2, open2⟩ := arrive_holds sound1 no
-  obtain ⟨more', sound3, open3⟩ := arrive_holds sound2 (yes.append (more := more))
-  refine ⟨guards ++ (more ++ more'), ?_, ?_⟩
-  · rw [← List.append_assoc, ← List.append_assoc]
-    exact sound3
-  · intro h
-    rw [← List.append_assoc, ← List.append_assoc]
-    refine open3 ?_
-    rcases h with rfl | h
-    · cases cv with
-      | true => exact .inl rfl
-      | false => exact .inr (open2 (.inl rfl))
-    · exact .inr (open2 (.inr (h.append rfl)))
+theorem Paths.fork_holds {c : Lit} {taken next : Nat} {chosen : Bool} (sound : s.Sound vs Here)
+    (hp : p.Holds vs Here here r) (hc : Settles vs c chosen)
+    (go : here = true → Here (if chosen then taken else next) r) :
+    ∃ vs', vs <+: vs' ∧ (s.fork p c taken next).Sound vs' Here ∧
+      (here = true ∨ s.Open vs Here → (s.fork p c taken next).Open vs' Here) := by
+  obtain ⟨vs1, le1, sound1, places1, hno⟩ := both_holds sound hp.guard hc.flip
+  obtain ⟨vs2, le2, sound2, places2, hyes⟩ := both_holds sound1 (hp.guard.mono le1) (hc.mono le1)
+  have no : Place.Holds { p with index := next, guard := (s.both p.guard c.flip).1 } vs2 Here
+      (here && !chosen) r := by
+    refine ⟨fun h => ?_, hno.mono le2, fun i => (hp.row i).mono (le1.trans le2)⟩
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+    simpa [h.2] using go h.1
+  have yes : Place.Holds
+      { p with index := taken, guard := ((s.both p.guard c.flip).2.both p.guard c).1 } vs2 Here
+      (here && chosen) r := by
+    refine ⟨fun h => ?_, hyes, fun i => (hp.row i).mono (le1.trans le2)⟩
+    simp only [Bool.and_eq_true] at h
+    simpa [h.2] using go h.1
+  obtain ⟨vs3, le3, sound3, open3⟩ := arrive_holds sound2 no
+  obtain ⟨vs4, le4, sound4, open4⟩ := arrive_holds sound3 (yes.mono le3)
+  refine ⟨vs4, ((le1.trans le2).trans le3).trans le4, sound4, fun h => open4 ?_⟩
+  rcases h with rfl | h
+  · cases chosen with
+    | true => exact .inl rfl
+    | false => exact .inr (open3 (.inl rfl))
+  · exact .inr (open3 (.inr (h.mono (le1.trans le2) (places2.trans places1))))
 
 theorem target_lt {code : List Word} {index j : Nat} {offset : Word}
     (h : target code index offset = some j) : j < code.length := by
@@ -568,10 +410,10 @@ theorem target_lt {code : List Word} {index j : Nat} {offset : Word}
     omega
   · cases h
 
-theorem Paths.step_holds {code : List Word} {start : Regs} {s s' : Paths} {vs : List Word}
+theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
     (sound : s.Sound vs (Gets code start)) (h : s.step code = some s') :
-    ∃ more, s'.Sound (vs ++ more) (Gets code start) ∧
-      (s.Open vs (Gets code start) → s'.Open (vs ++ more) (Gets code start)) := by
+    ∃ vs', vs <+: vs' ∧ s'.Sound vs' (Gets code start) ∧
+      (s.Open vs (Gets code start) → s'.Open vs' (Gets code start)) := by
   unfold Paths.step at h
   split at h
   · cases h
@@ -579,45 +421,41 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s s' : Paths} {vs : 
     obtain ⟨here, r, hp⟩ := sound.places p (hs ▸ .head _)
     let s0 : Paths := { s with places := rest }
     have sound0 : s0.Sound vs (Gets code start) :=
-      ⟨sound.next, sound.families, sound.known, sound.results, sound.constants,
+      ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts,
         fun q hq => sound.places q (hs ▸ .tail _ hq)⟩
     -- the run is at this place, or at one of the others
     have others : s.Open vs (Gets code start) → here = true ∨ s0.Open vs (Gets code start) := by
       rintro ⟨q, hq, r', there⟩
       rw [hs] at hq
       rcases List.mem_cons.1 hq with rfl | hq
-      · exact .inl (hp.unique there)
+      · exact .inl (hp.guard.unique there.guard)
       · exact .inr ⟨q, hq, r', there⟩
+    have inside {i : Instr} (hd : code[p.index]?.bind decode = some i) : p.index < code.length := by
+      apply Classical.byContradiction
+      intro hn
+      simp [List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hd
     simp only at h
     split at h
     · cases h
     · -- `ret`
       rename_i hd
       cases h
-      have hi : p.index < code.length := by
-        apply Classical.byContradiction
-        intro hn
-        simp [List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hd
       have hs : RV32.step code p.index r = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r⟩) := by
         simp [RV32.step, hd]
       have there : ({ p with index := code.length } : Place).Holds vs (Gets code start) here r :=
-        ⟨hp.bit, fun h => (hp.run h).exit hi hs, hp.guard, hp.row⟩
-      obtain ⟨more, sound', open'⟩ := arrive_holds sound0 there
-      exact ⟨more, sound', fun h => open' (others h)⟩
+        ⟨fun h => (hp.run h).exit (inside hd) hs, hp.guard, hp.row⟩
+      obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
+      exact ⟨vs', le, sound', fun h => open' (others h)⟩
     · -- `j`
       rename_i offset hd
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨index, ht, rfl⟩ := h
-      have hi : p.index < code.length := by
-        apply Classical.byContradiction
-        intro hn
-        simp [List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hd
       have hs : RV32.step code p.index r = some (.at index r) := by
         simp [RV32.step, hd, ht]
       have there : ({ p with index } : Place).Holds vs (Gets code start) here r :=
-        ⟨hp.bit, fun h => (hp.run h).at hi (target_lt ht) hs, hp.guard, hp.row⟩
-      obtain ⟨more, sound', open'⟩ := arrive_holds sound0 there
-      exact ⟨more, sound', fun h => open' (others h)⟩
+        ⟨fun h => (hp.run h).at (inside hd) (target_lt ht) hs, hp.guard, hp.row⟩
+      obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
+      exact ⟨vs', le, sound', fun h => open' (others h)⟩
     · -- a branch
       rename_i c a b offset hd
       split at h
@@ -625,24 +463,20 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s s' : Paths} {vs : 
         split at h
         · rename_i hnext
           cases h
-          have hi : p.index < code.length := by omega
-          obtain ⟨more, sound1, places, hbit, hval⟩ := condition_holds sound0 hp hcond
+          obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
           have go : here = true → Gets code start
               (if c.eval (read r a) (read r b) then index else p.index + 1) r := by
             intro h
             have hs : RV32.step code p.index r = some
                 (.at (if c.eval (read r a) (read r b) then index else p.index + 1) r) := by
               cases hb : c.eval (read r a) (read r b) <;> simp [RV32.step, hd, ht, hb]
-            refine (hp.run h).at hi ?_ hs
+            refine (hp.run h).at (inside hd) ?_ hs
             split
             · exact target_lt ht
             · exact hnext
-          obtain ⟨more', sound2, open2⟩ := fork_holds sound1 (hp.append (more := more)) hbit hval go
-          refine ⟨more ++ more', ?_, fun h => ?_⟩
-          · rw [← List.append_assoc]
-            exact sound2
-          · rw [← List.append_assoc]
-            exact open2 ((others h).imp id fun h => h.append places)
+          obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds sound1 (hp.mono le1) hc go
+          exact ⟨vs2, le1.trans le2, sound2,
+            fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
         · cases h
       · cases h
     · -- an instruction that calculates
@@ -651,7 +485,6 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s s' : Paths} {vs : 
       · rename_i hnext
         simp only [Option.map_eq_some_iff] at h
         obtain ⟨t, ht, rfl⟩ := h
-        have hi : p.index < code.length := by omega
         have hs : RV32.step code p.index r = some (.at (p.index + 1) (exec r i)) := by
           cases i with
           | ret => exact absurd rfl hret
@@ -659,16 +492,14 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s s' : Paths} {vs : 
           | branch c a b offset => exact absurd rfl (hbranch c a b offset)
           | reg | imm | lui => simp [RV32.step, hd]
         have ⟨sound1, fits⟩ := having_holds sound0 hp ht
+        have le : vs <+: vs ++ newRows r i := List.prefix_append ..
         have there : ({ p with index := p.index + 1, row := t.row } : Place).Holds
             (vs ++ newRows r i) (Gets code start) here (exec r i) :=
-          ⟨hp.bit, fun h => (hp.run h).at hi hnext hs, fun rows hr => hp.guard rows hr.of_append,
-            fun rows hr => (fits rows hr).row⟩
-        obtain ⟨more, sound2, open2⟩ := arrive_holds sound1 there
-        refine ⟨newRows r i ++ more, ?_, fun h => ?_⟩
-        · rw [← List.append_assoc]
-          exact sound2
-        · rw [← List.append_assoc]
-          exact open2 ((others h).imp id fun h => h.append rfl)
+          ⟨fun h => (hp.run h).at (inside hd) hnext hs, hp.guard.mono le,
+            fun i rows hr => (fits rows hr).row i⟩
+        obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds sound1 there
+        exact ⟨vs2, le.trans le2, sound2,
+          fun h => open2 ((others h).imp id fun h => h.mono le rfl)⟩
       · cases h
 
 /--
@@ -679,30 +510,31 @@ structure Paths.Fits (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop)
   sound : s.Sound vs Here
   one : s.Open vs Here
 
-theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s s' : Paths}
-    {vs : List Word} (fits : s.Fits vs (Gets code start)) (h : Paths.follow code limit s = some s') :
-    ∃ more, s'.Fits (vs ++ more) (Gets code start) := by
+theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s' : Paths}
+    (fits : s.Fits vs (Gets code start)) (h : Paths.follow code limit s = some s') :
+    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code start) := by
   induction limit generalizing s vs with
   | zero =>
     cases h
-    exact ⟨[], by rwa [List.append_nil]⟩
+    exact ⟨vs, List.prefix_rfl, fits⟩
   | succ limit ih =>
     unfold Paths.follow at h
     split at h
     · cases h
     · split at h
       · cases h
-        exact ⟨[], by rwa [List.append_nil]⟩
+        exact ⟨vs, List.prefix_rfl, fits⟩
       · split at h
         · cases h
         · rename_i s1 hs
-          obtain ⟨more, sound, one⟩ := step_holds fits.sound hs
-          obtain ⟨more', fits'⟩ := ih ⟨sound, one fits.one⟩ h
-          exact ⟨more ++ more', by rwa [← List.append_assoc]⟩
+          obtain ⟨vs1, le1, sound, one⟩ := step_holds fits.sound hs
+          obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
+          exact ⟨vs2, le1.trans le2, fits'⟩
 
-theorem Paths.start_fits {code : List Word} {t : State} {s : Paths} {vs : List Word} {r : Regs}
-    (h : Paths.start code t = some s) (next : t.next = vs.length)
-    (fits : ∀ rows, Starts vs rows → t.Fits rows r) : s.Fits vs (Gets code r) := by
+theorem Paths.start_fits {code : List Word} {t : State} {facts : List Fact}
+    (h : Paths.start code t facts = some s) (next : t.next = vs.length)
+    (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
+    s.Fits vs (Gets code r) := by
   unfold Paths.start at h
   split at h
   · cases h
@@ -713,14 +545,14 @@ theorem Paths.start_fits {code : List Word} {t : State} {s : Paths} {vs : List W
       exact hc (by simpa using List.eq_nil_of_length_eq_zero h.symm)
     have here : ({ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row } : Place).Holds vs
         (Gets code r) true r := by
-      refine ⟨by simp, fun _ => ?_, fun rows hr => ?_, fun rows hr => (fits rows hr).row⟩
+      refine ⟨fun _ => ?_, ⟨by simp, fun rows hr => ?_⟩, fun i rows hr => (fits rows hr).row i⟩
       · unfold Gets
         rw [ite_eq_right hc]
         exact fun _ h => h
       · have : rows (t.row 0) = 0#32 := (fits rows hr).row 0#5
         simp [Lit.eval, this]
     refine ⟨⟨next, fun rows hr => (fits rows hr).families, fun rows hr => (fits rows hr).known,
-      fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).constants, ?_⟩,
+      fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).constants, holds, ?_⟩,
       ⟨_, .head _, r, here⟩⟩
     intro q hq
     cases List.mem_singleton.1 hq

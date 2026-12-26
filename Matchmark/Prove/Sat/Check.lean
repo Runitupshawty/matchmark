@@ -54,8 +54,8 @@ def start (assume : List Cond) : State :=
     { row := id, next := 32, families := [], known := [.value 0 0#32], results := [], constants := [] }
 
 /-- Follows one side for at most `limit` steps, from the registers in the rows of `t`. -/
-def side (code : List Word) (limit : Nat) (t : State) : Option Paths :=
-  match Paths.start code t with
+def side (code : List Word) (limit : Nat) (t : State) (facts : List Fact) : Option Paths :=
+  match Paths.start code t facts with
   | none => none
   | some s => Paths.follow code limit s
 
@@ -90,11 +90,11 @@ def goal (others : List Place) (next count : Nat) : Family where
 /-- The clauses for a claim, with both sides followed for at most `limit` steps. -/
 def problem (c : Claim) (limit : Nat) : Option Problem :=
   let s := start c.assume
-  match side c.left limit s with
+  match side c.left limit s [] with
   | none => none
   | some a =>
     -- the right side starts with the same registers, and may use what the left side calculated
-    match side c.right limit (a.state s.row) with
+    match side c.right limit (a.state s.row) a.facts with
     | none => none
     | some b =>
       match a.ended c.left, b.ended c.right with
@@ -199,14 +199,15 @@ theorem start_fits {assume : List Cond} {rows : Nat → Word} {r : Regs}
     subst k
     exact Known.value_holds (hrows 0#5), by simp, by simp⟩ hr new
 
-theorem side_fits {code : List Word} {limit : Nat} {t : State} {s : Paths} {vs : List Word} {r : Regs}
-    (h : side code limit t = some s) (next : t.next = vs.length)
-    (fits : ∀ rows, Starts vs rows → t.Fits rows r) : ∃ more, s.Fits (vs ++ more) (Gets code r) := by
+theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : List Fact} {s : Paths}
+    {vs : List Word} {r : Regs} (h : side code limit t facts = some s) (next : t.next = vs.length)
+    (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
+    ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
   unfold side at h
   split at h
   · cases h
   · rename_i hs
-    exact Paths.follow_fits (Paths.start_fits hs next fits) h
+    exact Paths.follow_fits (Paths.start_fits hs next fits holds) h
 
 /--
 The place behind the last instruction has some registers in its rows. The code returns with them, or
@@ -214,9 +215,9 @@ the run is still at one of the other places.
 -/
 theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : List Place}
     {vs : List Word} {r : Regs} (h : s.ended code = some (p, others)) (fits : s.Fits vs (Gets code r)) :
-    ∃ r', (∀ rows, Starts vs rows → ∀ i : Reg, rows (p.row i.toNat) = read r' i) ∧
+    ∃ r', (∀ i : Reg, Puts vs (p.row i.toNat) (read r' i)) ∧
       (Returns code ⟨read r' 1#5 &&& 0xfffffffe#32, r'⟩ 0 r ∨
-        ∃ q ∈ others, q.guard.bit < 32 ∧ ∀ rows, Starts vs rows → q.guard.eval rows = true) := by
+        ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
   · cases h
@@ -231,7 +232,7 @@ theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : Li
       · refine ⟨r', holds.row, .inl ?_⟩
         simpa [Gets, hi] using holds.run rfl
       · obtain ⟨_, r', there⟩ := fits.sound.places p ((mem p).2 (.inl rfl))
-        exact ⟨r', there.row, .inr ⟨q, hq, holds.bit, holds.guard⟩⟩
+        exact ⟨r', there.row, .inr ⟨q, hq, holds.guard⟩⟩
     · cases h
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
@@ -316,25 +317,27 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
       (start c.assume).Fits rows r ∧ (start c.assume).next = 32 + (conditionRows c.assume r).length := by
     refine start_fits hr (fun i => ?_) fun j hj => ?_
     · have := i.isLt
-      rw [hrows.of_append i.toNat (by simpa using this)]
+      rw [hrows.of_prefix (List.prefix_append ..) i.toNat (by simpa using this)]
       simp [List.getD, this]
     · simpa using hrows.behind hj
   have next : (start c.assume).next = first.length := by
     rw [(began _ (starts_getD first)).2]
     simp [first]
   -- then what each side puts there
-  obtain ⟨va, fa⟩ := side_fits ha next fun rows hrows => (began rows hrows).1
-  obtain ⟨vb, fb⟩ := side_fits hb fa.sound.next fun rows hrows =>
-    ⟨(began rows hrows.of_append).1.row, fa.sound.families rows hrows, fa.sound.known rows hrows,
-      fa.sound.results rows hrows, fa.sound.constants rows hrows⟩
+  obtain ⟨va, lea, fa⟩ := side_fits ha next (fun rows hrows => (began rows hrows).1) (by simp)
+  obtain ⟨vb, leb, fb⟩ := side_fits hb fa.sound.next (fun rows hrows =>
+    ⟨(began rows (hrows.of_prefix lea)).1.row, fa.sound.families rows hrows, fa.sound.known rows hrows,
+      fa.sound.results rows hrows, fa.sound.constants rows hrows⟩) fa.sound.facts
   obtain ⟨ra, rowa, enda⟩ := Paths.ended_fits hleft fa
   obtain ⟨rb, rowb, endb⟩ := Paths.ended_fits hright fb
   -- and the differences at the end
   let last := regs.map fun i => read ra (.ofNat 5 i) ^^^ read rb (.ofNat 5 i)
-  let rows : Nat → Word := fun q => (first ++ va ++ vb ++ last).getD q 0#32
-  have all : Starts (first ++ va ++ vb ++ last) rows := starts_getD _
-  replace rowa := rowa rows all.of_append.of_append
-  replace rowb := rowb rows all.of_append
+  let rows : Nat → Word := fun q => (vb ++ last).getD q 0#32
+  have all : Starts (vb ++ last) rows := starts_getD _
+  have allb : Starts vb rows := all.of_prefix (List.prefix_append ..)
+  have alla : Starts va rows := allb.of_prefix leb
+  replace rowa := fun i => rowa i rows alla
+  replace rowb := fun i => rowb i rows allb
   have differences (k : Nat) (hk : k < regs.length) : rows (b.next + k) =
       read ra (.ofNat 5 regs[k]) ^^^ read rb (.ofNat 5 regs[k]) := by
     rw [fb.sound.next, all.behind (by simpa [last] using hk)]
@@ -345,7 +348,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
     exact hi.1
   have impossible : ¬ (goal (left ++ right) b.next regs.length).Holds rows := fun hgoal => by
     refine Proof.sound (truth := bits rows) (Families.holds_ofList room 0 ?_)
-      (Known.allFalse (fb.sound.known rows all.of_append)) h
+      (Known.allFalse (fb.sound.known rows allb)) h
     intro f hf
     rcases List.mem_cons.1 hf with rfl | hf
     · exact hgoal
@@ -356,12 +359,12 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
         have eb := rowb (.ofNat 5 regs[k])
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hs] at ea eb
         rw [differences k hk, ea, eb]
-      · exact fb.sound.families rows all.of_append f hf
+      · exact fb.sound.families rows allb f hf
   -- so both sides return, and no compared register can differ
-  replace enda := enda.resolve_right fun ⟨q, hq, bit, guard⟩ => impossible <|
-    goal_holds_of_open (List.mem_append_left _ hq) bit (guard rows all.of_append.of_append)
-  replace endb := endb.resolve_right fun ⟨q, hq, bit, guard⟩ => impossible <|
-    goal_holds_of_open (List.mem_append_right _ hq) bit (guard rows all.of_append)
+  replace enda := enda.resolve_right fun ⟨q, hq, guard⟩ => impossible <|
+    goal_holds_of_open (List.mem_append_left _ hq) guard.bit (guard.eval rows alla)
+  replace endb := endb.resolve_right fun ⟨q, hq, guard⟩ => impossible <|
+    goal_holds_of_open (List.mem_append_right _ hq) guard.bit (guard.eval rows allb)
   have same (i : Reg) (hi : i.toNat ∈ regs) : read ra i = read rb i := by
     apply Classical.byContradiction
     intro differ

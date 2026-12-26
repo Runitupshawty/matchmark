@@ -23,13 +23,12 @@ private def values : List Bool := [false, true]
 -- Check every input, output and sign, including incorrect outputs.
 example : values.all (fun a => values.all fun b => values.all fun c =>
     values.all fun sa => values.all fun sb => values.all fun so =>
-    [false, true].all fun isAnd =>
       let g : Lit := ⟨0, 0, sa⟩
       let h : Lit := ⟨1, 0, sb⟩
       let out : Lit := ⟨2, 0, so⟩
       let rows := bitRows a b c
-      ((bitBothFamilies isAnd g h out).all (satisfies rows)) ==
-        (out.eval rows == (if isAnd then g.eval rows && h.eval rows else g.eval rows || h.eval rows))) = true := by
+      ((bitBothFamilies g h out).all (satisfies rows)) ==
+        (out.eval rows == (g.eval rows && h.eval rows))) = true := by
   decide
 
 -- The guard may be negative; wrong rows must fail for either choice.

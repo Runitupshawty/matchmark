@@ -3,88 +3,20 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Check
-import Tests.Suite
+import Tests.Place
 
 /-!
 Code with branches, followed along all its ways, on made-up inputs.
 
-That there are right numbers for the rows of `Paths.follow` is a theorem. Which ones they are is worked out
-here once more, along the same way through the code. The model says what has to come out.
+That there are right numbers for the rows of `Paths.follow` is a theorem. Here they are worked out from what
+the rows were made for, and the model says what has to come out.
 -/
 
 set_option autoImplicit false
 
 namespace Tests.Paths
 
-open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32
-
-/-- The numbers in the rows so far, and the rows that hold guards. -/
-private structure Numbers where
-  rows : Array Word
-  guards : List Nat := []
-
-private def Numbers.at (n : Numbers) (q : Nat) : Word := n.rows.getD q 0#32
-
-private def Numbers.add (n : Numbers) (more : List Word) : Numbers :=
-  { n with rows := n.rows ++ more.toArray }
-
-/-- What `Paths.arrive` needs: nothing, or what joining puts in new rows, first of all the guard. -/
-private def arriveNumbers (s : Paths) (p : Place) (n : Numbers) : Numbers :=
-  match s.meeting p with
-  | none => n
-  | some q => { n.add (q.joinRows p n.at) with guards := n.rows.size :: n.guards }
-
-/-- What `Paths.step` needs. -/
-private def stepNumbers (code : List Word) (s : Paths) (n : Numbers) : Numbers :=
-  match s.places with
-  | [] => n
-  | p :: rest =>
-    let s := { s with places := rest }
-    let r : Regs := fun i => n.at (p.row i.toNat)
-    match code[p.index]?.bind decode with
-    | none => n
-    | some .ret => arriveNumbers s { p with index := code.length } n
-    | some (.jump offset) =>
-      match target code p.index offset with
-      | none => n
-      | some index => arriveNumbers s { p with index } n
-    | some (.branch c a b offset) =>
-      match target code p.index offset, s.condition p c a b with
-      | some index, some (taken, s) =>
-        let x := read r a
-        let y := read r b
-        let bit (b : Bool) : Word := if b then 1#32 else 0#32
-        let n := n.add <| match c with
-          | .eq | .ne => [x ^^^ y, bit (x == y)]
-          | .lt | .ge => opRows .slt x y
-          | .ltu | .geu => opRows .sltu x y
-        let here := p.guard.eval n.at
-        let guards := n.rows.size :: (n.rows.size + 1) :: n.guards
-        let n := { n.add [bit (here && c.eval x y), bit (here && !c.eval x y)] with guards }
-        let (yes, no, fs) := p.split taken index (p.index + 1) s.next
-        let s := { s with next := s.next + 2, families := fs ++ s.families }
-        arriveNumbers (s.arrive no) yes (arriveNumbers s no n)
-      | _, _ => n
-    | some i =>
-      match Sat.step (s.state p.row) i with
-      | none => n
-      | some t =>
-        arriveNumbers (s.having t) { p with index := p.index + 1, row := t.row } (n.add (newRows r i))
-
-/-- What `Paths.follow` needs. -/
-private def followNumbers (code : List Word) : Nat → Paths → Numbers → Numbers
-  | 0, _, n => n
-  | limit + 1, s, n =>
-    if s.places.all (·.index == code.length) then n
-    else match s.step code with
-      | none => n
-      | some next => followNumbers code limit next (stepNumbers code s n)
-
-private def satisfies (rows : Nat → Word) (s : Paths) : Bool :=
-  (s.families.all fun f => (List.range f.count).all fun i =>
-    f.fixed.any (·.eval rows) ||
-      f.moving.any fun l => l.bit + i < 32 && (rows l.row).getLsbD (l.bit + i) == l.value) &&
-  s.known.all fun k => rows k.row &&& k.zeros == 0#32 && rows k.row &&& k.ones == k.ones
+open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Place
 
 /-- Made-up registers. Often one of them is a number at which something changes, or two are the same. -/
 private def input (seed : Nat) : Array Word := Id.run do
@@ -98,19 +30,19 @@ private def input (seed : Nat) : Array Word := Id.run do
     r := r.push (.ofNat 32 (special.getD kind any))
   return if seed % 3 == 0 then r.set! 11 (r.getD 10 0#32) else r
 
-private def begun (code : List Word) : Option Paths := Paths.start code (Sat.start [])
+private def begun (code : List Word) : Option Paths := Paths.start code (Sat.start []) []
 
 /--
-What is wrong after at most `limit` steps with the registers `r`. The clauses have to be true, and exactly one
-guard. From that place on the model has to end like from the start.
+What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
+be true, and exactly one guard. From that place on the model has to end like from the start.
 -/
-private def wrong (code : List Word) (limit : Nat) (s after : Paths) (r : Array Word) : Option String :=
-  let n := followNumbers code limit s { rows := r }
-  let regs (row : Nat → Nat) : Regs := fun i => n.at (row i.toNat)
+private def wrong (code : List Word) (after : Paths) (r : Array Word) : Option String :=
+  let all := numbers after r
+  let rows (q : Nat) : Word := all.getD q 0#32
+  let regs (row : Nat → Nat) : Regs := fun i => rows (row i.toNat)
   let same (a b : Regs) : Bool := (List.range 32).all fun i => read a (.ofNat 5 i) == read b (.ofNat 5 i)
-  if n.rows.size ≠ after.next then some s!"{n.rows.size} numbers for {after.next} rows"
-  else if !satisfies n.at after then some "a clause is false"
-  else match after.places.filter (·.guard.eval n.at), runFor code 1000 0 (regs id) with
+  if !satisfied after all then some "a clause is false"
+  else match after.places.filter (·.guard.eval rows), runFor code 1000 0 (regs id) with
     | [p], some e =>
       let last := if p.index = code.length then some (regs p.row)
         else (runFor code 1000 p.index (regs p.row)).map (·.regs)
@@ -120,36 +52,41 @@ private def wrong (code : List Word) (limit : Nat) (s after : Paths) (r : Array 
 
 /-- Follows code to its end, for `count` inputs. -/
 private def toTheEnd (name : String) (code : List Word) (count : Nat) : Result :=
-  match begun code with
-  | none => check s!"{name}: no start" false
-  | some s => match s.follow code 100 with
-    | none => check s!"{name}: gives up" false
-    | some after => Result.all <|
-      check s!"{name}: one place at the end" (after.places.map (·.index) == [code.length]) ::
-      (List.range count).map fun seed =>
-        let found := wrong code 100 s after (input seed)
-        check s!"{name}, input {seed}: {found.getD ""}" found.isNone
+  match (begun code).bind (·.follow code 100) with
+  | none => check s!"{name}: gives up" false
+  | some after => Result.all <|
+    check s!"{name}: one place at the end" (after.places.map (·.index) == [code.length]) ::
+    (List.range count).map fun seed =>
+      let found := wrong code after (input seed)
+      check s!"{name}, input {seed}: {found.getD ""}" found.isNone
 
 /-- Stops on the way, after every number of steps up to `limit`. -/
 private def onTheWay (name : String) (code : List Word) (limit count : Nat) : Result :=
   Result.all <| (List.range (limit + 1)).flatMap fun steps =>
-    match (begun code).bind fun s => (s.follow code steps).map (s, ·) with
+    match (begun code).bind (·.follow code steps) with
     | none => [check s!"{name}: gives up in {steps} steps" false]
-    | some (s, after) => (List.range count).map fun seed =>
-      let found := wrong code steps s after (input seed)
+    | some after => (List.range count).map fun seed =>
+      let found := wrong code after (input seed)
       check s!"{name}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
-/-- With a guard turned around, some clause is false. -/
-private def turned (name : String) (code : List Word) (count : Nat) : Result :=
-  match (begun code).bind fun s => (s.follow code 100).map (s, ·) with
+/-- Guards and choices are certain: with another number in one of their rows, some clause is false. -/
+private def certain (name : String) (code : List Word) (count : Nat) : Result :=
+  match (begun code).bind (·.follow code 100) with
   | none => check s!"{name}: gives up" false
-  | some (s, after) => Result.all <| (List.range count).flatMap fun seed =>
-    let n := followNumbers code 100 s { rows := input seed }
-    check s!"{name}: has no guards" (!n.guards.isEmpty) ::
-      n.guards.map fun q =>
-        let other := { n with rows := n.rows.set! q (n.at q ^^^ 1#32) }
-        check s!"{name}, input {seed}: the guard in row {q} can be turned around"
-          (!satisfies other.at after)
+  | some after => Result.all <|
+    check s!"{name}: has no guards" (after.facts.any (· matches .both ..)) ::
+    (List.range count).map fun seed =>
+      let found := loose after (numbers after (input seed)) seed
+      check s!"{name}, input {seed}: rows {found} can hold another number" found.isEmpty
+
+/-- After `code`, this other code needs no new clauses, and it gets to the same rows with the same guards. -/
+private def shares (name : String) (code other : List Word) (limit : Nat := 100) : Result :=
+  let places (s : Paths) := s.places.map fun p => (p.guard, (List.range 32).map p.row)
+  let found := do
+    let a ← (← begun code).follow code limit
+    let b ← (← Paths.start other (a.state (Sat.start []).row) a.facts).follow other limit
+    return (b.families.length - a.families.length, places a == places b)
+  check s!"{name}: new clauses, and whether the places are the same: {found}" (found == some (0, true))
 
 /-- Without a branch there have to be the same rows and clauses as from one instruction after the other. -/
 private def straight (name : String) (code : List Word) : Result :=
@@ -182,6 +119,17 @@ private def twoReturns : List Word := [0x00b56663, 0x00058513, 0x00008067, 0x003
 private def nested : List Word :=
   [0x00050c63, 0x00b54663, 0x40b50533, 0x0080006f, 0x00b50533, 0x00154513, 0x00250513, 0x00008067]
 
+/-- `choose` with `beq`, and the two parts in the other order -/
+private def chooseTurned : List Word :=
+  [0x00b50863, 0x40c58533, 0x00554513, 0x00c0006f, 0x00c50533, 0x00554513, 0x00750513, 0x00008067]
+
+/-- `twoReturns` with `j 2f` for the first `ret`, and `2: ret` at the end -/
+private def oneReturn : List Word := [0x00b56663, 0x00058513, 0x0080006f, 0x00351513, 0x00008067]
+
+/-- `nested` with `bge`, and the two parts of the inner `if` in the other order -/
+private def nestedTurned : List Word :=
+  [0x00050c63, 0x00b55663, 0x00b50533, 0x0080006f, 0x40b50533, 0x00154513, 0x00250513, 0x00008067]
+
 /-- `li a1, 3; li a2, 0; 1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b; mv a0, a2; ret` -/
 private def loop : List Word :=
   [0x00300593, 0x00000613, 0x00a60633, 0xfff58593, 0xfe059ce3, 0x00060513, 0x00008067]
@@ -200,10 +148,16 @@ def suite : Suite where
     toTheEnd "two returns" twoReturns 1000,
     toTheEnd "nested" nested 200] ++
     conditions.map (fun (name, code) => toTheEnd name code 200) ++ [
-    turned "absolute" absolute 50,
-    turned "choose" choose 50,
-    turned "two returns" twoReturns 50,
-    turned "nested" nested 50,
+    certain "absolute" absolute 50,
+    certain "choose" choose 50,
+    certain "two returns" twoReturns 50,
+    certain "nested" nested 50,
+    shares "absolute twice" absolute absolute,
+    shares "choose turned around" choose chooseTurned,
+    shares "two returns and one" twoReturns oneReturn,
+    shares "nested twice" nested nested,
+    shares "nested turned around" nested nestedTurned,
+    shares "loop twice" loop loop 30,
     onTheWay "choose" choose 9 20,
     onTheWay "nested" nested 9 20,
     onTheWay "loop" loop 30 10,
