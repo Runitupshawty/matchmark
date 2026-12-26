@@ -2,7 +2,7 @@
 title: Find differences in code with branches
 milestone: 3
 order: 40
-status: open
+status: done
 needs: branches-in-the-model
 size: medium
 touches: Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Cli.lean, Tests/Different.lean, Tests/Cli.lean, examples
