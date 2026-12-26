@@ -12,6 +12,7 @@ Needs the RISC-V versions of GNU binutils and GCC, and QEMU. docs/model-check.md
 import argparse
 import random
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -195,6 +196,69 @@ def execute(all_cases, folder):
     return lines
 
 
+def verify_sail(write=False):
+    """Run the recorded cases on the official Sail model and compare all registers."""
+    simulator = shutil.which("sail_riscv_sim")
+    if not simulator:
+        sys.exit("sail_riscv_sim is not installed or not on PATH; see docs/model-check.md")
+    decoded = [list(map(int, line.split())) for line in (DATA / "decode.txt").read_text().splitlines()]
+    recorded = [list(map(int, line.split())) for line in (DATA / "execute.txt").read_text().splitlines()]
+    all_cases = cases(decoded)
+    if len(recorded) != len(all_cases):
+        sys.exit("recorded cases do not match the generated cases")
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        source, binary = folder / "sail.S", folder / "sail.elf"
+        assembly = program(all_cases)
+        marker = f"li x5, {RESULTS}\n"
+        assembly = assembly.replace(marker, ".globl sail_stop\nsail_stop:\n" + marker, 1)
+        source.write_text(assembly)
+        output(["riscv64-elf-gcc", "-march=rv32i_zicsr", "-mabi=ilp32", "-nostdlib",
+                "-nostartfiles", f"-Wl,-Ttext={RAM:#x},-N,--no-relax", str(source), "-o", str(binary)])
+        symbols = output(["riscv64-elf-nm", str(binary)])
+        stop = next(line.split()[0] for line in symbols.splitlines() if line.endswith(" sail_stop"))
+        run = subprocess.run([simulator, "--rv32", "--trace-mem", "--stop-at-pc", "0x" + stop,
+                              str(binary)], capture_output=True, text=True, timeout=300, check=True)
+        stores = re.findall(r"mem\[W,0x([0-9a-fA-F]+)\] <- 0x([0-9a-fA-F]+)", run.stdout)
+        if len(stores) != 32 * len(all_cases):
+            sys.exit(f"Sail produced {len(stores)} register stores, expected {32 * len(all_cases)}")
+        differences = []
+        sail_records = []
+        for i, (case, record) in enumerate(zip(all_cases, recorded)):
+            word, kind, rd, rs1, rs2, x, y = case
+            if record[:1] != [word] or (kind != RET and record[1:3] != [x, y]):
+                sys.exit(f"case {i} does not match execute.txt")
+            expected = [0] * 32
+            expected[rs1] = record[1]
+            if kind == REGISTER:
+                expected[rs2] = y
+            expected[0] = 0
+            expected[rd] = record[3]
+            actual_registers = [int(value, 16) for _, value in stores[i * 32:(i + 1) * 32]]
+            sail_records.append([word, record[1], y, actual_registers[rd]])
+            for reg, (address, value) in enumerate(stores[i * 32:(i + 1) * 32]):
+                if int(address, 16) != RESULTS + i * BLOCK + reg * 4:
+                    sys.exit(f"unexpected Sail store for case {i}, register {reg}")
+                if int(value, 16) != expected[reg]:
+                    differences.append((i, reg, expected[reg], int(value, 16)))
+        sail_text = "".join(" ".join(map(str, row)) + "\n" for row in sail_records)
+        sail_file = DATA / "execute-sail.txt"
+        if write and not differences:
+            sail_file.write_text(sail_text, encoding="utf-8")
+            version_file = DATA / "versions.txt"
+            versions = [line for line in version_file.read_text().splitlines()
+                        if not line.startswith("Sail RISC-V ")]
+            versions.append("Sail RISC-V " + output([simulator, "--version"]).strip())
+            version_file.write_text("\n".join(versions) + "\n", encoding="utf-8")
+            print("recorded Sail results in execute-sail.txt")
+        elif not write and not differences and sail_file.read_text(encoding="utf-8") != sail_text:
+            sys.exit("Sail results differ from execute-sail.txt")
+        for i, reg, expected, actual in differences[:20]:
+            print(f"case {i} x{reg}: recorded {expected:#x}, Sail {actual:#x}")
+        print(f"Sail: {len(all_cases)} cases, {len(differences)} register differences")
+        return 1 if differences else 0
+
+
 def output(command):
     return subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout
 
@@ -206,6 +270,9 @@ def record():
         decoded = decode(words(), folder)
         executed = execute(cases(decoded), folder)
     versions = [output([tool, "--version"]).splitlines()[0] for tool in TOOLS]
+    version_file = DATA / "versions.txt"
+    if version_file.exists():
+        versions += [line for line in version_file.read_text().splitlines() if line.startswith("Sail RISC-V ")]
 
     def text(lines):
         return "".join(" ".join(map(str, line)) + "\n" for line in lines)
@@ -219,8 +286,10 @@ def record():
 
 def main():
     parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32I.")
-    parser.add_argument("command", choices=["record", "verify"])
+    parser.add_argument("command", choices=["record", "verify", "record-sail", "verify-sail"])
     command = parser.parse_args().command
+    if command in ("record-sail", "verify-sail"):
+        return verify_sail(write=command == "record-sail")
     files = record()
     if command == "record":
         DATA.mkdir(parents=True, exist_ok=True)

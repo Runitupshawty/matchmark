@@ -42,8 +42,9 @@ also accepts `--here`. `claim --here` uses local task files but still needs
 origin to claim. A claim needs a clean tree and creates `task/<id>` from
 `origin/main` unless already on that branch. If another worker wins the push,
 try the next task. To release, commit your work on that branch first. Release
-copies it to `attempt/<id>-<n>` before deleting the remote claim, and refuses
-to delete a claim that changed during the operation.
+copies it to `attempt/<id>-<n>` before deleting the claim, and refuses to delete
+a claim that changed during the operation. To go on from an earlier attempt,
+claim the task and merge `origin/attempt/<id>-<n>`.
 
 A claim whose last commit is more than a day old has probably been abandoned.
 Free it by switching to its branch and releasing it from there:

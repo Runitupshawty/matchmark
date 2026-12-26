@@ -6,8 +6,8 @@ import Matchmark.Trusted.RV32
 import Tests.Suite
 
 /-!
-Compares the processor model with two tools that know nothing about it: GNU objdump for reading
-instruction words, and QEMU for running them. What the tools said is recorded in `Tests/data/` by
+Compares the processor model with independent tools: GNU objdump for reading
+instruction words, and QEMU and Sail for running them. What the tools said is recorded in `Tests/data/` by
 `tools/model_check.py`, so this needs neither of them. `docs/model-check.md` explains the files.
 -/
 
@@ -52,7 +52,7 @@ def destination : Instr → Reg
   | .reg _ rd _ _ | .imm _ rd _ _ | .lui rd _ => rd
   | .ret => 0
 
-/-- A line of `execute.txt`: the word, both inputs, and what QEMU left in the destination. -/
+/-- A recorded execution: the word, both inputs, and the destination result. -/
 def checkExecute : List Nat → Option String
   | [w, x, y, result] => do
     let some i := decode (.ofNat 32 w) | some s!"{w}: the model does not cover it"
@@ -61,7 +61,7 @@ def checkExecute : List Nat → Option String
     let expected := write start (destination i) (.ofNat 32 result)
     let wrong ← (List.range 32).find? fun n => read after (.ofNat 5 n) != read expected (.ofNat 5 n)
     some <| s!"{repr i} with {x} and {y}: x{wrong} is {read after (.ofNat 5 wrong)} in the model " ++
-      s!"and {read expected (.ofNat 5 wrong)} in QEMU"
+      s!"and {read expected (.ofNat 5 wrong)} in the recording"
   | line => some s!"unreadable line {line}"
 
 /-- Checks every line of a file that has to have exactly `count` lines. -/
@@ -95,10 +95,11 @@ def checkAdvance : Result :=
   | _ => check "step did not advance" false
 
 def suite : Suite where
-  name := "model against objdump and QEMU"
+  name := "model against objdump, QEMU and Sail"
   run := return .all [
     ← file "Tests/data/decode.txt" 22000 checkDecode,
     ← file "Tests/data/execute.txt" 4200 checkExecute,
+    ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
     .all ([1, 3, 0xffffffff].map checkReturn), checkZero, checkAdvance]
 
 end Tests.ModelCheck

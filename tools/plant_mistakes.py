@@ -77,9 +77,11 @@ open Tests Tests.ModelCheck
 def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 22000 checkDecode
   let execute ← file "Tests/data/execute.txt" 4200 checkExecute
+  let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
   let model := Result.all (([1, 3, 0xffffffff].map checkReturn) ++ [checkZero, checkAdvance])
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
+  if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !model.failures.isEmpty then IO.println "NOTICED: direct model test"
   IO.println "CHECK COMPLETED"
   return 0

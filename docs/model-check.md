@@ -2,15 +2,15 @@
 
 Every verdict is a statement about the processor model in `Matchmark/Trusted/RV32.lean`. If the
 model gets an instruction wrong, verdicts about that instruction are worthless. So `lake test`
-compares the model with two tools that were written by other people for other purposes:
+compares the model with three tools that were written by other people for other purposes:
 
 | Question | Compared with | Cases |
 |---|---|---|
 | Which instruction does this word stand for? | GNU objdump | 22,000 words |
-| What does the instruction do to the registers? | QEMU | 4,200 runs, 200 for each operation |
+| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 4,200 runs each, 200 for each operation |
 
 This is testing, not proof. It covers a sample of the possible words and inputs, and a mistake that
-all three share would stay unseen.
+all models share would stay unseen.
 
 ## What is in the sample
 
@@ -51,7 +51,7 @@ The random numbers start from a fixed value, so the same tool versions give the 
 
 Run `python3 tools/plant_mistakes.py` to check the checks. It builds an isolated copy of the model
 for each mistake listed in the tool, checks the unmodified model first, and reports whether the
-objdump comparison, the QEMU comparison, or a direct model test noticed it. A build failure or a
+objdump, QEMU or Sail comparison, or a direct model test noticed it. A build failure or a
 crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. The full
 run also runs weekly on GitHub. `--only NAME` selects one mistake and can be repeated.
 
@@ -59,3 +59,16 @@ The list covers all ten operations, instruction fields, decoding constants, sign
 registers, and stepping. Swapping the operands of a commutative operation such as addition does not
 change its meaning and is not a mistake. Finding these deliberate mistakes gives evidence that the
 checks exercise the affected behaviour; it does not prove the model correct or rule out other errors.
+To compare the same cases with the official Sail model, install its
+[release](https://github.com/riscv/sail-riscv/releases/tag/0.17.1) and put
+`sail_riscv_sim` on the path, alongside the RISC-V GCC and binutils:
+
+```sh
+python3 tools/model_check.py verify-sail  # run Sail and compare with both recorded files
+python3 tools/model_check.py record-sail  # save results and version if all match QEMU
+```
+
+The Sail simulator runs the same generated RV32 program and records all 32 registers after
+each instruction. Its 4,200 cases produced no register differences from QEMU. The recorded
+destination values are in `execute-sail.txt`; `lake test` compares them with the model without
+needing Sail. The test samples behavior, not a proof that the models always agree.
