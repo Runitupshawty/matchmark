@@ -27,7 +27,7 @@ def newRows (r : Regs) : Instr → List Word
   | .reg op _ rs1 rs2 => opRows op (read r rs1) (read r rs2)
   | .imm op _ rs1 value => value :: opRows op (read r rs1) value
   | .lui _ value => [value]
-  | .ret => []
+  | .branch .. | .jump .. | .ret => []
 
 /-- The numbers that code puts in new rows. -/
 def codeRows : List Instr → Regs → List Word
@@ -65,7 +65,7 @@ def step (s : State) : Instr → Option State
       row := setRow s.row rd s.next
       next := s.next + 1
       known := .value s.next value :: s.known }
-  | .ret => none
+  | .branch .. | .jump .. | .ret => none
 
 def steps (s : State) : List Instr → Option State
   | [] => some s
@@ -137,6 +137,8 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     cases hk with
     | head => exact Known.value_holds hv
     | tail _ hk => exact fits.known k hk
+  | branch _ _ _ _ => cases h
+  | jump _ => cases h
   | ret => cases h
 
 theorem steps_fits {code : List Instr} {s s' : State} {rows : Nat → Word} {r : Regs}

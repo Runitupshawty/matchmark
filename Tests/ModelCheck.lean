@@ -20,17 +20,23 @@ open Matchmark.RV32
 /-- The operations by their number in the files. -/
 def ops : Array Op := #[.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and]
 
+def branches : Array Branch := #[.eq, .ne, .lt, .ge, .ltu, .geu]
+
 /-- A line of `decode.txt`: the word, and what objdump made of it. -/
 def recorded : List Nat → Option (Word × Option Instr)
-  | [w, kind, op, rd, rs1, last] => do
+  | [w, kind, opIndex, rd, rs1, last] => do
     let reg (n : Nat) : Reg := .ofNat 5 n
-    let op ← ops[op]?
+    let op ← ops[opIndex]?
     let instr ← match kind with
       | 0 => some none
       | 1 => some (some (.reg op (reg rd) (reg rs1) (reg last)))
       | 2 => some (some (.imm op (reg rd) (reg rs1) (.ofNat 32 last)))
       | 3 => some (some (.lui (reg rd) (.ofNat 32 last)))
       | 4 => some (some .ret)
+      | 5 => do
+        let condition ← branches[opIndex]?
+        some (some (.branch condition (reg rs1) (reg (last % 32)) (.ofNat 32 (last / 32))))
+      | 6 => some (some (.jump (.ofNat 32 last)))
       | _ => none
     return (.ofNat 32 w, instr)
   | _ => none
@@ -46,11 +52,12 @@ def before (i : Instr) (x y : Word) : Regs :=
   | .reg _ _ rs1 rs2 => write (write (fun _ => 0) rs1 x) rs2 y
   | .imm _ _ rs1 _ => write (fun _ => 0) rs1 x
   | .lui .. => fun _ => 0
+  | .branch .. | .jump .. => fun _ => 0
   | .ret => write (fun _ => 0) 1 x
 
 def destination : Instr → Reg
   | .reg _ rd _ _ | .imm _ rd _ _ | .lui rd _ => rd
-  | .ret => 0
+  | .branch .. | .jump .. | .ret => 0
 
 /-- A recorded execution: the word, both inputs, and the destination result. -/
 def checkExecute : List Nat → Option String
@@ -100,15 +107,47 @@ def checkAdvance : Result :=
   | some (.at index _) => check "step advances one instruction" (index == 1)
   | _ => check "step did not advance" false
 
+/-- Branches compare signed and unsigned values, and never change registers. -/
+def checkBranch (funct3 : Nat) (x y : Word) (expected : Nat) : Result :=
+  let w : Word := .ofNat 32 (0x00b50463 + funct3 * 4096)
+  let r := write (write (fun _ => 99#32) 10 x) 11 y
+  match step [w, 0x13#32, 0x13#32] 0 r with
+  | some (.at index after) =>
+    check s!"branch {funct3}, {x}, {y}" (index == expected &&
+      (List.range 32).all fun n => read after (.ofNat 5 n) == read r (.ofNat 5 n))
+  | _ => check s!"branch {funct3} did not step" false
+
+/-- Targets must be aligned instruction starts inside the list. -/
+def checkTarget (code : List Word) (index : Nat) (expected : Option Nat) : Result :=
+  let actual := match step code index (fun _ => 0) with
+    | some (.at n _) => some n
+    | _ => none
+  check s!"target at {index}: {actual}, expected {expected}" (actual == expected)
+
 /-- What the recordings do not show: where a return goes, `x0`, and which instruction comes next. -/
 def direct : Result :=
   .all ([1, 3, 0xffffffff].map checkReturn ++
-    [0, 1, 2, 3, 4, 0xfffffffc, 0xfffffffe].map checkAligned ++ [checkZero, checkAdvance])
+    [0, 1, 2, 3, 4, 0xfffffffc, 0xfffffffe].map checkAligned ++ [checkZero, checkAdvance,
+     checkBranch 0 1 1 2, checkBranch 0 1 2 1,
+     checkBranch 1 1 2 2, checkBranch 1 1 1 1,
+     checkBranch 4 0xffffffff 1 2, checkBranch 4 1 0xffffffff 1,
+     checkBranch 5 1 0xffffffff 2, checkBranch 5 0xffffffff 1 1,
+     checkBranch 6 1 0xffffffff 2, checkBranch 6 0xffffffff 1 1,
+     checkBranch 7 0xffffffff 1 2, checkBranch 7 1 0xffffffff 1,
+     checkTarget [0xffdff06f#32] 0 none,
+     checkTarget [0x00c0006f#32, 0x13#32, 0x13#32] 0 none,
+     checkTarget [0x0020006f#32, 0x13#32] 0 none,
+     checkTarget [0x13#32, 0xffdff06f#32] 1 (some 0),
+     checkTarget [0x0080006f#32, 0x13#32, 0x13#32] 0 (some 2),
+     checkTarget [0xfeb50ee3#32] 0 none,
+     checkTarget [0x00b50663#32, 0x13#32, 0x13#32] 0 none,
+     checkTarget [0x00b50163#32, 0x13#32] 0 none,
+     checkTarget [0x13#32, 0xfeb50ee3#32] 1 (some 0)])
 
 def suite : Suite where
   name := "model against objdump, QEMU and Sail"
   run := return .all [
-    ← file "Tests/data/decode.txt" 22000 checkDecode,
+    ← file "Tests/data/decode.txt" 23624 checkDecode,
     ← file "Tests/data/execute.txt" 4200 checkExecute,
     ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
     direct]

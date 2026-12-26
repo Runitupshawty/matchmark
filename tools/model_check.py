@@ -40,7 +40,8 @@ WITH_CONSTANT = {
 }
 
 # The kinds of instruction in decode.txt.
-UNCOVERED, REGISTER, CONSTANT, LUI, RET = range(5)
+UNCOVERED, REGISTER, CONSTANT, LUI, RET, BRANCH, JUMP = range(7)
+BRANCHES = ["beq", "bne", "blt", "bge", "bltu", "bgeu"]
 
 RET_WORD = 0x00008067
 RAM = 0x80000000
@@ -73,21 +74,29 @@ def words():
     for word in (0x00B50533, 0x40628533, 0x00151513, 0x41F55513, 0xFFF50513, 0x12345537, RET_WORD):
         result += [word ^ (1 << bit) for bit in range(32)]
     result += [rng.getrandbits(32) for _ in range(WORDS - len(result))]
+    # Keep the original cases first so the execution recordings stay the same.
+    for funct3 in (0, 1, 4, 5, 6, 7):
+        sample = [0x63 | funct3 << 12 | rng.getrandbits(25) << 7 & ~0x707f for _ in range(200)]
+        result += sample
+        result += [sample[0] ^ (1 << bit) for bit in range(32)]
+    sample = [0x6f | rng.getrandbits(20) << 12 for _ in range(200)]
+    result += sample
+    result += [sample[0] ^ (1 << bit) for bit in range(32)]
     return result
 
 
 def disassemble(all_words, folder):
     """What objdump calls each word: its name and its operands."""
     code = folder / "words.bin"
-    # zeros after each word, so that objdump never reads two words as one long instruction
-    code.write_bytes(b"".join(struct.pack("<I", w) + bytes(16) for w in all_words))
+    # 64 zero bytes after each word, enough padding for even long instruction prefixes
+    code.write_bytes(b"".join(struct.pack("<I", w) + bytes(64) for w in all_words))
     options = ["-D", "-z", "-b", "binary", "-m", "riscv:rv32", "-M", "no-aliases,numeric"]
     text = output(["riscv64-elf-objdump", *options, str(code)])
     names = [("", "")] * len(all_words)
     for line in text.splitlines():
         found = re.match(r"\s*([0-9a-f]+):\s+[0-9a-f]+\s+([.\w]+)\s*([^#]*)", line)
-        if found and int(found[1], 16) % 20 == 0:
-            names[int(found[1], 16) // 20] = (found[2], found[3].strip())
+        if found and int(found[1], 16) % 68 == 0:
+            names[int(found[1], 16) // 68] = (found[2], found[3].strip())
     return names
 
 
@@ -98,7 +107,7 @@ def number(operand):
 def decode(all_words, folder):
     """The lines of decode.txt: word, kind, operation, rd, rs1, and rs2 or the constant."""
     lines = []
-    for word, (name, operands) in zip(all_words, disassemble(all_words, folder)):
+    for index, (word, (name, operands)) in enumerate(zip(all_words, disassemble(all_words, folder))):
         line = [word, UNCOVERED, 0, 0, 0, 0]
         if name in OPERATIONS:
             line = [word, REGISTER, OPERATIONS.index(name), *map(number, operands.split(","))]
@@ -111,6 +120,14 @@ def decode(all_words, folder):
         elif name == "lui":
             rd, constant = map(number, operands.split(","))
             line = [word, LUI, 0, rd, 0, constant << 12]
+        elif name in BRANCHES:
+            rs1, rs2, destination = map(number, operands.split(","))
+            offset = (destination - index * 68) % 2**32
+            line = [word, BRANCH, BRANCHES.index(name), 0, rs1, rs2 | offset << 5]
+        elif name == "jal":
+            rd, destination = map(number, operands.split(","))
+            if rd == 0:
+                line = [word, JUMP, 0, 0, 0, (destination - index * 68) % 2**32]
         elif word == RET_WORD:
             line = [word, RET, 0, 0, 0, 0]
         lines.append(line)

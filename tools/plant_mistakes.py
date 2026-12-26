@@ -62,7 +62,7 @@ MISTAKES = [
     ('shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 2#3 ∨ funct3 = 5#3'),
     ('right shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 1#3 ∨ funct3 = 4#3'),
     ('immediate decode uses alternate funct7', '(decodeOp funct3 0#7)', '(decodeOp funct3 0x20#7)'),
-    ('step advances two instructions', 'index + 1', 'index + 2'),
+    ('step advances two instructions', 'some (.at (index + 1) (exec r i))', 'some (.at (index + 2) (exec r i))'),
 ]
 
 def run(command, cwd):
@@ -77,7 +77,7 @@ def prepare(folder):
     (folder / 'PlantCheck.lean').write_text('''import Tests.ModelCheck
 open Tests Tests.ModelCheck
 def main : IO UInt32 := do
-  let decode ← file "Tests/data/decode.txt" 22000 checkDecode
+  let decode ← file "Tests/data/decode.txt" 23624 checkDecode
   let execute ← file "Tests/data/execute.txt" 4200 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
