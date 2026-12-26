@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import z3
 
+from exhaustive import CASES, branch_offset, jump_offset
+
 ROOT = Path(__file__).resolve().parent
 MASK = (1 << 32) - 1
 NAMES = {'a0': 10, 'a1': 11}
@@ -37,11 +39,7 @@ def execute(words, initial):
             tests = {0: x == y, 1: x != y, 4: x < y, 5: x >= y,
                      6: z3.ULT(x, y), 7: z3.UGE(x, y)}
             test = tests[f3]
-            offset = (((w >> 31) & 1) << 12 | ((w >> 7) & 1) << 11 |
-                      ((w >> 25) & 63) << 5 | ((w >> 8) & 15) << 1)
-            offset -= 8192 if offset & 4096 else 0
-            assert offset % 4 == 0
-            for dest, guard in [(index + offset // 4, test), (index + 1, z3.Not(test))]:
+            for dest, guard in [(index + branch_offset(w) // 4, test), (index + 1, z3.Not(test))]:
                 possible = z3.simplify(z3.And(condition, guard))
                 solver = z3.Solver()
                 solver.add(possible)
@@ -52,11 +50,7 @@ def execute(words, initial):
                     paths.append((dest, regs[:], possible, steps + 1))
             continue
         if opcode == 0x6f and rd == 0:
-            offset = (((w >> 31) & 1) << 20 | ((w >> 12) & 255) << 12 |
-                      ((w >> 20) & 1) << 11 | ((w >> 21) & 1023) << 1)
-            offset -= 1 << 21 if offset & (1 << 20) else 0
-            assert offset % 4 == 0
-            paths.append((index + offset // 4, regs, condition, steps + 1))
+            paths.append((index + jump_offset(w) // 4, regs, condition, steps + 1))
             continue
         if opcode == 0x37:
             v = num(w & 0xfffff000)
@@ -95,7 +89,7 @@ def main():
         expected = json.loads(expected_path.read_text())
         if path.parent.name.startswith('unsupported-'):
             assert claim['left'] == claim['right']
-            expected['evidence'] = ('The instruction sequences are identical; the equivalence search does not handle branches yet.' if path.parent.name == 'unsupported-branch' else 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.')
+            expected['evidence'] = 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.'
         elif path.parent.name == 'missing-ret':
             expected['evidence'] = 'Neither sequence has a ret, so in the model both run past their end and never return. Neither verdict is true.'
         else:
@@ -125,7 +119,6 @@ def main():
             assert truth == expected['truth'], (path, truth)
             if truth == 'equivalent':
                 expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py.'.format(z3.get_version_string())
-                from exhaustive import CASES
                 if path.parent.name in CASES:
                     expected['evidence'] += ' Native exhaustive check: all 2^32 input values were checked, applying any assumption; reproduce with examples/exhaustive.py.'
             else:

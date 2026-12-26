@@ -15,6 +15,7 @@ processor does.
 | Example | Truth | Today | What it is |
 |---|---|---|---|
 | [absolute](absolute/) | equivalent | equivalent | Branch-free absolute value modulo 2^32. |
+| [absolute-branch](absolute-branch/) | equivalent | equivalent | Absolute value with a branch against one without. |
 | [add-commutes](add-commutes/) | equivalent | equivalent | Addition with swapped operands. |
 | [and-commutes](and-commutes/) | equivalent | equivalent | AND with swapped operands. |
 | [assumed-equal](assumed-equal/) | equivalent | equivalent | Addition with a fixed second input. |
@@ -28,7 +29,9 @@ processor does.
 | [clear-low-bit](clear-low-bit/) | equivalent | equivalent | Clear the lowest set bit. |
 | [compare-sign](compare-sign/) | different | different | Signed and unsigned comparisons differ. |
 | [complement](complement/) | equivalent | equivalent | Two ways to complement a word. |
+| [distance](distance/) | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
 | [double](double/) | equivalent | equivalent | Double a word. |
+| [early-return](early-return/) | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
 | [isolate-low-bit](isolate-low-bit/) | equivalent | equivalent | Isolate the lowest set bit. |
 | [last-round](last-round/) | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [max-unsigned](max-unsigned/) | equivalent | equivalent | Unsigned maximum using masks. |
@@ -41,6 +44,7 @@ processor does.
 | [overflow-average](overflow-average/) | different | different | Naive average loses a carry. |
 | [register-clobber](register-clobber/) | different | different | The second version also overwrites saved register s0. |
 | [round-power-two](round-power-two/) | equivalent | equivalent | Round up to a power of two with wraparound. |
+| [same-branch](same-branch/) | equivalent | equivalent | Add one unless the number is zero, with the same branch on both sides. |
 | [shift-amount](shift-amount/) | different | different | Different shift amounts. |
 | [shift-sign](shift-sign/) | different | different | Arithmetic and logical right shifts differ for negative words. |
 | [sign](sign/) | equivalent | equivalent | Sign as -1, 0 or 1. |
@@ -48,7 +52,6 @@ processor does.
 | [single-input](single-input/) | different | different | Only the smallest signed value sets the result. |
 | [sub-order](sub-order/) | different | different | Subtraction is not commutative. |
 | [unconstrained-equal](unconstrained-equal/) | different | different | Without the fixed-input assumption the additions differ. |
-| [unsupported-branch](unsupported-branch/) | equivalent | unknown | Identical branches that the equivalence search cannot yet prove. |
 | [unsupported-load](unsupported-load/) | equivalent | unknown | Identical loads, outside the current model. |
 | [unsupported-multiply](unsupported-multiply/) | equivalent | unknown | Identical multiplication instructions, outside the current model. |
 | [wrong-mask](wrong-mask/) | different | different | Clearing a bit is not isolating it. |

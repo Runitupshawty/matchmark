@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.Paths
+import Matchmark.Prove.Sat.Check
 import Tests.Suite
 
 /-!
@@ -66,7 +66,7 @@ private def stepNumbers (code : List Word) (s : Paths) (n : Numbers) : Numbers :
         arriveNumbers (s.arrive no) yes (arriveNumbers s no n)
       | _, _ => n
     | some i =>
-      match Sat.step (s.state p) i with
+      match Sat.step (s.state p.row) i with
       | none => n
       | some t =>
         arriveNumbers (s.having t) { p with index := p.index + 1, row := t.row } (n.add (newRows r i))
@@ -98,7 +98,7 @@ private def input (seed : Nat) : Array Word := Id.run do
     r := r.push (.ofNat 32 (special.getD kind any))
   return if seed % 3 == 0 then r.set! 11 (r.getD 10 0#32) else r
 
-private def begun (code : List Word) : Option Paths := (Sat.start []).bind (Paths.start code)
+private def begun (code : List Word) : Option Paths := Paths.start code (Sat.start [])
 
 /--
 What is wrong after at most `limit` steps with the registers `r`. The clauses have to be true, and exactly one
@@ -151,12 +151,12 @@ private def turned (name : String) (code : List Word) (count : Nat) : Result :=
         check s!"{name}, input {seed}: the guard in row {q} can be turned around"
           (!satisfies other.at after)
 
-/-- Without a branch there have to be the same rows and clauses as from `steps`. -/
+/-- Without a branch there have to be the same rows and clauses as from one instruction after the other. -/
 private def straight (name : String) (code : List Word) : Result :=
   let lits (ls : List Lit) := ls.map fun l => (l.row, l.bit, l.value)
   let families (fs : List Family) := fs.map fun f => (f.count, lits f.fixed, lits f.moving)
   let known (ks : List Known) := ks.map fun k => (k.row, k.zeros, k.ones)
-  let expected := do steps (← Sat.start []) (← instructions code)
+  let expected := do (← instructions code).foldlM Sat.step (Sat.start [])
   let found := do (← begun code).follow code 100
   check s!"{name}: not the same as without places" <| match expected, found with
     | some a, some b => families a.families == families b.families && known a.known == known b.known &&

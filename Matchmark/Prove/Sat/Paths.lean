@@ -33,9 +33,9 @@ structure Paths where
   results : List Result
   constants : List Constant
 
-/-- What `step` needs to do an instruction at a place. -/
-def Paths.state (s : Paths) (p : Place) : State where
-  row := p.row
+/-- What `step` needs to do an instruction, with the registers in these rows. -/
+def Paths.state (s : Paths) (row : Nat → Nat) : State where
+  row := row
   next := s.next
   families := s.families
   known := s.known
@@ -86,7 +86,7 @@ def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (L
       { s with next := s.next + 2, families := equalFamilies x y s.next ++ s.families })
   -- a comparison whose result goes to `x0`
   let below (op : Op) (value : Bool) :=
-    match step (s.state p) (.reg op 0#5 a b) with
+    match step (s.state p.row) (.reg op 0#5 a b) with
     | none => none
     | some t =>
       (t.results.find? fun d => decide (d.Matches op x y)).map fun d => (⟨d.z, 0, value⟩, s.having t)
@@ -124,7 +124,7 @@ def Paths.step (code : List Word) (s : Paths) : Option Paths :=
       | _, _ => none
     | some i =>
       if p.index + 1 < code.length then
-        (Sat.step (s.state p) i).map fun t =>
+        (Sat.step (s.state p.row) i).map fun t =>
           (s.having t).arrive { p with index := p.index + 1, row := t.row }
       else none
 
@@ -374,7 +374,7 @@ theorem Paths.arrive_holds {s : Paths} {p : Place} {vs : List Word} {Here : Nat 
 /-- What `step` needs to know at a place. -/
 theorem Paths.Sound.state {s : Paths} {p : Place} {vs : List Word} {Here : Nat → Regs → Prop}
     {here : Bool} {r : Regs} (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
-    {rows : Nat → Word} (hr : Starts vs rows) : (s.state p).Fits rows r :=
+    {rows : Nat → Word} (hr : Starts vs rows) : (s.state p.row).Fits rows r :=
   ⟨hp.row rows hr, sound.families rows hr, sound.known rows hr, sound.results rows hr,
     sound.constants rows hr⟩
 
@@ -387,7 +387,7 @@ theorem Paths.Open.append {s s' : Paths} {vs more : List Word} {Here : Nat → R
 /-- An instruction that calculates puts its numbers in new rows, no matter whether the run gets there. -/
 theorem Paths.having_holds {s : Paths} {p : Place} {t : State} {i : Instr} {vs : List Word}
     {Here : Nat → Regs → Prop} {here : Bool} {r : Regs} (sound : s.Sound vs Here)
-    (hp : p.Holds vs Here here r) (h : Sat.step (s.state p) i = some t) :
+    (hp : p.Holds vs Here here r) (h : Sat.step (s.state p.row) i = some t) :
     (s.having t).Sound (vs ++ newRows r i) Here ∧
       ∀ rows, Starts (vs ++ newRows r i) rows → t.Fits rows (exec r i) := by
   have fits (rows : Nat → Word) (hr : Starts (vs ++ newRows r i) rows) :=
@@ -452,7 +452,7 @@ theorem Paths.condition_holds {s s' : Paths} {p : Place} {c : Branch} {a b : Reg
   have below (op : Op) (value : Bool)
       (hc : ∀ v, v = op.eval (read r a) (read r b) →
         (v.getLsbD 0 == value) = c.eval (read r a) (read r b))
-      (h : (match Sat.step (s.state p) (.reg op 0#5 a b) with
+      (h : (match Sat.step (s.state p.row) (.reg op 0#5 a b) with
         | none => none
         | some t => (t.results.find? fun d =>
             decide (d.Matches op (p.row a.toNat) (p.row b.toNat))).map fun d =>

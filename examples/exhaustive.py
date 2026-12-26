@@ -11,19 +11,50 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-CASES = ['assumed-nonnegative', 'absolute', 'bit-count', 'byte-swap', 'clear-low-bit', 'complement',
-         'double', 'isolate-low-bit', 'negate', 'nonzero', 'round-power-two', 'sign', 'zero']
+CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'byte-swap', 'clear-low-bit',
+         'complement', 'double', 'early-return', 'isolate-low-bit', 'negate', 'nonzero', 'round-power-two',
+         'same-branch', 'sign', 'zero']
+
+
+def branch_offset(w):
+    offset = (((w >> 31) & 1) << 12 | ((w >> 7) & 1) << 11 |
+              ((w >> 25) & 63) << 5 | ((w >> 8) & 15) << 1)
+    assert offset % 4 == 0
+    return offset - (8192 if offset & 4096 else 0)
+
+
+def jump_offset(w):
+    offset = (((w >> 31) & 1) << 20 | ((w >> 12) & 255) << 12 |
+              ((w >> 20) & 1) << 11 | ((w >> 21) & 1023) << 1)
+    assert offset % 4 == 0
+    return offset - (1 << 21 if offset & (1 << 20) else 0)
+
+
+def test(f, x, y):
+    signed = '({} ^ 0x80000000u)'
+    if f in (4, 5):
+        x, y = signed.format(x), signed.format(y)
+    return '{} {} {}'.format(x, {0: '==', 1: '!=', 4: '<', 5: '>=', 6: '<', 7: '>='}[f], y)
 
 
 def translate(words, name):
     lines = ['static inline uint32_t {}(uint32_t x) {{'.format(name),
              'uint32_t r[32] = {0}; r[10] = x;']
-    for word in words:
+    for index, word in enumerate(words):
         w = int(word, 16)
+        lines.append('L{}: ;'.format(index))
         if w == 0x8067:
-            break
+            lines.append('return r[10];')
+            continue
         op, d, f, a, b, f7 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31, w >> 25
         x = 'r[{}]'.format(a)
+        if op == 0x63:
+            condition = test(f, x, 'r[{}]'.format(b))
+            lines.append('if ({}) goto L{};'.format(condition, index + branch_offset(w) // 4))
+            continue
+        if op == 0x6f and d == 0:
+            lines.append('goto L{};'.format(index + jump_offset(w) // 4))
+            continue
         y = 'r[{}]'.format(b) if op == 0x33 else '{}u'.format(((w >> 20) | (0xfffff000 if w & 0x80000000 else 0)))
         if op == 0x37:
             expr = '{}u'.format(w & 0xfffff000)
@@ -48,7 +79,7 @@ def translate(words, name):
             raise ValueError(hex(w))
         if d:
             lines.append('r[{}] = {};'.format(d, expr))
-    lines.append('return r[10]; }')
+    lines.append('}')
     return '\n'.join(lines)
 
 
@@ -61,9 +92,8 @@ def main():
         assert claim['mayDiffer'] == ['t0-t6'] and (not claim.get('assume') or name == 'assumed-nonnegative')
         for side in ('left', 'right'):
             # These claims write only a0 and ignored temporaries.
-            for word in claim[side][:-1]:
-                rd = (int(word, 16) >> 7) & 31
-                assert rd in (0, 5, 6, 7, 10, 28, 29, 30, 31)
+            for w in (int(word, 16) for word in claim[side]):
+                assert w & 127 == 0x63 or (w >> 7) & 31 in (0, 5, 6, 7, 10, 28, 29, 30, 31)
             code.append(translate(claim[side], '{}{}'.format(side, i)))
     code.append('int main(void) { uint32_t diff[%d] = {0};' % len(CASES))
     code.append('for (uint64_t i=0; i<UINT64_C(4294967296); ++i) { input=(uint32_t)i; uint32_t x=input;')

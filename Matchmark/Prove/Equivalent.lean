@@ -12,11 +12,12 @@ import Matchmark.Trusted.ClaimFile
 
 There are two ways. The first one turns the claim into clauses about single bits and lets a SAT
 solver find out how they contradict each other. Lean's kernel can go through its steps, so this
-settles every claim for which there is time enough, but not all instructions are covered yet.
+settles every claim for which there is time enough, but loops are not covered yet.
 
-The other way runs both sides on unknown register values. That leaves equations between 32-bit
-numbers, which Lean's tactics try to prove. The SAT solver is asked about those that stay open: its
-word alone is not a proof, but it tells whether looking further makes sense.
+The other way is only for code without branches. It runs both sides on unknown register values. That
+leaves equations between 32-bit numbers, which Lean's tactics try to prove. The SAT solver is asked
+about those that stay open: its word alone is not a proof, but it tells whether looking further makes
+sense.
 -/
 
 set_option autoImplicit false
@@ -36,19 +37,31 @@ inductive Outcome
   | failed (reason : String)
 
 /-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
-private def draftFromSteps (start : Input) (families derived : Nat) : Draft where
+private def draftFromSteps (start : Input) (limit families derived : Nat) : Draft where
   verdict := .equivalent
   imports := ["Matchmark.Prove.Sat.Check", "Matchmark.Prove.Sat.Load"]
   lemmas := "load_steps steps \"steps.txt\"\n"
   proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_check claim ({start.source})
-    (by decide +kernel) {Sat.depthFor families} {Sat.depthFor (derived + 1)} steps
+    (by decide +kernel) {limit} {Sat.depthFor families} {Sat.depthFor (derived + 1)} steps
     (by decide +kernel)"
+
+/-- Whether some branch or jump goes back to an earlier instruction, or to itself. -/
+private def goesBack (code : List Word) : Bool :=
+  code.zipIdx.any fun (word, index) =>
+    match decode word with
+    | some (.branch _ _ _ offset) | some (.jump offset) =>
+      (RV32.target code index offset).any (· ≤ index)
+    | _ => false
 
 /-- Looks for a proof with clauses about single bits. -/
 private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
-  let some problem := Sat.problem w.claim
-    | return .failed "the code has an instruction, or the claim a condition, without clauses yet"
+  if goesBack w.claim.left || goesBack w.claim.right then
+    return .failed "Matchmark cannot prove yet that code with loops does the same."
+  -- code that only goes forward gets to each instruction once
+  let limit := max w.claim.left.length w.claim.right.length
+  let some problem := Sat.problem w.claim limit
+    | return .failed "a branch may lead out of the code, or to an instruction that the model does not cover"
   let began ← IO.monoMsNow
   match ← Sat.solve w.dir (w.programs / "cadical") problem seconds with
   | .failed reason => return .failed reason
@@ -58,7 +71,7 @@ private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome
   | .contradiction steps =>
     IO.FS.writeFile (w.dir / "steps.txt") steps.text
     let spent := ((← IO.monoMsNow) - began) / 1000
-    match ← w.try (draftFromSteps start problem.families.length steps.count)
+    match ← w.try (draftFromSteps start limit problem.families.length steps.count)
         (max 1 (seconds - spent)) with
     | .ok exported => return .proved exported
     | .error _ => return .solved "Lean's kernel did not get through the SAT solver's steps."
@@ -116,16 +129,9 @@ private def counterexample (messages : String) : Input :=
     let value ← (ClaimFile.number (value.replace "#32" "")).toOption
     return (.ofNat 5 reg, value)
 
-/-- Looks for a proof with tactics. -/
-private def withTactics (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
-  let reason (side : String) (code : List Word) : String :=
-    if code.any fun word => match decode word with
-      | some (.branch ..) | some (.jump ..) => true
-      | _ => false
-    then s!"Matchmark cannot yet prove that the {side} code with branches does the same"
-    else s!"the {side} code does not return"
-  let some left := instructions w.claim.left | return .failed (reason "left" w.claim.left)
-  let some right := instructions w.claim.right | return .failed (reason "right" w.claim.right)
+/-- Looks for a proof with tactics, for these instructions on the two sides. -/
+private def withTactics (w : Workshop) (left right : List Instr) (start : Input) (seconds : Nat) :
+    IO Outcome := do
   let began ← IO.monoMsNow
   match ← w.try (draft left right start "settle") (max 1 (seconds / 2)) with
   | .ok exported => return .proved exported
@@ -150,8 +156,10 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let began ← IO.monoMsNow
   let first ← withBits w start (max 1 (2 * seconds / 3))
   if first matches .proved _ | .refuted _ then return first
+  let (some left, some right) := (instructions w.claim.left, instructions w.claim.right)
+    | return first
   let spent := ((← IO.monoMsNow) - began) / 1000
-  let second ← withTactics w start (max 1 (seconds - spent))
+  let second ← withTactics w left right start (max 1 (seconds - spent))
   match first, second with
   | .solved _, .failed _ => return first
   | _, _ => return second

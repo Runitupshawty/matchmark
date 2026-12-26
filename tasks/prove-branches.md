@@ -2,7 +2,7 @@
 title: Prove claims about code with branches
 milestone: 3
 order: 60
-status: open
+status: done
 needs: try-inputs-with-branches, paths-as-clauses, prove-limits
 size: medium
 touches: Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Solve.lean, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Tests/Equivalent.lean, docs/how-it-works.md, examples

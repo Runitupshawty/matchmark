@@ -26,5 +26,9 @@ Choose that limit, and make loops work.
 
 ## Notes
 
+`Paths.follow` already goes through a loop round by round, and the clause about the results names every place
+where a run may still be. So a limit that is too small never leads to `equivalent`. What stops loops today is
+`goesBack` in `Matchmark/Prove/Equivalent.lean`. The limit chosen there is only right for code that goes forward.
+
 The search can find the limit from its test runs: the largest number of steps that it saw, and some more.
 The solver then shows whether that was enough.
