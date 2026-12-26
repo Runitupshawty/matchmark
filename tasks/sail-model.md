@@ -2,7 +2,7 @@
 title: Compare the processor model with the official RISC-V model
 milestone: 2
 order: 90
-status: open
+status: done
 needs:
 size: medium
 touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, docs/model-check.md, docs/roadmap.md
