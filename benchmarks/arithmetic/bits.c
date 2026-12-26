@@ -62,3 +62,9 @@ u32 swap_byte_pairs__mask(u32 x) { return ((x & 0x00ff00ffu) << 8) | ((x >> 8) &
 u32 swap_byte_pairs__xor(u32 x) { u32 d = (x ^ (x >> 8)) & 0x00ff00ffu; return x ^ d ^ (d << 8); }
 u32 odd_parity__fold(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return (x & 1u) ^ 1u; }
 u32 odd_parity__nibble(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; return (0x9669u >> (x & 15u)) & 1u; }
+
+/* Convert between a binary value and its Gray-coded bit pattern. */
+u32 ungray__cascade(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; x ^= x >> 2; x ^= x >> 1; return x; }
+u32 ungray__sum_groups(u32 x) { u32 a = x ^ (x >> 1); u32 b = (x >> 2) ^ (x >> 3); u32 c = (x >> 4) ^ (x >> 5); u32 d = (x >> 6) ^ (x >> 7); u32 y = a ^ b ^ c ^ d; return y ^ (y >> 8) ^ (y >> 16) ^ (y >> 24); }
+u32 bit_difference_count__subtract(u32 x, u32 y) { u32 z = x ^ y; z -= (z >> 1) & 0x55555555u; z = (z & 0x33333333u) + ((z >> 2) & 0x33333333u); z = (z + (z >> 4)) & 0x0f0f0f0fu; z += z >> 8; z += z >> 16; return z & 63u; }
+u32 bit_difference_count__sums(u32 x, u32 y) { u32 z = x ^ y; z = (z & 0x55555555u) + ((z >> 1) & 0x55555555u); z = (z & 0x33333333u) + ((z >> 2) & 0x33333333u); z = (z + (z >> 4)) & 0x0f0f0f0fu; z += z >> 8; z += z >> 16; return z & 63u; }
