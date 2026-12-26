@@ -1,0 +1,6 @@
+{
+  "truth": "unknown",
+  "today": "unknown",
+  "evidence": "Neither sequence ends in ret, so RV32.run returns none and neither verdict is supported by the model.",
+  "description": "Neither instruction sequence returns in the model."
+}

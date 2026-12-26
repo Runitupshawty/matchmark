@@ -5,101 +5,203 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Certificate
 import Matchmark.Prove
 import Matchmark.Show
+import Matchmark.Trusted.Judge
+
+/-!
+# The `matchmark` command
+
+Every answer starts with one word on a line of its own. The exit code 0 always means that the two
+pieces of code are proved equivalent.
+-/
 
 set_option autoImplicit false
 
 namespace Matchmark.Cli
 
-open Lean System
+open Lean (Json toJson)
+open System (FilePath)
+open Prove (Input Proposal)
 
-abbrev Search := Claim → FilePath → Nat → IO Prove.Proposal
+def help : String :=
+"Matchmark finds out whether two pieces of machine code do the same thing.
 
-structure Options where
-  json : Bool := false
-  seconds : Nat := 60
-  certificate : Option FilePath := none
-  claim : Option FilePath := none
+  matchmark compare CLAIM [--certificate DIR] [--seconds N] [--json]
+      Compares the two pieces of code in a claim file.
+      --certificate DIR   keep the verdict and its proof in this new or empty folder
+      --seconds N         search for a proof for about N seconds (60 if not given)
 
-private def options : List String → Options → Except String Options
-  | [], opts => .ok opts
-  | "--json" :: rest, opts => options rest { opts with json := true }
-  | "--seconds" :: n :: rest, opts =>
-    match n.toNat? with
-    | some seconds => options rest { opts with seconds }
-    | none => .error "--seconds needs a nonnegative number"
-  | "--certificate" :: path :: rest, opts => options rest { opts with certificate := some path }
-  | "--claim" :: path :: rest, opts => options rest { opts with claim := some path }
-  | arg :: _, _ => .error s!"unknown or incomplete option: {arg}"
+  matchmark recheck DIR [--claim FILE] [--json]
+      Checks a certificate again, without searching.
+      --claim FILE        the certificate has to be for the claim in this file
 
-private def answer (json : Bool) (status detail : String) (code : UInt32) : IO UInt32 := do
-  if json then IO.println <| (Json.mkObj [("status", toJson status), ("detail", toJson detail)]).compress
-  else IO.println s!"{status}\n{detail}"
-  return code
+  matchmark show CLAIM
+      Shows how a claim file is understood.
 
-private def outcome (o : Judge.Outcome) : String :=
-  match o with
-  | .accepted cs => ", ".intercalate cs
-  | .rejected reason | .notJudged reason => reason
+  matchmark --help
+  matchmark --version
 
-private def witness (claim : Claim) (input : Prove.Input) : String := Id.run do
-  let regs := input.regs
-  unless claim.assume.all (fun c => decide (c.Holds regs)) do return "No input can be shown."
-  let some left := RV32.run claim.left regs | return "No input can be shown."
-  let some right := RV32.run claim.right regs | return "No input can be shown."
-  let differences := (List.range 32).filterMap fun i =>
-    let r : RV32.Reg := BitVec.ofNat 5 i
-    if r ∈ claim.mayDiffer || RV32.read left.regs r == RV32.read right.regs r then none
-    else some s!"x{i}: {RV32.read left.regs r |>.toHex} / {RV32.read right.regs r |>.toHex}"
-  if left.target == right.target && differences.isEmpty then return "No input can be shown."
-  return s!"Input: {repr input}\nTargets: {left.target.toHex} / {right.target.toHex}\n{", ".intercalate differences}"
+The first line of an answer is one of these words. --json prints a JSON object instead.
 
-private def compare (path : FilePath) (opts : Options) (search : Search) : IO UInt32 := do
-  let c ← ClaimFile.load path
+  Answer       Exit code   Meaning
+  equivalent   0           proved: both do the same for every input that counts
+  different    1           proved: they do not, and here is an input that shows it
+  unknown      2           compare found no proof, for the reason given
+  rejected     2           recheck found that the certificate proves nothing
+  error        3           the question could not be worked on
+"
+
+/-- What the user asked for. -/
+inductive Command
+  | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat)
+  | recheck (certificate : FilePath) (claim : Option FilePath)
+  | show (claim : FilePath)
+  | help
+  | version
+
+/-- Sorts arguments into plain ones and options. Every option in `known` takes a value. -/
+def sort (known : List String) :
+    List String → Except String (List String × List (String × String))
+  | [] => .ok ([], [])
+  | arg :: rest => do
+    if !arg.startsWith "-" then
+      let (plain, options) ← sort known rest
+      return (arg :: plain, options)
+    unless known.contains arg do throw s!"unknown option {arg}"
+    let value :: rest := rest | throw s!"{arg} needs a value"
+    let (plain, options) ← sort known rest
+    if (options.lookup arg).isSome then throw s!"{arg} is given twice"
+    return (plain, (arg, value) :: options)
+
+def command : List String → Except String Command
+  | ["--help"] => return .help
+  | ["--version"] => return .version
+  | "compare" :: rest => do
+    let ([claim], options) ← sort ["--certificate", "--seconds"] rest
+      | throw "compare needs one claim file"
+    let seconds ← match options.lookup "--seconds" with
+      | none => pure 60
+      | some text => match ClaimFile.digits 10 text with
+        | some (n + 1) => pure (n + 1)
+        | _ => throw s!"--seconds needs a whole number above 0, not '{text}'"
+    return .compare claim ((options.lookup "--certificate").map .mk) seconds
+  | "recheck" :: rest => do
+    let ([certificate], options) ← sort ["--claim"] rest
+      | throw "recheck needs one certificate folder"
+    return .recheck certificate ((options.lookup "--claim").map .mk)
+  | "show" :: rest => do
+    let ([claim], _) ← sort [] rest | throw "show needs one claim file"
+    return .show claim
+  | [] => throw "a command is missing"
+  | other :: _ => throw s!"unknown command {other}"
+
+/-- An answer, before it is written as text or as JSON. -/
+structure Answer where
+  word : String
+  code : UInt32
+  /-- lines for people -/
+  text : List String
+  /-- the same for programs -/
+  fields : List (String × Json)
+
+/-- An answer without a verdict. -/
+def Answer.without (word : String) (code : UInt32) (reason : String) : Answer :=
+  { word, code, text := [reason], fields := [("reason", toJson reason)] }
+
+/-- What an input does, if it shows a difference: the places that differ, left and right. -/
+def differences (c : Claim) (input : Input) : List (String × String × String) := Id.run do
+  let r := input.regs
+  unless c.assume.all fun cond => cond.Holds r do return []
+  let some a := RV32.run c.left r | return []
+  let some b := RV32.run c.right r | return []
+  let compared := (List.range 32).map (BitVec.ofNat 5) |>.filter (· ∉ c.mayDiffer)
+  let values := ("the return address", a.target, b.target) :: compared.map fun reg =>
+    (ClaimFile.regName reg, RV32.read a.regs reg, RV32.read b.regs reg)
+  return values.filterMap fun (place, left, right) =>
+    if left = right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")
+
+/-- The answer for a proof that the judge accepted. -/
+def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
+  let shown := c.input.elim [] fun input => (differences c.claim input).map (input, ·)
+  { word := Certificate.verdictName c.verdict
+    code := match c.verdict with | .equivalent => 0 | .different => 1
+    text :=
+      (shown.take 1).map (fun (input, _) => s!"With {Show.input input}:") ++
+      shown.map (fun (_, place, left, right) =>
+        s!"  {place} is {left} after the left code and {right} after the right code") ++
+      [Show.scope c.claim, s!"Proof accepted by: {", ".intercalate checkers}"]
+    fields :=
+      (shown.take 1).map (fun (input, _) => ("input", Certificate.inputJson input)) ++
+      (if shown.isEmpty then [] else [("differences", .arr <| shown.toArray.map
+        fun (_, place, left, right) => .mkObj [
+          ("place", toJson place), ("left", toJson left), ("right", toJson right)])]) ++
+      [("proofCheckers", toJson checkers)] }
+
+/-- Finds a proposal for a claim, working in an empty folder for about so many seconds. -/
+abbrev Search := Claim → FilePath → Nat → IO Proposal
+
+/-- Stops with an error if proofs cannot be judged here. -/
+def needJudge : IO Unit := do
+  if let some reason ← Judge.ready then throw <| IO.userError reason
+
+def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (search : Search) :
+    IO Answer := do
+  let claim ← ClaimFile.load path
+  certificate.forM Certificate.checkFree
+  needJudge
   IO.FS.withTempDir fun dir => do
-    let proposal ← search c dir opts.seconds
-    let (verdict, proof, input) ← match proposal with
-      | .none reason => return ← answer opts.json "unknown" reason 2
-      | .equivalent proof => pure (Verdict.equivalent, proof, none)
-      | .different input proof => pure (Verdict.different, proof, some input)
-    let judged ← Judge.judge c verdict proof 60
-    match judged with
-    | .rejected reason => answer opts.json "unknown" reason 2
-    | .notJudged reason => answer opts.json "error" reason 3
-    | .accepted checkers => do
-      if let some dir := opts.certificate then Certificate.write dir c verdict proof checkers input
-      let detail := Show.claim c ++ "\nAccepted by: " ++ outcome judged ++
-        (match input with | some i => "\n" ++ witness c i | none => "")
-      answer opts.json (Certificate.verdictName verdict) detail
-        (if verdict == .equivalent then 0 else 1)
+    let (verdict, input, exported) ← match ← search claim dir seconds with
+      | .none reason => return .without "unknown" 2 reason
+      | .equivalent exported => pure (Verdict.equivalent, none, exported)
+      | .different input exported => pure (Verdict.different, some input, exported)
+    match ← Judge.judge claim verdict exported with
+    | .rejected reason =>
+      return .without "unknown" 2 s!"The search came up with a proof, but {reason}"
+    | .notJudged reason =>
+      return .without "unknown" 2 s!"The search came up with a proof that was not judged: {reason}"
+    | .accepted checkers =>
+      let c : Certificate := { claim, verdict, input, madeBy := Certificate.thisProgram }
+      let answer := Answer.verdict c checkers
+      let some dir := certificate | return answer
+      Certificate.write dir c checkers exported
+      return { answer with
+        text := answer.text ++ [s!"Certificate: {dir}"]
+        fields := answer.fields ++ [("certificate", toJson dir.toString)] }
 
-private def recheck (dir : FilePath) (opts : Options) : IO UInt32 := do
-  let (claim, verdict, proof) ← Certificate.read dir
-  if let some path := opts.claim then
-    let expected ← ClaimFile.load path
-    if claim != expected then return ← answer opts.json "rejected" "the claim does not match" 1
-  let judged ← Judge.judge claim verdict proof 60
-  match judged with
-  | .accepted _ => answer opts.json "confirmed" (Certificate.verdictName verdict ++ "\n" ++ Show.claim claim) 0
-  | .rejected reason => answer opts.json "rejected" reason 1
-  | .notJudged reason => answer opts.json "error" reason 3
+def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
+  unless ← dir.isDir do throw <| IO.userError s!"there is no folder {dir}"
+  let wanted ← wanted.mapM fun path => return (path, ← ClaimFile.load path)
+  needJudge
+  let rejected := Answer.without "rejected" 2
+  match ← (Certificate.read dir).toBaseIO with
+  | .error e => return rejected e.toString
+  | .ok c =>
+    if let some (path, claim) := wanted then
+      if claim ≠ c.claim then return rejected s!"The certificate is not for the claim in {path}."
+    match ← Judge.judge c.claim c.verdict (Certificate.proof dir) with
+    | .notJudged reason => throw <| IO.userError reason
+    | .rejected reason =>
+      let maker := if c.madeBy = Certificate.thisProgram then "" else
+        s!"\nIt was made by {c.madeBy}, and this is {Certificate.thisProgram}."
+      return rejected s!"The proof is no good: {reason}{maker}"
+    | .accepted checkers =>
+      let answer := Answer.verdict c checkers
+      return { answer with text := Show.code c.claim :: answer.text }
 
-def run (args : List String) (search : Search := Prove.propose) : IO UInt32 := do
+/-- What the command prints, and its exit code. -/
+def respond (args : List String) (search : Search := Prove.propose) : IO (String × UInt32) := do
   let json := args.contains "--json"
+  let write (a : Answer) : String × UInt32 :=
+    (if json then (Json.mkObj (("answer", toJson a.word) :: a.fields)).compress ++ "\n"
+      else "\n".intercalate (a.word :: a.text) ++ "\n", a.code)
   try
-    match args with
-    | ["--version"] => IO.println "matchmark 0.1.0"; return 0
-    | ["--help"] =>
-      IO.println "matchmark compare CLAIM [--certificate DIR] [--seconds N] [--json]\nmatchmark recheck DIR [--claim FILE] [--json]\nmatchmark show CLAIM"
-      return 0
-    | ["show", path] => IO.println (Show.claim (← ClaimFile.load path)); return 0
-    | command :: path :: rest =>
-      match options rest {} with
-      | .error reason => answer json "error" reason 3
-      | .ok opts =>
-        if command == "compare" && opts.claim.isNone then compare path opts search
-        else if command == "recheck" && opts.certificate.isNone && opts.seconds == 60 then recheck path opts
-        else answer json "error" "wrong command or options" 3
-    | _ => answer json "error" "wrong arguments; use --help" 3
-  catch e => answer json "error" s!"{e}" 3
+    match command (args.filter (· ≠ "--json")) with
+    | .error reason => return write (.without "error" 3 s!"{reason}; see matchmark --help")
+    | .ok .help => return (help, 0)
+    | .ok .version => return (Certificate.thisProgram ++ "\n", 0)
+    | .ok (.show path) => return (Show.claim (← ClaimFile.load path), 0)
+    | .ok (.compare path certificate seconds) =>
+      return write (← compare path certificate seconds search)
+    | .ok (.recheck dir claim) => return write (← recheck dir claim)
+  catch e => return write (.without "error" 3 e.toString)
 
 end Matchmark.Cli

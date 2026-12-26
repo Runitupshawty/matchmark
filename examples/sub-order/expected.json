@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "today": "unknown",
+  "evidence": "Concrete input: x10=0x7fffffff (all other registers zero); x10 is 0x7fffffff on the left and 0x80000001 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "Subtraction is not commutative."
+}

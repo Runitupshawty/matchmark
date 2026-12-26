@@ -2,91 +2,139 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove.Different
 import Matchmark.Trusted.Judge
-import Tests.Project
+import Tests.Samples
+
+/-! Tries to get bad proofs past the judge. Only the two good ones may be accepted. -/
 
 namespace Tests.Judge
 
-open Matchmark Matchmark.Prove
+open Lean (Json)
+open Matchmark Matchmark.Prove Samples
+open System (FilePath)
 
-private def accepted : Judge.Outcome → Bool
-  | .accepted _ => true
-  | _ => false
+/--
+Forged versions of an exported proof, with the start of the judge's answer. Lean itself would never
+write them. In an export every name and every term has a number.
+-/
+def forgeries (exported : String) : Except String (List (String × String × String)) := do
+  let lines := (exported.splitOn "\n").filter (· ≠ "")
+  let find (what : String) (good : String → Bool) : Except String String :=
+    ((lines.find? good).elim (.error s!"the export has no {what}")) .ok
+  let nameOf (s : String) : Except String Nat := do
+    let line ← find s (·.endsWith s!"\"str\":\{\"pre\":0,\"str\":\"{s}\"}}")
+    (← Json.parse line).getObjValAs? Nat "in"
+  let verdict ← nameOf "verdict"
+  let propext ← nameOf "propext"
+  let proved ← find "theorem" (·.startsWith s!"\{\"thm\":\{\"all\":[{verdict}],")
+  let granted ← find "axiom" fun line =>
+    line.startsWith "{\"axiom\":" && line.contains s!"\"name\":{propext},"
+  let statement ← (← (← Json.parse proved).getObjVal? "thm").getObjValAs? Nat "type"
+  let lastTerm ← (← Json.parse (← find "term" fun line =>
+    line.contains "\"ie\":" && (lines.reverse.find? (·.contains "\"ie\":")) == some line)).getObjValAs? Nat "ie"
+  let theoremLine (proof : Nat) := s!"\{\"thm\":\{\"all\":[{verdict}],\"levelParams\":[]," ++
+    s!"\"name\":{verdict},\"type\":{statement},\"value\":{proof}}}"
+  let axiomLine (name : Nat) :=
+    s!"\{\"axiom\":\{\"isUnsafe\":false,\"levelParams\":[],\"name\":{name},\"type\":{statement}}}"
+  let version (without more : List String) :=
+    "\n".intercalate (lines.filter (!without.contains ·) ++ more) ++ "\n"
+  return [
+    ("the statement as its own proof", version [proved] [theoremLine statement],
+      "these proof checkers refuse it: "),
+    ("the statement as an axiom", version [proved] [axiomLine verdict],
+      "it does not prove this claim: "),
+    ("`propext` restated as the statement", version [proved, granted] [axiomLine propext,
+      s!"\{\"const\":\{\"name\":{propext},\"us\":[]},\"ie\":{lastTerm + 1}}", theoremLine (lastTerm + 1)],
+      "it does not prove this claim: "),
+    ("only the first half", (exported.take (exported.length / 2)).toString,
+      "it does not prove this claim: ")]
 
-def differing : Claim where
-  left := [0x00008067#32]
-  right := [0x00100513#32, 0x00008067#32]
-  assume := []
-  mayDiffer := []
+/-- A report of the judge with these results for some of its steps. -/
+def report (changed : List (String × String) := []) (answer := "accepted")
+    (checkers : List (String × String) := [("Lean default", "success"), ("other", "success")]) :
+    String :=
+  let step (result : String) : Json := .mkObj [("judgement", .str result),
+    ("output", .mkObj [("str", .mkObj [("string", .str "the message")])])]
+  let steps := ["resolve_dependencies", "build_challenge", "export_challenge",
+    "compare_statements", "check_axioms"].map fun name =>
+      (name, step ((changed.lookup name).getD "success"))
+  let checkers := checkers.map fun (name, result) => (name, step result)
+  (Json.mkObj [("judgement", .str answer),
+    ("report", .mkObj (("kernel_reports", .mkObj checkers) :: steps))]).compress
 
-def differingProof : Draft where
-  verdict := .different
-  proof :=
-"  refine ⟨fun _ => 0#32, ⟨0#32, fun _ => 0#32⟩, ⟨0#32, write (fun _ => 0#32) 10#5 1#32⟩, ?_, ?_, ?_, ?_⟩
-  · intro c hc; cases hc
-  · rfl
-  · rfl
-  · intro h
-    have eq := h.2 10#5 (by decide)
-    simp [RV32.read, RV32.write] at eq"
+/-- Which kind of answer this is, and its text. -/
+def describe : Except String Judge.Outcome → String
+  | .ok (.accepted checkers) => s!"accepted: {checkers}"
+  | .ok (.rejected reason) => s!"rejected: {reason}"
+  | .ok (.notJudged reason) => s!"not judged: {reason}"
+  | .error e => s!"unreadable: {e}"
 
-def run : IO Result := IO.FS.withTempDir fun dir => do
-  let w ← Workshop.setUp dir Project.swapped []
-  let .ok proof ← w.try Project.swappedProof 120
-    | return check "honest proof exports" false
-  let bytes ← IO.FS.readBinFile proof
-  let saved := dir / "saved.export"
-  IO.FS.writeBinFile saved bytes
-  let .ok sorryProof ← w.try { Project.swappedProof with proof := "  sorry" } 120
-    | return check "forged proof exports" false
-  let forged := dir / "forged.export"
-  IO.FS.writeBinFile forged (← IO.FS.readBinFile sorryProof)
-  let .ok axiomProof ← w.try { Project.swappedProof with
-      lemmas := "axiom invented : claim.Equivalent", proof := "  exact invented" } 120
-    | return check "axiom proof exports" false
-  let axiomFile := dir / "axiom.export"
-  IO.FS.writeBinFile axiomFile (← IO.FS.readBinFile axiomProof)
-  let truncated := dir / "truncated.export"
-  IO.FS.writeBinFile truncated (bytes.extract 0 (bytes.size / 2))
-  let empty := dir / "empty.export"
-  IO.FS.writeFile empty ""
-  let garbage := dir / "garbage.export"
-  IO.FS.writeFile garbage "not an export"
-  let changedDir := dir / "changed-model"
-  let changed ← Workshop.setUp changedDir Project.swapped []
-  let model := (include_str "../Matchmark/Trusted/RV32.lean").replace
-    "if i = 0#5 then 0#32 else r i" "if i = 0#5 then 1#32 else r i"
-  Project.writeFile changedDir "Matchmark/Trusted/RV32.lean" model
-  let changedProof ← match ← changed.try Project.swappedProof 120 with
-    | .ok path => pure path
-    | .error e => return check s!"changed-model proof exports: {e}" false
-  let otherDir := dir / "different"
-  let dw ← Workshop.setUp otherDir differing []
-  let differentProof ← match ← dw.try differingProof 120 with
-    | .ok path => pure path
-    | .error e => return check s!"different proof exports: {e}" false
-  let jobs : List (String × Claim × Verdict × System.FilePath × Bool) := [
-    ("honest different proof", differing, .different, differentProof, true),
-    ("honest proof", Project.swapped, .equivalent, saved, true),
-    ("changed processor model", Project.swapped, .equivalent, changedProof, false),
-    ("additional axiom", Project.swapped, .equivalent, axiomFile, false),
-    ("proof with sorry", Project.swapped, .equivalent, forged, false),
-    ("another claim", { Project.swapped with mayDiffer := [10#5] }, .equivalent, saved, false),
-    ("other verdict", Project.swapped, .different, saved, false),
-    ("cut-off export", Project.swapped, .equivalent, truncated, false),
-    ("empty export", Project.swapped, .equivalent, empty, false),
-    ("garbage export", Project.swapped, .equivalent, garbage, false)]
-  let tasks ← jobs.mapM fun (label, claim, verdict, path, expected) => do
-    let task ← IO.asTask (Judge.judge claim verdict path 60) .dedicated
-    pure (label, expected, task)
-  let results := tasks.map fun (label, expected, task) =>
-    match task.get with
-    | .ok outcome => check s!"{label}: {repr outcome}" (accepted outcome == expected)
-    | .error e => check s!"{label}: {e}" false
-  return .all (results ++ [
-    check "accepted report must name checkers" (!(Judge.checkers "{\"judgement\":\"accepted\",\"report\":{\"kernel_reports\":{}}}").isOk),
-    check "malformed report is not accepted" (!(Judge.checkers "garbage").isOk)])
+/-- Made-up reports, the exit code, and the start of what has to be read from them. -/
+def reports : List (String × UInt32 × String) := [
+  (report, 0, "accepted: [Lean default, other]"),
+  (report, 1, "unreadable: exit code 1"),
+  (report (answer := "failure"), 0, "unreadable: exit code 0"),
+  (report (checkers := []), 0, "unreadable: Lean's own kernel is not in it"),
+  (report (checkers := [("other", "success")]), 0, "unreadable: Lean's own kernel is not in it"),
+  (report (checkers := [("Lean default", "skipped")]), 0, "unreadable: a step was left out"),
+  (report (checkers := [("Lean default", "success"), ("other", "failure")]), 1,
+    "rejected: these proof checkers refuse it: other"),
+  (report [("compare_statements", "failure")], 1,
+    "rejected: it does not prove this claim: the message"),
+  (report [("compare_statements", "skipped")], 0, "unreadable: a step was left out"),
+  (report [("check_axioms", "failure")], 1,
+    "rejected: it takes too much for granted: the message"),
+  (report [("check_axioms", "skipped")], 0, "unreadable: a step was left out"),
+  (report [("build_challenge", "failure"), ("compare_statements", "skipped")], 1,
+    "not judged: the judge failed at the step build_challenge: the message"),
+  ("", 2, "unreadable: "),
+  ("{}", 0, "unreadable: "),
+  ("{\"judgement\": \"accepted\"}", 0, "unreadable: ")]
 
-def suite : Suite := ⟨"judge", run⟩
+def suite : Suite where
+  name := "judge"
+  run := IO.FS.withTempDir fun dir => do
+    -- every proof gets its own folder, because an export always has the same name in it
+    let export' (name : String) (d : Draft) (library : List (String × String) := []) :=
+      IO.asTask (prio := .dedicated) <| proofOf do
+        (← Workshop.setUp (dir / name) swapped library).try d 120
+    let good ← export' "good" swappedProof
+    let withSorry ← export' "sorry" { swappedProof with proof := "  sorry" }
+    let withAxiom ← export' "axiom" { swappedProof with
+      lemmas := "axiom invented : claim.Equivalent\n", proof := "  exact invented" }
+    let otherModel ← export' "model" swappedProof [("Matchmark/Trusted/RV32.lean",
+      (include_str "../Matchmark/Trusted/RV32.lean").replace
+        "if i = 0#5 then 0#32 else r i" "if i = 0#5 then 1#32 else r i")]
+    let difference ← IO.asTask (prio := .dedicated) <| proofOf do
+      Different.prove (← Workshop.setUp (dir / "different") orAdd []) orAddInput 120
+    let good ← IO.ofExcept good.get
+    let difference ← IO.ofExcept difference.get
+    let judge (label : String) (c : Claim) (v : Verdict) (file : FilePath) (expected : String) :
+        IO Result := do
+      let answer := describe (.ok (← Judge.judge c v file))
+      return check s!"{label}: {answer}" (answer.startsWith expected)
+    let write (name text : String) : IO FilePath := do
+      IO.FS.writeFile (dir / name) text
+      return dir / name
+    let forged ← (← IO.ofExcept (forgeries (← IO.FS.readFile good))).mapM
+      fun (label, text, expected) => do
+        let file ← write s!"{label}.export" text
+        return judge label swapped .equivalent file s!"rejected: {expected}"
+    let other := "rejected: it does not prove this claim: "
+    let axioms := "rejected: it takes too much for granted: "
+    let judged ← sideBySide <| forged ++ [
+      judge "a good proof" swapped .equivalent good "accepted: [Lean default, ",
+      judge "a good proof of a difference" orAdd .different difference "accepted: [Lean default, ",
+      judge "a proof for another claim" { swapped with mayDiffer := [10#5] } .equivalent good other,
+      judge "a proof for the other verdict" orAdd .equivalent difference other,
+      judge "a proof with `sorry`" swapped .equivalent (← IO.ofExcept withSorry.get) axioms,
+      judge "a proof with its own axiom" swapped .equivalent (← IO.ofExcept withAxiom.get) axioms,
+      judge "a proof for another model" swapped .equivalent (← IO.ofExcept otherModel.get) other,
+      judge "an empty file" swapped .equivalent (← write "empty" "") other,
+      judge "a file with other text" swapped .equivalent (← write "text" "good proof") other]
+    return .all <| judged :: reports.map fun (text, exitCode, expected) =>
+      let answer := describe (Judge.read exitCode text)
+      check s!"'{answer}' is read from {text}, not '{expected}'" (answer.startsWith expected)
 
 end Tests.Judge
