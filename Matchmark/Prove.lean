@@ -33,11 +33,14 @@ its work. Differences come first, because trying inputs is quick.
 def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   if let some reason := obstacle claim then return .none reason
   let workshop ← Workshop.setUp dir claim Equivalent.library
-  match ← Different.prove workshop seconds with
-  | .ok (input, exported) => return .different input exported
-  | .error noDifference =>
-    match ← Equivalent.prove workshop seconds with
-    | .ok exported => return .equivalent exported
-    | .error noProof => return .none s!"{noProof}\n{noDifference}"
+  let (found, tried) ← Different.find claim (1000 * seconds)
+  if let some input := found then
+    match ← Different.prove workshop input seconds with
+    | .ok exported => return .different input exported
+    | .error messages =>
+      return .none s!"The results differ for {repr input}, but the proof failed: {messages}"
+  match ← Equivalent.prove workshop seconds with
+  | .ok exported => return .equivalent exported
+  | .error reason => return .none s!"{tried} inputs gave the same results.\n{reason}"
 
 end Matchmark.Prove

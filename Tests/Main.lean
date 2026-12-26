@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.ClaimFile
 import Tests.Decode
+import Tests.Different
 import Tests.Input
 import Tests.ModelCheck
 import Tests.Project
@@ -15,6 +16,7 @@ namespace Tests
 def suites : List Suite := [
   ClaimFile.suite,
   Decode.suite,
+  Different.suite,
   Input.suite,
   ModelCheck.suite,
   Project.suite,
