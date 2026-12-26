@@ -93,6 +93,54 @@ def Place.split (p : Place) (c : Lit) (taken next z : Nat) : Place × Place × L
    bitBothFamilies true p.guard c ⟨z, 0, true⟩ ++
      bitBothFamilies true p.guard c.flip ⟨z + 1, 0, true⟩)
 
+/-- Splitting preserves the run and gives exactly the guards selected by the condition. -/
+theorem Place.split_holds {p : Place} {c : Lit} {taken next z : Nat}
+    {rows : Nat → Word} {Here : Nat → Regs → Prop}
+    (hp : p.guard.bit < 32) (hc : c.bit < 32)
+    (ht : rows z = if p.guard.eval rows && c.eval rows then 1#32 else 0#32)
+    (hn : rows (z + 1) = if p.guard.eval rows && !c.eval rows then 1#32 else 0#32)
+    (step : ∀ r, Here p.index r →
+      Here (if c.eval rows then taken else next) r) :
+    (∀ f ∈ (p.split c taken next z).2.2, f.Holds rows) ∧
+    (p.split c taken next z).1.guard.eval rows = (p.guard.eval rows && c.eval rows) ∧
+    (p.split c taken next z).2.1.guard.eval rows = (p.guard.eval rows && !c.eval rows) ∧
+    (p.Fits rows Here → (p.split c taken next z).1.Fits rows Here ∧
+      (p.split c taken next z).2.1.Fits rows Here) := by
+  have flip : c.flip.eval rows = !c.eval rows := by
+    simp [Lit.eval, Lit.flip]
+    cases (rows c.row).getLsbD c.bit <;> cases c.value <;> rfl
+  have et : Lit.eval rows ⟨z, 0, true⟩ = (p.guard.eval rows && c.eval rows) := by
+    change ((rows z).getLsbD 0 == true) = _
+    rw [ht]
+    cases p.guard.eval rows <;> cases c.eval rows <;> rfl
+  have en : Lit.eval rows ⟨z + 1, 0, true⟩ = (p.guard.eval rows && !c.eval rows) := by
+    change ((rows (z + 1)).getLsbD 0 == true) = _
+    rw [hn]
+    cases p.guard.eval rows <;> cases c.eval rows <;> rfl
+  refine ⟨?_, et, en, ?_⟩
+  · intro f hf
+    simp only [Place.split, List.mem_append] at hf
+    rcases hf with hf | hf
+    · exact bitBothFamilies_hold hp hc (by simp) et f hf
+    · exact bitBothFamilies_hold hp (by simpa [Lit.flip] using hc) (by simp)
+        (by simpa [flip] using en) f hf
+  · intro fits
+    constructor
+    · intro h
+      change Lit.eval rows ⟨z, 0, true⟩ = true at h
+      rw [et] at h
+      have hg : p.guard.eval rows = true := (Bool.and_eq_true_iff.mp h).1
+      have hc' : c.eval rows = true := (Bool.and_eq_true_iff.mp h).2
+      obtain ⟨r, hr, rr⟩ := fits hg
+      exact ⟨r, by simpa [hc', Place.split] using step r hr, rr⟩
+    · intro h
+      change Lit.eval rows ⟨z + 1, 0, true⟩ = true at h
+      rw [en] at h
+      have hg : p.guard.eval rows = true := (Bool.and_eq_true_iff.mp h).1
+      have hc' : c.eval rows = false := by simpa using (Bool.and_eq_true_iff.mp h).2
+      obtain ⟨r, hr, rr⟩ := fits hg
+      exact ⟨r, by simpa [hc', Place.split] using step r hr, rr⟩
+
 /-- The registers that are in different rows. -/
 def Place.apart (p q : Place) : List Nat :=
   (List.range 32).filter fun i => p.row i != q.row i
