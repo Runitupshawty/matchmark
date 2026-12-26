@@ -23,12 +23,12 @@ processor does.
 | [bit-count](bit-count/) | equivalent | equivalent | Count set bits using parallel masks. |
 | [byte-swap](byte-swap/) | equivalent | unknown | Reverse the four bytes of a word. |
 | [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | The same C function at two optimization levels. |
-| [c-versus-assembly](c-versus-assembly/) | equivalent | unknown | Hand-written assembly against compiled C. |
-| [clear-low-bit](clear-low-bit/) | equivalent | unknown | Clear the lowest set bit. |
+| [c-versus-assembly](c-versus-assembly/) | equivalent | equivalent | Hand-written assembly against compiled C. |
+| [clear-low-bit](clear-low-bit/) | equivalent | equivalent | Clear the lowest set bit. |
 | [compare-sign](compare-sign/) | different | different | Signed and unsigned comparisons differ. |
 | [complement](complement/) | equivalent | equivalent | Two ways to complement a word. |
 | [double](double/) | equivalent | equivalent | Double a word. |
-| [isolate-low-bit](isolate-low-bit/) | equivalent | unknown | Isolate the lowest set bit. |
+| [isolate-low-bit](isolate-low-bit/) | equivalent | equivalent | Isolate the lowest set bit. |
 | [max-unsigned](max-unsigned/) | equivalent | unknown | Unsigned maximum using masks. |
 | [min-signed](min-signed/) | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | unknown | unknown | Neither instruction sequence returns in the model. |

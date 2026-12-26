@@ -70,6 +70,8 @@ as with any program. A certificate helps here: check it on another computer.
 - **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
   a proposed proof that the judge refuses.
 - **SAT solvers and tactics.** They only make suggestions.
+- **The compiled lemmas in `~/.cache/matchmark`.** Only the search uses them. The judge gets the
+  lemmas as part of the proof and checks them again.
 - **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
   judges them again.
 - **Whoever wrote the code or this project's changes, human or AI.** What counts is the proof and the

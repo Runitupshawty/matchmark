@@ -99,13 +99,11 @@ def certificates (dir same differs : FilePath) : IO Result := do
 def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd),
-      ("lowest-bit.json", claim [0x40a002b3#32, 0x00557533#32]
-        [0xfff50293#32, 0xfff2c293#32, 0x00557533#32] [] [5#5])]
+    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("absolute.json", absolute)]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
-    let same ← proofOf do (← Workshop.setUp (dir / "same") swapped []).try swappedProof 120
+    let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
-      Different.prove (← Workshop.setUp (dir / "differs") orAdd []) orAddInput 120
+      Different.prove (← Workshop.setUp (dir / "differs") orAdd) orAddInput 120
     let compare (label claim : String) (proposal : Proposal) (word : String) (code : UInt32)
         (mentions : String) : IO Result := do
       let answer ← respond ["compare", (dir / claim).toString] fun _ _ _ => return proposal
@@ -152,7 +150,7 @@ def suite : Suite where
       compare "no claim file" "missing.json" (.equivalent same) "error" 3 "missing.json",
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
-      real "lowest-bit.json" "unknown" 2 "Left to prove: a0 &&& ",
+      real "absolute.json" "unknown" 2 "Left to prove: (a0 ^^^ ",
       json, full,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",

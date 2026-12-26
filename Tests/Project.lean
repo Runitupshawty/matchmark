@@ -25,7 +25,7 @@ def cleanEnvironment : IO Result :=
 
 def buildAndExport : IO Result :=
   IO.FS.withTempDir fun dir => do
-    let w ← Workshop.setUp dir swapped []
+    let w ← Workshop.setUp dir swapped
     let good ← w.try swappedProof 120
     let bad ← w.try { swappedProof with proof := "  exact trivial" } 120
     return .all [

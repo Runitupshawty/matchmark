@@ -43,7 +43,7 @@ def suite : Suite where
     let found := different.map fun (label, c) => do
       let some input := (← Different.find c 10000).1 | return check s!"{label} is found" false
       IO.FS.withTempDir fun dir => do
-        match ← Different.prove (← Workshop.setUp dir c []) input 120 with
+        match ← Different.prove (← Workshop.setUp dir c) input 120 with
         | .ok _ => return check label true
         | .error e => return check s!"{label} is proved: {e}" false
     let notFound := same.map fun (label, c) => do
@@ -51,7 +51,7 @@ def suite : Suite where
       return check s!"{label} is no difference: {repr input} after {tried} inputs"
         (input.isNone && tried > 1000)
     let refused := IO.FS.withTempDir fun dir => do
-      let answer ← Different.prove (← Workshop.setUp dir orAdd []) [] 120
+      let answer ← Different.prove (← Workshop.setUp dir orAdd) [] 120
       return check "an input that shows nothing is not proved" (answer matches .error _)
     return .all [
       ← sideBySide (refused :: found ++ notFound),

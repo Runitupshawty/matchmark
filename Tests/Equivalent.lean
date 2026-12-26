@@ -22,16 +22,24 @@ def proved : List (String × Claim) := [
   ("two ways to negate", claim [0x40a00533#32] [0xfff54513#32, 0x00150513#32]),
   -- `addi x0, x0, 1`
   ("a write to `x0`", claim [0x00100013#32] []),
+  -- `neg t0, a0; and a0, a0, t0` against `addi t0, a0, -1; not t0, t0; and a0, a0, t0`
+  ("the lowest bit", claim [0x40a002b3#32, 0x00557533#32]
+    [0xfff50293#32, 0xfff2c293#32, 0x00557533#32] [] [5#5]),
+  -- `or a0, a0, a1` against `xor t0, a0, a1; and t1, a0, a1; add a0, t0, t1`
+  ("a sum without a carry", claim [0x00b56533#32]
+    [0x00b542b3#32, 0x00b57333#32, 0x00628533#32] [] [5#5, 6#5]),
+  -- `lui t0, 0x80000; xor a0, a0, t0` against `lui t0, 0x80000; add a0, a0, t0`
+  ("a sum in the highest bit", claim [0x800002b7#32, 0x00554533#32]
+    [0x800002b7#32, 0x00550533#32]),
+  -- `slli a0, a0, 3; add a0, a0, a1` against `slli a0, a0, 3; add a0, a1, a0`
+  ("a sum after a shift", claim [0x00351513#32, 0x00b50533#32] [0x00351513#32, 0x00a58533#32]),
   -- `mv t0, a0; mv a0, a1; mv a1, t0` and the same with `t1`
   ("a swap through another register",
     claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
       [] [5#5, 6#5])]
 
 /-- Claims that hold, but only a SAT solver says so. -/
-def solved : List (String × Claim) := [
-  -- `neg t0, a0; and a0, a0, t0` against `addi t0, a0, -1; not t0, t0; and a0, a0, t0`
-  ("the lowest bit", claim [0x40a002b3#32, 0x00557533#32]
-    [0xfff50293#32, 0xfff2c293#32, 0x00557533#32] [] [5#5])]
+def solved : List (String × Claim) := [("the absolute value", absolute)]
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
@@ -48,7 +56,7 @@ def suite : Suite where
   name := "search for equivalence proofs"
   run := do
     let search (c : Claim) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
-      Equivalent.prove (← Workshop.setUp dir c Equivalent.library) 120
+      Equivalent.prove (← Workshop.setUp dir c) 120
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
       | .solved reason => s!"solved: {reason}"
@@ -62,7 +70,7 @@ def suite : Suite where
     sideBySide <|
       group proved (fun _ outcome => outcome matches .proved _) ++
       group solved (fun _ outcome => match outcome with
-        | .solved reason => reason.startsWith "Left to prove: a0 &&& " && !reason.contains "\n"
+        | .solved reason => reason.startsWith "Left to prove: (a0 ^^^ " && !reason.contains "\n"
         | _ => false) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome

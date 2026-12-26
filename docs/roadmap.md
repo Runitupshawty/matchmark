@@ -20,19 +20,20 @@ and once a week on macOS too.
 
 ## 2. Settle arithmetic
 
-Two pieces of code that only calculate should get a verdict nearly always. Today seven of the
-[examples](../examples/README.md) do the same on both sides and still come out as `unknown`:
-`absolute`, `byte-swap`, `c-versus-assembly`, `clear-low-bit`, `isolate-low-bit`, `max-unsigned`
-and `sign`.
+Two pieces of code that only calculate should get a verdict nearly always. A *SAT solver*, a program
+that searches for a solution to a huge puzzle of true and false, is good at exactly these questions.
+It also writes down why there is no solution, and Lean's kernel can
+[go through these steps](how-it-works.md#proofs-from-a-sat-solver). So the solver does the hard work
+and nobody has to believe it.
 
-A *SAT solver*, a program that searches for a solution to a huge puzzle of true and false, is good
-at exactly these questions. It can also write down why there is no solution, step by step. The plan
-is a small checker for such steps, proved correct in Lean and run by Lean's kernel. The solver then
-does the hard work and nobody has to believe it.
+This works for sums, differences, the bitwise instructions and `lui`. Comparisons, shifts and
+conditions with a limit are still missing. That is why four of the [examples](../examples/README.md)
+do the same on both sides and come out as `unknown`: `absolute`, `byte-swap`, `max-unsigned` and
+`sign`.
 
 **Done when**
 
-- those seven examples are `equivalent`,
+- those four examples are `equivalent`,
 - of 100 pairs that a compiler made from small C functions at two optimization levels, at least 95
   get a verdict within two minutes each on GitHub's machines, and
 - the other pairs are listed with their reasons.

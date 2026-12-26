@@ -96,18 +96,18 @@ def suite : Suite where
   name := "judge"
   run := IO.FS.withTempDir fun dir => do
     -- every proof gets its own folder, because an export always has the same name in it
-    let export' (name : String) (d : Draft) (library : List (String × String) := []) :=
+    let export' (name : String) (d : Draft) (modules : Option FilePath := none) :=
       IO.asTask <| proofOf do
-        (← Workshop.setUp (dir / name) swapped library).try d 120
+        (← Workshop.setUp (dir / name) swapped modules).try d 120
     let good ← export' "good" swappedProof
     let withSorry ← export' "sorry" { swappedProof with proof := "  sorry" }
     let withAxiom ← export' "axiom" { swappedProof with
       lemmas := "axiom invented : claim.Equivalent\n", proof := "  exact invented" }
-    let otherModel ← export' "model" swappedProof [("Matchmark/Trusted/RV32.lean",
-      (include_str "../Matchmark/Trusted/RV32.lean").replace
-        "if i = 0#5 then 0#32 else r i" "if i = 0#5 then 1#32 else r i")]
+    let otherModel ← export' "model" swappedProof <| ← Library.compile (dir / "changed") <|
+      Project.files.map fun (path, content) =>
+        (path, content.replace "if i = 0#5 then 0#32 else r i" "if i = 0#5 then 1#32 else r i")
     let difference ← IO.asTask <| proofOf do
-      Different.prove (← Workshop.setUp (dir / "different") orAdd []) orAddInput 120
+      Different.prove (← Workshop.setUp (dir / "different") orAdd) orAddInput 120
     let good ← IO.ofExcept good.get
     let difference ← IO.ofExcept difference.get
     let judge (label : String) (c : Claim) (v : Verdict) (file : FilePath) (expected : String) :

@@ -22,12 +22,16 @@ flowchart LR
       numbers, powers of two, the numbers in the code and their neighbours, then random ones. If the
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
       a difference.
-   2. Otherwise it writes a proof that both do the same (`Prove/Equivalent.lean`). The proof runs
-      both sides on unknown register values. That leaves equations between 32-bit numbers, and
-      Lean's tactics try to prove them.
-   3. If some equation stays open, a SAT solver is asked. It may name an input that shows a
-      difference, and that input is then proved as in the first step. If it says that there is none,
-      this is worth telling, but it is not a proof, and the answer is `unknown`.
+   2. Otherwise it looks for a proof that both do the same (`Prove/Equivalent.lean`). It asks a *SAT
+      solver*, a program that searches for a solution to a huge puzzle of true and false. The puzzle
+      is made so that a solution is an input that shows a difference, and such an input is then
+      proved as in the first step. If there is no solution, the solver writes down why, and Lean can
+      [check that](#proofs-from-a-sat-solver).
+   3. This does not cover all instructions and conditions yet. For the others the proof runs both
+      sides on unknown register values. That leaves equations between 32-bit numbers, and Lean's
+      tactics try to prove them. A SAT solver is asked about those that stay open, but this time
+      without steps that Lean's kernel can check. So if it finds nothing, this is worth telling, but
+      it is not a proof, and the answer is `unknown`.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
@@ -58,10 +62,40 @@ does something that the model does not cover. `Agree` compares the return addres
 `someInput` is there because of a trap: with conditions that no input meets, "all inputs give the
 same result" would be true for any two pieces of code.
 
+## Proofs from a SAT solver
+
+The puzzle for the solver is a list of *clauses*. Each one says that at least one of a few bits has
+a certain value, such as "bit 3 of row 40 is one, or bit 3 of row 10 is zero". A *row* is a 32-bit
+number that turns up on the way: rows 0 to 31 are the registers at the start, and each instruction
+adds the rows for its result and its carries. One more clause says that the results differ
+somewhere.
+
+If all of this cannot be true together, the solver proves it by *resolution*: from "A or B" and "not
+A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. The
+files in `Matchmark/Prove/Sat/` do this:
+
+| File | What it has |
+|---|---|
+| `Resolution.lean` | The checker for the steps, and the proof that it is right |
+| `Rows.lean` | How bits of rows are numbered, and clauses that repeat for each bit |
+| `Operations.lean` | The rows and clauses of each instruction, and the proof that they are true |
+| `Check.lean` | The clauses of a whole claim, and the theorem: if the check says yes, both sides do the same |
+| `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
+| `Load.lean` | Reads the steps into Lean |
+
+The proof for a claim is then short: it applies the theorem, and Lean's kernel calculates that the
+check says yes.
+
+To cover another instruction, add it to `opRows`, `opSize` and `opFamilies` in `Operations.lean` and
+extend the two proofs about them. Nothing else has to change.
+
 ## How long it takes
 
 Between 5 and 20 seconds on a fast computer, longer on a small one. A recheck takes about 4 seconds.
 The search stops after a minute, or after the time you give with `--seconds`.
+
+The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use
+and keeps them in `~/.cache/matchmark`, or in `$XDG_CACHE_HOME/matchmark` if that is set.
 
 ## For programs
 
