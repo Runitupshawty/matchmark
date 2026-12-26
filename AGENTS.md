@@ -52,6 +52,9 @@ tools/check.sh links tasks          # only the checks with these names
 python3 tools/examples.py record    # write down the answers in examples/ after they changed
 ```
 
+Run `lake build` before you use the command. A folder that somebody worked in before you can still hold
+an older build, and its answers say nothing about the code you see.
+
 The Lean version is pinned in `lean-toolchain`. The project depends on nothing but Lean.
 
 ## "Do the next task"

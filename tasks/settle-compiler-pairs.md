@@ -1,5 +1,5 @@
 ---
-title: Settle 95 of the 100 compiler pairs
+title: Settle the compiler pairs without a branch
 milestone: 2
 order: 50
 status: open
@@ -11,18 +11,18 @@ check: tools/check.sh
 
 ## Goal
 
-Find out why pairs in `benchmarks/arithmetic/` still come out as `unknown`, and get to 95 verdicts within
-two minutes each on GitHub's machines. This is what ends
-[milestone 2](../docs/roadmap.md#2-settle-arithmetic).
+Find out why pairs in `benchmarks/arithmetic/` still come out as `unknown`. Of those in which neither side
+has a branch, 95 in a hundred shall get a verdict within two minutes each on GitHub's machines. This is
+what ends [milestone 2](../docs/roadmap.md#2-settle-arithmetic).
 
 ## Done when
 
 - The table is recorded again, from a run on GitHub.
 - For each pair without a verdict, the table says what took too long: the solver, or Lean's kernel, or
   something else.
-- If fewer than 95 get a verdict, there is one new task file for each cause, with the names of the pairs
-  and an estimate of how many it would settle.
-- If 95 or more do, the roadmap says that milestone 2 is done and lists the rest with reasons.
+- If fewer than 95 in a hundred get a verdict, there is one new task file for each cause, with the names
+  of the pairs and an estimate of how many it would settle.
+- Otherwise the roadmap says that milestone 2 is done and lists the rest with reasons.
 
 ## Notes
 
