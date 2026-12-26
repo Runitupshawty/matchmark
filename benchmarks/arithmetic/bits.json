@@ -680,5 +680,42 @@
       "left": "-O2",
       "right": "-O2"
     }
+  },
+  {
+    "name": "insert__or-vs-insert__sum",
+    "function": "insert",
+    "ways": [
+      "insert__or",
+      "insert__sum"
+    ],
+    "left": [
+      "00b545b3",
+      "00c5f5b3",
+      "00a5c533",
+      "00008067"
+    ],
+    "right": [
+      "fff64793",
+      "00a7f533",
+      "00b67633",
+      "00c50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
   }
 ]

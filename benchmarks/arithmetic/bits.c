@@ -20,3 +20,7 @@ u32 nibbleswap__mask(u32 x) { return ((x & 0x0f0f0f0fu) << 4) | ((x >> 4) & 0x0f
 u32 nibbleswap__xor(u32 x) { u32 d = (x ^ (x >> 4)) & 0x0f0f0f0fu; return x ^ d ^ (d << 4); }
 u32 pairswap__mask(u32 x) { return ((x & 0x33333333u) << 2) | ((x >> 2) & 0x33333333u); }
 u32 pairswap__xor(u32 x) { u32 d = (x ^ (x >> 2)) & 0x33333333u; return x ^ d ^ (d << 2); }
+
+/* Select and exchange fields using a mask supplied by the caller. */
+u32 insert__or(u32 a, u32 b, u32 m) { return (a & ~m) | (b & m); }
+u32 insert__sum(u32 a, u32 b, u32 m) { return (a & ~m) + (b & m); }
