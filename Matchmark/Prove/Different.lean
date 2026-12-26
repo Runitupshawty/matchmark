@@ -10,7 +10,7 @@ import Matchmark.Prove.Workshop
 # Looking for an input on which the two pieces of code disagree
 
 Runs both sides on as many inputs as the time allows. An input that shows a difference is then
-proved to show it.
+proved to show it. If there is none, the inputs with the longest runs say how long the code can take.
 -/
 
 set_option autoImplicit false
@@ -164,18 +164,19 @@ private def quickSteps : Nat := 256
 private inductive Outcome where
   /-- Both return to a multiple of four, but not to the same place or not with the same results. -/
   | difference
-  /-- Both return to the same place with the same results. -/
-  | same
+  /-- Both return to the same place with the same results, after so many steps. -/
+  | same (left right : Nat)
   /-- A side does not return within the limit on steps. -/
   | late
   /-- A condition does not hold, or there is a difference but a return address is not a multiple of four. -/
   | nothing
 
-/-- Compares the registers after the two sides. -/
-private def Question.compare (q : Question) (a b : Values) : Outcome :=
+/-- Compares the registers after the two sides, which took so many steps. -/
+private def Question.compare (q : Question) (a b : Values) (left right : Nat) : Outcome :=
   let x := get a 1#5
   let y := get b 1#5
-  if (x ^^^ y) &&& 0xfffffffe#32 = 0#32 && q.watched.all fun reg => get a reg = get b reg then .same
+  if (x ^^^ y) &&& 0xfffffffe#32 = 0#32 && q.watched.all fun reg => get a reg = get b reg then
+    .same left right
   else if (x ||| y) &&& 2#32 = 0#32 then .difference
   else .nothing
 
@@ -185,14 +186,15 @@ private def Question.outcome (q : Question) (limit : Nat) (input : Values) : Out
     | .below reg value => (get input reg).toNat < value.toNat
   if !counts then .nothing
   else match q.left.straight, q.right.straight with
-    | some left, some right => q.compare (left.foldl step input) (right.foldl step input)
+    -- all runs are equally long, so nobody needs the number of steps
+    | some left, some right => q.compare (left.foldl step input) (right.foldl step input) 0 0
     | _, _ =>
       match q.left.run limit input with
       | none => .late
-      | some (a, _) =>
+      | some (a, m) =>
         match q.right.run limit input with
         | none => .late
-        | some (b, _) => q.compare a b
+        | some (b, n) => q.compare a b m n
 
 /-- The number of steps of the side that takes longer, if both return. -/
 private def Question.steps (q : Question) (limit : Nat) (input : Values) : Option Nat := do
@@ -309,10 +311,18 @@ structure Trials where
   same : Nat := 0
   /-- the number of runs in which a side did not return within the limit on steps -/
   late : Nat := 0
+  /--
+  Of the inputs with the same results, one for which the left side takes the most steps, and one for the
+  right side. There are none if neither side has a branch or a jump.
+  -/
+  longest : List Input := []
 
 /-- Two searches together. Both go through the same inputs from the start, one of them further. -/
-def Trials.or (a b : Trials) : Trials :=
-  { input := a.input <|> b.input, same := max a.same b.same, late := max a.late b.late }
+def Trials.or (a b : Trials) : Trials where
+  input := a.input <|> b.input
+  same := max a.same b.same
+  late := max a.late b.late
+  longest := (a.longest ++ b.longest).eraseDups
 
 /-- What the runs without a difference came to, for people. -/
 def Trials.text (t : Trials) : String :=
@@ -328,17 +338,25 @@ def find (c : Claim) (milliseconds : Nat) : IO Trials := do
   let go (limit deadline : Nat) : IO Trials := do
     let same ← IO.mkRef 0
     let late ← IO.mkRef 0
+    -- the most steps of each side, and the input that takes them
+    let left ← IO.mkRef (0, #[])
+    let right ← IO.mkRef (0, #[])
     let found ← q.search (valuesOf start) deadline fun values => do
       match q.outcome limit values with
       | .difference => return true
-      | .same => same.modify (· + 1)
+      | .same m n =>
+        same.modify (· + 1)
+        if (← left.get).1 < m then left.set (m, values)
+        if (← right.get).1 < n then right.set (n, values)
       | .late => late.modify (· + 1)
       | .nothing => pure ()
       return false
     return {
       input := found.bind fun values => simplify c (inputOf values)
       same := ← same.get
-      late := ← late.get }
+      late := ← late.get
+      longest := ([← left.get, ← right.get].filterMap fun (steps, values) =>
+        if steps = 0 then none else some (inputOf values)).eraseDups }
   let deadline := began + milliseconds
   if q.left.straight.isSome && q.right.straight.isSome then return ← go searchStepLimit deadline
   let first ← go quickSteps (began + milliseconds / 2)
