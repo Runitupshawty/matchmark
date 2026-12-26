@@ -162,6 +162,47 @@ def cases(decoded):
     return result + [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
 
 
+
+def branch_cases():
+    """Independent fixed-seed branch cases: word, source registers, and input values."""
+    rng = random.Random(SEED + 2)
+    corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+    result = []
+    for funct3 in (0, 1, 4, 5, 6, 7, None):
+        for i in range(256):
+            if i < 25:
+                x, y = corners[i // 5], corners[i % 5]
+            elif i < 50:
+                x = corners[(i - 25) // 5]
+                y = x ^ (1 << ((i - 25) % 5))
+            elif i % 4 == 0:
+                x = y = rng.getrandbits(32)
+            else:
+                x, y = rng.getrandbits(32), rng.getrandbits(32)
+            rs1, rs2 = rng.randrange(1, 32), rng.randrange(1, 32)
+            if i % 12 == 0:
+                rs1 = 0
+            elif i % 12 == 1:
+                rs2 = 0
+            elif i % 12 == 2:
+                rs2 = rs1
+            if rs1 == rs2:
+                y = x
+            offset = [-4096, 4092, -16, -8, 8, 12, 16, 24][i % 8]
+            if funct3 is None:
+                # JAL immediate: 20 | 10:1 | 11 | 19:12.
+                imm = offset & 0x1fffff
+                word = 0x6f | ((imm >> 20) & 1) << 31 | ((imm >> 1) & 0x3ff) << 21
+                word |= ((imm >> 11) & 1) << 20 | ((imm >> 12) & 0xff) << 12
+                rs1 = rs2 = 0
+            else:
+                imm = offset & 0x1fff
+                word = 0x63 | funct3 << 12 | rs1 << 15 | rs2 << 20
+                word |= ((imm >> 12) & 1) << 31 | ((imm >> 5) & 0x3f) << 25
+                word |= ((imm >> 1) & 0xf) << 8 | ((imm >> 11) & 1) << 7
+            result.append((word, rs1, rs2, x, y, offset))
+    return result
+
 def program(all_cases):
     """Assembly that runs every case, stores all registers after each, and sends them out."""
     lines = [".option norvc", ".globl _start", "_start:"]
