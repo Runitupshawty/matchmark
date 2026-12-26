@@ -88,6 +88,45 @@ class RemoteQueueTests(unittest.TestCase):
         self.assertEqual(self.git(self.origin, 'rev-parse', 'refs/heads/attempt/alpha-1'), sha)
         self.assertIn('attempt/alpha-1', self.queue(self.b, 'next').stdout)
 
+    def test_released_task_can_be_claimed_again_from_another_worktree(self):
+        other = self.root / 'other'
+        self.git(self.a, 'worktree', 'add', '-q', '--detach', str(other))
+        for folder in (self.a, other, self.a):
+            result = self.queue(folder, 'claim', 'alpha')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = self.queue(folder, 'release', 'alpha')
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.a, 'branch', '--list', 'task/*'), '')
+        self.assertEqual(self.git(self.a, 'rev-parse', 'HEAD'), self.git(self.a, 'rev-parse', 'origin/main'))
+
+    def test_claim_keeps_commits_that_are_nowhere_else(self):
+        self.git(self.a, 'switch', '-qc', 'task/alpha')
+        self.git(self.a, 'commit', '-qm', 'Not pushed', '--allow-empty')
+        self.git(self.a, 'switch', '-q', 'main')
+        result = self.queue(self.a, 'claim', 'alpha')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('nowhere else', result.stderr)
+        self.git(self.a, 'push', '-q', 'origin', 'task/alpha:attempt/alpha-1')
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+
+    def test_claim_leaves_the_branch_of_another_worktree_alone(self):
+        self.git(self.a, 'worktree', 'add', '-qb', 'task/alpha', str(self.root / 'other'))
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 3)
+        self.assertEqual(self.git(self.a, 'branch', '--show-current'), 'main')
+
+    def test_lost_race_goes_back_to_where_it_started(self):
+        # a hook that lets somebody else claim the task just before the push arrives
+        hook = self.a / '.git/hooks/pre-push'
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text('#!/bin/sh\ngit --git-dir="$PWD/../origin.git" branch task/alpha main\n')
+        hook.chmod(0o755)
+        self.git(self.a, 'switch', '-q', '--detach')
+        before = self.git(self.a, 'rev-parse', 'HEAD')
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 3)
+        self.assertEqual(self.git(self.a, 'rev-parse', 'HEAD'), before)
+        self.assertEqual(self.git(self.a, 'branch', '--show-current'), '')
+        self.assertEqual(self.git(self.a, 'branch', '--list', 'task/*'), '')
+
     def test_claimed_branch_follows_its_own_remote_branch(self):
         self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
         upstream = self.git(self.a, 'rev-parse', '--abbrev-ref', 'task/alpha@{upstream}')
