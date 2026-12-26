@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "today": "unknown",
+  "evidence": "Concrete input: all registers zero (all other registers zero); x10 is 0x00000001 on the left and 0x00000002 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "One added versus two."
+}

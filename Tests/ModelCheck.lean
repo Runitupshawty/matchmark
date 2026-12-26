@@ -1,0 +1,85 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Trusted.RV32
+import Tests.Suite
+
+/-!
+Compares the processor model with two tools that know nothing about it: GNU objdump for reading
+instruction words, and QEMU for running them. What the tools said is recorded in `Tests/data/` by
+`tools/model_check.py`, so this needs neither of them. `docs/model-check.md` explains the files.
+-/
+
+set_option autoImplicit false
+
+namespace Tests.ModelCheck
+
+open Matchmark.RV32
+
+/-- The operations by their number in the files. -/
+def ops : Array Op := #[.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and]
+
+/-- A line of `decode.txt`: the word, and what objdump made of it. -/
+def recorded : List Nat → Option (Word × Option Instr)
+  | [w, kind, op, rd, rs1, last] => do
+    let reg (n : Nat) : Reg := .ofNat 5 n
+    let op ← ops[op]?
+    let instr ← match kind with
+      | 0 => some none
+      | 1 => some (some (.reg op (reg rd) (reg rs1) (reg last)))
+      | 2 => some (some (.imm op (reg rd) (reg rs1) (.ofNat 32 last)))
+      | 3 => some (some (.lui (reg rd) (.ofNat 32 last)))
+      | 4 => some (some .ret)
+      | _ => none
+    return (.ofNat 32 w, instr)
+  | _ => none
+
+def checkDecode (line : List Nat) : Option String := do
+  let some (w, expected) := recorded line | some s!"unreadable line {line}"
+  if decode w = expected then none
+  else some s!"{w.toHex}: objdump says {repr expected}, the model says {repr (decode w)}"
+
+/-- The registers before the instruction: `x` in rs1, then `y` in rs2, zero in all others. -/
+def before (i : Instr) (x y : Word) : Regs :=
+  match i with
+  | .reg _ _ rs1 rs2 => write (write (fun _ => 0) rs1 x) rs2 y
+  | .imm _ _ rs1 _ => write (fun _ => 0) rs1 x
+  | .lui .. => fun _ => 0
+  | .ret => write (fun _ => 0) 1 x
+
+def destination : Instr → Reg
+  | .reg _ rd _ _ | .imm _ rd _ _ | .lui rd _ => rd
+  | .ret => 0
+
+/-- A line of `execute.txt`: the word, both inputs, and what QEMU left in the destination. -/
+def checkExecute : List Nat → Option String
+  | [w, x, y, result] => do
+    let some i := decode (.ofNat 32 w) | some s!"{w}: the model does not cover it"
+    let start := before i (.ofNat 32 x) (.ofNat 32 y)
+    let after := exec start i
+    let expected := write start (destination i) (.ofNat 32 result)
+    let wrong ← (List.range 32).find? fun n => read after (.ofNat 5 n) != read expected (.ofNat 5 n)
+    some <| s!"{repr i} with {x} and {y}: x{wrong} is {read after (.ofNat 5 wrong)} in the model " ++
+      s!"and {read expected (.ofNat 5 wrong)} in QEMU"
+  | line => some s!"unreadable line {line}"
+
+/-- Checks every line of a file that has to have exactly `count` lines. -/
+def file (path : System.FilePath) (count : Nat) (problem : List Nat → Option String) :
+    IO Result := do
+  let lines ← IO.FS.lines path
+  let problems := lines.filterMap fun line =>
+    match (line.splitOn " ").mapM String.toNat? with
+    | some numbers => problem numbers
+    | none => some s!"unreadable line {line}"
+  let missing := if lines.size = count then [] else [s!"{path} has {lines.size} lines, not {count}"]
+  return { count := lines.size, failures := missing ++ (problems.toList.take 20) ++
+    if problems.size > 20 then [s!"and {problems.size - 20} more in {path}"] else [] }
+
+def suite : Suite where
+  name := "model against objdump and QEMU"
+  run := return .all [
+    ← file "Tests/data/decode.txt" 22000 checkDecode,
+    ← file "Tests/data/execute.txt" 4200 checkExecute]
+
+end Tests.ModelCheck

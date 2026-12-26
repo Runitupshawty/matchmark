@@ -4,70 +4,80 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.ClaimFile
 
-/-! Claims and instructions in words. No verdict rests on this display. -/
+/-!
+# Claims in words
+
+Text for people. No verdict depends on it.
+-/
+
 set_option autoImplicit false
+
 namespace Matchmark.Show
+
 open RV32
 
 def opName : Op → String
-  | .add => "add" | .sub => "sub" | .sll => "sll" | .slt => "slt"
-  | .sltu => "sltu" | .xor => "xor" | .srl => "srl" | .sra => "sra"
-  | .or => "or" | .and => "and"
+  | .add => "add" | .sub => "sub" | .sll => "sll" | .slt => "slt" | .sltu => "sltu"
+  | .xor => "xor" | .srl => "srl" | .sra => "sra" | .or => "or" | .and => "and"
 
-def signed (w : Word) : String :=
-  if w.toNat >= 2147483648 then "-" ++ toString (4294967296 - w.toNat)
-  else toString w.toNat
-
-/-- One instruction word as assembly text, or a note that the model does not cover it. -/
+/-- An instruction as assembly text. -/
 def word (w : Word) : String :=
-  let r := ClaimFile.regName
+  let reg := ClaimFile.regName
   match decode w with
-  | none => "not covered by the model"
+  | none => "(not covered by the model)"
   | some .ret => "ret"
-  | some (.reg op rd a b) => s!"{opName op} {r rd}, {r a}, {r b}"
-  | some (.imm op rd a v) => s!"{if op == .sltu then "sltiu" else opName op ++ "i"} {r rd}, {r a}, {signed v}"
-  | some (.lui rd v) =>
-    let n := v.toNat / 4096
-    let digits := (BitVec.ofNat 32 n).toHex.dropWhile (· == '0') |>.toString
-    s!"lui {r rd}, 0x{if digits.isEmpty then "0" else digits}"
+  | some (.reg op rd rs1 rs2) => s!"{opName op} {reg rd}, {reg rs1}, {reg rs2}"
+  | some (.imm op rd rs1 value) =>
+    let name := if op = .sltu then "sltiu" else opName op ++ "i"
+    s!"{name} {reg rd}, {reg rs1}, {value.toInt}"
+  | some (.lui rd value) =>
+    s!"lui {reg rd}, 0x{String.ofList (Nat.toDigits 16 (value.toNat / 4096))}"
 
-def showCond : Cond → String
-  | .eq r v => s!"{ClaimFile.regName r} equals 0x{v.toHex}"
-  | .below r v => s!"{ClaimFile.regName r} is below 0x{v.toHex} (unsigned)"
+/-- Register names, with runs such as `t0`, `t1`, `t2` written as `t0-t2`. -/
+def registers (regs : List Reg) : String :=
+  let follows (a b : String) : Bool :=
+    match (a.drop 1).toString.toNat? with
+    | some n => b == s!"{a.take 1}{n + 1}"
+    | none => false
+  let runs := regs.foldl (init := []) fun (runs : List (String × String)) reg =>
+    let name := ClaimFile.regName reg
+    match runs with
+    | (first, last) :: rest =>
+      if follows last name then (first, name) :: rest else (name, name) :: runs
+    | [] => [(name, name)]
+  ", ".intercalate <| runs.reverse.map fun (first, last) =>
+    if first = last then first else s!"{first}-{last}"
 
-def showCode (name : String) (xs : List Word) : String :=
-  name ++ ":\n" ++ String.join (xs.zipIdx.map fun (w, i) =>
-    s!"  {i + 1}. {w.toHex}  {word w}\n")
+/-- Which inputs count. -/
+def inputs (c : Claim) : String :=
+  let conds := c.assume.map fun
+    | .eq reg value => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
+    | .below reg value => s!"{ClaimFile.regName reg} below 0x{value.toHex} (unsigned)"
+  if conds.isEmpty then "every input" else "every input with " ++ " and ".intercalate conds
 
-def successor (a b : Reg) : Bool :=
-  let x := ClaimFile.regName a
-  let y := ClaimFile.regName b
-  match x.toList.head?, y.toList.head? with
-  | some ca, some cb =>
-    if ca != cb || !(['a', 's', 't'].contains ca) then false
-    else match (x.drop 1 |>.toString).toNat?, (y.drop 1 |>.toString).toNat? with
-      | some i, some j => j == i + 1
-      | _, _ => false
-  | _, _ => false
+/-- What has to be the same at the end. -/
+def compared (c : Claim) : String :=
+  "the return address and all registers" ++
+    if c.mayDiffer.isEmpty then "" else s!" except {registers c.mayDiffer}"
 
-partial def ranges : List Reg → List String
-  | [] => []
-  | first :: rest =>
-    let rec collect (last : Reg) (remaining : List Reg) : Reg × List Reg :=
-      match remaining with
-      | next :: tail => if successor last next then collect next tail else (last, remaining)
-      | [] => (last, [])
-    let (last, remaining) := collect first rest
-    let start := ClaimFile.regName first
-    let text := if first == last then start else start ++ "-" ++ ClaimFile.regName last
-    text :: ranges remaining
+/-- What the registers hold when the code is entered. Registers that are not listed hold zero. -/
+def input (values : List (Reg × Word)) : String :=
+  if values.isEmpty then "all registers 0"
+  else ", ".intercalate (values.map fun (reg, value) =>
+    s!"{ClaimFile.regName reg} = 0x{value.toHex}") ++ ", all other registers 0"
 
-/-- The whole claim: code, inputs and what is compared. -/
+/-- Both pieces of code, one instruction per line. -/
+def code (c : Claim) : String :=
+  let side (name : String) (words : List Word) :=
+    name :: words.map fun w => s!"  {w.toHex}  {word w}"
+  "\n".intercalate (side "Left:" c.left ++ side "Right:" c.right)
+
+/-- What a verdict on this claim is about. -/
+def scope (c : Claim) : String :=
+  s!"Inputs: {inputs c}\nCompared: {compared c}"
+
+/-- The whole claim. -/
 def claim (c : Claim) : String :=
-  showCode "Left" c.left ++ showCode "Right" c.right ++
-  (if c.assume.isEmpty then "Every input counts.\n"
-   else "Inputs count when " ++ " and ".intercalate (c.assume.map showCond) ++ ".\n") ++
-  (if c.mayDiffer.isEmpty then "All final registers and the return address are compared.\n"
-   else "The return address and final registers are compared, except " ++
-     ", ".intercalate (ranges c.mayDiffer) ++ ".\n")
+  s!"{code c}\n{scope c}\n"
+
 end Matchmark.Show

@@ -5,7 +5,9 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Tests.ClaimFile
 import Tests.Decode
 import Tests.Input
+import Tests.ModelCheck
 import Tests.Project
+import Tests.Show
 
 namespace Tests
 
@@ -14,7 +16,9 @@ def suites : List Suite := [
   ClaimFile.suite,
   Decode.suite,
   Input.suite,
-  Project.suite]
+  ModelCheck.suite,
+  Project.suite,
+  Show.suite]
 
 def runAll : IO UInt32 := do
   let running ← suites.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
