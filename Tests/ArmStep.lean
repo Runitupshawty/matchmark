@@ -1,0 +1,79 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Trusted.Armv6M
+import Tests.Suite
+
+set_option autoImplicit false
+namespace Tests.ArmStep
+open Matchmark.Armv6M
+
+def initial (a b lr : Word) (f : Flags) : State :=
+  ⟨fun r => if r.val = 0 then a else if r.val = 1 then b
+    else if r.val = 14 then lr else 0x12345678#32, f⟩
+
+def flags (n z c v : Bool) : Flags := ⟨n, z, c, v⟩
+
+def calculation (label : String) (code : BitVec 16) (a b : Word) (f : Flags)
+    (expected : Word) (ef : Flags) : Result :=
+  let s := initial a b 1#32 f
+  match step [code] 0 s with
+  | some (.at 1 t) => check label (t.regs ⟨0, by decide⟩ == expected && t.flags == ef &&
+      t.regs ⟨2, by decide⟩ == 0x12345678#32 && t.regs ⟨1, by decide⟩ == b)
+  | _ => check label false
+
+-- Neither a missing instruction nor a calculation without a return can finish a run.
+example (e : Exit) (s : State) : ¬ Returns [] e 0 s := by
+  intro h
+  cases h with
+  | ret h => simp [step] at h
+  | step h _ => simp [step] at h
+
+example (e : Exit) (s : State) : ¬ Returns [0x2000#16] e 0 s := by
+  intro h
+  cases h with
+  | ret h => simp [step, decode] at h
+  | step h rest =>
+    simp [step, decode] at h
+    rcases h with ⟨rfl, rfl⟩
+    cases rest with
+    | ret h => simp [step] at h
+    | step h _ => simp [step] at h
+
+def suite : Suite where
+  name := "Arm instruction steps"
+  run := do
+    let f := flags true false true true
+    let tests := [
+      calculation "add zero and zero" 0x1840#16 0#32 0#32 f 0#32 (flags false true false false),
+      calculation "subtract zero and zero" 0x1a40#16 0#32 0#32 f 0#32 (flags false true true false),
+      calculation "add unsigned carry and zero" 0x1840#16 0xffffffff#32 1#32 f 0#32 (flags false true true false),
+      calculation "add signed overflow" 0x1840#16 0x7fffffff#32 1#32 f 0x80000000#32 (flags true false false true),
+      calculation "add negative overflow" 0x1840#16 0x80000000#32 0x80000000#32 f 0#32 (flags false true true true),
+      calculation "subtract borrow" 0x1a40#16 0#32 1#32 f 0xffffffff#32 (flags true false false false),
+      calculation "subtract signed overflow" 0x1a40#16 0x80000000#32 1#32 f 0x7fffffff#32 (flags false false true true),
+      calculation "subtract equal" 0x1a40#16 1#32 1#32 f 0#32 (flags false true true false),
+      calculation "subtract other signed overflow" 0x1a40#16 0x7fffffff#32 0xffffffff#32 f 0x80000000#32 (flags true false false true),
+      calculation "mov preserves carry and overflow" 0x2000#16 8#32 3#32 f 0#32 (flags false true true true),
+      calculation "and preserves carry and overflow" 0x4008#16 0x80000001#32 0x80000000#32 f 0x80000000#32 (flags true false true true),
+      calculation "shift 0 preserves carry" 0x40c8#16 0x80000001#32 0#32 f 0x80000001#32 (flags true false true true),
+      calculation "shift 0 preserves clear carry" 0x40c8#16 0x80000001#32 0#32 (flags false true false false) 0x80000001#32 (flags true false false false),
+      calculation "mov preserves clear flags" 0x2001#16 8#32 3#32 (flags true true false false) 1#32 (flags false false false false),
+      calculation "and preserves clear flags" 0x4008#16 1#32 0#32 (flags true false false false) 0#32 (flags false true false false),
+      calculation "shift 1" 0x40c8#16 0x80000001#32 1#32 f 0x40000000#32 (flags false false true true),
+      calculation "shift 31" 0x40c8#16 0x80000001#32 31#32 f 1#32 (flags false false false true),
+      calculation "shift 32" 0x40c8#16 0x80000001#32 32#32 f 0#32 (flags false true true true),
+      calculation "shift 33" 0x40c8#16 0x80000001#32 33#32 f 0#32 (flags false true false true),
+      calculation "shift 255" 0x40c8#16 0x80000001#32 255#32 f 0#32 (flags false true false true),
+      calculation "shift 256" 0x40c8#16 0x80000001#32 256#32 f 0x80000001#32 (flags true false true true),
+      calculation "destination is second add input" 0x1808#16 5#32 7#32 f 12#32 (flags false false false false),
+      calculation "shift destination is amount" 0x40c0#16 1#32 7#32 f 0#32 (flags false true true true),
+      check "odd lr returns with cleared bit and unchanged state" (match step [0x4770#16] 0 (initial 2#32 3#32 0x101#32 f) with
+        | some (.exit e) => e.target == 0x100#32 && e.state.flags == f && e.state.regs ⟨0, by decide⟩ == 2#32
+        | _ => false),
+      check "even lr does not return" (match step [0x4770#16] 0 (initial 2#32 3#32 0x100#32 f) with | none => true | _ => false),
+      check "unknown instruction is not covered" (match step [0#16] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false),
+      check "past end is not covered" (match step [] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false)]
+    return Result.all tests
+end Tests.ArmStep

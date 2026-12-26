@@ -2,7 +2,7 @@
 title: Say what the first Arm instructions do
 milestone: 4
 order: 20
-status: open
+status: done
 needs: arm-decode, steps-and-returns
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Tests/ArmStep.lean, Tests/Main.lean
