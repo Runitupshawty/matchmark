@@ -37,11 +37,13 @@ def Input.meeting (conditions : List Cond) : Option Input :=
 
 /-- Why this code does not return, if it does not. What comes after its first `ret` never runs. -/
 def codeObstacle (side : String) (code : List Word) : Option String :=
-  match code.findIdx? fun w => decode w = none ∨ decode w = some .ret with
+  match code.findIdx? fun w => decode w == none || decode w == some .ret || (match decode w with | some (.branch ..) | some (.jump ..) => true | _ => false) with
   | none => some s!"the {side} code does not end with `ret`"
   | some n =>
     let w := code.getD n 0
     if decode w = some .ret then none
+    else if (match decode w with | some (.branch ..) | some (.jump ..) => true | _ => false) then
+      some s!"the search does not yet cover branches or jumps in the {side} code"
     else some s!"the model does not cover instruction {n + 1} of the {side} code, {w.toHex}"
 
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/

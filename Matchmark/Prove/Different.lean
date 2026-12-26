@@ -31,17 +31,17 @@ private def step (values : Values) : Instr → Values
   | .reg op rd rs1 rs2 => values.set! rd.toNat (op.eval (get values rs1) (get values rs2))
   | .imm op rd rs1 value => values.set! rd.toNat (op.eval (get values rs1) value)
   | .lui rd value => values.set! rd.toNat value
-  | .ret => values
+  | .branch .. | .jump .. | .ret => values
 
 /-- The register an instruction writes. Writing `x0` does nothing. -/
 private def written : Instr → Reg
   | .reg _ rd .. | .imm _ rd .. | .lui rd _ => rd
-  | .ret => 0#5
+  | .branch .. | .jump .. | .ret => 0#5
 
 private def reads : Instr → List Reg
   | .reg _ _ rs1 rs2 => [rs1, rs2]
   | .imm _ _ rs1 _ => [rs1]
-  | .lui .. | .ret => []
+  | .lui .. | .branch .. | .jump .. | .ret => []
 
 /-- The registers whose values before the code can matter for the `wanted` ones after it. -/
 private def neededFor (wanted : List Reg) (code : List Instr) : List Reg :=
