@@ -14,6 +14,10 @@ open Lean (Json)
 open Matchmark Matchmark.Prove Samples
 open System (FilePath)
 
+-- Preserve the exact RISC-V challenge text as other processors are added.
+#guard Challenge.source ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5]⟩ .equivalent ==
+  "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n  left := [0x00000013#32]\n  right := [0x00000013#32]\n  assume := [.eq 1#5 0x00000002#32]\n  mayDiffer := [3#5]\n\ntheorem verdict : claim.Equivalent := by\n  sorry\n"
+
 /--
 Forged versions of an exported proof, with the start of the judge's answer. Lean itself would never
 write them. In an export every name and every term has a number.
