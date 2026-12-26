@@ -2,7 +2,7 @@
 title: Prove claims that use shifts
 milestone: 2
 order: 20
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Prove/Sat/Shift.lean, Matchmark/Prove/Sat/Operations.lean, Matchmark/Prove/Library.lean, Tests/Equivalent.lean, Tests/Samples.lean, Tests/Cli.lean, examples
