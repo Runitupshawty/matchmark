@@ -22,8 +22,12 @@ all models share would stay unseen.
   input and as the destination, both inputs in the same register, and a destination that is also an
   input. After each run all 32 registers are compared.
 
-Not covered: addresses other than ordinary ones for `ret`, and everything that the model leaves out
-(memory, branches, exceptions, timing).
+The recorded runs check the registers on return, but not the return target. A few direct tests of the
+model fill that gap. They check that odd return addresses have their low bit cleared, as the
+[RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) requires for JALR, and that only
+multiples of four count as addresses that every processor can return to. They also check that `x0` reads
+as zero and that an ordinary step advances one instruction. Not covered: everything that the model
+leaves out (memory, branches, exceptions, timing).
 
 One difference is known and handled when recording. For some words objdump prints a shift by 32 or
 more even when told that the processor has 32 bits, for example `slli x7,x7,0x24` for `02439393`.
@@ -57,6 +61,21 @@ The Sail simulator runs the same generated RV32 program and records all 32 regis
 each instruction. Its 4,200 cases produced no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
 needing Sail. The test samples behavior, not a proof that the models always agree.
+
+## Planted mistakes
+
+Run `python3 tools/plant_mistakes.py` to check the checks. It builds an isolated copy of the model
+for each mistake listed in the tool, checks the unmodified model first, and reports whether the
+objdump, QEMU or Sail comparison, or a direct test of the model noticed it. A build failure or a
+crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. GitHub runs
+all of them every week. `--only NAME` selects one mistake and can be repeated.
+
+The list covers all ten operations, instruction fields, decoding constants, sign extension,
+registers, stepping, and the return address. Swapping the operands of a commutative operation such as
+addition does not change its meaning and is not a mistake. Nothing is planted in `Returns`, which puts
+the steps of a run together: it cannot be run, so it has to be read. Finding these deliberate mistakes
+gives evidence that the checks exercise the affected behaviour; it does not prove the model correct or
+rule out other errors.
 
 ## Armv6-M decoding
 
