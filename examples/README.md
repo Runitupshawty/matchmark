@@ -21,6 +21,7 @@ processor does.
 | [assumed-nonnegative](assumed-nonnegative/) | equivalent | equivalent | Shifts agree when the input is nonnegative. |
 | [average](average/) | equivalent | equivalent | Unsigned average without overflow. |
 | [bit-count](bit-count/) | equivalent | equivalent | Count set bits using parallel masks. |
+| [branch-boundary](branch-boundary/) | different | different | A strict comparison against one that includes equality. |
 | [byte-swap](byte-swap/) | equivalent | equivalent | Reverse the four bytes of a word. |
 | [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | Counting one bits in C at two optimization levels. |
 | [c-versus-assembly](c-versus-assembly/) | equivalent | equivalent | Hand-written assembly against compiled C. |
@@ -29,6 +30,7 @@ processor does.
 | [complement](complement/) | equivalent | equivalent | Two ways to complement a word. |
 | [double](double/) | equivalent | equivalent | Double a word. |
 | [isolate-low-bit](isolate-low-bit/) | equivalent | equivalent | Isolate the lowest set bit. |
+| [last-round](last-round/) | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [max-unsigned](max-unsigned/) | equivalent | equivalent | Unsigned maximum using masks. |
 | [min-signed](min-signed/) | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | unknown | unknown | Neither instruction sequence returns in the model. |
@@ -46,7 +48,7 @@ processor does.
 | [single-input](single-input/) | different | different | Only the smallest signed value sets the result. |
 | [sub-order](sub-order/) | different | different | Subtraction is not commutative. |
 | [unconstrained-equal](unconstrained-equal/) | different | different | Without the fixed-input assumption the additions differ. |
-| [unsupported-branch](unsupported-branch/) | equivalent | unknown | Identical branches, outside the current search. |
+| [unsupported-branch](unsupported-branch/) | equivalent | unknown | Identical branches that the equivalence search cannot yet prove. |
 | [unsupported-load](unsupported-load/) | equivalent | unknown | Identical loads, outside the current model. |
 | [unsupported-multiply](unsupported-multiply/) | equivalent | unknown | Identical multiplication instructions, outside the current model. |
 | [wrong-mask](wrong-mask/) | different | different | Clearing a bit is not isolating it. |
