@@ -1,0 +1,95 @@
+[
+  {
+    "name": "pack1-O1-O2",
+    "function": "pack1",
+    "left": [
+      "0ff57513",
+      "00859593",
+      "00b56533",
+      "00008067"
+    ],
+    "right": [
+      "00859593",
+      "0ff57513",
+      "00b56533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections"
+      ],
+      "left": "-O1",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "pack1-O1-O3",
+    "function": "pack1",
+    "left": [
+      "0ff57513",
+      "00859593",
+      "00b56533",
+      "00008067"
+    ],
+    "right": [
+      "00859593",
+      "0ff57513",
+      "00b56533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections"
+      ],
+      "left": "-O1",
+      "right": "-O3"
+    }
+  },
+  {
+    "name": "pack1-O1-Os",
+    "function": "pack1",
+    "left": [
+      "0ff57513",
+      "00859593",
+      "00b56533",
+      "00008067"
+    ],
+    "right": [
+      "00859593",
+      "0ff57513",
+      "00b56533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections"
+      ],
+      "left": "-O1",
+      "right": "-Os"
+    }
+  }
+]
