@@ -75,7 +75,7 @@ private def draft (left right : List Instr) (start : Input) (finish : String) : 
     s!"returns_of_instructions (is := [{", ".intercalate (code.map reprStr)}]) (by decide +kernel) r"
   let written := (left ++ right).filterMap fun
     | .reg _ rd .. | .imm _ rd .. | .lui rd _ => if rd = 0#5 then none else some rd
-    | .ret => none
+    | .branch .. | .jump .. | .ret => none
   let cases := String.join <| written.eraseDups.map fun reg =>
     s!"    all_goals try (by_cases h{reg.toNat} : i = {Challenge.reg reg} <;>\n" ++
     "      (try simp_all only [exec, Symbolic.read_write_other]) <;>\n" ++

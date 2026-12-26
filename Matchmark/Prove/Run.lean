@@ -112,6 +112,7 @@ def instructions : List Word → Option (List Instr)
     match decode w with
     | none => none
     | some .ret => some []
+    | some (.branch ..) | some (.jump ..) => none
     | some i => (instructions rest).map (i :: ·)
 
 /-- The registers after these instructions. -/
@@ -130,13 +131,16 @@ private theorem returns_behind {before code : List Word} {is : List Instr}
     · rename_i hw
       cases h
       exact .ret (by simp [step, hw, after])
-    · rename_i i hi hw
+    · cases h
+    · cases h
+    · rename_i i hi hb hj hw
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨js, hjs, rfl⟩ := h
       have next := ih (before := before ++ [w]) hjs (exec r i)
       rw [List.append_assoc, List.length_append] at next
       refine .step (index' := before.length + 1) (r' := exec r i) ?_ next
       cases i <;> simp_all [step]
+      exact False.elim (hb _ _ _ _ rfl rfl rfl rfl)
 
 /-- Code that gets to a `ret` returns for every input. -/
 theorem returns_of_instructions {code : List Word} {is : List Instr}

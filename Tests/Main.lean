@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.ArmClaim
+import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
 import Tests.Choice
@@ -22,6 +23,7 @@ namespace Tests
 
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
 def suites : List Suite := [
+  ArmModelCheck.suite,
   ArmDecode.suite,
   ArmStep.suite,
   ClaimFile.suite,

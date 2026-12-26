@@ -5,28 +5,28 @@ order: 80
 status: open
 needs: branches-in-the-model
 size: medium
-touches: Matchmark/Trusted/RV32.lean, Matchmark/Trusted/Claim.lean, Matchmark/Trusted/Challenge.lean, Matchmark/Prove, Matchmark/Show.lean, Tests, docs/how-it-works.md, docs/model-check.md, docs/trusted-base.md
+touches: Matchmark/Trusted/RV32.lean, Matchmark/Trusted/Claim.lean, Matchmark/Prove, Matchmark/Show.lean, Tests, Tests/data/decode.txt, tools/model_check.py, docs/model-check.md, docs/trusted-base.md
 check: tools/check.sh
 ---
 
 ## Goal
 
-Teach the model loads and stores: `lb`, `lbu`, `lh`, `lhu`, `lw`, `sb`, `sh` and `sw`. A claim gets a list of
-the parts of memory that the code may use. [The design](../docs/design/beyond-straight-line.md#memory) has the rules. Claim files and the
-search come in later tasks.
+Teach the model loads and stores: `lb`, `lbu`, `lh`, `lhu`, `lw`, `sb`, `sh` and `sw`. [The
+design](../docs/design/beyond-straight-line.md#memory) has the rules. A claim cannot name memory yet: that is the next task,
+`memory-in-claims`. So every load and store still gets no verdict.
 
 ## Done when
 
-- A state is registers and memory. `step` covers the eight instructions, with the lowest byte first and
-  addresses that go around at 2^32.
-- An access outside of the parts that the claim names, a write to one that may only be read, and an
-  address that is not a multiple of the size are not covered.
-- `Claim.Agree` compares every byte of the parts that are compared, also where they overlap with
-  scratch memory.
-- The statement for the judge names the parts, and a test shows that a proof for other parts is refused.
-- Tests try to get a wrong verdict by leaving out a part that the code writes, and by calling one
-  scratch memory. The first gets no verdict. The second gets one that names the scratch memory.
-- Existing claims get the same answers.
+- A state is registers and memory, and `step` gets a list of the parts of memory that may be used: the first
+  address, the size in bytes, and whether it may be written. It covers the eight instructions, with the
+  lowest byte first and addresses that go around at 2^32.
+- Not covered are: an access outside of all parts, one that is only half inside, a write to a part that may
+  only be read, and an address that is not a multiple of the size. Tests try each of them.
+- A load into `x0` changes nothing, but still needs an address that may be read.
+- Claims hand over an empty list. All answers stay the same, and `unsupported-load` in the examples still is
+  `unknown`.
+- The comparison with objdump covers the new instructions, with at least 200 words for each and all bits
+  of the offset. Running them in QEMU is the task `memory-against-qemu`.
 
 ## Notes
 
@@ -48,6 +48,10 @@ def writeMem (m : Mem) (a : Word) (v : Word) : Nat → Mem
   | n + 1 => fun b => if b = a then v.setWidth 8 else writeMem m (a + 1#32) (v >>> 8) n b
 ```
 
-In a claim, the start of a part is a register at the time when the code is entered, plus a constant.
+All bytes of an access have to be in the same part. That is a decision: two parts that touch each other do not
+count as one.
 
-The offset of a store is split into two fields of the word. Loads into `x0` still have to be allowed.
+The offset of a store is split into two fields of the word.
+
+The statement of a claim changes in one place only: a run starts in a state and no longer in registers alone.
+The proofs in `Matchmark/Prove/` follow from that. No clause has to change.

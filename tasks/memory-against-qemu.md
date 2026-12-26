@@ -1,5 +1,5 @@
 ---
-title: Compare loads and stores with objdump and QEMU
+title: Compare loads and stores with QEMU
 milestone: 3
 order: 100
 status: open
@@ -15,8 +15,8 @@ Extend the [comparison of the model](../docs/model-check.md) to the eight loads 
 
 ## Done when
 
-- At least 200 recorded words and 200 recorded runs for each instruction, with positive and negative
-  offsets, bytes with the highest bit set, and `x0` as the destination of a load.
+- At least 200 recorded runs for each instruction, with positive and negative offsets, bytes with the
+  highest bit set, and `x0` as the destination of a load.
 - The runs compare all registers and the memory around the address.
 - `lake test` compares the model with them without needing the tools, and `docs/model-check.md` has the new
   numbers.
