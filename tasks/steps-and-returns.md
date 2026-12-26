@@ -2,7 +2,7 @@
 title: Describe a run as a chain of steps
 milestone: 3
 order: 10
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Trusted/RV32.lean, Matchmark/Trusted/Claim.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Symbolic.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Library.lean, Matchmark/Cli.lean, Tests, docs/how-it-works.md, docs/claim-file.md

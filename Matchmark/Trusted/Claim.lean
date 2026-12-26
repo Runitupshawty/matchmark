@@ -54,26 +54,24 @@ def Claim.Agree (c : Claim) (a b : Exit) : Prop :=
   a.target = b.target ∧ ∀ i : Reg, i ∉ c.mayDiffer → read a.regs i = read b.regs i
 
 /--
-The code behaves the same: for every input that counts, both pieces run to their end inside the
-model and agree. At least one input must count, so impossible conditions prove nothing.
+The code behaves the same: for every input that counts, both pieces return and agree. At least one
+input must count, so impossible conditions prove nothing.
 -/
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
   sameResult : ∀ r, c.Allows r →
-    ∃ a b, run c.left r = some a ∧ run c.right r = some b ∧ c.Agree a b
+    ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
 
-/-- There is an input that counts, on which both run to their end inside the model and disagree. -/
+/-- There is an input that counts, on which both pieces return and disagree. -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ run c.left r = some a ∧ run c.right r = some b ∧ ¬ c.Agree a b
+  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ ¬ c.Agree a b
 
 /-- No claim can get both verdicts. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
   rintro ⟨r, a, b, hr, ha, hb, hn⟩
   obtain ⟨a', b', ha', hb', hab⟩ := h.sameResult r hr
-  rw [ha] at ha'
-  rw [hb] at hb'
-  cases ha'
-  cases hb'
+  cases ha.unique ha'
+  cases hb.unique hb'
   exact hn hab
 
 end Matchmark

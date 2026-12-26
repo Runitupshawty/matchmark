@@ -36,7 +36,10 @@ def proved : List (String × Claim) := [
   -- `mv t0, a0; mv a0, a1; mv a1, t0` and the same with `t1`
   ("a swap through another register",
     claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
-      [] [5#5, 6#5])]
+      [] [5#5, 6#5]),
+  -- what comes after the first `ret` never runs: `addi a0, a0, 1; ret`, and a word that is no
+  -- instruction
+  ("code behind a `ret`", { swapped with left := swapped.left ++ [0x00150513#32, ret, 0#32] })]
 
 /-- Claims that hold, but only a SAT solver says so. -/
 def solved : List (String × Claim) := [("the absolute value", absolute)]

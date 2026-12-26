@@ -20,7 +20,7 @@ namespace Matchmark.Cli
 
 open Lean (Json toJson)
 open System (FilePath)
-open Prove (Input Proposal)
+open Prove (Input Proposal runFor)
 
 def help : String :=
 "Matchmark finds out whether two pieces of machine code do the same thing.
@@ -110,9 +110,10 @@ def Answer.without (word : String) (code : UInt32) (reason : String) : Answer :=
 /-- What an input does, if it shows a difference: the places that differ, left and right. -/
 def differences (c : Claim) (input : Input) : List (String × String × String) := Id.run do
   let r := input.regs
-  unless c.assume.all fun cond => cond.Holds r do return []
-  let some a := RV32.run c.left r | return []
-  let some b := RV32.run c.right r | return []
+  unless c.Allows r do return []
+  -- without jumps, code takes no more steps than it has instructions
+  let some a := runFor c.left c.left.length 0 r | return []
+  let some b := runFor c.right c.right.length 0 r | return []
   let compared := (List.range 32).map (BitVec.ofNat 5) |>.filter (· ∉ c.mayDiffer)
   let values := ("the return address", a.target, b.target) :: compared.map fun reg =>
     (ClaimFile.regName reg, RV32.read a.regs reg, RV32.read b.regs reg)

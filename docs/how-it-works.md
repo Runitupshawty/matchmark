@@ -49,15 +49,18 @@ This is what a verdict means, from [`Trusted/Claim.lean`](../Matchmark/Trusted/C
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
   sameResult : ∀ r, c.Allows r →
-    ∃ a b, run c.left r = some a ∧ run c.right r = some b ∧ c.Agree a b
+    ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
 
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ run c.left r = some a ∧ run c.right r = some b ∧ ¬ c.Agree a b
+  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ ¬ c.Agree a b
 ```
 
 `r` stands for the registers when the code is entered, and `Allows` for the conditions of the claim.
-`run` is the processor model: it gives `some` result if the code runs to its end, and `none` if it
-does something that the model does not cover. `Agree` compares the return address and the registers.
+`Returns c.left a 0 r` says that the left code, started at its instruction 0 with these registers,
+gets to a `ret` and ends with the result `a`. It gets there in single steps, and
+[the processor model](../Matchmark/Trusted/RV32.lean) says what each one does. Code that runs past its
+end, or gets to an instruction that the model does not cover, does not return in this sense, so
+nothing is ever proved about it. `Agree` compares the return address and the registers.
 
 `someInput` is there because of a trap: with conditions that no input meets, "all inputs give the
 same result" would be true for any two pieces of code.

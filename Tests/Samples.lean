@@ -27,14 +27,11 @@ def swappedProof : Draft where
   verdict := .equivalent
   proof :=
 "  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun r _ => ?_⟩
-  have h1 : decode 0x00b50533#32 = some (.reg .add 10#5 10#5 11#5) := by decide +kernel
-  have h2 : decode 0x00a58533#32 = some (.reg .add 10#5 11#5 10#5) := by decide +kernel
-  have h3 : decode 0x00008067#32 = some .ret := by decide +kernel
   have same : exec r (.reg .add 10#5 10#5 11#5) = exec r (.reg .add 10#5 11#5 10#5) := by
     simp only [exec, Op.eval]; rw [BitVec.add_comm]
-  refine ⟨_, _, by simp [claim, run, h1, h3]; rfl, by simp [claim, run, h2, h3]; rfl, ?_⟩
-  rw [same]
-  exact ⟨rfl, fun _ _ => rfl⟩"
+  refine ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), ?_, fun i _ => ?_⟩
+  · exact congrArg (read · 1#5 &&& 0xfffffffe#32) same
+  · exact congrArg (read · i) same"
 
 /-- `or a0, a0, a1` against `add a0, a0, a1`. They differ if both registers have a bit in common. -/
 def orAdd : Claim := claim [0x00b56533#32] [0x00b50533#32]

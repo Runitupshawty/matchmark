@@ -28,8 +28,8 @@ The proof is handed over as data. Nothing from the search is ever built or run b
 
 ## The processor model
 
-[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 130 lines what each
-instruction does. It was written from the RISC-V manual and is
+[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 160 lines what each
+instruction does and when code returns. It was written from the RISC-V manual and is
 [compared with QEMU and objdump](model-check.md) in every test run. That is testing, not proof.
 
 The model leaves things out. Anything that would need them gets no verdict:

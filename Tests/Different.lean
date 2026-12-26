@@ -11,6 +11,9 @@ namespace Tests.Different
 
 open Matchmark Matchmark.Prove Samples
 
+/-- Code in which every result depends on the two before it. -/
+def chain : List RV32.Word := (List.replicate 60 [0x00b50533#32, 0x00a585b3#32]).flatten
+
 /-- Claims with a difference, and what they are about. -/
 def different : List (String × Claim) := [
   ("another result", claim [0x00150513#32] []),
@@ -24,7 +27,9 @@ def different : List (String × Claim) := [
   ("a difference just below the limit", claim [0x06352513#32] [0x00100513#32] [.below 10 100]),
   -- `lui t0, 0x80000; xor t0, a0, t0; sltiu a0, t0, 1` against `li a0, 0`
   ("a single input", claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32] [0x00000513#32] []
-    [5, 6, 7, 28, 29, 30, 31])]
+    [5, 6, 7, 28, 29, 30, 31]),
+  -- 60 times `add a0, a0, a1; add a1, a1, a0`, and then `xor a0, a0, a1` against `or a0, a0, a1`
+  ("a long chain of results", claim (chain ++ [0x00b54533#32]) (chain ++ [0x00b56533#32]))]
 
 /-- Claims without a difference that the search must not report. -/
 def same : List (String × Claim) := [
@@ -34,7 +39,9 @@ def same : List (String × Claim) := [
     claim [0x00b53533#32] [0x00000513#32] [.eq 11 0]),
   ("a register that may differ", claim [0x00128293#32] [] [] [5]),
   -- `addi x0, x0, 1`
-  ("a write to `x0`", claim [0x00100013#32] [])]
+  ("a write to `x0`", claim [0x00100013#32] []),
+  -- `ret; addi a0, a0, 1; ret`
+  ("code that never runs", claim [ret, 0x00150513#32] [])]
 
 def suite : Suite where
   name := "search for differences"
