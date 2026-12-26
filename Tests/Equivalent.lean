@@ -12,7 +12,15 @@ namespace Tests.Equivalent
 
 open Matchmark Matchmark.Prove Samples
 
+-- Shift clauses must be available to the SAT proof search.
+example : (Sat.opFamilies .sll 0 1 2).isSome = true := by decide
+example : (Sat.opFamilies .srl 0 1 2).isSome = true := by decide
+example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
+
 def proved : List (String × Claim) := [
+  -- `sll a0, a0, a1` against adding 32 to the shift amount first.
+  ("left shift ignores high amount bits", claim [0x00b51533#32]
+    [0x02058293#32, 0x00551533#32] [] [5#5]),
   ("addition in the other order", swapped),
   -- `add a0, a0, a1` against `addi a0, a0, 7`
   ("a condition that is needed", claim [0x00b50533#32] [0x00750513#32] [.eq 11#5 7#32]),
