@@ -222,9 +222,19 @@ def run(args):
     settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
     within = sum(a in ('equivalent', 'different') and seconds <= 120
                  for _, a, seconds, _ in answers)
-    branched = sum(has_branch(p) for p in pairs)
-    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled; {within} within 120 seconds.\n\n{len(pairs) - branched} pairs without branches or jumps; {branched} with branches or jumps.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
-    table += ''.join(f'| {n} | {a} | {s:.2f} | {reason.replace(chr(124), chr(92) + chr(124))} |\n' for n, a, s, reason in answers)
+    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled; {within} within 120 seconds.\n\n'
+    for label, with_branch in [('Without branches or jumps', False), ('With branches or jumps', True)]:
+        group = [a for p, a in zip(pairs, answers) if has_branch(p) == with_branch]
+        count = sum(a in ('equivalent', 'different') for _, a, _, _ in group)
+        fast = sum(a in ('equivalent', 'different') and seconds <= 120 for _, a, seconds, _ in group)
+        table += f'{label}: {len(group)} pairs; {count} settled, {fast} within 120 seconds.\n\n'
+    table += '| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
+    for n, a, seconds, reason in answers:
+        reason = ' '.join(reason.split())
+        if len(reason) > 200:
+            reason = reason[:199] + '…'
+        reason = reason.replace('|', r'\|')
+        table += f'| {n} | {a} | {seconds:.2f} | {reason} |\n'
     Path(args.output).write_text(table)
     print(f'{settled} of {len(answers)} settled; table: {args.output}')
     return int(any(a in ('error', 'timeout') for _, a, _, _ in answers))
