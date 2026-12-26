@@ -384,6 +384,7 @@ def record():
         folder = Path(name)
         decoded = decode(words(), folder)
         executed = execute(cases(decoded), folder)
+        branch_results = execute_branches(branch_cases(), folder)
     versions = [output([tool, "--version"]).splitlines()[0] for tool in TOOLS]
     version_file = DATA / "versions.txt"
     if version_file.exists():
@@ -395,6 +396,7 @@ def record():
     return {
         "decode.txt": text(decoded),
         "execute.txt": text(executed),
+        "branches.txt": text(branch_results),
         "versions.txt": "\n".join([*versions, ""]),
     }
 
