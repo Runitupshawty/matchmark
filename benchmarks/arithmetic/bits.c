@@ -10,3 +10,13 @@ u32 parity__count(u32 x) { x -= (x >> 1) & 0x55555555u; x = (x & 0x33333333u) + 
 u32 parity__nibble(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; return (0x6996u >> (x & 15u)) & 1u; }
 u32 through_lowest__xor(u32 x) { return x ^ (x - 1u); }
 u32 through_lowest__or(u32 x) { return (x & (0u - x)) | ((x & (0u - x)) - 1u); }
+
+/* Reverse the order of bits by swapping successively larger or smaller groups. */
+u32 reverse__small(u32 x) { x = ((x & 0x55555555u) << 1) | ((x >> 1) & 0x55555555u); x = ((x & 0x33333333u) << 2) | ((x >> 2) & 0x33333333u); x = ((x & 0x0f0f0f0fu) << 4) | ((x >> 4) & 0x0f0f0f0fu); x = ((x & 0x00ff00ffu) << 8) | ((x >> 8) & 0x00ff00ffu); return (x << 16) | (x >> 16); }
+u32 reverse__large(u32 x) { x = (x << 16) | (x >> 16); u32 d = (x ^ (x >> 8)) & 0x00ff00ffu; x ^= d ^ (d << 8); d = (x ^ (x >> 4)) & 0x0f0f0f0fu; x ^= d ^ (d << 4); d = (x ^ (x >> 2)) & 0x33333333u; x ^= d ^ (d << 2); d = (x ^ (x >> 1)) & 0x55555555u; return x ^ d ^ (d << 1); }
+u32 byteswap__groups(u32 x) { x = ((x & 0x00ff00ffu) << 8) | ((x >> 8) & 0x00ff00ffu); return (x << 16) | (x >> 16); }
+u32 byteswap__separate(u32 x) { return (x << 24) | ((x & 0xff00u) << 8) | ((x >> 8) & 0xff00u) | (x >> 24); }
+u32 nibbleswap__mask(u32 x) { return ((x & 0x0f0f0f0fu) << 4) | ((x >> 4) & 0x0f0f0f0fu); }
+u32 nibbleswap__xor(u32 x) { u32 d = (x ^ (x >> 4)) & 0x0f0f0f0fu; return x ^ d ^ (d << 4); }
+u32 pairswap__mask(u32 x) { return ((x & 0x33333333u) << 2) | ((x >> 2) & 0x33333333u); }
+u32 pairswap__xor(u32 x) { u32 d = (x ^ (x >> 2)) & 0x33333333u; return x ^ d ^ (d << 2); }
