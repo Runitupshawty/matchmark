@@ -2,7 +2,7 @@
 title: Give equal calculations one row
 milestone: 2
 order: 60
-status: open
+status: done
 needs: prove-shifts, prove-limits
 size: medium
 touches: Matchmark/Prove/Sat/Check.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/roadmap.md

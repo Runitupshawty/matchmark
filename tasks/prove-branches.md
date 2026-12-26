@@ -3,17 +3,17 @@ title: Prove claims about code with branches
 milestone: 3
 order: 60
 status: open
-needs: try-inputs-with-branches, clauses-for-choices, prove-limits
+needs: try-inputs-with-branches, paths-as-clauses, prove-limits
 size: medium
-touches: Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Solve.lean, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Tests/Equivalent.lean, docs/how-it-works.md, examples
+touches: Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Solve.lean, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Tests/Equivalent.lean, docs/how-it-works.md, examples
 check: tools/check.sh
 ---
 
 ## Goal
 
-Follow both sides through their branches, with an open place for each way the code can go, and turn this
-into clauses. [The design](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches) describes how, and which two facts have to
-stay true after each step.
+`Paths.lean` follows one piece of code through its branches and collects clauses. Use it in the check and in
+the search, so that code with branches can be `equivalent`. [The
+design](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches) says what the solver is asked in the end.
 
 ## Done when
 
@@ -27,11 +27,12 @@ stay true after each step.
 
 ## Notes
 
-Keep to forward branches in the tests. Loops come with `limited-loops`, but nothing here should have to
-change for them: the limit on the number of steps can be a number that the search passes to the check.
+Follow the left side first. The right side starts from the same registers, with the rows and the known
+results of the left side.
 
-The two facts, for every input that counts: if the guard of a place is one, then the run gets there and
-the registers hold what the rows say; and some guard is one.
+In the end each side has one place behind its last instruction, unless the limit on the number of steps was
+too small. The last clauses say: a place that is not the end is still open, or the results differ. Both have to be
+impossible. The first half is what `limited-loops` needs later, and for code that only goes forward no such
+place is left.
 
-This is the largest task of the milestone. If it does not fit into one sitting, first land the version
-that keeps all ways separate until the end, and put the joining of places into a new task.
+Keep to forward branches in the tests. The limit is a number that the search passes to the check.

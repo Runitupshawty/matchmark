@@ -28,7 +28,8 @@ and nobody has to believe it.
 
 This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`. So all
 [examples](../examples/README.md) that do the same on both sides and that the model covers are
-`equivalent`, including claims that limit an input. Long code still takes the solver too much time.
+`equivalent`, including claims that limit an input. Identical code with 200 sums and shifts can now be proved by reusing rows. Long code with different
+calculations can still take the solver too much time, and longer identical code has not been measured.
 
 [A list of 100 pairs](../benchmarks/arithmetic/README.md) that a compiler made shows how far this is.
 All of them get a verdict today, but they are too easy: their two sides have the same instructions in

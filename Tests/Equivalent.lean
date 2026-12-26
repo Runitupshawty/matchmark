@@ -17,7 +17,25 @@ example : (Sat.opFamilies .sll 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .srl 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 
+-- A cached calculation changes only the destination row and the reserved row count.
+def cached : Sat.State :=
+  { row := id, next := 32, families := [], known := [],
+    results := [⟨.add, 10, 11, 29⟩], constants := [⟨7#32, 30⟩] }
+
+example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
+example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.families) = some [] := by rfl
+example : (Sat.step cached (.lui 12#5 7#32)).map (·.row 12) = some 30 := by decide
+example : (Sat.step cached (.reg .sub 12#5 11#5 10#5)).map (·.row 12) = some 32 := by decide
+
+-- Repeating sums and shifts exercises reuse through both runs of a longer claim.
+def longCode : List RV32.Word :=
+  (List.replicate 100 [0x00b50533#32, 0x00151513#32]).flatten
+
 def proved : List (String × Claim) := [
+  ("200 identical sums and shifts", claim longCode longCode),
+  ("swapped xor", claim [0x00b54533#32] [0x00a5c533#32]),
+  ("swapped and", claim [0x00b57533#32] [0x00a5f533#32]),
+  ("swapped or", claim [0x00b56533#32] [0x00a5e533#32]),
   ("comparison under a limit", withinLimit),
   ("limit excludes the boundary", claim [0x06453513#32] [0x00100513#32] [.below 10#5 100#32]),
   ("two limits", claim [0x06453513#32, 0x00a5b593#32] [0x00100513#32, 0x00100593#32]
@@ -82,6 +100,8 @@ def proved : List (String × Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
+  ("subtraction is not commutative", claim [0x40b50533#32] [0x40a58533#32]),
+  ("different immediate constants", claim [0x00351513#32] [0x00251513#32]),
   ("signed and unsigned comparisons differ", claim [0x00b52533#32] [0x00b53533#32]),
   ("arithmetic and logical right shifts differ", claim [0x40b55533#32] [0x00b55533#32]),
   ("left shifts by one and two differ", claim [0x00151513#32] [0x00251513#32]),

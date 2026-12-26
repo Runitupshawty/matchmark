@@ -31,6 +31,10 @@ def suite : Suite where
     check "covered code has no obstacle" (obstacle (claim [add, ret] [ret]) == none),
     check "a load is named with its place" (obstacle (claim [add, ret] [add, load, ret]) ==
       some "the model does not cover instruction 2 of the right code, 00052503"),
+    check "branch before ret is unknown" (obstacle (claim [0x00b50463#32, ret] [ret]) ==
+      some "the search does not yet cover branches or jumps in the left code"),
+    check "jump before ret is unknown" (obstacle (claim [ret] [0x0080006f#32, ret]) ==
+      some "the search does not yet cover branches or jumps in the right code"),
     check "code without ret" (obstacle (claim [add] [ret]) ==
       some "the left code does not end with `ret`"),
     check "empty code" (obstacle (claim [ret] []) ==
