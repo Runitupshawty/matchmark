@@ -76,6 +76,12 @@ theorem holds_drop {t : Truth} {c known : Nat} (hk : AllFalse t known) (hc : Hol
       cases li
   simp [Nat.testBit_xor, Nat.testBit_and, hi, this]
 
+/-- A clause with more literals says less. -/
+theorem holds_lor {t : Truth} {c : Nat} (more : Nat) (hc : Holds t c) : Holds t (Nat.lor c more) := by
+  show Holds t (c ||| more)
+  obtain ⟨i, hi, li⟩ := hc
+  exact ⟨i, by simp [Nat.testBit_or, hi], li⟩
+
 /-- Goes on with a number after computing it. -/
 noncomputable def force {α : Type} (n : Nat) (go : Nat → α) : α :=
   n.rec (go 0) (fun m _ => go (Nat.succ m))
@@ -168,7 +174,7 @@ inductive Proof
 
 /-- The derived clauses after these steps. -/
 noncomputable def Proof.run (base : Nat → Nat → Nat) (known : Nat) (p : Proof) : Tree → Tree :=
-  p.rec (fun k c t => Sat.force (drop (c.eval base t) known) fun v => t.set k v)
+  p.rec (fun k c t => Sat.force (Nat.lor (drop (c.eval base t) known) k) fun v => t.set k v)
     (fun _ _ p q t => (p t).force q)
 
 theorem Proof.run_all {truth : Truth} {base : Nat → Nat → Nat} {known : Nat}
@@ -176,9 +182,9 @@ theorem Proof.run_all {truth : Truth} {base : Nat → Nat → Nat} {known : Nat}
     (ht : t.All (Holds truth)) : (p.run base known t).All (Holds truth) := by
   induction p generalizing t with
   | one k c =>
-    show (Sat.force (drop (c.eval base t) known) fun v => t.set k v).All (Holds truth)
+    show (Sat.force (Nat.lor (drop (c.eval base t) known) k) fun v => t.set k v).All (Holds truth)
     rw [Sat.force_eq]
-    exact ht.set k (holds_drop hk (c.holds hb ht))
+    exact ht.set k (holds_lor k (holds_drop hk (c.holds hb ht)))
   | seq p q hp hq =>
     show ((p.run base known t).force (q.run base known)).All (Holds truth)
     rw [Tree.force_eq]
