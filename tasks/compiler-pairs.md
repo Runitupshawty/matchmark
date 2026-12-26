@@ -41,3 +41,8 @@ Write the functions yourself, so that there is no question about licences.
 
 Do not change the search to make a number look better here. What does not get a verdict is the
 result that the next task starts from.
+
+The existing `tools/examples.py` extracts `.text` with `objcopy` but does not check for
+relocations. The pair builder must reject or resolve relocations before treating extracted words as
+a standalone function. The benchmark also needs to reject instructions outside the supported
+straight-line RV32I subset, rather than silently counting unsupported compiler output.
