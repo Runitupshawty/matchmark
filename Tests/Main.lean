@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.Decode
 import Tests.Input
+import Tests.ModelCheck
 import Tests.Project
 
 namespace Tests
@@ -12,6 +13,7 @@ namespace Tests
 def suites : List Suite := [
   Decode.suite,
   Input.suite,
+  ModelCheck.suite,
   Project.suite]
 
 def runAll : IO UInt32 := do
