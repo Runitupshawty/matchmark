@@ -2,7 +2,7 @@
 title: Let the pair tool compare two ways to write a function
 milestone: 2
 order: 42
-status: open
+status: done
 needs: compiler-pairs
 size: medium
 touches: tools/pairs.py, tools/test_pairs.py, benchmarks/arithmetic

@@ -1,5 +1,9 @@
 """Checks of the benchmark tool without a cross compiler or Lean."""
 import json
+import shutil
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 import sys
 import unittest
 
@@ -15,16 +19,20 @@ class DisassemblyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'f: relocation'):
             pairs.instructions('  0: R_RISCV_CALL target\n', 'f')
 
-    def test_rejects_branch_and_multiply(self):
-        for op in ('beq', 'mul', 'lw'):
-            with self.subTest(op=op), self.assertRaisesRegex(ValueError, 'f: unsupported instruction ' + op):
-                pairs.instructions(f'  0: 00000033 {op} a0,a1,a2\n', 'f')
-
-    def test_rejects_compressed_and_code_after_return(self):
+    def test_branches_jumps_and_multiple_returns(self):
+        text = '  0: 00000463 beq zero,zero,8\n  4: 00008067 jalr zero,0(ra)\n  8: 00008067 jalr zero,0(ra)\n'
+        self.assertEqual(len(pairs.instructions(text, 'f')), 3)
+        with self.assertRaisesRegex(ValueError, 'outside function'):
+            pairs.instructions('  0: 00000463 beq zero,zero,8\n  4: 00008067 jalr zero,0(ra)\n', 'f')
         with self.assertRaisesRegex(ValueError, 'unsupported instruction'):
-            pairs.instructions('  0: 8082 c.jr ra\n  2: 00008067 jalr zero,0(ra)\n', 'f')
-        with self.assertRaisesRegex(ValueError, 'instruction after return'):
-            pairs.instructions('  0: 00008067 jalr zero,0(ra)\n  4: 00008067 jalr zero,0(ra)\n', 'f')
+            pairs.instructions('  0: 02050533 mul a0,a0,zero\n', 'f')
+        with self.assertRaisesRegex(ValueError, 'unsupported instruction'):
+            pairs.instructions('  0: 8082 c.jr ra\n', 'f')
+
+    def test_signature_ignores_registers_order_and_branch_offsets(self):
+        self.assertEqual(pairs.signature(['00150513', '00b50663']),
+                         pairs.signature(['00d78863', '00178793']))
+        self.assertNotEqual(pairs.signature(['00150513']), pairs.signature(['00250513']))
 
     def test_rejects_missing_return(self):
         with self.assertRaisesRegex(ValueError, 'missing return'):
@@ -60,6 +68,25 @@ class RunTests(unittest.TestCase):
         self.assertGreaterEqual(len({p['function'] for p in corpus}), 40)
         self.assertTrue(all(p['left'] != p['right'] for p in corpus))
         self.assertEqual(len({(tuple(p['left']), tuple(p['right'])) for p in corpus}), 100)
+
+
+class CorpusTests(unittest.TestCase):
+    def test_distinct_ways_in_all_corpora(self):
+        for source in pairs.sources(None):
+            corpus = json.loads(source.with_suffix('.json').read_text())
+            for pair in corpus:
+                if len(pair.get('ways', [])) == 2 and pair['ways'][0] != pair['ways'][1]:
+                    self.assertNotEqual(pairs.signature(pair['left']), pairs.signature(pair['right']), pair['name'])
+
+    @unittest.skipUnless(shutil.which('cc'), 'cc is not available')
+    def test_ways_agree_and_bad_way_fails(self):
+        pairs.try_sources()
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'bad.c'
+            source.write_text('typedef unsigned int u32;\nu32 f__a(u32 x) {return x;}\nu32 f__b(u32 x) {return x+1;}\n')
+            with patch.object(pairs, 'DIR', Path(tmp)):
+                with self.assertRaises(Exception):
+                    pairs.try_sources(['bad'])
 
 
 if __name__ == '__main__':

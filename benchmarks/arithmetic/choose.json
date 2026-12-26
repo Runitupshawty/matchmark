@@ -1,0 +1,206 @@
+[
+  {
+    "name": "min__compare-vs-min__mask",
+    "function": "min",
+    "ways": [
+      "min__compare",
+      "min__mask"
+    ],
+    "left": [
+      "00b57463",
+      "00050593",
+      "00058513",
+      "00008067"
+    ],
+    "right": [
+      "00a5f463",
+      "00058513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "max__compare-vs-max__mask",
+    "function": "max",
+    "ways": [
+      "max__compare",
+      "max__mask"
+    ],
+    "left": [
+      "00a5f463",
+      "00050593",
+      "00058513",
+      "00008067"
+    ],
+    "right": [
+      "00b57463",
+      "00058513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "average__split-vs-average__halves",
+    "function": "average",
+    "ways": [
+      "average__split",
+      "average__halves"
+    ],
+    "left": [
+      "00b547b3",
+      "0017d793",
+      "00b57533",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00155793",
+      "00b57533",
+      "0015d593",
+      "00b787b3",
+      "00157513",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "parity__fold-vs-parity__table",
+    "function": "parity",
+    "ways": [
+      "parity__fold",
+      "parity__table"
+    ],
+    "left": [
+      "00b54533",
+      "01055713",
+      "00a74733",
+      "00875793",
+      "00e7c7b3",
+      "0047d713",
+      "00f74733",
+      "00275793",
+      "00e7c7b3",
+      "0017d513",
+      "00f54533",
+      "00157513",
+      "00008067"
+    ],
+    "right": [
+      "00b54533",
+      "01055793",
+      "00a7c7b3",
+      "0087d713",
+      "00f74733",
+      "00475793",
+      "00e7c7b3",
+      "00007537",
+      "00f7f793",
+      "99650513",
+      "00f55533",
+      "00157513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "ceilavg__split-vs-ceilavg__halves",
+    "function": "ceilavg",
+    "ways": [
+      "ceilavg__split",
+      "ceilavg__halves"
+    ],
+    "left": [
+      "00b547b3",
+      "0017d793",
+      "00b56533",
+      "40f50533",
+      "00008067"
+    ],
+    "right": [
+      "00155793",
+      "00b56533",
+      "0015d593",
+      "00b787b3",
+      "00157513",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  }
+]
