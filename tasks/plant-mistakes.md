@@ -35,3 +35,8 @@ mistake. Leave it out and say so in the tool.
 
 The copies can be built at the same time, each in its own folder with a copy of `.lake`. A build of the
 model and the comparison alone is much shorter than `lake test`.
+
+The recorded execution comparison checks `exec`, but the return-address mask is in `run`.
+The recorded `ret` inputs are linker-provided aligned addresses, so detecting a missing low-bit
+mask also requires recording an odd return address and comparing the target produced by `run`.
+No mutation runner or new cases have been implemented yet.
