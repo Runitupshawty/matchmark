@@ -2,7 +2,7 @@
 title: Describe how to recheck a certificate with Lean alone
 milestone: 2
 order: 100
-status: open
+status: done
 needs:
 size: small
 touches: docs/certificate.md, docs/trusted-base.md, tools/links.py
