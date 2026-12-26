@@ -69,8 +69,8 @@ compared, even if the return register is excluded. The model does not return whe
 
 The [Arm model](../Matchmark/Trusted/Armv6M.lean) covers only its listed calculation instructions and
 `bx lr`. Memory, branches, calls, interrupts, faults, timing, and exception return are not modeled.
-The claim and judge can be used directly; the command and claim-file format do not yet accept Arm
-claims. Testing the model is not a proof that it matches hardware.
+The claim-file reader, `show` and certificate recheck accept Arm claims. Proof search for Arm is not
+implemented yet. Testing the model is not a proof that it matches hardware.
 
 ## The files and lines
 

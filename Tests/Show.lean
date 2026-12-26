@@ -62,6 +62,15 @@ Compared: the return address and all registers
 def suite : Suite where
   name := "text for people"
   run := return .all <| [
+    check "Arm adds" (Show.armWord 0x1888#16 == "adds r0, r1, r2"),
+    check "Arm subs" (Show.armWord 0x1a88#16 == "subs r0, r1, r2"),
+    check "Arm movs" (Show.armWord 0x2001#16 == "movs r0, #1"),
+    check "Arm ands" (Show.armWord 0x4008#16 == "ands r0, r1"),
+    check "Arm lsrs" (Show.armWord 0x40c8#16 == "lsrs r0, r1"),
+    check "Arm return" (Show.armWord 0x4770#16 == "bx lr"),
+    check "Arm warns about even lr" ((Show.armScope ⟨[], [], [], [], false⟩).contains "even lr"),
+    check "Arm says flags may differ" ((Show.armScope ⟨[], [], [], [], false⟩).contains "flags may differ"),
+    check "Arm does not warn when lr bit zero is one" (!(Show.armScope ⟨[], [], [.bit ⟨14, by decide⟩ ⟨0, by decide⟩ true], [], true⟩).contains "even lr"),
     check "a claim" (Show.claim sample == text),
     check "a claim without conditions" (Show.claim ⟨[], [], [], []⟩ == plain),
     check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==

@@ -143,6 +143,44 @@ def suite : Suite where
     let badWords := badArm.all fun w => (Matchmark.ClaimFile.halfword w).toOption.isNone
     let badRegs := ["a0", "pc", "r15", "R0", "fp"]
     let badRegisters := badRegs.all fun r => (Matchmark.ClaimFile.armRegister r).toOption.isNone
+    let armErrors : List (String × String) := [
+      ("\"left\":[\"12345678\"]", "four hexadecimal digits"),
+      ("\"left\":[\"123\"]", "four hexadecimal digits"),
+      ("\"left\":[\"0x4770\"]", "four hexadecimal digits"),
+      ("\"left\":\"odd.bin\"", "whole number of halfwords"),
+      ("\"mayDiffer\":[\"pc\"]", "program counter"),
+      ("\"mayDiffer\":[\"r15\"]", "program counter"),
+      ("\"mayDiffer\":[\"r3-r2\"]", "runs backwards"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":32,\"equals\":1}]", "0 to 31"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":-1,\"equals\":1}]", "0 to 31"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":0.5,\"equals\":1}]", "0 to 31"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":\"0\",\"equals\":1}]", "0 to 31"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":0,\"equals\":2}]", "number 0 or 1"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":0,\"equals\":\"1\"}]", "number 0 or 1"),
+      ("\"assume\":[{\"register\":\"r0\",\"equals\":1}]", "string"),
+      ("\"assume\":[{\"register\":\"r0\",\"bit\":0,\"below\":\"1\"}]", "condition needs"),
+      ("\"assume\":[{\"register\":\"r0\",\"flag\":\"C\",\"equals\":1}]", "condition needs"),
+      ("\"assume\":[{\"flag\":\"c\",\"equals\":1}]", "unknown flag"),
+      ("\"compareFlags\":\"true\"", "true or false"),
+      ("\"compareFlags\":1", "true or false")]
+    let armRefusals ← armErrors.mapM fun (part, message) => do
+      let left := if part.startsWith "\"left\"" then "" else "\"left\":[],"
+      IO.FS.writeFile armFile s!"\{\"format\":1,\"processor\":\"armv6-m\",{left}\"right\":[],{part}}"
+      let result ← (Matchmark.ClaimFile.loadAny armFile).toBaseIO
+      return check s!"Arm error {part} says {message}" <| match result with
+        | .error e => e.toString.contains message
+        | .ok _ => false
+    let generated ← (List.range 200).mapM fun n => do
+      let r : Armv6M.Reg := ⟨n % 15, Nat.mod_lt _ (by decide)⟩
+      let bit : Fin 32 := ⟨n % 32, Nat.mod_lt _ (by decide)⟩
+      let c : Armv6M.Claim := ⟨[.ofNat 16 (hash n).toNat], [0x4770#16],
+        [.eq r (.ofNat 32 (n * 17)), .below r (.ofNat 32 n), .bit r bit (n % 2 == 0),
+          .flag (if n % 2 == 0 then .n else .v) (n % 3 == 0)], [r], n % 2 == 0⟩
+      IO.FS.writeFile armFile (Matchmark.ClaimFile.renderArm c)
+      let actual ← Matchmark.ClaimFile.loadAny armFile
+      return check s!"Arm claim {n} round trips" <| match actual with
+        | .armv6m d => c == d
+        | _ => false
     return .all <| [
       check "Arm claim round trips" armRoundTrip,
       check "Arm invalid words and register names are refused" (badWords && badRegisters),
@@ -151,6 +189,6 @@ def suite : Suite where
         (understood.toOption == some meaning₁),
       check "an error names the file" namesFile,
       check "no register name is given twice" (names.eraseDups.length == 32)] ++
-      registers ++ refusals ++ roundTrips
+      registers ++ refusals ++ roundTrips ++ armRefusals ++ generated
 
 end Tests.ClaimFile

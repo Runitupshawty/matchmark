@@ -1,8 +1,8 @@
 # Arm Cortex-M
 
 How Matchmark gets its second processor ([milestone 4](../roadmap.md#4-arm-cortex-m)): Armv6-M, the
-instruction set of the Cortex-M0 and M0+. This is a plan. A small model of it was [tried
-out](#what-has-been-tried) in Lean and compared with QEMU, but nothing of it is in Matchmark yet.
+instruction set of the Cortex-M0 and M0+. The model and claim files are in Matchmark; proof search for Arm is still planned. A small model was [tried
+out](#what-has-been-tried) in Lean and compared with QEMU.
 
 The start is the same as for RISC-V: code that only calculates and then returns. Memory, branches,
 calls, interrupts, faults and timing are not covered. Whatever the model does not cover gets no

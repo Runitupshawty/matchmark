@@ -34,10 +34,11 @@ Compared: the return address and all registers except t0-t6
 | Key | Needed | Meaning |
 |---|---|---|
 | `format` | yes | Always `1` |
-| `processor` | yes | Always `"rv32i"`, 32-bit RISC-V with the base instruction set |
+| `processor` | yes | `"rv32i"` for 32-bit RISC-V, or `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `assume` | no | Conditions on the registers when the code is entered. Without them every input counts |
 | `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
+| `compareFlags` | no | Arm only: whether final flags must match; defaults to `false` |
 
 **Code** is either a list of instruction words, each written as eight hexadecimal digits the way
 `objdump` prints them, or the path of a binary file, seen from the folder of the claim file. In a
@@ -63,6 +64,29 @@ Numbers are strings, decimal or hexadecimal with `0x`, and at most 32 bits long.
 
 **Registers** go by their usual names (`zero`, `ra`, `sp`, `a0`, `t0`, ...), by `fp`, or by number
 (`x0` to `x31`). `mayDiffer` also takes ranges such as `a1-a7`.
+
+## Armv6-M claims
+
+Arm code is a list of four-digit hexadecimal halfwords, or a binary file with the low byte first.
+A 32-bit instruction occupies two list entries; the current model does not cover such instructions.
+Registers are `r0` through `r12`, `sp` (`r13`) and `lr` (`r14`). The program counter `pc` (`r15`)
+is not a register in a claim. Ranges such as `r0-r3` are accepted in `mayDiffer`.
+
+Whole-register `equals` and `below` conditions use strings as above. A bit condition uses a number
+from 0 to 31 and a numeric 0 or 1, for example `{"register": "lr", "bit": 0, "equals": 1}`.
+A flag condition uses `N`, `Z`, `C` or `V`, for example `{"flag": "C", "equals": 1}`.
+`compareFlags` is a boolean; if omitted, flags may differ.
+
+A return requires bit 0 of `lr` to be one. Put that condition in the claim yourself: Matchmark
+never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
+there can be no `equivalent` verdict. The code is entered in Thumb state; see
+[State and results](design/cortex-m.md#state-and-results) for exceptions that are not modeled.
+
+For an ordinary Arm function, `"mayDiffer": ["r2", "r3", "r12", "lr"]` is a starting point;
+include or exclude registers according to the function and its calling convention. The return
+address is always compared separately. Flags normally do not count after a call. See the
+[procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
+Arm proof search is not implemented yet, so `compare` returns `unknown` for Arm claims.
 
 ## What to put under `mayDiffer`
 
