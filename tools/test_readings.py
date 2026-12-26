@@ -68,6 +68,37 @@ class ReadingTests(unittest.TestCase):
                 self.add()
                 self.assertWaiting()
 
+    def test_deletion_needs_a_reading_of_the_removed_version(self):
+        (self.root / 'Matchmark/Trusted/A.lean').unlink()
+        self.assertWaiting('Matchmark/Trusted/A.lean')
+        self.add()
+        self.assertWaiting()
+        self.git('add', '-A')
+        self.git('commit', '--quiet', '-m', 'Remove a file')
+        self.assertWaiting(commit=['HEAD'])
+
+    def test_renamed_file_with_spaces_and_unicode_needs_both_readings(self):
+        old = self.root / 'Matchmark/Trusted/A.lean'
+        new = self.root / 'Matchmark/Trusted/new café.lean'
+        old.rename(new)
+        self.assertWaiting('Matchmark/Trusted/A.lean', 'Matchmark/Trusted/new café.lean')
+        self.add('Matchmark/Trusted/new café.lean')
+        self.assertWaiting('Matchmark/Trusted/A.lean')
+        self.add()
+        self.git('add', '-A')
+        self.git('commit', '--quiet', '-m', 'Rename')
+        self.assertWaiting(commit=['HEAD'])
+
+    def test_symlink_cannot_pass_as_a_regular_file(self):
+        path = self.root / 'Matchmark/Cli.lean'
+        path.unlink()
+        path.symlink_to('one\n')
+        result = self.run_tool()
+        self.assertNotEqual(result.returncode, 0)
+        self.git('add', '-A')
+        self.git('commit', '--quiet', '-m', 'Replace with a link')
+        self.assertNotEqual(self.run_tool('HEAD').returncode, 0)
+
     def test_other_files_wait_for_nobody(self):
         self.write({'Matchmark/Prove/A.lean': 'new\n', 'Matchmark/Trusted.lean': 'new\n', 'docs/A.md': 'new\n'})
         self.assertWaiting()

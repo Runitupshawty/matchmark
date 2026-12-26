@@ -21,7 +21,7 @@ FOLDER = 'docs/readings'
 FILES = ['Main.lean', 'Matchmark/Certificate.lean', 'Matchmark/Cli.lean', 'Matchmark/Trusted',
          'lean-toolchain', 'tools/audit.lean', 'tools/readings.py']
 SHORT = 12
-READ = re.compile(rf'^- `([0-9a-f]{{{SHORT}}})` `(.+)`$', re.M)
+READ = re.compile(rf'^- `((?:deleted-)?[0-9a-f]{{{SHORT}}})` `(.+)`$', re.M)
 
 
 class Unavailable(Exception):
@@ -39,8 +39,15 @@ def versions(commit=None):
     """These files, each with the name that Git gives to its content."""
     if commit:
         lines = git('ls-tree', '-r', '-z', commit, '--', *FILES).split('\0')[:-1]
-        return {name: about.split()[2][:SHORT] for about, name in (line.split('\t') for line in lines)}
+        entries = [line.split('\t', 1) for line in lines]
+        for about, name in entries:
+            if about.split()[0] == '120000':
+                raise Unavailable(f'Trusted file is a symbolic link: {name}')
+        return {name: about.split()[2][:SHORT] for about, name in entries}
     names = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *FILES).split('\0')
+    for name in names:
+        if Path(name).is_symlink():
+            raise Unavailable(f'Trusted file is a symbolic link: {name}')
     names = [name for name in names if Path(name).is_file()]
     found = git('hash-object', '--stdin-paths', input='\n'.join(names)).split()
     return {name: version[:SHORT] for name, version in zip(names, found)}
@@ -56,16 +63,23 @@ def readings(commit=None):
     return {(name, version) for page in pages for version, name in READ.findall(page)}
 
 
+def changes(commit=None):
+    """Changed versions, including the version removed when a file was deleted."""
+    start = git('merge-base', 'origin/main', commit or 'HEAD').strip()
+    before, present = versions(start), versions(commit)
+    return {name: present.get(name, 'deleted-' + before[name]) if name in before else present[name]
+            for name in before.keys() | present.keys() if before.get(name) != present.get(name)}
+
+
 def unread(commit=None):
     """The files that somebody changed since `main` and nobody has read in this version."""
-    start = git('merge-base', 'origin/main', commit or 'HEAD').strip()
-    before, read = versions(start), readings(commit)
-    return [name for name, version in versions(commit).items()
-            if before.get(name) != version and (name, version) not in read]
+    read = readings(commit)
+    return sorted(name for name, version in changes(commit).items() if (name, version) not in read)
 
 
 def add(who, what, names):
     present = versions()
+    present.update({name: version for name, version in changes().items() if version.startswith("deleted-")})
     names = names or unread()
     if not names:
         raise Unavailable('No change here waits for a reader.')
