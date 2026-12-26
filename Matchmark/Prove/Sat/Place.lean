@@ -159,4 +159,76 @@ def Place.joinRows (p q : Place) (rows : Nat → Word) : List Word :=
   (if p.guard.eval rows || q.guard.eval rows then 1#32 else 0#32) ::
     (p.apart q).map fun i => if p.guard.eval rows then rows (p.row i) else rows (q.row i)
 
+theorem Place.mem_apart {p q : Place} {i : Nat} :
+    i ∈ p.apart q ↔ i < 32 ∧ p.row i ≠ q.row i := by
+  simp [Place.apart]
+
+/-- A new register row holds the selected old row, including shared rows. -/
+theorem Place.join_row {p q : Place} {z : Nat} {rows : Nat → Word} {i : Nat}
+    (hi : i < 32)
+    (new : ∀ j < (p.joinRows q rows).length, rows (z + j) = (p.joinRows q rows).getD j 0#32) :
+    rows ((p.join q z).1.row i) =
+      if p.guard.eval rows then rows (p.row i) else rows (q.row i) := by
+  by_cases hm : i ∈ p.apart q
+  · have hk : (p.apart q).idxOf i < (p.apart q).length := List.idxOf_lt_length_iff.mpr hm
+    have hv := new ((p.apart q).idxOf i + 1) (by simp [Place.joinRows]; omega)
+    have hi' := List.getElem_idxOf hk
+    simp [Place.join, hm, Place.joinRows, hk, hi', Nat.add_assoc] at hv ⊢
+    simpa [Nat.add_comm, Nat.add_left_comm, Nat.add_assoc] using hv
+  · have he : p.row i = q.row i := by
+      have := (Place.mem_apart (p := p) (q := q) (i := i))
+      simp [hi] at this
+      exact Classical.not_not.mp (fun h => hm (this.mpr h))
+    simp [Place.join, hm, he]
+
+theorem Place.join_holds {p q : Place} {z : Nat} {rows : Nat → Word} {Here : Nat → Regs → Prop}
+    (hp : p.guard.bit < 32) (hq : q.guard.bit < 32) (same : p.index = q.index)
+    (new : ∀ j < (p.joinRows q rows).length, rows (z + j) = (p.joinRows q rows).getD j 0#32) :
+    (∀ f ∈ (p.join q z).2, f.Holds rows) ∧
+      (p.join q z).1.guard.eval rows = (p.guard.eval rows || q.guard.eval rows) ∧
+      (p.Fits rows Here → q.Fits rows Here → (p.join q z).1.Fits rows Here) := by
+  have hz : rows z = if p.guard.eval rows || q.guard.eval rows then 1#32 else 0#32 := by
+    have h := new 0 (by simp [Place.joinRows])
+    simpa [Place.joinRows] using h
+  have hg : Lit.eval rows ⟨z, 0, true⟩ = (p.guard.eval rows || q.guard.eval rows) := by
+    change ((rows z).getLsbD 0 == true) = _
+    rw [hz]
+    cases p.guard.eval rows <;> cases q.guard.eval rows <;> rfl
+  refine ⟨?_, hg, ?_⟩
+  · intro f hf
+    simp only [Place.join, List.mem_append, List.mem_flatMap] at hf
+    rcases hf with hf | ⟨⟨i, k⟩, hik, hf⟩
+    · exact bitBothFamilies_hold hp hq (by simp) hg f hf
+    · have hk := List.mem_zipIdx hik
+      simp only [Nat.zero_le, Nat.zero_add, Nat.sub_zero, true_and] at hk
+      have hi : i ∈ p.apart q := by
+        rw [hk.2]
+        exact List.getElem_mem hk.1
+      have hrow := Place.join_row (p := p) (q := q) (z := z) (rows := rows)
+        ((Place.mem_apart.mp hi).1) new
+      have hind : (p.apart q).idxOf i = k := by
+        rw [hk.2]
+        exact (show (p.apart q).Nodup from (List.nodup_range (n := 32)).filter _).idxOf_getElem k hk.1
+      have hchoice : rows (z + 1 + k) = if p.guard.eval rows then rows (p.row i) else rows (q.row i) := by
+        simpa [Place.join, hi, hind] using hrow
+      exact choiceFamilies_hold hp hchoice f hf
+  · intro fp fq h
+    change Lit.eval rows ⟨z, 0, true⟩ = true at h
+    rw [hg] at h
+    by_cases hp' : p.guard.eval rows = true
+    · obtain ⟨r, hr, rr⟩ := fp hp'
+      refine ⟨r, hr, ?_⟩
+      intro i
+      have hi : i.toNat < 32 := by exact i.isLt
+      have hrow := Place.join_row (p := p) (q := q) (z := z) (rows := rows) hi new
+      simpa [hp', rr i] using hrow
+    · have hq' : q.guard.eval rows = true := by simpa [hp'] using h
+      obtain ⟨r, hr, rr⟩ := fq hq'
+      refine ⟨r, ?_, ?_⟩
+      · simpa [Place.join, same] using hr
+      · intro i
+        have hi : i.toNat < 32 := by exact i.isLt
+        have hrow := Place.join_row (p := p) (q := q) (z := z) (rows := rows) hi new
+        simpa [hp', rr i] using hrow
+
 end Matchmark.Prove.Sat
