@@ -133,6 +133,23 @@ class RemoteQueueTests(unittest.TestCase):
         upstream = self.git(self.a, 'rev-parse', '--abbrev-ref', 'task/alpha@{upstream}')
         self.assertEqual(upstream, 'origin/task/alpha')
 
+    def add_beta(self):
+        (self.a / 'tasks' / 'beta.md').write_text(TASK, encoding='utf-8')
+        self.git(self.a, 'add', '.')
+        self.git(self.a, 'commit', '-qm', 'One more')
+        self.git(self.a, 'push', '-q')
+
+    def test_a_folder_is_for_one_worker(self):
+        self.add_beta()
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        result = self.queue(self.a, 'claim', 'beta')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('copy of your own', result.stderr)
+        self.assertEqual(self.git(self.a, 'branch', '--show-current'), 'task/alpha')
+        # once the work is merged and its branch deleted, the folder is free again
+        self.git(self.b, 'push', '-q', 'origin', ':task/alpha')
+        self.assertEqual(self.queue(self.a, 'claim', 'beta').returncode, 0)
+
     def test_list_shows_title_and_state(self):
         self.assertIn('alpha: A task – with a dash [ready]', self.queue(self.a, 'list').stdout)
         self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
@@ -162,10 +179,7 @@ class RemoteQueueTests(unittest.TestCase):
         self.assertEqual(self.queue(self.b, 'read', 'alpha').returncode, 1)
 
     def test_one_reader_for_trusted_code(self):
-        (self.a / 'tasks' / 'beta.md').write_text(TASK, encoding='utf-8')
-        self.git(self.a, 'add', '.')
-        self.git(self.a, 'commit', '-qm', 'One more')
-        self.git(self.a, 'push', '-q')
+        self.add_beta()
         self.finish('Matchmark/Trusted/A.lean')
         self.assertIn('[finished, needs a reader', self.queue(self.b, 'list').stdout)
         self.assertIn('tasks.py read alpha', self.queue(self.b, 'next').stdout)
@@ -173,6 +187,7 @@ class RemoteQueueTests(unittest.TestCase):
         result = self.queue(self.b, 'read', 'alpha')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.b / 'Matchmark/Trusted/A.lean').read_text(), 'changed\n')
+        self.assertIn('copy of your own', self.queue(self.b, 'claim', 'beta').stderr)
         # nobody else gets it now
         self.git(self.a, 'switch', '-q', 'main')
         self.assertEqual(self.queue(self.a, 'read', 'alpha').returncode, 1)

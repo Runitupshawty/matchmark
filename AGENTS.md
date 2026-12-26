@@ -63,7 +63,8 @@ and you say in the pull request what you decided and why.
 1. `python3 tools/tasks.py next` shows what comes next: a [reading](#reading-trusted-code) of
    finished work, or the first task that is ready and that nobody has taken.
 2. `python3 tools/tasks.py claim <id>` takes the task by pushing the branch `task/<id>`. Only one
-   worker can do that, so two workers never get the same task.
+   worker can do that, so two workers never get the same task. It also switches your folder to this
+   branch. If others work in the same folder, make a copy of your own first: a clone or a Git worktree.
 3. Read the task file. It names the files, what "done" means and how to check it. Do that task and
    nothing else.
 4. `tools/check.sh` has to pass. If you changed trusted files, `readings` still fails. That is right:

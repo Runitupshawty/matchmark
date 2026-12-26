@@ -247,22 +247,34 @@ def main():
         if task['state'] != 'unread':
             raise Unavailable(f"{args.id} does not wait for a reader: "
                               + FINISHED.get(task['state'], task['state']))
-        read(args.id, refs['task/' + args.id])
+        read(args.id, refs)
         return 0
     if task['state'] != 'ready':
         raise Unavailable(f"{args.id} is {task['state']}" + (': ' + ', '.join(task['waiting']) if task['waiting'] else ''))
     if task['attempts']:
         print('Earlier attempts: ' + ', '.join(task['attempts']))
-    claim(args.id)
+    claim(args.id, refs)
     return 0
 
 
-def claim(name):
-    branch = 'task/' + name
+def free_folder(refs, wanted):
+    """Stops if somebody may be at work in this folder. Returns the branch that it is on."""
     current = git('branch', '--show-current').stdout.strip()
-    back = [current] if current else ['--detach', git('rev-parse', 'HEAD').stdout.strip()]
+    theirs = re.sub('^read/', 'task/', current)
+    if theirs in refs and theirs != wanted:
+        raise Unavailable(f'This folder is on {current}, which is not merged yet. If somebody else works here, '
+                          'use a copy of your own.\nIf it is yours and you are done with it: '
+                          'git switch --detach origin/main')
     if git('status', '--porcelain').stdout.strip():
-        raise Unavailable('Working tree must be clean before claiming.')
+        raise Unavailable('Working tree must be clean: commit your changes. If they are not yours, somebody '
+                          'else works in this folder; use a copy of your own.')
+    return current
+
+
+def claim(name, refs):
+    branch = 'task/' + name
+    current = free_folder(refs, branch)
+    back = [current] if current else ['--detach', git('rev-parse', 'HEAD').stdout.strip()]
     created = current != branch
     if created:
         # a branch that an earlier attempt left here is replaced if its commits are on origin too
@@ -292,11 +304,11 @@ def claim(name):
     print('Claimed ' + name)
 
 
-def read(name, sha):
+def read(name, refs):
     """Takes a reading with an empty commit on the branch of the task. Only one reader can push it."""
     branch, copy = 'task/' + name, 'read/' + name
-    if git('status', '--porcelain').stdout.strip():
-        raise Unavailable('Working tree must be clean before reading.')
+    sha = refs[branch]
+    free_folder(refs, branch)
     git('switch', '--quiet', '--no-track', '-C', copy, sha)
     git('commit', '--quiet', '--allow-empty', '-m', 'Read ' + name, '-m', 'Token: ' + secrets.token_hex(32))
     result = git('push', '--porcelain', '--force-with-lease=refs/heads/' + branch + ':' + sha,
