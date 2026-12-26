@@ -74,7 +74,7 @@ def exportArm (dir : FilePath) : IO FilePath := do
     if out.code != 0 then throw <| IO.userError (out.out ++ out.err)
     return out.out
   discard <| run #["build", "Matchmark"]
-  discard <| run #["env", "lean", "-o", "Solution.olean", "Solution.lean"]
+  discard <| run #["env", "lean", "-o", ".lake/build/lib/lean/Solution.olean", "Solution.lean"]
   let exported ← run (#["env", "leanexport", "Solution", "--", "verdict"] ++ alwaysExported)
   let file := dir / "proof.export"
   IO.FS.writeFile file exported

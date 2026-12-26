@@ -2,7 +2,7 @@
 title: State and judge claims about Arm code
 milestone: 4
 order: 40
-status: open
+status: done
 needs: arm-step
 size: medium
 touches: Matchmark/Trusted/ArmClaim.lean, Matchmark/Trusted/Challenge.lean, Matchmark/Trusted/Project.lean, Matchmark/Trusted/Judge.lean, Tests/Judge.lean, docs/trusted-base.md
