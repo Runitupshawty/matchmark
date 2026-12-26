@@ -78,7 +78,8 @@ files in `Matchmark/Prove/Sat/` do this:
 |---|---|
 | `Resolution.lean` | The checker for the steps, and the proof that it is right |
 | `Rows.lean` | How bits of rows are numbered, and clauses that repeat for each bit |
-| `Operations.lean` | The rows and clauses of each instruction, and the proof that they are true |
+| `Bitwise.lean`, `Sum.lean` | The clauses for `xor`, `and`, `or` and for sums, and the proof that they are true |
+| `Operations.lean` | Which rows and clauses each instruction gets |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the check says yes, both sides do the same |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Reads the steps into Lean |
@@ -86,8 +87,10 @@ files in `Matchmark/Prove/Sat/` do this:
 The proof for a claim is then short: it applies the theorem, and Lean's kernel calculates that the
 check says yes.
 
-To cover another instruction, add it to `opRows`, `opSize` and `opFamilies` in `Operations.lean` and
-extend the two proofs about them. Nothing else has to change.
+To cover another instruction, put its clauses and their proof in a file of its own, next to
+`Sum.lean`, and add that file to `files` in `Matchmark/Prove/Library.lean`. Then add the instruction to
+`opRows`, `opSize` and `opFamilies` in `Operations.lean` and extend the two proofs about them. Nothing
+else has to change.
 
 ## How long it takes
 

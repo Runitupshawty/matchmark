@@ -111,6 +111,15 @@ theorem Holds.clause {rows : Nat → BitVec 32} {f : Family} (h : f.Holds rows) 
 
 end Family
 
+/-- A family with only moving literals holds if one of them is true for each bit. -/
+theorem holds_moving {rows : Nat → BitVec 32} {count : Nat} {moving : List Lit}
+    (inside : ∀ l ∈ moving, l.bit + count ≤ 32)
+    (h : ∀ i < count, ∃ l ∈ moving, (rows l.row).getLsbD (l.bit + i) = l.value) :
+    Family.Holds rows { count, moving } := by
+  intro i (hi : i < count)
+  obtain ⟨l, hl, hv⟩ := h i hi
+  exact .inr ⟨l, hl, by have := inside l hl; omega, hv⟩
+
 /-- Families by number, in the form that the kernel computes with. -/
 inductive Families
   | leaf (count fixed moving : Nat)
