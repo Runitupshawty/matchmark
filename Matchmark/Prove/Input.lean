@@ -35,16 +35,37 @@ def Input.meeting (conditions : List Cond) : Option Input :=
     | .below .. => none
   if ∀ cond ∈ conditions, cond.Holds input.regs then some input else none
 
-/-- Why this code does not return, if it does not. What comes after its first `ret` never runs. -/
-def codeObstacle (side : String) (code : List Word) : Option String :=
-  match code.findIdx? fun w => decode w == none || decode w == some .ret || (match decode w with | some (.branch ..) | some (.jump ..) => true | _ => false) with
-  | none => some s!"the {side} code does not end with `ret`"
-  | some n =>
-    let w := code.getD n 0
-    if decode w = some .ret then none
-    else if (match decode w with | some (.branch ..) | some (.jump ..) => true | _ => false) then
-      some s!"the search does not yet cover branches or jumps in the {side} code"
-    else some s!"the model does not cover instruction {n + 1} of the {side} code, {w.toHex}"
+/-- Why no reachable path returns. Both outcomes of a branch are considered. -/
+def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
+  let words := code.toArray
+  let mut pending : List Nat := [0]
+  let mut seen : List Nat := []
+  let mut unsupported : List Nat := []
+  let mut hasBranch := false
+  while !pending.isEmpty do
+    let index := pending.head!
+    pending := pending.tail!
+    if index ∉ seen then
+      seen := index :: seen
+      match words[index]? with
+      | none => pure ()
+      | some word =>
+        match decode word with
+        | none => unsupported := index :: unsupported
+        | some .ret => return none
+        | some (.branch _ _ _ offset) =>
+          hasBranch := true
+          pending := (index + 1) :: ((RV32.target code index offset).toList ++ pending)
+        | some (.jump offset) =>
+          hasBranch := true
+          pending := (RV32.target code index offset).toList ++ pending
+        | some _ => pending := (index + 1) :: pending
+  match unsupported.mergeSort (· ≤ ·) with
+  | index :: _ =>
+    return some s!"the model does not cover instruction {index + 1} of the {side} code, {(words[index]!).toHex}"
+  | [] =>
+    if hasBranch then return some s!"the {side} code does not get to a `ret`"
+    else return some s!"the {side} code does not end with `ret`"
 
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=

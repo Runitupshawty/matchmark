@@ -18,14 +18,46 @@ def num(x):
 
 
 def execute(words, initial):
-    regs = initial[:]
-    for index, hexword in enumerate(words):
-        w = int(hexword, 16)
+    paths = [(0, initial[:], z3.BoolVal(True), 0)]
+    exits = []
+    while paths:
+        index, regs, condition, steps = paths.pop()
+        if steps >= 10000:
+            raise ValueError('execution exceeds 10000 steps')
+        if not 0 <= index < len(words):
+            raise ValueError('execution leaves the code')
+        w = int(words[index], 16)
         if w == 0x8067:
-            assert index == len(words) - 1
-            return regs
+            exits.append((condition, regs))
+            continue
         opcode, rd, f3, rs1, rs2, f7 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31, w >> 25
         x = regs[rs1]
+        if opcode == 0x63:
+            y = regs[rs2]
+            tests = {0: x == y, 1: x != y, 4: x < y, 5: x >= y,
+                     6: z3.ULT(x, y), 7: z3.UGE(x, y)}
+            test = tests[f3]
+            offset = (((w >> 31) & 1) << 12 | ((w >> 7) & 1) << 11 |
+                      ((w >> 25) & 63) << 5 | ((w >> 8) & 15) << 1)
+            offset -= 8192 if offset & 4096 else 0
+            assert offset % 4 == 0
+            for dest, guard in [(index + offset // 4, test), (index + 1, z3.Not(test))]:
+                possible = z3.simplify(z3.And(condition, guard))
+                solver = z3.Solver()
+                solver.add(possible)
+                result = solver.check()
+                if result == z3.unknown:
+                    raise ValueError('Z3 could not decide whether a path is feasible')
+                if result == z3.sat:
+                    paths.append((dest, regs[:], possible, steps + 1))
+            continue
+        if opcode == 0x6f and rd == 0:
+            offset = (((w >> 31) & 1) << 20 | ((w >> 12) & 255) << 12 |
+                      ((w >> 20) & 1) << 11 | ((w >> 21) & 1023) << 1)
+            offset -= 1 << 21 if offset & (1 << 20) else 0
+            assert offset % 4 == 0
+            paths.append((index + offset // 4, regs, condition, steps + 1))
+            continue
         if opcode == 0x37:
             v = num(w & 0xfffff000)
         else:
@@ -52,7 +84,8 @@ def execute(words, initial):
                 v = x & y
         if rd:
             regs[rd] = v
-    raise ValueError('missing return')
+        paths.append((index + 1, regs, condition, steps + 1))
+    return exits
 
 
 def main():
@@ -62,7 +95,7 @@ def main():
         expected = json.loads(expected_path.read_text())
         if path.parent.name.startswith('unsupported-'):
             assert claim['left'] == claim['right']
-            expected['evidence'] = 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.'
+            expected['evidence'] = ('The instruction sequences are identical; the equivalence search does not handle branches yet.' if path.parent.name == 'unsupported-branch' else 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.')
         elif path.parent.name == 'missing-ret':
             expected['evidence'] = 'Neither sequence has a ret, so in the model both run past their end and never return. Neither verdict is true.'
         else:
@@ -83,7 +116,9 @@ def main():
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)
                 ignored.update(groups[group])
-            solver.add(z3.Or(*[left[i] != right[i] for i in range(32) if i not in ignored]))
+            alternatives = [(lc, l, rc, r) for lc, l in left for rc, r in right]
+            solver.add(z3.Or(*[z3.And(lc, rc, z3.Or(*[l[i] != r[i]
+                for i in range(32) if i not in ignored])) for lc, l, rc, r in alternatives]))
             result = solver.check()
             assert result != z3.unknown, (path, solver.reason_unknown())
             truth = 'equivalent' if result == z3.unsat else 'different'
@@ -96,6 +131,8 @@ def main():
             else:
                 model = solver.model()
                 vals = [model.eval(v, model_completion=True).as_long() for v in regs]
+                _, left, _, right = next((lc, l, rc, r) for lc, l, rc, r in alternatives
+                    if z3.is_true(model.eval(z3.And(lc, rc), model_completion=True)))
                 differences = [(i, model.eval(left[i], model_completion=True).as_long(), model.eval(right[i], model_completion=True).as_long()) for i in range(32) if i not in ignored and model.eval(left[i] != right[i], model_completion=True)]
                 initial = ', '.join('x{}=0x{:08x}'.format(i, v) for i,v in enumerate(vals) if v)
                 i, a, b = differences[0]

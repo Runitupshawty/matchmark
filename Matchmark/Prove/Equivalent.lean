@@ -118,8 +118,14 @@ private def counterexample (messages : String) : Input :=
 
 /-- Looks for a proof with tactics. -/
 private def withTactics (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
-  let some left := instructions w.claim.left | return .failed "the left code does not return"
-  let some right := instructions w.claim.right | return .failed "the right code does not return"
+  let reason (side : String) (code : List Word) : String :=
+    if code.any fun word => match decode word with
+      | some (.branch ..) | some (.jump ..) => true
+      | _ => false
+    then s!"Matchmark cannot yet prove that the {side} code with branches does the same"
+    else s!"the {side} code does not return"
+  let some left := instructions w.claim.left | return .failed (reason "left" w.claim.left)
+  let some right := instructions w.claim.right | return .failed (reason "right" w.claim.right)
   let began ← IO.monoMsNow
   match ← w.try (draft left right start "settle") (max 1 (seconds / 2)) with
   | .ok exported => return .proved exported

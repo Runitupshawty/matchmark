@@ -14,9 +14,37 @@ open Matchmark Matchmark.Prove Samples
 /-- Code in which every result depends on the two before it. -/
 def chain : List RV32.Word := (List.replicate 60 [0x00b50533#32, 0x00a585b3#32]).flatten
 
+/--
+Counts down from `n` and then puts `result` into `a0`: `li t0, n; addi t0, t0, -1; bnez t0, -4; li a0,
+result`. With the `ret` behind it this takes `2 * n + 3` steps.
+-/
+def countdown (n result : Nat) : List RV32.Word :=
+  [.ofNat 32 (n * 2 ^ 20 + 0x293), 0xfff28293#32, 0xfe029ee3#32, .ofNat 32 (result * 2 ^ 20 + 0x513)]
+
+/-- `nop`, and then a loop: this takes exactly as many steps as the limit allows. -/
+def lastStep : Claim := claim (0x00000013#32 :: countdown 2046 1) (0x00000013#32 :: countdown 2046 2)
+
+/-- One step more. -/
+def oneStepTooMany : Claim := claim (countdown 2047 1) (countdown 2047 2)
+
+/-- `beqz a0, 8; j .`. Only zero gets to the end. -/
+def endless : Claim := claim [0x00050463#32, 0x0000006f#32] []
+
 /-- Claims with a difference, and what they are about. -/
 def different : List (String × Claim) := [
   ("another result", claim [0x00150513#32] []),
+  -- Three rounds, with a backward branch, before changing a0.
+  ("a backward loop", claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
+    0x00150513#32] [] [] [5]),
+  ("a backward jump", claim [0x00100293#32, 0x00028663#32, 0xfff28293#32,
+    0xff9ff06f#32, 0x00150513#32] [] [] [5]),
+  -- If a0 is nonzero the left side loops; zero takes the returning path.
+  ("a difference on a returning path", claim [0x00050463#32, 0x0000006f#32,
+    0x00100513#32] []),
+  ("an unsupported alternative", claim [0x00050463#32, 0x00052503#32,
+    0x00100513#32] []),
+  ("a branch outside the code on one path", claim [0x00050463#32, 0x0100006f#32,
+    0x00100513#32] []),
   ("a register that only the left code writes", claim [0x00140413#32] []),
   -- `li a0, 0`: the left code reads nothing, but `a0` passes through it
   ("a register that only the right code writes", claim [] [0x00000513#32]),
@@ -32,40 +60,127 @@ def different : List (String × Claim) := [
   -- 60 times `add a0, a0, a1; add a1, a1, a0`, and then `xor a0, a0, a1` against `or a0, a0, a1`
   ("a long chain of results", claim (chain ++ [0x00b54533#32]) (chain ++ [0x00b56533#32]))]
 
-/-- Claims without a difference that the search must not report. -/
-def same : List (String × Claim) := [
-  ("the same code", claim [] []),
+/-- Claims for which the search must not report a difference, and what its runs come to. -/
+def same : List (String × Claim × (Different.Trials → Bool)) := [
+  ("the same code", claim [] [], fun t => t.same == 1 && t.late == 0),
   -- `sltu a0, a0, a1` against `li a0, 0`
   ("a difference that the condition rules out",
-    claim [0x00b53533#32] [0x00000513#32] [.eq 11 0]),
-  ("a register that may differ", claim [0x00128293#32] [] [] [5]),
+    claim [0x00b53533#32] [0x00000513#32] [.eq 11 0], fun t => t.same > 1000 && t.late == 0),
+  ("a register that may differ", claim [0x00128293#32] [] [] [5], fun t => t.same == 1),
   -- `addi x0, x0, 1`
-  ("a write to `x0`", claim [0x00100013#32] []),
+  ("a write to `x0`", claim [0x00100013#32] [], fun t => t.same == 1),
   -- `ret; addi a0, a0, 1; ret`
-  ("code that never runs", claim [ret, 0x00150513#32] []),
-  -- `li ra, 2`
-  ("another return address that is not a multiple of four", claim [0x00200093#32] []),
-  ("a return address that is not a multiple of four", misaligned)]
+  ("code that never runs", claim [ret, 0x00150513#32] [], fun t => t.same == 1),
+  -- the first run, and one each that puts the right value into `a0` and `a1` once more
+  ("inputs that the conditions rule out", { swapped with assume := [.eq 10 5, .eq 11 7] },
+    fun t => 0 < t.same && t.same ≤ 3),
+  -- `li ra, 2`, which changes nothing if `ra` holds 2
+  ("another return address that is not a multiple of four", claim [0x00200093#32] [],
+    fun t => t.same > 0),
+  -- `li ra, 2` against `li ra, 6`
+  ("two return addresses that are not multiples of four", claim [0x00200093#32] [0x00600093#32],
+    fun t => t.same == 0 && t.late == 0),
+  ("a return address that is not a multiple of four", misaligned, fun t => t.same > 1000),
+  ("a loop that only one input leaves", endless, fun t => t.same > 0 && t.late > 0),
+  ("a loop with one step too many", oneStepTooMany, fun t => t.same == 0 && t.late > 0)]
+
+/-! ### Made-up code -/
+
+/-- A number below `bound`, from a row of numbers that look random. -/
+def pick (bound : Nat) : StateM Nat Nat := do
+  modify fun n => (n * 6364136223846793005 + 1442695040888963407) % 2 ^ 64
+  return (← get) / 2 ^ 33 % bound
+
+/-- `x0`, `t0`, `a0` or `a1`. -/
+def pickRegister : StateM Nat RV32.Word := return [0#32, 5#32, 10#32, 11#32][← pick 4]!
+
+/-- The word at `index` in code with so many words before its last `ret`. -/
+def pickWord (index length : Nat) : StateM Nat RV32.Word := do
+  let a := (← pickRegister) <<< 15
+  let b := (← pickRegister) <<< 20
+  let d := (← pickRegister) <<< 7
+  -- branches and jumps lead to any word, or to where the code ends
+  let offset := (BitVec.ofNat 32 (← pick (length + 2)) - BitVec.ofNat 32 index) * 4#32
+  let bits (first count place : Nat) : RV32.Word :=
+    (offset >>> first &&& (1#32 <<< count) - 1#32) <<< place
+  match ← pick 7 with
+  | 0 | 1 | 2 =>
+    let kind := [0#32, 1#32, 4#32, 5#32, 6#32, 7#32][← pick 6]!
+    return bits 12 1 31 ||| bits 5 6 25 ||| b ||| a ||| kind <<< 12 ||| bits 1 4 8 ||| bits 11 1 7 ||| 0x63#32
+  | 3 => return bits 20 1 31 ||| bits 1 10 21 ||| bits 11 1 20 ||| bits 12 8 12 ||| 0x6f#32
+  | 4 => return (BitVec.ofNat 32 (← pick 5) - 2#32) <<< 20 ||| a ||| d ||| 0x13#32
+  | 5 => return b ||| a ||| (BitVec.ofNat 32 (← pick 8)) <<< 12 ||| d ||| 0x33#32
+  | _ => return if ← (· == 0) <$> pick 4 then ret else a ||| d ||| 0x13#32
+
+/-- Two pieces of code that differ in at most one word, and an input. -/
+def pickCase : StateM Nat (Claim × Input) := do
+  let length := 2 + (← pick 7)
+  let left ← (List.range length).mapM (pickWord · length)
+  let changed ← pick length
+  let right := left.set changed (← pickWord changed length)
+  let value : StateM Nat RV32.Word := do
+    return [0#32, 1#32, 2#32, 3#32, 0x7fffffff#32, 0x80000000#32, 0xffffffff#32][← pick 7]!
+  let assume := if (← pick 4) = 0 then [.below 10#5 3#32] else []
+  let mayDiffer := if (← pick 2) = 0 then [5#5] else []
+  return (claim left right assume mayDiffer,
+    [(1#5, .ofNat 32 (4 * (← pick 100))), (5#5, ← value), (10#5, ← value), (11#5, ← value)])
+
+/--
+The search has its own way to run code, which is fast. `shows` is slow, and a difference that it shows is
+proved. Both have to say the same.
+-/
+def madeUp : Result := Id.run do
+  let mut seed := 1
+  let mut results := []
+  -- how often both sides return, and how often they then differ
+  let mut returned := 0
+  let mut differed := 0
+  for _ in [:800] do
+    let ((c, input), next) := pickCase.run seed
+    seed := next
+    let ends (code : List RV32.Word) := (runFor code searchStepLimit 0 input.regs).isSome
+    let real := shows c input.regs searchStepLimit
+    if ends c.left && ends c.right then returned := returned + 1
+    if real then differed := differed + 1
+    let simplified := Different.simplify c input
+    results := check s!"{repr c} with {repr input}: {repr simplified}" (simplified.isSome == real &&
+      simplified.all fun simpler => shows c simpler.regs searchStepLimit) :: results
+  return .all <| check s!"both sides return {returned} times and differ {differed} times"
+    (50 ≤ differed && differed + 50 ≤ returned && returned + 50 ≤ 800) :: results
 
 def suite : Suite where
   name := "search for differences"
   run := do
     let simplified := Different.simplify orAdd [(10#5, 0x7ff#32), (11#5, 0xfff#32), (12#5, 5#32)]
     let found := different.map fun (label, c) => do
-      let some input := (← Different.find c 10000).1 | return check s!"{label} is found" false
+      let some input := (← Different.find c 10000).input | return check s!"{label} is found" false
       IO.FS.withTempDir fun dir => do
         match ← Different.prove (← Workshop.setUp dir c) input 120 with
         | .ok _ => return check label true
         | .error e => return check s!"{label} is proved: {e}" false
-    let notFound := same.map fun (label, c) => do
-      let (input, tried) ← Different.find c 300
-      return check s!"{label} is no difference: {repr input} after {tried} inputs"
-        (input.isNone && tried > 1000)
+    let notFound := same.map fun (label, c, right) => do
+      let trials ← Different.find c 300
+      return check s!"{label} is no difference: {repr trials.input}. {trials.text}"
+        (trials.input.isNone && right trials)
     let refused := [(orAdd, []), (misaligned, [(1#5, 2#32)])].map fun (c, input) => do
       IO.FS.withTempDir fun dir => do
         let answer ← Different.prove (← Workshop.setUp dir c) input 120
         return check s!"{repr input} shows nothing and is not proved" (answer matches .error _)
+    -- `beqz a0, 8; li s0, 0` against `li s0, 0`
+    let preserved ← Different.find (claim [0x00050463#32, 0x00000413#32] [0x00000413#32]) 1000
     return .all [
+      check "a conditional write preserves an initial value" preserved.input.isSome,
+      check "a difference in the last step that the limit allows" <|
+        (← Different.find lastStep 100).input == some [] &&
+          shows lastStep (Input.regs []) searchStepLimit,
+      check "runs without an end are named" <| ({ same := 3, late := 2 } : Different.Trials).text ==
+        "In 3 trial runs both sides gave the same results, and in 2 a side did not return within 4096 steps.",
+      check "runs without an end are not named if there are none" <|
+        ({ same := 3 } : Different.Trials).text == "In 3 trial runs both sides gave the same results.",
+      check "the longer one of two searches counts" <|
+        (({ same := 3, late := 1 } : Different.Trials).or { same := 2, late := 4 }).text ==
+          ({ same := 3, late := 4 } : Different.Trials).text,
+      madeUp,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
         (simplified == some [(10#5, 1#32), (11#5, 1#32)]),

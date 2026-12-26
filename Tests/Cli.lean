@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Cli
+import Tests.Different
 import Tests.Samples
 import Tests.Judge
 
@@ -103,7 +104,7 @@ def certificates (dir same differs : FilePath) : IO Result := do
     tamper (dir / "two") copy "certificate.json" fun text =>
       some (text.replace "\"a0\":" "\"x10\": \"0x00000000\", \"a0\":")
     return expect "two names for one input register" (← respond ["recheck", copy.toString])
-      "rejected" 2 "input does not show a difference"
+      "rejected" 2 "The certificate's input does not show a difference within 4096 steps."
   return .all [
     expect "a certificate for the same" made "equivalent" 0 "Certificate: ",
     expect "a certificate for a difference" madeToo "different" 1 "Certificate: ",
@@ -122,7 +123,12 @@ def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
     -- the last one has the word `mul a0, a0, a1`
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
+    let loop := claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
+      0x00150513#32] [] [] [5]
+    -- `beqz a0, 8; j .`
+    let endless := claim [0x00050463#32, 0x0000006f#32] []
+    let claims := [("loop.json", loop), ("endless.json", endless), ("swapped.json", swapped),
+      ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let armPath := dir / "arm.json"
@@ -175,6 +181,15 @@ def suite : Suite where
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
       Different.prove (← Workshop.setUp (dir / "differs") orAdd) orAddInput 120
+    let loopProof ← proofOf do
+      Different.prove (← Workshop.setUp (dir / "loop-proof") loop) [] 120
+    let loopCertificate := do
+      let folder := (dir / "loop-certificate").toString
+      let made ← respond ["compare", (dir / "loop.json").toString, "--certificate", folder]
+        fun _ _ _ => return .different [] loopProof
+      let checked ← respond ["recheck", folder]
+      return .all [expect "make a loop certificate" made "different" 1 "Certificate:",
+        expect "recheck a loop certificate" checked "different" 1 "after the left code"]
     let compare (label claim : String) (proposal : Proposal) (word : String) (code : UInt32)
         (mentions : String) : IO Result := do
       let answer ← respond ["compare", (dir / claim).toString] fun _ _ _ => return proposal
@@ -212,13 +227,13 @@ def suite : Suite where
         ("\nWith a0 = 0x00000001, a1 = 0x00000003, all other registers 0:\n" ++
           "  a0 is 0x00000003 after the left code and 0x00000004 after the right code\n"),
       compare "an input that shows nothing is not shown" "orAdd.json" (.different [] differs)
-        "unknown" 2 "The proposed input does not show a difference.",
+        "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "a nonzero zero register is not shown" "orAdd.json"
         (.different (orAddInput ++ [(0#5, 1#32)]) differs)
-        "unknown" 2 "The proposed input does not show a difference.",
+        "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "a return address that is not a multiple of four is not shown" "orAdd.json"
         (.different ((1#5, 2#32) :: orAddInput) differs)
-        "unknown" 2 "The proposed input does not show a difference.",
+        "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
         "unknown" 2 "The search came up with a proof, but it does not prove this claim",
       compare "a proof for another claim" "orAdd.json" (.equivalent same) "unknown" 2
@@ -230,7 +245,23 @@ def suite : Suite where
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
-      json, full, armChecks,
+      real "endless.json" "unknown" 2 "a side did not return within 4096 steps",
+      do
+        -- `addi a0, a0, 1` many times, and a last instruction that differs
+        let long (last : RV32.Word) : List RV32.Word := .replicate 5000 0x00150513#32 ++ [last]
+        -- `beqz a0, 8; j .; li a0, result`
+        let sometimes (result : RV32.Word) := [0x00050463#32, 0x0000006f#32, 0x00000513#32 ||| result <<< 20]
+        let shown := [("a0", "0x00000001", "0x00000002")]
+        return .all [
+          check "long code without branches needs no limit" <|
+            differences (claim (long 0x00150513#32) (long 0x00250513#32)) [] ==
+              [("a0", "0x00001389", "0x0000138a")],
+          check "4096 steps are within the limit" (differences Tests.Different.lastStep [] == shown),
+          check "4097 steps are not" (differences Tests.Different.oneStepTooMany [] == []),
+          check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) [] == shown),
+          check "an input that never does" <|
+            differences (claim (sometimes 1) (sometimes 2)) [(10#5, 1#32)] == []],
+      json, full, loopCertificate, armChecks,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",

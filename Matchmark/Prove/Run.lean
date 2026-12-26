@@ -18,6 +18,13 @@ namespace Matchmark.Prove
 
 open RV32
 
+/--
+The most steps that code with branches or jumps gets for one input, in the search and when a proved
+difference is shown. A loop of 4094 steps took 52 seconds for the whole comparison, with all the
+judge's checkers, on a busy computer.
+-/
+def searchStepLimit : Nat := 4096
+
 /-- Takes at most `n` steps. `none` means that the code did not return within them. -/
 def runFor (code : List Word) : Nat → Nat → Regs → Option Exit
   | 0, _, _ => none
@@ -114,6 +121,10 @@ def instructions : List Word → Option (List Instr)
     | some .ret => some []
     | some (.branch ..) | some (.jump ..) => none
     | some i => (instructions rest).map (i :: ·)
+
+/-- The most steps that this code gets for one input. Without branches and jumps it needs no limit. -/
+def stepLimit (code : List Word) : Nat :=
+  (instructions code).elim searchStepLimit (·.length + 1)
 
 /-- The registers after these instructions. -/
 def after (code : List Instr) (r : Regs) : Regs := code.foldl exec r

@@ -1,5 +1,5 @@
 # unsupported-branch
 
-Identical branches, outside the current search. Both sequences were written for this example.
+Identical branches, which the equivalence search cannot yet prove. Both sequences were written for this example.
 
 The source is RV32I assembly, assembled with GCC 16.2.0 using `-march=rv32i -mabi=ilp32`. The claim compares all registers except `t0` through `t6`. See `expected.json` for the independent evidence.

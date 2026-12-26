@@ -1,6 +1,6 @@
 {
   "truth": "equivalent",
   "today": "unknown",
-  "evidence": "The instruction sequences are identical; the search does not handle this instruction. This is equality of the code, not a verdict under the current model.",
-  "description": "Identical branches, outside the current search."
+  "evidence": "The instruction sequences are identical; the equivalence search does not handle branches yet.",
+  "description": "Identical branches that the equivalence search cannot yet prove."
 }

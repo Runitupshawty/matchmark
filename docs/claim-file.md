@@ -49,9 +49,11 @@ object file:
 riscv64-elf-objcopy -O binary -j .text code.o code.bin
 ```
 
-The code has to come to a `ret`. What follows its first `ret` never runs and does not matter. Up to
-there it may use the arithmetic instructions of RV32I and `lui` today. The model also covers branches and jumps, but the search does not yet handle them, so their answer is `unknown`. With anything else the answer is
-`unknown`.
+For a difference, both sides must reach a `ret` for the same input within the search's step limit.
+The search follows conditional branches and jumps as well as RV32I arithmetic and `lui`. A path
+that leaves the code, does not return in time, or reaches an unsupported instruction gives no result
+for that input. Proving equivalence with branches is not yet supported, so the answer can be
+`unknown` even when the code is equivalent.
 
 **Conditions** say what a register holds at the start. All of them have to hold at the same time.
 
