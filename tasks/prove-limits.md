@@ -5,7 +5,7 @@ order: 30
 status: open
 needs: prove-comparisons
 size: medium
-touches: Matchmark/Prove/Sat/Check.lean, Tests/Equivalent.lean, docs/how-it-works.md, examples
+touches: Matchmark/Prove/Sat/Check.lean, Tests, docs/roadmap.md, examples
 check: tools/check.sh
 ---
 
@@ -23,7 +23,8 @@ solver's steps do not know such conditions yet: `conditions` in
   different registers, and one with a limit and a fixed value.
 - A claim that is false only for inputs that the limit leaves out is proved, and the same claim with
   the limit one higher is `refuted`.
-- `docs/how-it-works.md` no longer lists limits as missing.
+- `docs/roadmap.md` no longer lists limits as missing. If no claim is left that holds and gets no
+  proof, the tests that need one are gone.
 
 ## Notes
 

@@ -86,7 +86,7 @@ files in `Matchmark/Prove/Sat/` do this:
 |---|---|
 | `Resolution.lean` | The checker for the steps, and the proof that it is right |
 | `Rows.lean` | How bits of rows are numbered, and clauses that repeat for each bit |
-| `Bitwise.lean`, `Sum.lean` | The clauses for `xor`, `and`, `or` and for sums, and the proof that they are true |
+| `Bitwise.lean`, `Sum.lean`, `Shift.lean` | The clauses for `xor`, `and` and `or`, for sums and for shifts, and the proof that they are true |
 | `Operations.lean` | Which rows and clauses each instruction gets |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the check says yes, both sides do the same |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
