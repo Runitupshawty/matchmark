@@ -82,7 +82,9 @@ def Short.Holds (rows : Nat → Word) (result : Word) : Short → Prop
 /-- Whether the operation gives back its first number if the second one is `b`. -/
 def keepsFirst (op : Op) (b : Word) : Bool :=
   match op with
-  | .add | .sub | .xor | .or | .sll | .srl | .sra => b == 0#32
+  | .add | .sub | .xor | .or => b == 0#32
+  -- only the lowest five bits count
+  | .sll | .srl | .sra => b &&& 31#32 == 0#32
   | .and => b == 0xffffffff#32
   | .slt | .sltu => false
 
