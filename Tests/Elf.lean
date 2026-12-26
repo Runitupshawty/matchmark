@@ -16,6 +16,8 @@ def suite : Suite := ⟨"Elf", do
   let duplicate ← IO.FS.readBinFile "Tests/data/elf-duplicate.o"
   let edge ← IO.FS.readBinFile "Tests/data/elf-edge.o"
   let reloc ← IO.FS.readBinFile "Tests/data/elf-reloc.o"
+  let adjacent ← IO.FS.readBinFile "Tests/data/elf-reloc-adjacent.o"
+  let overlap ← IO.FS.readBinFile "Tests/data/elf-reloc-overlap.o"
   let expected := #[0x00155793, 0x55555737, 0x55570713, 0x00e7f7b3, 0x40f50533,
     0x333337b7, 0x33378793, 0x00f57733, 0x00255513, 0x00f57533, 0x00a70733,
     0x00475793, 0x00e787b3, 0x0f0f1737, 0xf0f70713, 0x00e7f7b3, 0x0087d713,
@@ -28,16 +30,28 @@ def suite : Suite := ⟨"Elf", do
     | .ok words => words == want
     | .error _ => false
   let answer ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example"]
+  let jsonClaim ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example", "--json"]
+  let adjacentWords := match Elf.select adjacent "next" with
+    | .ok words => words == #[0x00008067]
+    | .error _ => false
   let matchesWords (b : ByteArray) := match Elf.select b "example" with
     | .ok words => words == expected
     | .error _ => false
-  let mut corruptions := 0
-  let mut accepted := 0
+  let mut truncatedOk := true
+  let mut changedOk := true
   for n in [0:object.size] do
-    if (Elf.select (object.extract 0 n) "example").isOk then accepted := accepted + 1
-    let changed := object.set! n (object[n]! ^^^ 0xff)
-    if (Elf.select changed "example").isOk then accepted := accepted + 1
-    corruptions := corruptions + 1
+    match Elf.select (object.extract 0 n) "example" with
+    | .ok words => if words != expected then truncatedOk := false
+    | .error _ => pure ()
+    for bit in [0:8] do
+      let some byte := object[n]? | throw <| IO.userError "bad test index"
+      let changed := object.set! n (byte ^^^ (1 <<< bit).toUInt8)
+      match Elf.select changed "example" with
+      | .ok words =>
+        match Elf.number changed 0x154 4 with
+        | .ok size => if words.size * 4 != size then changedOk := false
+        | .error _ => changedOk := false
+      | .error _ => pure ()
   let relocation := match Elf.select reloc "calls_other" with
     | .error e => e.contains "relocation"
     | .ok _ => false
@@ -62,6 +76,10 @@ def suite : Suite := ⟨"Elf", do
     check "unsized function" unsized,
     check "duplicate functions" repeated,
     check "unresolved relocation" relocation,
+    check "preceding single-instruction relocation does not overlap" adjacentWords,
+    check "preceding call relocation overlaps" (!(Elf.select overlap "next").isOk),
+    check "claim rejects --json" (jsonClaim.2 == 3 && jsonClaim.1.contains "error" && !(jsonClaim.1.contains "mayDiffer")),
     check "claim command produces JSON" (answer.2 == 0 && answer.1.contains "00155793"),
-    check "all truncations and one-byte changes ran" (corruptions == object.size && accepted ≤ 2 * object.size)]⟩
+    check "truncation never changes accepted words" truncatedOk,
+    check "single-bit changes preserve the declared word count" changedOk]⟩
 end Tests.Elf

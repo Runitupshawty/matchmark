@@ -217,7 +217,9 @@ def respond (args : List String) (search : Search := Prove.propose) : IO (String
     | .error reason => return write (.without "error" 3 s!"{reason}; see matchmark --help")
     | .ok .help => return (help, 0)
     | .ok .version => return (Certificate.thisProgram ++ "\n", 0)
-    | .ok (.claim left right name) => return (← Elf.claim left right name, 0)
+    | .ok (.claim left right name) =>
+      if json then return write (.without "error" 3 "claim does not accept --json")
+      return (← Elf.claim left right name, 0)
     | .ok (.show path) => return (Show.claim (← ClaimFile.load path), 0)
     | .ok (.compare path certificate seconds) =>
       return write (← compare path certificate seconds search)

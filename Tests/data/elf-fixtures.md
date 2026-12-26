@@ -33,3 +33,7 @@ duplicate:
 
 `elf-duplicate.o` links `elf-edge.o` with a second object containing the same
 local `duplicate` function, using `riscv64-elf-ld -m elf32lriscv -r`.
+
+`elf-reloc-adjacent.o` and `elf-reloc-overlap.o` have two adjacent one-word functions.
+A relocation at the first function is respectively `R_RISCV_JAL` (four bytes) or
+`R_RISCV_CALL` (eight bytes), exercising the boundary of the second function.
