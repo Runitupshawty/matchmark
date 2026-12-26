@@ -2,7 +2,8 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Workshop
+import Matchmark.Prove.Different
+import Matchmark.Prove.Equivalent
 
 /-!
 # Looking for a proof
@@ -17,15 +18,25 @@ namespace Matchmark.Prove
 
 open System (FilePath)
 
-/-- What the search came up with for a claim. -/
+/-- What the search came up with for a claim. A proof is a file made by `Workshop.try`. -/
 inductive Proposal
-  /-- a file with an exported proof of this verdict -/
-  | proof (verdict : Verdict) (exported : FilePath)
+  | equivalent (exported : FilePath)
+  /-- with an input on which the two pieces of code disagree -/
+  | different (input : Different.Input) (exported : FilePath)
   /-- no proof, and why -/
   | none (reason : String)
 
-/-- Looks for a proof of either verdict, using the empty folder `dir` for its work. -/
-def propose (_claim : Claim) (_dir : FilePath) : IO Proposal :=
-  return .none "the proof search is not written yet"
+/--
+Looks for a proof of either verdict for at most about `seconds`, using the empty folder `dir` for
+its work. Differences come first, because trying inputs is quick.
+-/
+def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+  let workshop ← Workshop.setUp dir claim Equivalent.library
+  match ← Different.prove workshop seconds with
+  | .ok (input, exported) => return .different input exported
+  | .error noDifference =>
+    match ← Equivalent.prove workshop seconds with
+    | .ok exported => return .equivalent exported
+    | .error noProof => return .none s!"{noProof}\n{noDifference}"
 
 end Matchmark.Prove
