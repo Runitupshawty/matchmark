@@ -59,6 +59,14 @@ Anyone can check that proof again without trusting whoever made it, or the searc
 .lake/build/bin/matchmark recheck out/average-proof --claim examples/average/claim.json
 ```
 
+To make a claim from compiled RISC-V functions:
+
+```sh
+.lake/build/bin/matchmark claim old.o new.o --function NAME > claim.json
+```
+
+See [claim files](docs/claim-file.md#from-compiled-functions) for the calling convention and limits.
+
 `.lake/build/bin/matchmark --help` lists everything else.
 
 ## Why

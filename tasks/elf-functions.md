@@ -2,7 +2,7 @@
 title: Make a claim from two compiled programs
 milestone: 5
 order: 10
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Elf.lean, Matchmark/Cli.lean, Tests/Elf.lean, Tests/Main.lean, docs/claim-file.md, README.md

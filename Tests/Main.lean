@@ -10,6 +10,7 @@ import Tests.ClaimFile
 import Tests.Cli
 import Tests.Decode
 import Tests.Different
+import Tests.Elf
 import Tests.Equivalent
 import Tests.Input
 import Tests.Judge
@@ -29,6 +30,7 @@ def suites : List Suite := [
   Cli.suite,
   Decode.suite,
   Different.suite,
+  Elf.suite,
   Equivalent.suite,
   Input.suite,
   Judge.suite,
