@@ -78,6 +78,11 @@ number that turns up on the way: rows 0 to 31 are the registers at the start, an
 adds the rows for its result and its carries. One more clause says that the results differ
 somewhere.
 
+When a calculation has the same input rows as one already made, the search reuses the earlier
+result row. It also shares constant rows, and recognizes swapped inputs for addition, XOR, AND and
+OR. The facts about reused rows are part of the proof checked by Lean. If the two runs end in the
+same rows for every compared register, there is no need to ask the solver.
+
 If all of this cannot be true together, the solver proves it by *resolution*: from "A or B" and "not
 A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. The
 files in `Matchmark/Prove/Sat/` do this:
