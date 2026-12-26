@@ -151,8 +151,12 @@ private def Question.differs (q : Question) (input : Values) (limit : Nat := sea
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
   if !counts then return false
-  let some (a, _) := q.left.run limit input | return false
-  let some (b, _) := q.right.run limit input | return false
+  let (a, b) ← match q.left.straight, q.right.straight with
+    | some left, some right => pure (left.foldl step input, right.foldl step input)
+    | _, _ => do
+      let some (a, _) := q.left.run limit input | return false
+      let some (b, _) := q.right.run limit input | return false
+      pure (a, b)
   return (get a 1#5 ||| get b 1#5) &&& 2#32 = 0#32 &&
     ((get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 ||
       q.watched.any fun reg => get a reg ≠ get b reg)
