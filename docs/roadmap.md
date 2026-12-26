@@ -28,7 +28,8 @@ and nobody has to believe it.
 
 This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`. So all
 [examples](../examples/README.md) that do the same on both sides and that the model covers are
-`equivalent`, including claims that limit an input. Long code still takes the solver too much time.
+`equivalent`, including claims that limit an input. Identical code with 200 sums and shifts can now be proved by reusing rows. Long code with different
+calculations can still take the solver too much time, and longer identical code has not been measured.
 
 [A list of 100 pairs](../benchmarks/arithmetic/README.md) that a compiler made shows how far this is.
 All of them get a verdict today, but they are too easy: their two sides have the same instructions in
@@ -36,8 +37,9 @@ another order or with other registers. Pairs that really differ come next.
 
 **Done when**
 
-- of 100 pairs that a compiler made from small C functions, at two optimization levels or from two ways
-  to write the function, at least 95 get a verdict within two minutes each on GitHub's machines, and
+- there are at least 100 pairs without a branch that a compiler made from small C functions, at two
+  optimization levels or from two ways to write the function,
+- 95 in a hundred of them get a verdict within two minutes each on GitHub's machines, and
 - the other pairs are listed with their reasons.
 
 ## 3. Whole functions
@@ -58,7 +60,8 @@ memory outside of what the claim names gets no verdict.
 - an absolute value with a branch and one without,
 - the same C function with a stack frame, compiled at two optimization levels,
 - a checksum (CRC-32) bit by bit and with a table,
-- a copy loop byte by byte and word by word, for every length.
+- a copy loop byte by byte and word by word, for every length,
+- 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch.
 
 ## 4. Arm Cortex-M
 

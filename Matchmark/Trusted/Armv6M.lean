@@ -58,4 +58,95 @@ def decode (w : BitVec 16) : Option Instr :=
   else if w = 0x4770#16 then some .bxLr
   else none
 
+/-- A machine state, with the instruction position kept separately. -/
+structure State where
+  regs : Regs
+  flags : Flags
+
+/-- Convert a low register number to a register in the full bank. -/
+def low (r : LowReg) : Reg := ⟨r.toNat, by have := r.isLt; omega⟩
+
+/-- Store a value without changing any other register. -/
+def write (r : Regs) (i : Reg) (v : Word) : Regs :=
+  fun j => if j = i then v else r j
+
+/-- Set N and Z from a result, preserving the other flags. -/
+def nz (f : Flags) (v : Word) : Flags :=
+  { f with n := v.getLsbD 31, z := v == 0#32 }
+
+/-- Add or subtract, including the unsigned carry and signed overflow. -/
+def arithmetic (f : Flags) (a b : Word) (subtract : Bool) : Word × Flags :=
+  let result := if subtract then a - b else a + b
+  let sa := a.getLsbD 31
+  let sb := b.getLsbD 31
+  let sr := result.getLsbD 31
+  let carry := if subtract then !(a.ult b) else result.ult a
+  let overflow := if subtract then (sa != sb) && (sr != sa)
+                  else (sa == sb) && (sr != sa)
+  (result, { nz f result with c := carry, v := overflow })
+
+/-- Register shifts use eight bits of the amount; a zero shift preserves carry. -/
+def shift (f : Flags) (value amount : Word) : Word × Flags :=
+  let n := (amount.extractLsb' 0 8).toNat
+  let result := value >>> n
+  let carry := if n = 0 then f.c else if n ≤ 32 then value.getLsbD (n - 1) else false
+  (result, { nz f result with c := carry })
+
+/-- Execute a decoded calculation, reading every input before writing the destination. -/
+def exec (s : State) : Instr → State
+  | .adds d n m =>
+    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false
+    ⟨write s.regs (low d) v, f⟩
+  | .subs d n m =>
+    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) true
+    ⟨write s.regs (low d) v, f⟩
+  | .movs d i =>
+    let v := i.setWidth 32
+    ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .ands d m =>
+    let v := s.regs (low d) &&& s.regs (low m)
+    ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .lsrs d m =>
+    let (v, f) := shift s.flags (s.regs (low d)) (s.regs (low m))
+    ⟨write s.regs (low d) v, f⟩
+  | .bxLr => s
+
+/-- A return records its target and the entire final state. -/
+structure Exit where
+  target : Word
+  state : State
+
+inductive Next
+  | at (index : Nat) (state : State)
+  | exit (e : Exit)
+
+/-- An even return address would fault, and is outside this model. -/
+def step (code : List (BitVec 16)) (index : Nat) (s : State) : Option Next :=
+  match code[index]?.bind decode with
+  | none => none
+  | some .bxLr =>
+    let lr := s.regs ⟨14, by decide⟩
+    if lr.getLsbD 0 then some (.exit ⟨lr &&& 0xfffffffe#32, s⟩) else none
+  | some i => some (.at (index + 1) (exec s i))
+
+/-- A run returns only if each step is covered and it reaches a return. -/
+inductive Returns (code : List (BitVec 16)) (e : Exit) : Nat → State → Prop
+  | ret {index : Nat} {s : State} (h : step code index s = some (.exit e)) : Returns code e index s
+  | step {index : Nat} {s : State} {index' : Nat} {s' : State}
+      (h : step code index s = some (.at index' s')) (rest : Returns code e index' s') :
+      Returns code e index s
+
+/-- A run cannot have two different results. -/
+theorem Returns.unique {code : List (BitVec 16)} {a b : Exit} {index : Nat} {s : State}
+    (ha : Returns code a index s) (hb : Returns code b index s) : a = b := by
+  induction ha with
+  | ret h =>
+    cases hb with
+    | ret h' => rw [h] at h'; cases h'; rfl
+    | step h' _ => rw [h] at h'; cases h'
+  | step h _ ih =>
+    cases hb with
+    | ret h' => rw [h] at h'; cases h'
+    | step h' rest => rw [h] at h'; cases h'; exact ih rest
+
 end Matchmark.Armv6M
