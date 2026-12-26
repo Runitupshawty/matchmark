@@ -38,3 +38,11 @@ u32 scale_half_up__split(u32 x) { return (x >> 1) + (x & 1u); }
 u32 scale_half_up__negate(u32 x) { return x - (x >> 1); }
 u32 fold_byte__sum(u32 x) { return (x & 255u) + ((x >> 8) & 255u) + ((x >> 16) & 255u) + (x >> 24); }
 u32 fold_byte__halves(u32 x) { u32 a = (x & 0x00ff00ffu) + ((x >> 8) & 0x00ff00ffu); return (a & 65535u) + (a >> 16); }
+
+u32 signed_rem8__divide(i32 x) { return (u32)(x % 8); }
+u32 signed_rem8__magnitude(i32 x) { u32 m = (u32)(x >> 31), a = ((u32)x ^ m) - m; return ((a & 7u) ^ m) - m; }
+u32 abs_distance_fixed__compare(u32 x) { return x < 1000u ? 1000u - x : x - 1000u; }
+u32 abs_distance_fixed__mask(u32 x) { u32 m = 0u - (x < 1000u); return ((x - 1000u) ^ m) - m; }
+u32 abs_distance_fixed__borrow(u32 x) { u32 y = 1000u, d = x - y; u32 m = 0u - (((~x & y) | ((~x | y) & d)) >> 31); return (d ^ m) - m; }
+u32 round_away_zero__bias(i32 x) { u32 n = (u32)x; return (u32)(x >> 3) + ((n >> 31 ^ 1u) & ((n & 7u) != 0u)); }
+u32 round_away_zero__magnitude(i32 x) { u32 m = (u32)(x >> 31); u32 a = ((u32)x ^ m) - m; u32 q = (a >> 3) + ((a & 7u) != 0u); return (q ^ m) - m; }
