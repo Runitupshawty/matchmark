@@ -7,7 +7,7 @@ small tasks in [`tasks/`](../tasks/README.md); `python3 tools/tasks.py list` sho
 |---|---|---|
 | [1. Foundation](#1-foundation) | Ask about short code that only calculates, and get an answer that anyone can recheck | done |
 | [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for such code | next |
-| [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | can start beside 2 |
+| [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | under way |
 | [4. Arm Cortex-M](#4-arm-cortex-m) | Ask about firmware for Cortex-M0 and M0+ | can start beside 3 |
 | [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and have it watch every change | parts can start now |
 
@@ -47,7 +47,7 @@ another order or with other registers. Pairs that really differ come next.
 Real functions decide, read and write memory, and repeat. [The
 plan](design/beyond-straight-line.md) adds this in the following order:
 
-1. branches and jumps that only go forward,
+1. branches and jumps that only go forward (done),
 2. reading and writing memory that the claim names,
 3. loops with a known largest number of rounds,
 4. loops without one.

@@ -52,8 +52,11 @@ riscv64-elf-objcopy -O binary -j .text code.o code.bin
 For a difference, both sides must reach a `ret` for the same input within the search's step limit.
 The search follows conditional branches and jumps as well as RV32I arithmetic and `lui`. A path
 that leaves the code, does not return in time, or reaches an unsupported instruction gives no result
-for that input. Proving equivalence with branches is not yet supported, so the answer can be
-`unknown` even when the code is equivalent.
+for that input.
+
+`equivalent` is possible for code with branches, but not yet for code with loops: there the answer can be
+`unknown` even when both sides always do the same. The same goes for code in which some branch leads out of
+the code or to an unsupported instruction, even if no input takes it.
 
 **Conditions** say what a register holds at the start. All of them have to hold at the same time.
 

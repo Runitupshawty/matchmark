@@ -4,7 +4,8 @@ How Matchmark gets from code that only calculates to whole functions
 ([milestone 3](../roadmap.md#3-whole-functions)). This is a plan. The definitions in it have been
 tried out in Lean: they compile, a run has at most one result, an absolute value with a branch
 returns what it should, and a number stored in memory comes back when it is loaded. All of that uses
-only Lean's three standard axioms. The search for proofs described below has not been tried yet.
+only Lean's three standard axioms. The search for proofs works for code with branches. For memory and for
+loops it has not been tried yet.
 
 ## What does not change
 
@@ -78,8 +79,11 @@ threads, no interrupts), and the code does not change itself.
 
 ## Proofs for code with branches
 
-The way through the [SAT solver](../how-it-works.md#proofs-from-a-sat-solver) stays. Today it follows
-one state: which row each register is in. With branches there are several *open places*:
+This is in place, in [`Place.lean`](../../Matchmark/Prove/Sat/Place.lean),
+[`Paths.lean`](../../Matchmark/Prove/Sat/Paths.lean) and
+[`Check.lean`](../../Matchmark/Prove/Sat/Check.lean). The way through the
+[SAT solver](../how-it-works.md#proofs-from-a-sat-solver) is the same as for code that only calculates.
+There it follows one state: which row each register is in. With branches there are several *open places*:
 
 ```lean
 structure Place where
@@ -91,9 +95,9 @@ structure Place where
 The search and the check go through the code in the same way: take the open place with the smallest
 index, and do one instruction there.
 
-- **An instruction that calculates** adds its rows, as today. If the run does not get here, these
-  rows hold numbers that mean nothing. That does no harm, because the clauses about them are still
-  true.
+- **An instruction that calculates** adds its rows, as in code without branches. If the run does not get
+  here, these rows hold numbers that mean nothing. That does no harm, because the clauses about them are
+  still true.
 - **A branch** makes two places out of one. Their guards say "gets here and the condition holds" and
   "gets here and it does not".
 - **Two open places with the same index** become one. The new guard is "one or the other", and each
@@ -135,8 +139,8 @@ test runs, later perhaps with an AI. A wrong guess only costs time.
 ## Order
 
 1. A run as a chain of steps, still without new instructions. This is done.
-2. Branches and jumps in the model, then in the search for proofs. That includes loops with a known
-   limit.
+2. Branches and jumps in the model, then in the search for proofs. This is done for code that only goes
+   forward. Loops with a known limit come next.
 3. Memory in the model, in claim files and in the search.
 4. Loops without a known limit.
 

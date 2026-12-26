@@ -2,6 +2,7 @@
 .globl example
 .type example, @function
 example:
-  .word 0x00050463 # beq a0,zero,+8
-  addi a0,a0,1
+  srai t0,a0,31
+  xor a0,a0,t0
+  sub a0,a0,t0
   ret
