@@ -3,7 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 
-import Std.Tactic.BVDecide
+import Lean
 
 /-!
 # The processor model
@@ -84,19 +84,49 @@ def writeMem (m : Mem) (a : Word) (v : Word) : Nat → Mem
 theorem read_write_one (m : Mem) (a v : Word) :
     readMem (writeMem m a v 1) a 1 = (v.extractLsb' 0 8).setWidth 32 := by
   simp [readMem, writeMem]
-  bv_decide
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨
+    i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨
+    i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨
+    i = 24 ∨ i = 25 ∨ i = 26 ∨ i = 27 ∨ i = 28 ∨ i = 29 ∨ i = 30 ∨ i = 31 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 
 /-- Reading two bytes immediately after writing them gets the low sixteen bits. -/
 theorem read_write_two (m : Mem) (a v : Word) :
     readMem (writeMem m a v 2) a 2 = (v.extractLsb' 0 16).setWidth 32 := by
   simp [readMem, writeMem]
-  bv_decide
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨
+    i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨
+    i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨
+    i = 24 ∨ i = 25 ∨ i = 26 ∨ i = 27 ∨ i = 28 ∨ i = 29 ∨ i = 30 ∨ i = 31 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 
 /-- Reading four bytes immediately after writing them gets the whole word. -/
 theorem read_write_four (m : Mem) (a v : Word) :
     readMem (writeMem m a v 4) a 4 = v := by
-  simp [readMem, writeMem]
-  bv_decide
+  have h2 : a + 1#32 + 1#32 ≠ a := by bv_omega
+  have h3 : a + 1#32 + 1#32 + 1#32 ≠ a := by bv_omega
+  have h32 : a + 1#32 + 1#32 + 1#32 ≠ a + 1#32 := by bv_omega
+  simp [readMem, writeMem, h2, h3, h32]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have cases : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨
+    i = 8 ∨ i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨
+    i = 16 ∨ i = 17 ∨ i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨
+    i = 24 ∨ i = 25 ∨ i = 26 ∨ i = 27 ∨ i = 28 ∨ i = 29 ∨ i = 30 ∨ i = 31 := by omega
+  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> simp
 
 /-- Writing any number of bytes leaves all other addresses alone. -/
 theorem write_other (m : Mem) (a v b : Word) (n : Nat)
