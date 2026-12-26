@@ -2,7 +2,7 @@
 title: Prove claims that use slt and sltu
 milestone: 2
 order: 10
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Prove/Sat/Compare.lean, Matchmark/Prove/Sat/Operations.lean, Matchmark/Prove/Library.lean, Tests, examples, docs/how-it-works.md, docs/roadmap.md

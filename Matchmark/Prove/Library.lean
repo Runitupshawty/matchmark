@@ -31,6 +31,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/Bitwise.lean", include_str "Sat/Bitwise.lean"),
   ("Matchmark/Prove/Sat/Sum.lean", include_str "Sat/Sum.lean"),
   ("Matchmark/Prove/Sat/Shift.lean", include_str "Sat/Shift.lean"),
+  ("Matchmark/Prove/Sat/Compare.lean", include_str "Sat/Compare.lean"),
   ("Matchmark/Prove/Sat/Operations.lean", include_str "Sat/Operations.lean"),
   ("Matchmark/Prove/Sat/Check.lean", include_str "Sat/Check.lean"),
   ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean")]
