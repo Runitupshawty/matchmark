@@ -2,7 +2,7 @@
 title: Add pairs of functions that choose and limit
 milestone: 2
 order: 43
-status: open
+status: done
 needs: pair-two-ways
 size: medium
 touches: benchmarks/arithmetic/choose.c, benchmarks/arithmetic/choose.json
