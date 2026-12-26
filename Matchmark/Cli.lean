@@ -127,8 +127,9 @@ def differences (c : Claim) (input : Input) : List (String × String × String) 
   if input.any (fun (reg, value) => reg == 0#5 && value != 0#32) then return []
   let r := input.regs
   unless c.Allows r do return []
-  let some a := runFor c.left (Prove.stepLimit c.left) 0 r | return []
-  let some b := runFor c.right (Prove.stepLimit c.right) 0 r | return []
+  let state : RV32.State := ⟨r, fun _ => 0#8⟩
+  let some a := runFor c.left (Prove.stepLimit c.left) 0 state | return []
+  let some b := runFor c.right (Prove.stepLimit c.right) 0 state | return []
   unless a.Aligned ∧ b.Aligned do return []
   let compared := (List.range 32).map (BitVec.ofNat 5) |>.filter (· ∉ c.mayDiffer)
   let values := ("the return address", a.target, b.target) :: compared.map fun reg =>

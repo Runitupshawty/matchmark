@@ -83,12 +83,12 @@ equations that are left at the end.
 private def draft (left right : List Instr) (start : Input) (finish : String) : Draft :=
   -- the registers after the code, when they held `r` before
   let final (code : List Instr) := code.foldl (fun s i => s!"(exec {s} ({reprStr i}))") "r"
-  let exit (code : List Instr) := s!"⟨read {final code} 1#5 &&& 0xfffffffe#32, {final code}⟩"
+  let exit (code : List Instr) := s!"⟨read {final code} 1#5 &&& 0xfffffffe#32, {final code}, mem⟩"
   let returns (code : List Instr) :=
-    s!"returns_of_instructions (is := [{", ".intercalate (code.map reprStr)}]) (by decide +kernel) r"
+    s!"returns_of_instructions (is := [{", ".intercalate (code.map reprStr)}]) (by decide +kernel) r mem"
   let written := (left ++ right).filterMap fun
     | .reg _ rd .. | .imm _ rd .. | .lui rd _ => if rd = 0#5 then none else some rd
-    | .branch .. | .jump .. | .ret => none
+    | .branch .. | .jump .. | .load .. | .store .. | .ret => none
   let cases := String.join <| written.eraseDups.map fun reg =>
     s!"    all_goals try (by_cases h{reg.toNat} : i = {Challenge.reg reg} <;>\n" ++
     "      (try simp_all only [exec, Symbolic.read_write_other]) <;>\n" ++
@@ -98,7 +98,7 @@ private def draft (left right : List Instr) (start : Input) (finish : String) : 
     lemmas := "open Matchmark.Prove\n\nset_option linter.all false\n"
     proof :=
 s!"  refine ⟨⟨{start.source}, by simp [Claim.Allows, claim, Cond.Holds, RV32.read]⟩, ?_⟩
-  intro r conditions
+  intro ⟨r, mem⟩ conditions
   simp [Claim.Allows, claim, Symbolic.holds_below, Symbolic.holds_eq, RV32.read] at conditions
   refine ⟨{exit left}, {exit right},
     {returns left},

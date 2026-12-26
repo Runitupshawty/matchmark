@@ -46,10 +46,10 @@ private def wrong (code : List Word) (after : Paths) (r : Array Word) : Option S
   let regs (row : Nat → Nat) : Regs := fun i => rows (row i.toNat)
   let same (a b : Regs) : Bool := (List.range 32).all fun i => read a (.ofNat 5 i) == read b (.ofNat 5 i)
   if !satisfied after all then some "a clause is false"
-  else match after.places.filter (·.guard.eval rows), runFor code 1000 0 (regs id) with
+  else match after.places.filter (·.guard.eval rows), runFor code 1000 0 ⟨regs id, fun _ => 0#8⟩ with
     | [p], some e =>
       let last := if p.index = code.length then some (regs p.row)
-        else (runFor code 1000 p.index (regs p.row)).map (·.regs)
+        else (runFor code 1000 p.index ⟨regs p.row, fun _ => 0#8⟩).map (·.regs)
       if last.any (same · e.regs) then none else some "the place holds wrong registers"
     | _, none => some "the model does not return"
     | here, _ => some s!"{here.length} guards are one"

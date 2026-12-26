@@ -14,7 +14,7 @@ open Matchmark Matchmark.Prove RV32
 /-- `add a0, a0, a1` -/
 def add : Word := 0x00b50533#32
 def ret : Word := 0x00008067#32
-/-- `lw a0, 0(a0)`, which the model does not cover -/
+/-- `lw a0, 0(a0)`, which a claim cannot use yet -/
 def load : Word := 0x00052503#32
 
 def claim (left right : List Word) (assume : List Cond := []) : Claim :=
@@ -31,6 +31,8 @@ def suite : Suite where
     check "covered code has no obstacle" (obstacle (claim [add, ret] [ret]) == none),
     check "a load is named with its place" (obstacle (claim [add, ret] [add, load, ret]) ==
       some "the model does not cover instruction 2 of the right code, 00052503"),
+    check "a store is outside claims" (obstacle (claim [0x00a5a023#32, ret] [ret]) ==
+      some "the model does not cover instruction 1 of the left code, 00a5a023"),
     check "one branch reaches ret" (obstacle (claim [0x00b50463#32, ret] [ret]) == none),
     check "jump outside code cannot return" (obstacle (claim [ret] [0x0080006f#32, ret]) ==
       some "the right code does not get to a `ret`"),
