@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Check
 import Matchmark.Prove.Sat.Choice
+import Matchmark.Prove.Sat.Place
 import Matchmark.Trusted.Project
 
 /-!
@@ -36,6 +37,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/Compare.lean", include_str "Sat/Compare.lean"),
   ("Matchmark/Prove/Sat/Operations.lean", include_str "Sat/Operations.lean"),
   ("Matchmark/Prove/Sat/Check.lean", include_str "Sat/Check.lean"),
+  ("Matchmark/Prove/Sat/Place.lean", include_str "Sat/Place.lean"),
   ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean")]
 
 /-- Where Lake puts the compiled modules of a project. -/
