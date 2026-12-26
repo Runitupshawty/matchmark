@@ -2,7 +2,7 @@
 title: Plant mistakes in the processor model and see them found
 milestone: 2
 order: 80
-status: open
+status: done
 needs:
 size: medium
 touches: tools/plant_mistakes.py, tools/test_plant_mistakes.py, tools/check.sh, docs/model-check.md, Tests/data, tools/model_check.py

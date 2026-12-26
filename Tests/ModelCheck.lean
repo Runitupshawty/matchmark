@@ -84,11 +84,21 @@ def checkReturn (address : Nat) : Result :=
   | some (.exit e) => check s!"return target for {address}" (e.target == (.ofNat 32 (address - address % 2)))
   | _ => check s!"return did not exit for {address}" false
 
+/-- The zero register stays zero even when the backing register map contains another value. -/
+def checkZero : Result :=
+  check "x0 always reads zero" (read (fun _ => 42#32) 0 == 0#32)
+
+/-- A normal instruction advances by one instruction. -/
+def checkAdvance : Result :=
+  match step [0x00000013#32] 0 (fun _ => 0) with
+  | some (.at index _) => check "step advances one instruction" (index == 1)
+  | _ => check "step did not advance" false
+
 def suite : Suite where
   name := "model against objdump and QEMU"
   run := return .all [
     ← file "Tests/data/decode.txt" 22000 checkDecode,
     ← file "Tests/data/execute.txt" 4200 checkExecute,
-    .all ([1, 3, 0xffffffff].map checkReturn)]
+    .all ([1, 3, 0xffffffff].map checkReturn), checkZero, checkAdvance]
 
 end Tests.ModelCheck
