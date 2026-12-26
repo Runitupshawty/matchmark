@@ -21,8 +21,10 @@ flowchart LR
    1. It runs both pieces of code on many inputs for a second (`Prove/Different.lean`): zeros, small
       numbers, powers of two, the numbers in the code and their neighbours, then random ones. If the
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
-      a difference.
-   2. Otherwise it looks for a proof that both do the same (`Prove/Equivalent.lean`). It asks a *SAT
+      a difference. For branches and jumps, it follows the actual path with a step limit; inputs on
+      which either side does not return within the limit cannot show a difference.
+   2. Otherwise it looks for a proof that both do the same (`Prove/Equivalent.lean`); this part does
+      not yet handle branches or jumps. It asks a *SAT
       solver*, a program that searches for a solution to a huge puzzle of true and false. The puzzle
       is made so that a solution is an input that shows a difference, and such an input is then
       proved as in the first step. If there is no solution, the solver writes down why, and Lean can
