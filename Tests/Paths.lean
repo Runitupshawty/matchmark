@@ -130,15 +130,35 @@ private def oneReturn : List Word := [0x00b56663, 0x00058513, 0x0080006f, 0x0035
 private def nestedTurned : List Word :=
   [0x00050c63, 0x00b55663, 0x00b50533, 0x0080006f, 0x40b50533, 0x00154513, 0x00250513, 0x00008067]
 
-/-- `li a1, 3; li a2, 0; 1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b; mv a0, a2; ret` -/
-private def loop : List Word :=
-  [0x00300593, 0x00000613, 0x00a60633, 0xfff58593, 0xfe059ce3, 0x00060513, 0x00008067]
+/-- `1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b; mv a0, a2; ret` -/
+private def rounds : List Word := [0x00a60633, 0xfff58593, 0xfe059ce3, 0x00060513, 0x00008067]
+
+/-- `andi a1, a1, 3; addi a1, a1, 1; li a2, 0`, and then one to four rounds -/
+private def loop : List Word := [0x0035f593, 0x00158593, 0x00000613] ++ rounds
+
+/-- `li a1, 3; li a2, 0`, and then three rounds -/
+private def threeRounds : List Word := [0x00300593, 0x00000613] ++ rounds
+
+/-- `li a2, 0; add a2, a2, a0; add a2, a2, a0; add a2, a2, a0; li a1, 0; mv a0, a2; ret` -/
+private def noLoop : List Word :=
+  [0x00000613, 0x00a60633, 0x00a60633, 0x00a60633, 0x00000593, 0x00060513, 0x00008067]
 
 /-- `b… a0, a1, 1f; mv a0, a1; 1: ret` for the six conditions -/
 private def conditions : List (String × List Word) :=
   [("beq", 0x00b50463), ("bne", 0x00b51463), ("blt", 0x00b54463), ("bge", 0x00b55463),
     ("bltu", 0x00b56463), ("bgeu", 0x00b57463)].map fun (name, branch) =>
       (name, [branch, 0x00058513, 0x00008067])
+
+/-- `li a0, v; li a1, w`, and then each of the conditions. The numbers say which way the run goes. -/
+private def decided : List (String × List Word) :=
+  -- 1 and 2, 2 and 1, 5 twice, -1 and 1, 1 and -1
+  [(0x001, 0x002), (0x002, 0x001), (0x005, 0x005), (0xfff, 0x001), (0x001, 0xfff)].flatMap fun (v, w) =>
+    conditions.map fun (name, code) => (s!"{name} with {v} and {w}",
+      (0x00000513#32 ||| BitVec.ofNat 32 v <<< 20) :: (0x00000593#32 ||| BitVec.ofNat 32 w <<< 20) :: code)
+
+/-- There is one way through the code, so nothing has a guard and there is nothing to choose. -/
+private def oneWay (name : String) (code : List Word) : Result :=
+  check s!"{name}: more than one way" (((begun code).bind (·.follow code 100)).any (·.facts.isEmpty))
 
 def suite : Suite where
   name := "Paths clauses"
@@ -147,7 +167,9 @@ def suite : Suite where
     toTheEnd "choose" choose 1000,
     toTheEnd "two returns" twoReturns 1000,
     toTheEnd "nested" nested 200] ++
-    conditions.map (fun (name, code) => toTheEnd name code 200) ++ [
+    conditions.map (fun (name, code) => toTheEnd name code 200) ++
+    (("three rounds", threeRounds) :: decided).flatMap (fun (name, code) =>
+      [toTheEnd name code 20, oneWay name code]) ++ [
     certain "absolute" absolute 50,
     certain "choose" choose 50,
     certain "two returns" twoReturns 50,
@@ -158,9 +180,11 @@ def suite : Suite where
     shares "nested twice" nested nested,
     shares "nested turned around" nested nestedTurned,
     shares "loop twice" loop loop 30,
+    shares "three rounds and no loop" threeRounds noLoop,
     onTheWay "choose" choose 9 20,
     onTheWay "nested" nested 9 20,
     onTheWay "loop" loop 30 10,
+    onTheWay "three rounds" threeRounds 14 10,
     check "loop: still open after 100 steps"
       (((begun loop).bind (·.follow loop 100)).any fun s => s.places.any (·.index < loop.length)),
     -- srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0; ret

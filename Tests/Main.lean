@@ -21,6 +21,7 @@ import Tests.Paths
 import Tests.Place
 import Tests.Project
 import Tests.Show
+import Tests.Step
 
 namespace Tests
 
@@ -42,7 +43,8 @@ def suites : List Suite := [
   Paths.suite,
   Place.suite,
   Project.suite,
-  Show.suite]
+  Show.suite,
+  Step.suite]
 
 def runAll : IO UInt32 := do
   let running ← suites.mapM fun s => return (s, ← IO.asTask s.run .dedicated)

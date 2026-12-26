@@ -84,6 +84,11 @@ result row. It also shares constant rows, and recognizes swapped inputs for addi
 OR. The facts about reused rows are part of the proof checked by Lean. If the two runs end in the
 same rows for every compared register, there is no need to ask the solver.
 
+Some numbers are the same in every run: those in the instructions, `x0`, and a register for which a
+condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
+number together take no clauses, and copying a register or adding zero only says that two registers are
+in the same row. A branch that compares two such numbers has one way and not two.
+
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register
 that is in different rows on them gets a new row, which holds the number of the way that the run took. The
@@ -109,7 +114,7 @@ files in `Matchmark/Prove/Sat/` do this:
 | `Rows.lean` | How bits of rows are numbered, and clauses that repeat for each bit |
 | `Bitwise.lean`, `Sum.lean`, `Shift.lean`, `Compare.lean`, `Choice.lean` | The clauses for bitwise operations, sums, shifts, comparisons and for one of two rows, and the proofs that they are true |
 | `Operations.lean` | Which rows and clauses each operation gets |
-| `Step.lean` | What an instruction does to the rows of the registers, and which earlier results it uses again |
+| `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and two that meet become one |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the check says yes, both sides do the same |

@@ -63,7 +63,7 @@ def loose (s : Paths) (all : Array Word) (pick : Nat) : List Nat :=
   (rows.filter fun (q, bits) => satisfied s (changed q bits)).map (·.1)
 
 /-- Nothing but the first rows, whose numbers are given. -/
-private def fresh (rows : Nat) : Paths :=
+def fresh (rows : Nat) : Paths :=
   { places := [], next := rows, families := [], known := [], results := [], constants := [], facts := [] }
 
 /-- All clauses are true of the right numbers, and only of them. -/

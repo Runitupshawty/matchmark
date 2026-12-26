@@ -39,7 +39,9 @@ def conditionRows : List Cond → Regs → List Word
 def conditions : List Cond → State → State
   | [], s => s
   | .eq reg value :: rest, s =>
-    conditions rest { s with known := .value (s.row reg.toNat) value :: s.known }
+    conditions rest { s with
+      known := .value (s.row reg.toNat) value :: s.known
+      constants := ⟨value, s.row reg.toNat⟩ :: s.constants }
   | .below reg value :: rest, s =>
     let z := s.next + 1
     let (fs, ks) := (opFamilies .sltu (s.row reg.toNat) s.next z).getD ([], [])
@@ -51,7 +53,8 @@ def conditions : List Cond → State → State
 /-- The start: register `i` is in row `i`, and `x0` is zero. -/
 def start (assume : List Cond) : State :=
   conditions assume
-    { row := id, next := 32, families := [], known := [.value 0 0#32], results := [], constants := [] }
+    { row := id, next := 32, families := [], known := [.value 0 0#32], results := [],
+      constants := [⟨0#32, 0⟩] }
 
 /-- Follows one side for at most `limit` steps, from the registers in the rows of `t`. -/
 def side (code : List Word) (limit : Nat) (t : State) (facts : List Fact) : Option Paths :=
@@ -131,10 +134,14 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
     | eq reg value =>
       simp only [conditions, conditionRows]
       apply ih
-      · exact ⟨fits.row, fits.families, fun k hk => by
-          cases hk with
-          | head => exact Known.value_holds ((fits.row reg).trans (hr _ (.head _)))
-          | tail _ hk => exact fits.known k hk, fits.results, fits.constants⟩
+      · have hv : rows (s.row reg.toNat) = value := (fits.row reg).trans (hr _ (.head _))
+        refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fun c hc => ?_⟩
+        · rcases List.mem_cons.1 hk with rfl | hk
+          · exact Known.value_holds hv
+          · exact fits.known k hk
+        · rcases List.mem_cons.1 hc with rfl | hc
+          · exact hv
+          · exact fits.constants c hc
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
     | below reg value =>
@@ -197,7 +204,11 @@ theorem start_fits {assume : List Cond} {rows : Nat → Word} {r : Regs}
     intro k hk
     simp only [List.mem_singleton] at hk
     subst k
-    exact Known.value_holds (hrows 0#5), by simp, by simp⟩ hr new
+    exact Known.value_holds (hrows 0#5), by simp, by
+    intro c hc
+    simp only [List.mem_singleton] at hc
+    subst c
+    exact hrows 0#5⟩ hr new
 
 theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : List Fact} {s : Paths}
     {vs : List Word} {r : Regs} (h : side code limit t facts = some s) (next : t.next = vs.length)
