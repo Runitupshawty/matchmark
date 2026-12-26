@@ -2,7 +2,7 @@
 title: Write clauses for a branch and for two ways that meet
 milestone: 3
 order: 52
-status: open
+status: done
 needs: clauses-for-choices
 size: medium
 touches: Matchmark/Prove/Sat/Place.lean, Matchmark/Prove/Library.lean, Tests/Place.lean, Tests/Main.lean
