@@ -2,7 +2,7 @@
 title: Add branches and jumps to the processor model
 milestone: 3
 order: 20
-status: open
+status: done
 needs: steps-and-returns
 size: medium
 touches: Matchmark/Trusted/RV32.lean, Matchmark/Show.lean, Tests/Decode.lean, Tests/ModelCheck.lean, Tests/data/decode.txt, tools/model_check.py, docs/model-check.md, docs/claim-file.md
