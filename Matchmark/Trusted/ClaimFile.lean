@@ -3,7 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Lean.Data.Json
-import Matchmark.Trusted.Claim
+import Matchmark.Trusted.Challenge
 
 /-!
 # Claim files
@@ -180,5 +180,96 @@ def render (c : Claim) : String :=
   s!"  \"assume\": {list conds},\n" ++
   s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| regName ·))}\n" ++
   "}\n"
+
+
+/-- Arm register names do not include the program counter. -/
+def armRegister (name : String) : Except String Armv6M.Reg := do
+  if name == "pc" || name == "r15" then
+    throw "the program counter is not a register of a claim"
+  let name := if name == "sp" then "r13" else if name == "lr" then "r14" else name
+  match ((List.range 15).map (fun i => s!"r{i}")).idxOf? name with
+  | some i => if h : i < 15 then return ⟨i, h⟩ else throw s!"unknown register '{name}'"
+  | none => throw s!"unknown register '{name}'"
+
+def armRegisters (name : String) : Except String (List Armv6M.Reg) := do
+  match name.splitOn "-" with
+  | [_] => return [← armRegister name]
+  | [a, b] =>
+    let first ← armRegister a
+    let last ← armRegister b
+    unless a.startsWith "r" && b.startsWith "r" do
+      throw s!"'{name}' is not a range of registers such as r0-r3"
+    if first.val > last.val then throw s!"the range '{name}' runs backwards"
+    (List.range (last.val - first.val + 1)).mapM fun i => armRegister s!"r{first.val + i}"
+  | _ => throw s!"'{name}' is not a range of registers such as r0-r3"
+
+def halfword (s : String) : Except String (BitVec 16) :=
+  match digits 16 s, s.length with
+  | some n, 4 => .ok (.ofNat 16 n)
+  | _, _ => .error s!"'{s}' is not a halfword of four hexadecimal digits"
+
+def halfwords (bytes : ByteArray) : Except String (List (BitVec 16)) :=
+  if bytes.isEmpty || bytes.size % 2 != 0 then
+    .error s!"{bytes.size} bytes are not a whole number of halfwords"
+  else .ok <| (List.range (bytes.size / 2)).map fun i =>
+    bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec
+
+def armCode (dir : FilePath) : Json → IO (Except String (List (BitVec 16)))
+  | .str path => do
+    let bytes ← (IO.FS.readBinFile (dir / path)).toBaseIO
+    return within s!"'{path}'" (bytes.mapError toString >>= halfwords)
+  | j => return list (text halfword) j
+
+def armFlag : String → Except String Armv6M.Flag
+  | "N" => .ok .n | "Z" => .ok .z | "C" => .ok .c | "V" => .ok .v
+  | s => .error s!"unknown flag '{s}'; expected N, Z, C or V"
+
+def bitValue (j : Json) : Except String Bool :=
+  match j.getNat? with
+  | .ok 0 => .ok false | .ok 1 => .ok true
+  | _ => .error "equals must be the number 0 or 1"
+
+def armCondition (j : Json) : Except String Armv6M.Cond := do
+  let get ← object ["register", "equals", "below", "bit", "flag"] j
+  match get "register", get "flag", get "bit", get "equals", get "below" with
+  | some r, none, none, some v, none => return .eq (← text armRegister r) (← text number v)
+  | some r, none, none, none, some v => return .below (← text armRegister r) (← text number v)
+  | some r, none, some i, some v, none =>
+    let index ← i.getNat?.mapError fun _ => "bit must be a whole number from 0 to 31"
+    if h : index < 32 then return .bit (← text armRegister r) ⟨index, h⟩ (← bitValue v)
+    else throw "bit must be a whole number from 0 to 31"
+  | none, some f, none, some v, none => return .flag (← text armFlag f) (← bitValue v)
+  | _, _, _, _, _ => throw "a condition needs register and exactly one of equals or below, register with bit and equals, or flag and equals"
+
+/-- Reads either kind of claim, checking the format and processor before processor-specific keys. -/
+def loadAny (path : FilePath) : IO Challenge.AnyClaim := do
+  let source ← IO.FS.readFile path
+  let get {α : Type} (x : Except String α) : IO α := IO.ofExcept (within path.toString x)
+  let j ← get (within "this is not valid JSON" (Json.parse source))
+  match j.getObjVal? "format" with
+  | .ok 1 => pure ()
+  | .ok other => throw <| IO.userError s!"{path}: format {other.compress} is not supported, only format 1"
+  | .error _ => throw <| IO.userError s!"{path}: the key 'format' is missing"
+  let processor ← get (j.getObjVal? "processor" |>.mapError fun _ => "the key 'processor' is missing")
+  match processor with
+  | .str "rv32i" => return .rv32 (← load path)
+  | .str "armv6-m" =>
+    let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags"] j)
+    let need (key : String) : Except String Json :=
+      (fields key).elim (.error s!"the key '{key}' is missing") .ok
+    let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
+      (fields key).elim (.ok []) fun x => within key (read x)
+    let left ← get (need "left")
+    let right ← get (need "right")
+    let assume ← get (optional "assume" (list armCondition))
+    let mayDiffer ← get (optional "mayDiffer" (list (text armRegisters)))
+    let compareFlags ← get <| (fields "compareFlags").elim (.ok false) fun x =>
+      within "compareFlags" (x.getBool?.mapError fun _ => "true or false is needed")
+    let dir := path.parent.getD "."
+    return .armv6m {
+      left := ← get (within "left" (← armCode dir left))
+      right := ← get (within "right" (← armCode dir right))
+      assume, mayDiffer := mayDiffer.flatten, compareFlags }
+  | other => throw <| IO.userError s!"{path}: processor {other.compress} is not supported, only \"rv32i\" or \"armv6-m\""
 
 end Matchmark.ClaimFile

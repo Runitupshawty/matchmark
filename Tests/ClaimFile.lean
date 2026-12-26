@@ -125,7 +125,17 @@ def suite : Suite where
       let r : Reg := .ofNat 5 i
       check s!"register {i} has two names" <|
         (register (regName r)).toOption == some r && (register s!"x{i}").toOption == some r
+    let armFile := dir / "arm.json"
+    IO.FS.writeFile armFile <| "{\"format\":1,\"processor\":\"armv6-m\",\"left\":[\"4008\",\"4770\"],\"right\":\"arm.bin\",\"assume\":[{\"register\":\"lr\",\"bit\":0,\"equals\":1},{\"flag\":\"C\",\"equals\":0}],\"mayDiffer\":[\"r2-r3\",\"sp\"],\"compareFlags\":true}"
+    IO.FS.writeBinFile (dir / "arm.bin") (.mk #[0x70, 0x47])
+    let arm ← Matchmark.ClaimFile.loadAny armFile
+    let armCorrect := match arm with
+      | .armv6m c => c.left == [0x4008#16, 0x4770#16] && c.right == [0x4770#16] &&
+          c.assume == [.bit ⟨14, by decide⟩ ⟨0, by decide⟩ true, .flag .c false] &&
+          c.mayDiffer == [⟨2, by decide⟩, ⟨3, by decide⟩, ⟨13, by decide⟩] && c.compareFlags
+      | _ => false
     return .all <| [
+      check "Arm claim includes exactly the conditions and reads little-endian halfwords" armCorrect,
       check s!"the example is understood: {repr understood.toOption}"
         (understood.toOption == some meaning₁),
       check "an error names the file" namesFile,
