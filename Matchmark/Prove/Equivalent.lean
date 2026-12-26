@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Input
+import Matchmark.Prove.Sat.Plan
 import Matchmark.Prove.Sat.Solve
 import Matchmark.Prove.Workshop
 import Matchmark.Trusted.ClaimFile
@@ -12,7 +13,8 @@ import Matchmark.Trusted.ClaimFile
 
 There are two ways. The first one turns the claim into clauses about single bits and lets a SAT
 solver find out how they contradict each other. Lean's kernel can go through its steps, so this
-settles every claim for which there is time enough, but loops are not covered yet.
+settles every claim for which there is time enough. Loops are followed round by round, so the number of
+rounds needs a limit.
 
 The other way is only for code without branches. It runs both sides on unknown register values. That
 leaves equations between 32-bit numbers, which Lean's tactics try to prove. The SAT solver is asked
@@ -37,44 +39,48 @@ inductive Outcome
   | failed (reason : String)
 
 /-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
-private def draftFromSteps (start : Input) (limit families derived : Nat) : Draft where
+private def draftFromSteps (start : Input) (left right : List Nat) (families derived : Nat) : Draft where
   verdict := .equivalent
   imports := ["Matchmark.Prove.Sat.Check", "Matchmark.Prove.Sat.Load"]
   lemmas := "load_steps steps \"steps.txt\"\n"
   proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_check claim ({start.source})
-    (by decide +kernel) {limit} {Sat.depthFor families} {Sat.depthFor (derived + 1)} steps
+    (by decide +kernel) {left} {right} {Sat.depthFor families} {Sat.depthFor (derived + 1)} steps
     (by decide +kernel)"
 
-/-- Whether some branch or jump goes back to an earlier instruction, or to itself. -/
-private def goesBack (code : List Word) : Bool :=
-  code.zipIdx.any fun (word, index) =>
-    match decode word with
-    | some (.branch _ _ _ offset) | some (.jump offset) =>
-      (RV32.target code index offset).any (· ≤ index)
-    | _ => false
-
-/-- Looks for a proof with clauses about single bits. -/
-private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
-  if goesBack w.claim.left || goesBack w.claim.right then
-    return .failed "Matchmark cannot prove yet that code with loops does the same."
-  -- code that only goes forward gets to each instruction once
-  let limit := max w.claim.left.length w.claim.right.length
-  let some problem := Sat.problem w.claim limit
-    | return .failed "a branch may lead out of the code, or to an instruction that the model does not cover"
-  let began ← IO.monoMsNow
-  match ← Sat.solve w.dir (w.programs / "cadical") problem seconds with
-  | .failed reason => return .failed reason
-  | .input rows =>
-    return .refuted <| rows.zipIdx.filterMap fun (value, i) =>
-      if value = 0#32 then none else some (.ofNat 5 i, value)
-  | .contradiction steps =>
-    IO.FS.writeFile (w.dir / "steps.txt") steps.text
-    let spent := ((← IO.monoMsNow) - began) / 1000
-    match ← w.try (draftFromSteps start limit problem.families.length steps.count)
-        (max 1 (seconds - spent)) with
-    | .ok exported => return .proved exported
-    | .error _ => return .solved "Lean's kernel did not get through the SAT solver's steps."
+/--
+Looks for a proof with clauses about single bits. A loop is followed as far as one of the `inputs` needs it.
+If that is not enough for all inputs, the solver names another one.
+-/
+private def withBits (w : Workshop) (start : Input) (inputs : List Input) (seconds : Nat) :
+    IO Outcome := do
+  let deadline := (← IO.monoMsNow) + 1000 * seconds
+  let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
+  let mut inputs := inputs
+  let mut before := none
+  repeat
+    let (leftPlan, rightPlan) ← match Sat.plans w.claim inputs with
+      | .ok plans => pure plans
+      | .error reason => return .failed reason
+    -- the last input is not on its way any more at the end of the plans before, so it shows a difference
+    if before = some (leftPlan, rightPlan) then return .refuted (inputs.getLastD start)
+    let some problem := Sat.problem w.claim leftPlan rightPlan | return .failed "the plans do not fit"
+    match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) with
+    | .failed reason => return .failed reason
+    | .contradiction steps =>
+      IO.FS.writeFile (w.dir / "steps.txt") steps.text
+      let draft := draftFromSteps start leftPlan rightPlan problem.families.length steps.count
+      match ← w.try draft (← left) with
+      | .ok exported => return .proved exported
+      | .error _ => return .solved "Lean's kernel did not get through the SAT solver's steps."
+    | .input rows =>
+      let input : Input := rows.zipIdx.filterMap fun (value, i) =>
+        if value = 0#32 then none else some (.ofNat 5 i, value)
+      if shows w.claim input.regs searchStepLimit then return .refuted input
+      before := some (leftPlan, rightPlan)
+      inputs := inputs ++ [input]
+      if deadline ≤ (← IO.monoMsNow) then return .failed "the time was not enough for all rounds of a loop"
+  return .failed Sat.tooLong
 
 /--
 The proof with tactics, for these instructions on the two sides. `finish` is the tactic for the
@@ -150,14 +156,17 @@ private def withTactics (w : Workshop) (left right : List Instr) (start : Input)
       if input.isEmpty then return .failed reason
       else return .refuted (input ++ start.filter fun (reg, _) => (input.lookup reg).isNone)
 
-/-- Looks for a proof for about this long at most. -/
-def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
+/--
+Looks for a proof for about this long at most. Inputs for which the code takes many steps help if there is a
+loop. They have to meet the conditions.
+-/
+def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcome := do
   let some start := Input.meeting w.claim.assume | return .failed "No input meets the conditions."
-  let began ← IO.monoMsNow
-  let first ← withBits w start (max 1 (2 * seconds / 3))
-  if first matches .proved _ | .refuted _ then return first
   let (some left, some right) := (instructions w.claim.left, instructions w.claim.right)
-    | return first
+    | withBits w start (start :: inputs) seconds
+  let began ← IO.monoMsNow
+  let first ← withBits w start [start] (max 1 (2 * seconds / 3))
+  if first matches .proved _ | .refuted _ then return first
   let spent := ((← IO.monoMsNow) - began) / 1000
   let second ← withTactics w left right start (max 1 (seconds - spent))
   match first, second with
