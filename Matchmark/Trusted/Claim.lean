@@ -9,6 +9,8 @@ import Matchmark.Trusted.RV32
 
 A `Claim` names two pieces of code, the inputs that count and the registers that may end up
 different. `Claim.Equivalent` and `Claim.Different` are the two statements Matchmark proves.
+Both sides start from the same registers and memory. Memory is not compared: claims provide no
+regions yet, so any memory access is outside the model for these claims.
 -/
 
 set_option autoImplicit false
