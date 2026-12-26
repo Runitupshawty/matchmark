@@ -39,7 +39,7 @@ These are the requirements the project started with.
 |---|---|
 | Two separately written pieces of code are compared | Yes: machine code, from assembly or from a compiler |
 | Inputs and behaviour are specified exactly | Yes: a [claim file](claim-file.md), and `Claim.Equivalent` in Lean |
-| Equivalence is proved for supported examples | Yes: most of the [examples](../examples/README.md) that do the same on both sides. Some that the model covers are still `unknown` |
+| Equivalence is proved for supported examples | Yes: all [examples](../examples/README.md) that do the same on both sides and that the model covers |
 | Real differences are found | Yes: in every example that has one, each with an input that shows it |
 | An inconclusive result is reported as one | Yes: `unknown`, with the reason |
 | Proofs can be checked independently | Yes: `matchmark recheck`, with the six proof checkers that come with Lean |

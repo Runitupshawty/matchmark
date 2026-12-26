@@ -87,7 +87,9 @@ class RemoteQueueTests(unittest.TestCase):
         result = self.queue(self.a, 'release', 'alpha')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.git(self.origin, 'rev-parse', 'refs/heads/attempt/alpha-1'), sha)
-        self.assertIn('attempt/alpha-1', self.queue(self.b, 'next').stdout)
+        self.assertIn('Earlier attempt: git show origin/attempt/alpha-1:tasks/alpha.md\n',
+                      self.queue(self.b, 'next').stdout)
+        self.assertIn('Do the work.', self.git(self.b, 'show', 'origin/attempt/alpha-1:tasks/alpha.md'))
 
     def test_released_task_can_be_claimed_again_from_another_worktree(self):
         other = self.root / 'other'
