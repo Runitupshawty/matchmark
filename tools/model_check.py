@@ -186,6 +186,11 @@ def branch_cases():
                 rs2 = 0
             elif i % 12 == 2:
                 rs2 = rs1
+            if funct3 in (0, 1) and i >= 50 and i % 2 == 0:
+                if rs1 == 0 or rs2 == 0:
+                    x = y = 0
+                else:
+                    y = x
             if rs1 == rs2:
                 y = x
             offset = [-4096, 4092, -16, -8, 8, 12, 16, 24][i % 8]

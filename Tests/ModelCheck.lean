@@ -71,6 +71,39 @@ def checkExecute : List Nat → Option String
       s!"and {read expected (.ofNat 5 wrong)} in the recording"
   | line => some s!"unreadable line {line}"
 
+/-- Read the encoded offset independently of the model's decoder. -/
+def branchOffset (w : Nat) : Int :=
+  let bit (n : Nat) := w / 2^n % 2
+  let jump := w % 128 == 0x6f
+  let value := if jump then
+    bit 31 * 1048576 + (w / 4096 % 256) * 4096 + bit 20 * 2048 + (w / 2097152 % 1024) * 2
+  else
+    bit 31 * 4096 + bit 7 * 2048 + (w / 33554432 % 64) * 32 + (w / 256 % 16) * 2
+  let modulus := if jump then 2097152 else 8192
+  if value >= modulus / 2 then (value : Int) - modulus else value
+
+/-- Compare the observed path and every register with one model step. -/
+def checkBranchRecord : List Nat → Option String
+  | [w, x, y, taken] => do
+    let offset := branchOffset w
+    let index : Nat := 1024
+    let dest := ((index : Int) + offset / 4).toNat
+    let code := List.replicate index (0x13#32) ++ [.ofNat 32 w] ++
+      List.replicate 1025 (0x13#32)
+    let rs1 : Reg := .ofNat 5 (w / 32768 % 32)
+    let rs2 : Reg := .ofNat 5 (w / 1048576 % 32)
+    let start := if w % 128 == 0x6f then (fun _ => 0) else
+      write (write (fun _ => 0) rs1 (.ofNat 32 x)) rs2 (.ofNat 32 y)
+    let expected := if taken == 1 then dest else index + 1
+    if taken > 1 || offset % 4 != 0 then some s!"invalid branch record {w}"
+    else match step code index start with
+      | some (.at actual after) =>
+        if actual == expected && (List.range 32).all (fun n =>
+            read after (.ofNat 5 n) == read start (.ofNat 5 n)) then none
+        else some s!"branch {w} with {x} and {y}: step {actual}, expected {expected}, or registers changed"
+      | _ => some s!"branch {w} with {x} and {y} did not step"
+  | line => some s!"unreadable branch line {line}"
+
 /-- Checks every line of a file that has to have exactly `count` lines. -/
 def file (path : System.FilePath) (count : Nat) (problem : List Nat → Option String) :
     IO Result := do
@@ -82,6 +115,24 @@ def file (path : System.FilePath) (count : Nat) (problem : List Nat → Option S
   let missing := if lines.size = count then [] else [s!"{path} has {lines.size} lines, not {count}"]
   return { count := lines.size, failures := missing ++ (problems.toList.take 20) ++
     if problems.size > 20 then [s!"and {problems.size - 20} more in {path}"] else [] }
+
+/-- Count each instruction and each observed outcome as well as checking every run. -/
+def branchFile : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/branches.txt"
+  let parsed := lines.toList.filterMap fun l => (l.splitOn " ").mapM String.toNat?
+  let mut failures := []
+  for (opcode, funct3, name) in [(99, 0, "beq"), (99, 1, "bne"), (99, 4, "blt"),
+      (99, 5, "bge"), (99, 6, "bltu"), (99, 7, "bgeu"), (111, 0, "j")] do
+    let cases := parsed.filter fun row => match row with
+      | [w, _, _, _] => w % 128 == opcode && (opcode == 111 || w / 4096 % 8 == funct3)
+      | _ => false
+    let taken := cases.filter fun row => row[3]? == some 1
+    let notTaken := cases.filter fun row => row[3]? == some 0
+    if cases.length != 256 || (opcode == 99 && (taken.length < 50 || notTaken.length < 50)) ||
+        (opcode == 111 && taken.length != 256) then
+      failures := failures ++ [s!"{name}: {cases.length} runs, {taken.length} taken, {notTaken.length} not taken"]
+  let checked ← file "Tests/data/branches.txt" 1792 checkBranchRecord
+  return { checked with failures := failures ++ checked.failures }
 
 /-- The return target clears bit zero, including when the address in `ra` is odd.
 See the JALR instruction in https://docs.riscv.org/reference/isa/unpriv/rv32.html. -/
@@ -157,6 +208,7 @@ def suite : Suite where
     ← file "Tests/data/decode.txt" 23624 checkDecode,
     ← file "Tests/data/execute.txt" 4200 checkExecute,
     ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
+    ← branchFile,
     direct]
 
 end Tests.ModelCheck
