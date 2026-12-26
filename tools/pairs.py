@@ -202,6 +202,12 @@ def ask(pair, command, limit):
     return pair['name'], answer, time.monotonic() - start, reason
 
 
+def has_branch(pair):
+    """Whether either side has a branch or a direct jump (excluding return)."""
+    return any(int(w, 16) & 127 in (0x63, 0x6f)
+               for side in ('left', 'right') for w in pair[side])
+
+
 def run(args):
     pairs = [p for source in sources(args.names) for p in json.loads(source.with_suffix('.json').read_text())]
     if args.command is None:
@@ -216,8 +222,7 @@ def run(args):
     settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
     within = sum(a in ('equivalent', 'different') and seconds <= 120
                  for _, a, seconds, _ in answers)
-    branch = lambda p: any(int(w, 16) & 127 in (0x63, 0x6f) for side in ('left', 'right') for w in p[side])
-    branched = sum(branch(p) for p in pairs)
+    branched = sum(has_branch(p) for p in pairs)
     table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled; {within} within 120 seconds.\n\n{len(pairs) - branched} pairs without branches or jumps; {branched} with branches or jumps.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
     table += ''.join(f'| {n} | {a} | {s:.2f} | {reason.replace(chr(124), chr(92) + chr(124))} |\n' for n, a, s, reason in answers)
     Path(args.output).write_text(table)
