@@ -22,7 +22,7 @@ open System (FilePath)
 inductive Proposal
   | equivalent (exported : FilePath)
   /-- with an input on which the two pieces of code disagree -/
-  | different (input : Different.Input) (exported : FilePath)
+  | different (input : Input) (exported : FilePath)
   /-- no proof, and why -/
   | none (reason : String)
 
@@ -31,6 +31,7 @@ Looks for a proof of either verdict for at most about `seconds`, using the empty
 its work. Differences come first, because trying inputs is quick.
 -/
 def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+  if let some reason := obstacle claim then return .none reason
   let workshop ← Workshop.setUp dir claim Equivalent.library
   match ← Different.prove workshop seconds with
   | .ok (input, exported) => return .different input exported

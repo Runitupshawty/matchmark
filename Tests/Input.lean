@@ -1,0 +1,47 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Input
+import Tests.Suite
+
+/-! Checks which claims are ruled out before any search starts. -/
+
+namespace Tests.Input
+
+open Matchmark Matchmark.Prove RV32
+
+/-- `add a0, a0, a1` -/
+def add : Word := 0x00b50533#32
+def ret : Word := 0x00008067#32
+/-- `lw a0, 0(a0)`, which the model does not cover -/
+def load : Word := 0x00052503#32
+
+def claim (left right : List Word) (assume : List Cond := []) : Claim :=
+  { left, right, assume, mayDiffer := [] }
+
+def meets (conditions : List Cond) : Bool :=
+  match Input.meeting conditions with
+  | some input => decide (∀ cond ∈ conditions, cond.Holds input.regs)
+  | none => false
+
+def suite : Suite where
+  name := "inputs"
+  run := return .all [
+    check "covered code has no obstacle" (obstacle (claim [add, ret] [ret]) == none),
+    check "a load is named with its place" (obstacle (claim [add, ret] [add, load, ret]) ==
+      some "the model does not cover instruction 2 of the right code, 00052503"),
+    check "code without ret" (obstacle (claim [add] [ret]) ==
+      some "the left code does not end with `ret`"),
+    check "empty code" (obstacle (claim [ret] []) ==
+      some "the right code does not end with `ret`"),
+    check "code after ret" (obstacle (claim [ret, ret] [ret]) ==
+      some "the left code goes on after its `ret`, which is instruction 1"),
+    check "conditions nobody meets" (obstacle (claim [ret] [ret] [.eq 10 1, .eq 10 2]) ==
+      some "no input meets the conditions"),
+    check "nothing is below zero" (!meets [.below 10 0]),
+    check "x0 is never one" (!meets [.eq 0 1]),
+    check "a value and a bound that fit" (meets [.eq 10 7, .below 10 8, .below 11 1]),
+    check "a value and a bound that do not fit" (!meets [.below 10 7, .eq 10 7])]
+
+end Tests.Input
