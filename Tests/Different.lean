@@ -148,7 +148,7 @@ def madeUp : Result := Id.run do
   for _ in [:800] do
     let ((c, input), next) := pickCase.run seed
     seed := next
-    let ends (code : List RV32.Word) := (runFor code searchStepLimit 0 input.regs).isSome
+    let ends (code : List RV32.Word) := (runFor code searchStepLimit 0 ⟨input.regs, fun _ => 0#8⟩).isSome
     let real := shows c input.regs searchStepLimit
     if ends c.left && ends c.right then returned := returned + 1
     if real then differed := differed + 1
