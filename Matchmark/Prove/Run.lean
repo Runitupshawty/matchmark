@@ -18,6 +18,9 @@ namespace Matchmark.Prove
 
 open RV32
 
+/-- Maximum steps for trial runs and displaying a checked difference. -/
+def searchStepLimit : Nat := 4096
+
 /-- Takes at most `n` steps. `none` means that the code did not return within them. -/
 def runFor (code : List Word) : Nat → Nat → Regs → Option Exit
   | 0, _, _ => none

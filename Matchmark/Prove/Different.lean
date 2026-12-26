@@ -143,7 +143,7 @@ private def Question.of (c : Claim) : Option Question := do
     | _, _ => (left.reachable ++ right.reachable).flatMap reads ++ wanted
   return { claim := c, left, right, watched, sources := sources.eraseDups.filter (· ≠ 0#5) }
 
-private def Question.differs (q : Question) (input : Values) (limit : Nat := 4096) : Bool := Id.run do
+private def Question.differs (q : Question) (input : Values) (limit : Nat := searchStepLimit) : Bool := Id.run do
   let counts := q.claim.assume.all fun
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
@@ -175,7 +175,7 @@ private def Question.candidates (q : Question) (start : Values) : List Word :=
     let mut values := start
     let mut index : Nat := 0
     let mut seen := []
-    for _ in [:4096] do
+    for _ in [:searchStepLimit] do
       match side.code[index]? with
       | some (.ordinary i) =>
         values := step values i
@@ -259,13 +259,18 @@ def find (c : Claim) (milliseconds : Nat) : IO (Option Input × Nat) := do
   let tried ← IO.mkRef 0
   let found ← q.search (valuesOf start) deadline fun values => do
     tried.modify (· + 1)
-    let limit := if (← IO.monoMsNow) < began + milliseconds / 2 then 256 else 4096
+    let limit := if (← IO.monoMsNow) < began + milliseconds / 2 then 256 else searchStepLimit
     return q.differs values limit
   return (found.bind fun values => simplify c (inputOf values), ← tried.get)
 
 /-- Proves that this input shows a difference. -/
 def prove (w : Workshop) (input : Input) (seconds : Nat) : IO (Except String FilePath) := do
-  let steps := max w.claim.left.length w.claim.right.length
+  let some q := Question.of w.claim | return .error "cannot prepare this claim"
+  let some (_, leftSteps) := q.left.run searchStepLimit (valuesOf input) |
+    return .error "the left code did not return within the step limit"
+  let some (_, rightSteps) := q.right.run searchStepLimit (valuesOf input) |
+    return .error "the right code did not return within the step limit"
+  let steps := max leftSteps rightSteps
   unless shows w.claim input.regs steps do
     return .error "this input does not show a difference"
   w.try (seconds := seconds) {
