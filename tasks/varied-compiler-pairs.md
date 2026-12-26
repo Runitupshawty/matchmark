@@ -41,3 +41,17 @@ conditions. Try them on many inputs with an ordinary C compiler before you trust
 A name such as `min.compare` and `min.mask` can tell the tool which functions belong together. The
 compiler turns many ways to write a function into the same code. Then try another way or another
 optimization level.
+
+### Attempt notes
+
+An initial five-pair slice is on the attempt branch. A host C compiler was used to compare
+each pair on 100,000 sampled inputs, including boundary values. One pair settled, two were
+unknown because branches are not covered, and two lacked a kernel-checkable proof. Sampling
+is not a proof.
+
+This slice is unfinished and is not ready to merge. In particular, the builder links object
+files to resolve local branches but must check that control flow and relocations cannot reach
+outside the extracted function; it currently does not do that. It also needs repeatable C
+input checks, a measure of differences beyond registers and instruction order, 95 more pairs,
+updated documentation and all checks. The existing corpus-size test intentionally fails on
+the five-pair slice. The available toolchain generated branches for the comparison pairs.
