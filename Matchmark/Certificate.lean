@@ -28,10 +28,11 @@ open System (FilePath)
 open Prove (Input)
 
 structure Certificate where
-  claim : Claim
+  claim : Challenge.AnyClaim
   verdict : Verdict
   /-- for the verdict `different`: an input that shows a difference -/
   input : Option Input
+  armInput : Option (List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) := none
   /-- the program that made it -/
   madeBy : String
 
@@ -63,6 +64,19 @@ def doesNotSay : List String := [
   "How long the code takes.",
   "Whether the code in claim.json is the code in your program."]
 
+def armInputJson (input : List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) : Json :=
+  .mkObj <| (input.1.map fun (reg, value) => (ClaimFile.armRegName reg, .str s!"0x{value.toHex}")) ++
+    [("N", toJson input.2.n), ("Z", toJson input.2.z), ("C", toJson input.2.c), ("V", toJson input.2.v)]
+
+def grantedFor : Challenge.AnyClaim → List String
+  | .rv32 _ => takesForGranted
+  | .armv6m _ => [
+    "The processor carries out these instructions as Matchmark/Trusted/Armv6M.lean says.",
+    "The code is entered in Thumb state at its first instruction, and nothing else changes its state meanwhile.",
+    "The State and results section of docs/design/cortex-m.md says what is left out about exceptions.",
+    "Every input meets the conditions under 'assume' in claim.json.",
+    "Whoever calls the code does not rely on the registers under 'mayDiffer' in claim.json."]
+
 /-- Makes sure that a certificate can go into this folder, which must be new or empty. -/
 def checkFree (dir : FilePath) : IO Unit := do
   if ← dir.pathExists then
@@ -77,24 +91,26 @@ def write (dir : FilePath) (c : Certificate) (checkers : List String) (exported 
   checkFree dir
   IO.FS.createDirAll dir
   IO.FS.writeBinFile (proof dir) (← IO.FS.readBinFile exported)
-  IO.FS.writeFile (dir / "claim.json") (ClaimFile.render c.claim)
-  let input := c.input.elim [] fun input => [("input", inputJson input)]
+  IO.FS.writeFile (dir / "claim.json") (ClaimFile.renderAny c.claim)
+  let input := match c.claim with
+    | .rv32 _ => c.input.elim [] fun input => [("input", inputJson input)]
+    | .armv6m _ => c.armInput.elim [] fun input => [("input", armInputJson input)]
   IO.FS.writeFile (dir / "certificate.json") <| (·.pretty ++ "\n") <| Json.mkObj <| [
     ("format", toJson 1),
     ("verdict", toJson (verdictName c.verdict)),
     ("madeBy", toJson c.madeBy),
     ("proofCheckers", toJson checkers),
     ("axioms", toJson Project.axioms),
-    ("takesForGranted", toJson takesForGranted),
+    ("takesForGranted", toJson (grantedFor c.claim)),
     ("doesNotSay", toJson doesNotSay)] ++ input
 
 /-- Reads a certificate. This only makes sure that there is a proof, and does not check it. -/
 def read (dir : FilePath) : IO Certificate := do
   unless ← (proof dir).pathExists do throw <| IO.userError s!"there is no {proof dir}"
   let file := dir / "claim.json"
-  let claim ← ClaimFile.load file
+  let claim ← ClaimFile.loadAny file
   -- a claim that names other files would not be the same claim everywhere
-  unless (← IO.FS.readFile file) == ClaimFile.render claim do
+  unless (← IO.FS.readFile file) == ClaimFile.renderAny claim do
     throw <| IO.userError s!"{file} is not written the way Matchmark writes it"
   let file := dir / "certificate.json"
   let text ← IO.FS.readFile file
@@ -105,11 +121,23 @@ def read (dir : FilePath) : IO Certificate := do
       | "equivalent" => pure Verdict.equivalent
       | "different" => pure .different
       | other => throw s!"unknown verdict '{other}'"
-    let input ← match j.getObjVal? "input" with
-      | .error _ => pure none
-      | .ok input => some <$> (← input.getObj?).toList.mapM fun (name, value) =>
+    let (input, armInput) ← match j.getObjVal? "input", claim with
+      | .error _, _ => pure (none, none)
+      | .ok input, .rv32 _ => do
+        let entries ← (← input.getObj?).toList.mapM fun (name, value) =>
           return (← ClaimFile.register name, ← ClaimFile.text ClaimFile.number value)
-    return { claim, verdict, input, madeBy := ← j.getObjValAs? String "madeBy" }
+        pure (some entries, none)
+      | .ok input, .armv6m _ => do
+        let entries := (← input.getObj?).toList
+        let flag (name : String) : Except String Bool := do
+          let some value := entries.lookup name | throw s!"input flag {name} is missing"
+          value.getBool?
+        let flags : Armv6M.Flags := ⟨← flag "N", ← flag "Z", ← flag "C", ← flag "V"⟩
+        let regs ← (entries.filter fun (name, _) => !( ["N", "Z", "C", "V"] : List String).contains name).mapM fun (name, value) =>
+          return (← ClaimFile.armRegister name, ← ClaimFile.text ClaimFile.number value)
+        pure (none, some (regs, flags))
+    return { claim, verdict, input, armInput, madeBy := ← j.getObjValAs? String "madeBy" }
+
 
 end Certificate
 

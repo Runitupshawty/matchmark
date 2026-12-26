@@ -24,7 +24,7 @@ the question in the folder, and you have to compare that question with yours by 
 |---|---|
 | `format` | Always `1` |
 | `verdict` | `equivalent` or `different` |
-| `input` | Only with `different`: register values that show a difference. All others are 0 |
+| `input` | Only with `different`: register values that show a difference. All others are 0; Arm inputs also include boolean `N`, `Z`, `C`, `V` flags |
 | `madeBy` | The version of Matchmark, and the version of Lean it was built with |
 | `proofCheckers` | The programs that accepted the proof back then |
 | `axioms` | What the proof may take for granted in mathematics: Lean's three standard axioms |
@@ -33,6 +33,10 @@ the question in the folder, and you have to compare that question with yours by 
 
 `recheck` believes none of this. It reads the claim, the verdict and the proof, writes the exact
 statement down itself and has the proof judged again.
+
+Arm certificates name the Arm processor model and assume entry in Thumb state. Exception return is
+not modeled; see [State and results](design/cortex-m.md#state-and-results). Arm proof search is not
+implemented yet, but `recheck` can judge an independently made Arm certificate.
 
 ## Check by hand with Lean
 
