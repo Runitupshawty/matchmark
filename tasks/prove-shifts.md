@@ -55,3 +55,15 @@ claim with a condition `.below` that the tactics cannot prove, or drop the group
 Put the clauses and their proof in a new file `Matchmark/Prove/Sat/Shift.lean` and add it to `files` in
 `Matchmark/Prove/Library.lean`. The task `prove-comparisons` adds comparisons to the same tables in
 `Operations.lean`. Whoever is second keeps both.
+
+### Attempt notes
+
+Lean's `BitVec.shiftLeftRec_eq`, `BitVec.ushiftRightRec_eq`, and
+`BitVec.sshiftRightRec_eq` express exactly the five stages needed here. The saved attempt
+contains kernel-checked lemmas in `Shift.lean` relating these recurrences at stage 4 to the
+three shifts masked by 31. The clause families, their soundness proofs, integration, and
+register-shift regression cases remain to be written. The new file is not yet imported.
+
+Two constant-shift candidates, shifting left once versus doubling and shifting left then right
+versus clearing the top bit, already pass with the existing tactics; neither demonstrates the
+missing SAT support. A useful regression should force the SAT path.
