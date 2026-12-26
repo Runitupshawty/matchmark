@@ -2,7 +2,7 @@
 title: Collect 100 pairs of code from a compiler
 milestone: 2
 order: 40
-status: open
+status: done
 needs:
 size: medium
 touches: benchmarks/arithmetic, tools/pairs.py, tools/test_pairs.py, tools/check.sh, .github/workflows/benchmark.yml, docs/roadmap.md

@@ -31,6 +31,9 @@ conditions with a limit are still missing. That is why four of the [examples](..
 do the same on both sides and come out as `unknown`: `absolute`, `byte-swap`, `max-unsigned` and
 `sign`.
 
+The [compiler arithmetic benchmark](../benchmarks/arithmetic/README.md) records 100 compiler-made
+pairs and the latest measured results. It is synthetic and does not cover branches or memory.
+
 **Done when**
 
 - those four examples are `equivalent`,
