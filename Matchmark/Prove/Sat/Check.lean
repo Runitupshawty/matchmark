@@ -13,6 +13,9 @@ clauses about their bits. One more clause says that some compared register ends 
 side has not returned yet. If resolution shows that these clauses contradict each other, the two pieces
 of code do the same.
 
+How far to follow each side, and when to give a loop up, is said by a plan for each of them. With a plan that
+gives up too early the clauses do not contradict each other, because a run may still be in the loop.
+
 `equivalent_of_check` is the theorem behind this. A proof about a claim is then nothing but this
 theorem and the list of resolution steps, and Lean's kernel computes that the steps are right.
 -/
@@ -56,17 +59,17 @@ def start (assume : List Cond) : State :=
     { row := .of (List.range 32), next := 32, families := [], known := [.value 0 0#32], results := .empty,
       constants := learn .empty ⟨0#32, 0⟩ }
 
-/-- Follows one side for at most `limit` steps, from the registers in the rows of `t`. -/
-def side (code : List Word) (limit : Nat) (t : State) (facts : Index Fact) : Option Paths :=
+/-- Follows one side by a plan, from the registers in the rows of `t`. -/
+def side (code : List Word) (plan : List Nat) (t : State) (facts : Index Fact) : Option Paths :=
   match Paths.start code t facts with
   | none => none
-  | some s => Paths.follow code (lines code) limit s
+  | some s => s.along code (lines code) plan
 
-/-- The place behind the last instruction, and those from which the code still has to go on. -/
+/-- The place behind the last instruction, and all others, from which the code still has to go on. -/
 def Paths.ended (code : List Word) (s : Paths) : Option (Place × List Place) :=
-  match s.places.reverse with
-  | [] => none
-  | p :: others => if p.index = code.length then some (p, others) else none
+  match s.places.filter (·.index == code.length) with
+  | [p] => some (p, s.places.filter (·.index != code.length))
+  | _ => none
 
 /--
 The registers that have to be compared bit by bit, because they end up in different rows. The
@@ -90,14 +93,14 @@ def goal (others : List Place) (next count : Nat) : Family where
   fixed := others.map (·.guard) ++
     (List.range count).flatMap fun k => (List.range 32).map fun bit => ⟨next + k, bit, true⟩
 
-/-- The clauses for a claim, with both sides followed for at most `limit` steps. -/
-def problem (c : Claim) (limit : Nat) : Option Problem :=
+/-- The clauses for a claim, with each side followed by its plan. -/
+def problem (c : Claim) (left right : List Nat) : Option Problem :=
   let s := start c.assume
-  match side c.left limit s .empty with
+  match side c.left left s .empty with
   | none => none
   | some a =>
     -- the right side starts with the same registers, and may use what the left side calculated
-    match side c.right limit (a.state s.row) a.facts with
+    match side c.right right (a.state s.row) a.facts with
     | none => none
     | some b =>
       match a.ended c.left, b.ended c.right with
@@ -116,8 +119,8 @@ def depthFor (count : Nat) : Nat := if count ≤ 1 then 0 else (count - 1).log2 
 Whether these steps show that the clauses for the claim contradict each other. There has to be room
 for the clause families and for the derived clauses: `2 ^ room` and `2 ^ depth`.
 -/
-noncomputable def check (c : Claim) (limit room depth : Nat) (proof : Proof) : Bool :=
-  (problem c limit).rec false fun p =>
+noncomputable def check (c : Claim) (left right : List Nat) (room depth : Nat) (proof : Proof) : Bool :=
+  (problem c left right).rec false fun p =>
     (Families.ofList room 0 p.families).force fun fs =>
       Sat.force (Known.allFalseLits p.known) fun known => proof.check fs.clause known depth
 
@@ -203,15 +206,15 @@ theorem start_fits {assume : List Cond} {rows : Nat → Word} {r : Regs}
     subst k
     exact Known.value_holds (hrows 0#5), by simp, learn_holds (hrows 0#5) (by simp)⟩ hr new
 
-theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : Index Fact} {s : Paths}
-    {vs : List Word} {r : Regs} (h : side code limit t facts = some s) (next : t.next = vs.length)
+theorem side_fits {code : List Word} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths}
+    {vs : List Word} {r : Regs} (h : side code plan t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
   unfold side at h
   split at h
   · cases h
   · rename_i hs
-    exact Paths.follow_fits (Paths.start_fits hs next fits holds) h
+    exact Paths.along_fits (Paths.start_fits hs next fits holds) h
 
 /--
 The place behind the last instruction has some registers in its rows. The code returns with them, or
@@ -224,20 +227,20 @@ theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : Li
         ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
-  · cases h
   · rename_i hs
-    split at h
-    · rename_i hi
-      cases h
-      have mem (q : Place) : q ∈ s.places ↔ q = p ∨ q ∈ others := by
-        rw [← List.mem_reverse, hs, List.mem_cons]
-      obtain ⟨q, hq, r', holds⟩ := fits.one
-      rcases (mem q).1 hq with rfl | hq
-      · refine ⟨r', holds.row, .inl ?_⟩
-        simpa [Gets, hi] using holds.run rfl
-      · obtain ⟨_, r', there⟩ := fits.sound.places p ((mem p).2 (.inl rfl))
-        exact ⟨r', there.row, .inr ⟨q, hq, holds.guard⟩⟩
-    · cases h
+    cases h
+    obtain ⟨q, hq, r', holds⟩ := fits.one
+    by_cases hi : q.index = code.length
+    · have mem : q ∈ s.places.filter (·.index == code.length) :=
+        List.mem_filter.2 ⟨hq, by simpa using hi⟩
+      rw [hs] at mem
+      cases List.mem_singleton.1 mem
+      refine ⟨r', holds.row, .inl ?_⟩
+      simpa [Gets, hi] using holds.run rfl
+    · have mem : p ∈ s.places.filter (·.index == code.length) := hs ▸ .head _
+      obtain ⟨_, r', there⟩ := fits.sound.places p (List.mem_filter.1 mem).1
+      exact ⟨r', there.row, .inr ⟨q, List.mem_filter.2 ⟨hq, by simpa using hi⟩, holds.guard⟩⟩
+  · cases h
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
     (h : ∀ k (hk : k < regs.length), rows (next + k) = rows (a regs[k]) ^^^ rows (b regs[k])) :
@@ -288,11 +291,12 @@ The theorem behind every proof made here: if resolution shows that the clauses f
 contradict each other, and some input counts, then both pieces of code do the same.
 -/
 theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input)
-    (limit room depth : Nat) (proof : Proof) (h : check c limit room depth proof = true) :
+    (left right : List Nat) (room depth : Nat) (proof : Proof)
+    (h : check c left right room depth proof = true) :
     c.Equivalent := by
   refine ⟨⟨input, allowed⟩, fun r hr => ?_⟩
   unfold check at h
-  cases hp : problem c limit with
+  cases hp : problem c left right with
   | none =>
     rw [hp] at h
     cases h
@@ -312,7 +316,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
   rename_i b hb
   split at hp
   case h_2 => cases hp
-  rename_i p left q right hleft hright
+  rename_i p lefts q rights hleft hright
   cases hp
   generalize hregs : toCompare c p.row q.row = regs at h
   -- the numbers in the rows: first the registers at the start, and the conditions
@@ -350,7 +354,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
     subst hregs
     simp only [toCompare, List.mem_filter, List.mem_range] at hi
     exact hi.1
-  have impossible : ¬ (goal (left ++ right) b.next regs.length).Holds rows := fun hgoal => by
+  have impossible : ¬ (goal (lefts ++ rights) b.next regs.length).Holds rows := fun hgoal => by
     refine Proof.sound (truth := bits rows) (Families.holds_ofList room 0 ?_)
       (Known.allFalse (fb.sound.known rows allb)) h
     intro f hf

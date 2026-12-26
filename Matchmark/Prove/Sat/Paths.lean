@@ -12,8 +12,12 @@ about every number on the way. It keeps a list of open places and always goes on
 smallest index. So the two ways of an `if` meet before the code behind them is looked at, and a loop is
 unrolled round by round.
 
-`Paths.follow_fits` says: for every input there are numbers for the new rows with which all clauses are
-true, and the run is at one of the places that are left.
+What comes behind a loop has to wait until no run can be in the loop any more. Where the number of rounds
+depends on the input, that is a question for the solver. So `Paths.along` can give a place up after a number
+of rounds. Its guard stays on the list, and whoever uses the result has to show that it is never true.
+
+`Paths.along_fits` says: for every input there are numbers for the new rows with which all clauses are
+true, and the run is at one of the places on the list.
 -/
 
 set_option autoImplicit false
@@ -144,6 +148,29 @@ def Paths.follow (code : List Word) (at' : Index (Word × Nat)) : Nat → Paths 
         | some s => follow code at' limit s
 
 /--
+Gives up the first of the open places, if it is in the code. It moves to an index that no run gets to, behind
+all others. So nothing happens to it any more, and its guard is still on the list.
+-/
+def Paths.giveUp (code : List Word) (s : Paths) : Paths :=
+  match s.places with
+  | [] => s
+  | p :: rest =>
+    if p.index < code.length then
+      { s with places := rest ++ [{ p with index := code.length + 1 }] }
+    else s
+
+/--
+Follows the code by a plan. Each number says how many steps to take until the first open place is given up. At
+the end nothing is left to give up, so code that only goes forward needs a single number.
+-/
+def Paths.along (code : List Word) (at' : Index (Word × Nat)) : List Nat → Paths → Option Paths
+  | [], s => some s
+  | limit :: plan, s =>
+    match s.follow code at' limit with
+    | none => none
+    | some s => along code at' plan (s.giveUp code)
+
+/--
 The start: one place, at the first instruction, with the registers in the rows of `t`. Its guard is always
 true, because `x0` is zero. The `facts` are about rows that are there already.
 -/
@@ -184,6 +211,13 @@ theorem Gets.exit {code : List Word} {start r : Regs} {index : Nat} (h : Gets co
   rw [ite_eq_right (by omega)] at h
   rw [ite_eq_left rfl]
   exact h _ (.ret hs)
+
+/-- Nothing happens behind the place where a run returns. -/
+theorem Gets.nowhere {code : List Word} {start r : Regs} : Gets code start (code.length + 1) r := by
+  unfold Gets
+  rw [ite_eq_right (by omega)]
+  intro e h
+  cases h <;> rename_i hs <;> simp [RV32.step] at hs
 
 /-! ### Putting a place into the list -/
 
@@ -564,6 +598,46 @@ theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s' : 
           obtain ⟨vs1, le1, sound, one⟩ := step_holds fits.sound hs
           obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
           exact ⟨vs2, le1.trans le2, fits'⟩
+
+theorem Paths.giveUp_fits {code : List Word} {start : Regs} (fits : s.Fits vs (Gets code start)) :
+    (s.giveUp code).Fits vs (Gets code start) := by
+  unfold Paths.giveUp
+  split
+  · exact fits
+  · rename_i p rest hs
+    split
+    · have moved {here : Bool} {r : Regs} (h : p.Holds vs (Gets code start) here r) :
+          Place.Holds { p with index := code.length + 1 } vs (Gets code start) here r :=
+        ⟨fun _ => Gets.nowhere, h.guard, h.row⟩
+      have ⟨sound, q, hq, r, there⟩ := fits
+      refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts,
+        fun q hq => ?_⟩, ?_⟩
+      · rcases List.mem_append.1 hq with hq | hq
+        · exact sound.places q (hs ▸ .tail _ hq)
+        · cases List.mem_singleton.1 hq
+          obtain ⟨here, r, h⟩ := sound.places p (hs ▸ .head _)
+          exact ⟨here, r, moved h⟩
+      · rw [hs] at hq
+        rcases List.mem_cons.1 hq with rfl | hq
+        · exact ⟨_, List.mem_append_right _ (.head _), r, moved there⟩
+        · exact ⟨q, List.mem_append_left _ hq, r, there⟩
+    · exact fits
+
+theorem Paths.along_fits {code : List Word} {start : Regs} {plan : List Nat} {s' : Paths}
+    (fits : s.Fits vs (Gets code start)) (h : s.along code (lines code) plan = some s') :
+    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code start) := by
+  induction plan generalizing s vs with
+  | nil =>
+    cases h
+    exact ⟨vs, List.prefix_rfl, fits⟩
+  | cons limit plan ih =>
+    unfold Paths.along at h
+    split at h
+    · cases h
+    · rename_i s1 hs
+      obtain ⟨vs1, le1, fits1⟩ := follow_fits fits hs
+      obtain ⟨vs2, le2, fits2⟩ := ih (giveUp_fits fits1) h
+      exact ⟨vs2, le1.trans le2, fits2⟩
 
 theorem Paths.start_fits {code : List Word} {t : State} {facts : Index Fact}
     (h : Paths.start code t facts = some s) (next : t.next = vs.length)
