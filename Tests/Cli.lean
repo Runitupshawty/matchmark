@@ -164,7 +164,7 @@ def suite : Suite where
       compare "no claim file" "missing.json" (.equivalent same) "error" 3 "missing.json",
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
-      real "withinLimit.json" "unknown" 2 "Left to prove: ",
+      real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
       json, full,
