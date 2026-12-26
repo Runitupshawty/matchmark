@@ -37,3 +37,9 @@ solver does not finish in a minute.
 
 The kernel goes through this list, so a plain list that is searched from its newest entry is fine for a
 few hundred instructions. Measure before making it faster.
+
+A first attempt built the current branch but did not implement the cache. The cache's validity must
+survive input conditions and the reset to the original register rows between the two runs in
+`problem`; `State.Fits` must carry those facts through both runs. A 200-instruction identical-code
+baseline alternating `addi` and `sll` was stopped after 25 seconds without a result, so this is not
+a completed timing.
