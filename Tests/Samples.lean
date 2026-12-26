@@ -60,7 +60,7 @@ def larger : Claim := claim
   [0x00b532b3#32, 0x405002b3#32, 0x00b54333#32, 0x00537333#32, 0x00654533#32]
   [0x00a5b2b3#32, 0x405002b3#32, 0x00b54333#32, 0x00537333#32, 0x0065c533#32] [] [5#5, 6#5]
 
-/-- The same maximum under a limit, which the SAT proof checker does not cover yet. -/
+/-- The same maximum under a limit on an input. -/
 def withinLimit : Claim := { larger with assume := [.below 10#5 100#32] }
 
 /-- The proof that a search has to find, or an error. -/

@@ -18,6 +18,12 @@ example : (Sat.opFamilies .srl 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 
 def proved : List (String × Claim) := [
+  ("comparison under a limit", withinLimit),
+  ("limit excludes the boundary", claim [0x06453513#32] [0x00100513#32] [.below 10#5 100#32]),
+  ("two limits", claim [0x06453513#32, 0x00a5b593#32] [0x00100513#32, 0x00100593#32]
+    [.below 10#5 100#32, .below 11#5 10#32]),
+  ("limit and fixed value", claim [0x06453513#32, 0x00a5b593#32] [0x00100513#32, 0x00100593#32]
+    [.below 10#5 100#32, .eq 11#5 7#32]),
   ("the absolute value", absolute),
   ("the larger of two numbers", larger),
   ("signed comparison with constant", claim [0x00b52533#32] [0x00752513#32] [.eq 11#5 7#32]),
@@ -74,9 +80,6 @@ def proved : List (String × Claim) := [
   -- instruction
   ("code behind a `ret`", { swapped with left := swapped.left ++ [0x00150513#32, ret, 0#32] })]
 
-/-- Claims that hold, but only a SAT solver says so. -/
-def solved : List (String × Claim) := [("comparison under a limit", withinLimit)]
-
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
   ("signed and unsigned comparisons differ", claim [0x00b52533#32] [0x00b53533#32]),
@@ -85,6 +88,7 @@ def refuted : List (String × Claim) := [
   ("another result", claim [0x00150513#32] [0x00250513#32]),
   -- `li ra, 4`
   ("another return address", claim [0x00400093#32] [] [] [1#5]),
+  ("limit includes the boundary", claim [0x06453513#32] [0x00100513#32] [.below 10#5 101#32]),
   ("another result below a limit", claim [0x06352513#32] [0x00100513#32] [.below 10#5 100#32]),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; xor t0, t0, t1; sltiu a0, t0, 1`
   -- against `li a0, 0`: a single input in four billion shows the difference
@@ -109,9 +113,6 @@ def suite : Suite where
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
       group proved (fun _ outcome => outcome matches .proved _) ++
-      group solved (fun _ outcome => match outcome with
-        | .solved reason => reason.startsWith "Left to prove: " && !reason.contains "\n"
-        | _ => false) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
