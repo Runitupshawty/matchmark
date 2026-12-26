@@ -3,10 +3,30 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.Decode
+import Tests.Project
 
-def main : IO UInt32 := do
-  let failures := Tests.Decode.failures
-  for f in failures do
-    IO.eprintln s!"FAIL {f}"
-  IO.println s!"{Tests.Decode.count} checks, {failures.length} failed"
-  return if failures.isEmpty then 0 else 1
+namespace Tests
+
+/-- Every group of checks that `lake test` runs. They run at the same time. -/
+def suites : List Suite := [
+  Decode.suite,
+  Project.suite]
+
+def runAll : IO UInt32 := do
+  let running ← suites.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
+  let mut failed := 0
+  for (s, task) in running do
+    let result := match task.get with
+      | .ok r => r
+      | .error e => { count := 1, failures := [s!"stopped by an error: {e}"] }
+    -- a group that checked nothing is a mistake in the group
+    let failures := if result.count = 0 then ["no checks ran"] else result.failures
+    IO.println s!"{s.name}: {result.count} checks, {failures.length} failed"
+    for f in failures do
+      IO.eprintln s!"  FAIL {f}"
+    failed := failed + failures.length
+  return if failed = 0 then 0 else 1
+
+end Tests
+
+def main : IO UInt32 := Tests.runAll

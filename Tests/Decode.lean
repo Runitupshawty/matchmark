@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.RV32
+import Tests.Suite
 
 /-! Instruction words with a known meaning, and words the model must refuse. -/
 
@@ -30,10 +31,9 @@ def cases : List (String × Word × Option Instr) := [
   ("ecall is not covered", 0x00000073#32, none),
   ("the all-zero word is not an instruction", 0x00000000#32, none)]
 
-def count : Nat := cases.length
-
-def failures : List String :=
-  cases.filterMap fun (name, w, expected) =>
-    if decode w = expected then none else some s!"{name}: got {repr (decode w)}"
+def suite : Suite where
+  name := "decode"
+  run := return .all <| cases.map fun (name, w, expected) =>
+    check s!"{name}: got {repr (decode w)}" (decode w = expected)
 
 end Tests.Decode

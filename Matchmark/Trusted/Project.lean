@@ -1,0 +1,83 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Trusted.Challenge
+
+/-!
+# The throwaway project a proof is built and judged in
+
+Lean's tools work on a project folder. This file writes such a folder from text that is built into
+the program, so a verdict never depends on files that happen to lie around. It also runs commands
+in that folder with a time limit and without the settings of whoever started Matchmark.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Project
+
+open System (FilePath)
+
+/-- The axioms a proof may use: Lean's three standard ones. -/
+def axioms : List String := ["propext", "Quot.sound", "Classical.choice"]
+
+/-- Everything in the folder except the statement and the proof: path and content. -/
+def files : List (String × String) := [
+  ("lean-toolchain", include_str "../../lean-toolchain"),
+  ("lakefile.toml",
+    "name = \"judged\"\n\n" ++
+    "[[lean_lib]]\nname = \"Matchmark\"\nglobs = [\"Matchmark.+\"]\n\n" ++
+    "[[lean_lib]]\nname = \"Challenge\"\n\n" ++
+    "[[lean_lib]]\nname = \"Solution\"\n"),
+  ("lake-manifest.json",
+    "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [],\n" ++
+    " \"name\": \"judged\", \"lakeDir\": \".lake\", \"fixedToolchain\": false}\n"),
+  ("Matchmark/Trusted/RV32.lean", include_str "RV32.lean"),
+  ("Matchmark/Trusted/Claim.lean", include_str "Claim.lean")]
+
+/-- Writes one file, making the folders it needs. -/
+def writeFile (dir : FilePath) (path content : String) : IO Unit := do
+  let file := dir / path
+  if let some parent := file.parent then IO.FS.createDirAll parent
+  IO.FS.writeFile file content
+
+/-- Writes the project into `dir`. -/
+def write (dir : FilePath) : IO Unit :=
+  files.forM fun (path, content) => writeFile dir path content
+
+/-- What a command did. -/
+structure Output where
+  code : UInt32
+  out : String
+  err : String
+
+/--
+Settings that make Lean's tools look outside the folder or use another version. They are set when
+Matchmark itself is started through `lake`.
+-/
+def unset : Array String := #[
+  "ELAN_TOOLCHAIN", "LAKE", "LAKE_HOME", "LAKE_CONFIG", "LAKE_OVERRIDE_LEAN", "LAKE_PKG_URL_MAP",
+  "LEAN", "LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT", "LEAN_AR", "LEAN_CC", "LEAN_OPTS"]
+
+/-- Runs a command in `dir`. `none` means the time was up and it was stopped. -/
+def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat) :
+    IO (Option Output) := do
+  let child ← IO.Process.spawn {
+    cmd, args, cwd := some dir, env := unset.map (·, none), setsid := true
+    stdin := .null, stdout := .piped, stderr := .piped }
+  let out ← IO.asTask child.stdout.readToEnd .dedicated
+  let err ← IO.asTask child.stderr.readToEnd .dedicated
+  let deadline := (← IO.monoMsNow) + seconds * 1000
+  let mut ended := none
+  while ended.isNone && (← IO.monoMsNow) < deadline do
+    ended ← child.tryWait
+    if ended.isNone then IO.sleep 20
+  match ended with
+  | some code =>
+    return some { code, out := ← IO.ofExcept out.get, err := ← IO.ofExcept err.get }
+  | none =>
+    child.kill
+    discard child.wait
+    return none
+
+end Matchmark.Project
