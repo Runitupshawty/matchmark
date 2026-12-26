@@ -2,7 +2,7 @@
 title: Use equal choices again
 milestone: 3
 order: 65
-status: open
+status: done
 needs: prove-branches
 size: medium
 touches: Matchmark/Prove/Sat/Place.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Check.lean, Tests/Paths.lean, Tests/Equivalent.lean, docs/how-it-works.md

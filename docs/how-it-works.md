@@ -92,6 +92,13 @@ have met before the code behind it is looked at. In the end they have all met be
 A way that has not is part of the clause about the results: they differ somewhere, or the run is still on
 this way.
 
+Decisions are used again as well. The search remembers by which condition it chose between which two rows,
+and it recognizes the same choice turned around: `if (a < b) x = c; else x = d;` and
+`if (a >= b) x = d; else x = c;` leave `x` in the same row. Two ways that parted at one branch get back the
+guard from before the branch when they meet, so the code behind an `if` is no harder than the code before it.
+Two builds of a function that make the same decisions in the same order therefore end in the same rows, no
+matter how many branches they have.
+
 If all of this cannot be true together, the solver proves it by *resolution*: from "A or B" and "not
 A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. The
 files in `Matchmark/Prove/Sat/` do this:
@@ -103,8 +110,8 @@ files in `Matchmark/Prove/Sat/` do this:
 | `Bitwise.lean`, `Sum.lean`, `Shift.lean`, `Compare.lean`, `Choice.lean` | The clauses for bitwise operations, sums, shifts, comparisons and for one of two rows, and the proofs that they are true |
 | `Operations.lean` | Which rows and clauses each operation gets |
 | `Step.lean` | What an instruction does to the rows of the registers, and which earlier results it uses again |
-| `Place.lean` | The places in the code that a run can be at: a branch makes two out of one, and two that meet become one |
-| `Paths.lean` | Follows one side along all its ways |
+| `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
+| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and two that meet become one |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the check says yes, both sides do the same |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Reads the steps into Lean |

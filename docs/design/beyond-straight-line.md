@@ -102,7 +102,8 @@ index, and do one instruction there.
   "gets here and it does not".
 - **Two open places with the same index** become one. The new guard is "one or the other", and each
   register that is in different rows gets a new row: the first value if the first guard is one, else
-  the second.
+  the second. If the two places parted at one branch, the new guard is the one from before the branch, and
+  the condition of the branch chooses between the rows.
 - **A `ret`** is a place too, behind the last instruction. So in the end each side has one result.
 
 Two facts stay true after each step, for every input that counts: *if a guard is one, then the run
