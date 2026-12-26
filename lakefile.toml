@@ -29,10 +29,15 @@ name = "load"
 path = "Matchmark/Prove/Sat/Load.lean"
 text = true
 
+[[input_file]]
+name = "choice"
+path = "Matchmark/Prove/Sat/Choice.lean"
+text = true
+
 [[lean_lib]]
 name = "Matchmark"
 globs = ["Matchmark.*"]
-needs = ["lakefile", "toolchain", "symbolic", "load"]
+needs = ["lakefile", "toolchain", "symbolic", "load", "choice"]
 
 [[lean_lib]]
 name = "Tests"

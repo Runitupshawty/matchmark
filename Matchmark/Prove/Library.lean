@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Check
+import Matchmark.Prove.Sat.Choice
 import Matchmark.Trusted.Project
 
 /-!
@@ -28,6 +29,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Symbolic.lean", include_str "Symbolic.lean"),
   ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),
   ("Matchmark/Prove/Sat/Rows.lean", include_str "Sat/Rows.lean"),
+  ("Matchmark/Prove/Sat/Choice.lean", include_str "Sat/Choice.lean"),
   ("Matchmark/Prove/Sat/Bitwise.lean", include_str "Sat/Bitwise.lean"),
   ("Matchmark/Prove/Sat/Sum.lean", include_str "Sat/Sum.lean"),
   ("Matchmark/Prove/Sat/Shift.lean", include_str "Sat/Shift.lean"),
