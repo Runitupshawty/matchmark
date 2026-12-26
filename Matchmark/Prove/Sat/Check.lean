@@ -34,6 +34,16 @@ def codeRows : List Instr → Regs → List Word
   | [], _ => []
   | i :: rest, r => newRows r i ++ codeRows rest (exec r i)
 
+/-- A previously calculated operation on immutable rows. -/
+structure Result where
+  op : Op
+  x : Nat
+  y : Nat
+  z : Nat
+
+def Result.Holds (d : Result) (rows : Nat → Word) : Prop :=
+  rows d.z = d.op.eval (rows d.x) (rows d.y)
+
 /-- Where things stand in a run on unknown inputs. -/
 structure State where
   /-- the row that holds what a register holds -/
@@ -42,6 +52,7 @@ structure State where
   next : Nat
   families : List Family
   known : List Known
+  results : List Result
 
 /-- Register `rd` is now in row `z`. Nothing is ever written to `x0`. -/
 def setRow (row : Nat → Nat) (rd : Reg) (z : Nat) : Nat → Nat :=
@@ -49,17 +60,24 @@ def setRow (row : Nat → Nat) (rd : Reg) (z : Nat) : Nat → Nat :=
 
 def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
-    (opFamilies op (s.row rs1.toNat) (s.row rs2.toNat) s.next).map fun (fs, ks) =>
-      { row := setRow s.row rd s.next
-        next := s.next + opSize op
-        families := fs ++ s.families,
-        known := ks ++ s.known }
+    let x := s.row rs1.toNat
+    let y := s.row rs2.toNat
+    match s.results.find? (fun d => decide (d.op = op ∧ d.x = x ∧ d.y = y)) with
+    | some d => some { s with row := setRow s.row rd d.z, next := s.next + opSize op }
+    | none =>
+      (opFamilies op x y s.next).map fun (fs, ks) =>
+        { row := setRow s.row rd s.next
+          next := s.next + opSize op
+          families := fs ++ s.families
+          known := ks ++ s.known
+          results := ⟨op, x, y, s.next⟩ :: s.results }
   | .imm op rd rs1 value =>
     (opFamilies op (s.row rs1.toNat) s.next (s.next + 1)).map fun (fs, ks) =>
       { row := setRow s.row rd (s.next + 1)
         next := s.next + (opSize op + 1)
         families := fs ++ s.families,
-        known := .value s.next value :: ks ++ s.known }
+        known := .value s.next value :: ks ++ s.known
+        results := s.results }
   | .lui rd value =>
     some { s with
       row := setRow s.row rd s.next
@@ -79,6 +97,7 @@ structure State.Fits (s : State) (rows : Nat → Word) (r : Regs) : Prop where
   row : ∀ i : Reg, rows (s.row i.toNat) = read r i
   families : ∀ f ∈ s.families, f.Holds rows
   known : ∀ k ∈ s.known, k.Holds rows
+  results : ∀ d ∈ s.results, d.Holds rows
 
 theorem setRow_fits {row : Nat → Nat} {rows : Nat → Word} {r : Regs} {rd : Reg} {z : Nat} {v : Word}
     (h : ∀ i : Reg, rows (row i.toNat) = read r i) (hz : rows z = v) (i : Reg) :
@@ -103,13 +122,28 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     s'.Fits rows (exec r i) ∧ s'.next = s.next + (newRows r i).length := by
   cases i with
   | reg op rd rs1 rs2 =>
-    simp only [step, Option.map_eq_some_iff] at h
-    obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
-    simp only [newRows, length_opRows] at new ⊢
-    have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, fits.row]; exact new)
-    refine ⟨⟨setRow_fits fits.row (new 0 (by cases op <;> decide)), ?_, ?_⟩, trivial⟩
-    · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
-    · exact fun k hk => (List.mem_append.1 hk).elim (h2 k) (fits.known k)
+    simp only [step] at h
+    split at h
+    · rename_i d hd
+      have hm := List.find?_some hd
+      have hp : d.op = op ∧ d.x = s.row rs1.toNat ∧ d.y = s.row rs2.toNat := by
+        simpa using hm
+      have hz := fits.results d (List.mem_of_find?_eq_some hd)
+      cases h
+      simp only [newRows, length_opRows]
+      refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results⟩, trivial⟩
+      simpa [Result.Holds, hp.1, hp.2.1, hp.2.2, fits.row] using hz
+    · simp only [Option.map_eq_some_iff] at h
+      obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
+      simp only [newRows, length_opRows] at new ⊢
+      have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, fits.row]; exact new)
+      refine ⟨⟨setRow_fits fits.row (new 0 (by cases op <;> decide)), ?_, ?_, ?_⟩, trivial⟩
+      · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
+      · exact fun k hk => (List.mem_append.1 hk).elim (h2 k) (fits.known k)
+      · intro d hd
+        rcases List.mem_cons.mp hd with rfl | hd
+        · simpa [Result.Holds, fits.row, opRows] using new 0 (by cases op <;> decide)
+        · exact fits.results d hd
   | imm op rd rs1 value =>
     simp only [step, Option.map_eq_some_iff] at h
     obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
@@ -121,7 +155,7 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       rw [Nat.add_assoc, Nat.add_comm 1 j]
       exact this
     have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, hv]; exact new')
-    refine ⟨⟨setRow_fits fits.row (new' 0 (by cases op <;> decide)), ?_, ?_⟩, trivial⟩
+    refine ⟨⟨setRow_fits fits.row (new' 0 (by cases op <;> decide)), ?_, ?_, fits.results⟩, trivial⟩
     · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
     · intro k hk
       rcases List.mem_append.1 hk with hk | hk
@@ -132,7 +166,7 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
   | lui rd value =>
     cases h
     have hv : rows s.next = value := new 0 (by simp [newRows])
-    refine ⟨⟨setRow_fits fits.row hv, fits.families, ?_⟩, rfl⟩
+    refine ⟨⟨setRow_fits fits.row hv, fits.families, ?_, fits.results⟩, rfl⟩
     intro k hk
     cases hk with
     | head => exact Known.value_holds hv
@@ -188,7 +222,7 @@ def conditions : List Cond → State → State
 
 /-- The start: register `i` is in row `i`, and `x0` is zero. -/
 def start (assume : List Cond) : Option State :=
-  some (conditions assume { row := id, next := 32, families := [], known := [.value 0 0#32] })
+  some (conditions assume { row := id, next := 32, families := [], known := [.value 0 0#32], results := [] })
 
 /--
 The registers that have to be compared bit by bit, because they end up in different rows. The
@@ -251,7 +285,7 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
       · exact ⟨fits.row, fits.families, fun k hk => by
           cases hk with
           | head => exact Known.value_holds ((fits.row reg).trans (hr _ (.head _)))
-          | tail _ hk => exact fits.known k hk⟩
+          | tail _ hk => exact fits.known k hk, fits.results⟩
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
     | below reg value =>
@@ -278,7 +312,7 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
           known := .value s.next value :: .value (s.next + 1) 1#32 ::
             ((opFamilies .sltu (s.row reg.toNat) s.next (s.next + 1)).getD ([], [])).2 ++ s.known })
         (by
-          refine ⟨fits.row, ?_, ?_⟩
+          refine ⟨fits.row, ?_, ?_, fits.results⟩
           · intro f h
             simp only [opFamilies, Option.getD_some] at h
             rcases List.mem_append.mp h with h | h
@@ -316,7 +350,7 @@ theorem start_fits {assume : List Cond} {s : State} {rows : Nat → Word} {r : R
     intro k hk
     simp only [List.mem_singleton] at hk
     subst k
-    exact Known.value_holds (hrows 0#5)⟩ hr new
+    exact Known.value_holds (hrows 0#5), by simp⟩ hr new
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
     (h : ∀ k (hk : k < regs.length), rows (next + k) = rows (a regs[k]) ^^^ rows (b regs[k])) :
@@ -408,7 +442,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
   have ⟨fa, na⟩ := steps_fits ha fs fun j hj => by
     simp only [rows, allRows]
     rw [ns, Nat.add_assoc, getD_after (by simp), getD_after rfl, getD_before hj]
-  have ⟨fb, nb⟩ := steps_fits (r := r) hb ⟨fs.row, fa.families, fa.known⟩ fun j hj => by
+  have ⟨fb, nb⟩ := steps_fits (r := r) hb ⟨fs.row, fa.families, fa.known, fa.results⟩ fun j hj => by
     simp only [rows, allRows]
     rw [na, ns, Nat.add_assoc, Nat.add_assoc, getD_after (by simp), getD_after rfl, getD_after rfl, getD_before hj]
   have differences (k : Nat) (hk : k < regs.length) : rows (b.next + k) =
