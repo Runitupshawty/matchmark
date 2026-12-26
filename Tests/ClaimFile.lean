@@ -134,7 +134,19 @@ def suite : Suite where
           c.assume == [.bit ⟨14, by decide⟩ ⟨0, by decide⟩ true, .flag .c false] &&
           c.mayDiffer == [⟨2, by decide⟩, ⟨3, by decide⟩, ⟨13, by decide⟩] && c.compareFlags
       | _ => false
+    let armRoundTrip ← match arm with
+      | .armv6m c => do
+        IO.FS.writeFile armFile (Matchmark.ClaimFile.renderArm c)
+        let again ← Matchmark.ClaimFile.loadAny armFile
+        return match again with | .armv6m d => c == d | _ => false
+      | _ => pure false
+    let badArm := ["00004770", "477", "0x4770"]
+    let badWords := badArm.all fun w => (Matchmark.ClaimFile.halfword w).isError
+    let badRegs := ["a0", "pc", "r15", "R0", "fp"]
+    let badRegisters := badRegs.all fun r => (Matchmark.ClaimFile.armRegister r).isError
     return .all <| [
+      check "Arm claim round trips" armRoundTrip,
+      check "Arm invalid words and register names are refused" (badWords && badRegisters),
       check "Arm claim includes exactly the conditions and reads little-endian halfwords" armCorrect,
       check s!"the example is understood: {repr understood.toOption}"
         (understood.toOption == some meaning₁),

@@ -272,4 +272,33 @@ def loadAny (path : FilePath) : IO Challenge.AnyClaim := do
       assume, mayDiffer := mayDiffer.flatten, compareFlags }
   | other => throw <| IO.userError s!"{path}: processor {other.compress} is not supported, only \"rv32i\" or \"armv6-m\""
 
+
+def armRegName (r : Armv6M.Reg) : String :=
+  if r.val == 13 then "sp" else if r.val == 14 then "lr" else s!"r{r.val}"
+
+def armFlagName : Armv6M.Flag → String
+  | .n => "N" | .z => "Z" | .c => "C" | .v => "V"
+
+def renderArm (c : Armv6M.Claim) : String :=
+  let quote (s : String) := s!"\"{s}\""
+  let list (items : List String) := "[" ++ ", ".intercalate items ++ "]"
+  let conds := c.assume.map fun
+    | .eq reg value => s!"\{\"register\": {quote (armRegName reg)}, \"equals\": {quote ("0x" ++ value.toHex)}}"
+    | .below reg value => s!"\{\"register\": {quote (armRegName reg)}, \"below\": {quote ("0x" ++ value.toHex)}}"
+    | .bit reg index value => s!"\{\"register\": {quote (armRegName reg)}, \"bit\": {index.val}, \"equals\": {if value then 1 else 0}}"
+    | .flag flag value => s!"\{\"flag\": {quote (armFlagName flag)}, \"equals\": {if value then 1 else 0}}"
+  "{\n" ++
+  "  \"format\": 1,\n" ++
+  "  \"processor\": \"armv6-m\",\n" ++
+  s!"  \"left\": {list (c.left.map (quote ·.toHex))},\n" ++
+  s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
+  s!"  \"assume\": {list conds},\n" ++
+  s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| armRegName ·))},\n" ++
+  s!"  \"compareFlags\": {c.compareFlags}\n" ++
+  "}\n"
+
+def renderAny : Challenge.AnyClaim → String
+  | .rv32 c => render c
+  | .armv6m c => renderArm c
+
 end Matchmark.ClaimFile
