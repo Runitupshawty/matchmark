@@ -4,9 +4,11 @@ import argparse
 import concurrent.futures
 import itertools
 import json
+import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import tempfile
 import time
@@ -26,10 +28,14 @@ def instructions(disassembly, name):
         raise ValueError(f'{name}: relocation in function')
     words = []
     for line in disassembly.splitlines():
-        match = re.match(r'^\s*[0-9a-f]+:\s+([0-9a-f]{8})\s+(\S+)\s*(.*)', line)
+        match = re.match(r'^\s*[0-9a-f]+:\s+([0-9a-f]+)\s+(\S+)\s*(.*)', line)
         if not match:
             continue
         word, op, operands = match.groups()
+        if len(word) != 8:
+            raise ValueError(f'{name}: unsupported instruction {word} {op} {operands}')
+        if words and words[-1] == '00008067':
+            raise ValueError(f'{name}: instruction after return: {op} {operands}')
         if op not in ALLOWED and not (op == 'jalr' and operands.replace(' ', '') in
                                        ('zero,0(ra)', 'zero,ra,0')):
             raise ValueError(f'{name}: unsupported instruction {op} {operands}')
@@ -63,10 +69,10 @@ def build():
                               'mayDiffer': ['a1-a7', 't0-t6'], 'compiler': compiler,
                               'options': {'common': flags[:-1], 'left': left, 'right': right}})
                 made += 1
-                if made == 2:
+                if made == 1:
                     break
-        if made != 2:
-            raise ValueError(f'{name}: fewer than two distinct pairs')
+        if made != 1:
+            raise ValueError(f'{name}: no distinct pair')
     DATA.write_text(json.dumps(pairs, indent=2) + '\n')
     print(f'{len(pairs)} pairs from {len(names)} functions')
 
@@ -80,13 +86,24 @@ def ask(pair, command, limit):
         path = Path(tmp) / 'claim.json'
         path.write_text(json.dumps(claim))
         try:
-            result = subprocess.run([*command, str(path)], capture_output=True, text=True, timeout=limit)
-            answer = result.stdout.splitlines()[0] if result.stdout else ''
-            if answer not in ('equivalent', 'different', 'unknown') or result.returncode != ('equivalent', 'different', 'unknown').index(answer):
+            process = subprocess.Popen([*command, str(path)], stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, text=True,
+                                       start_new_session=(os.name == 'posix'))
+            try:
+                stdout, stderr = process.communicate(timeout=limit)
+            except subprocess.TimeoutExpired:
+                if os.name == 'posix':
+                    os.killpg(process.pid, signal.SIGKILL)
+                else:
+                    process.kill()
+                process.communicate()
+                raise
+            answer = stdout.splitlines()[0] if stdout else ''
+            if answer not in ('equivalent', 'different', 'unknown') or process.returncode != ('equivalent', 'different', 'unknown').index(answer):
                 answer = 'error'
-                reason = f'exit {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}'
+                reason = f'exit {process.returncode}: {stdout.strip()} {stderr.strip()}'
             elif answer == 'unknown':
-                reason = ' '.join(result.stdout.splitlines()[1:]).strip()
+                reason = ' '.join(stdout.splitlines()[1:]).strip()
         except subprocess.TimeoutExpired:
             answer, reason = 'timeout', f'no answer after {limit} seconds'
         except OSError as error:
@@ -103,7 +120,9 @@ def run(args):
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         answers = list(pool.map(lambda p: ask(p, shlex.split(args.command), args.limit), pairs))
     settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
-    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
+    within = sum(a in ('equivalent', 'different') and seconds <= 120
+                 for _, a, seconds, _ in answers)
+    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled; {within} within 120 seconds.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
     table += ''.join(f'| {n} | {a} | {s:.2f} | {reason.replace(chr(124), chr(92) + chr(124))} |\n' for n, a, s, reason in answers)
     Path(args.output).write_text(table)
     print(f'{settled} of {len(answers)} settled; table: {args.output}')
