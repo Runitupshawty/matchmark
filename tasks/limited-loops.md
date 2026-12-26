@@ -3,7 +3,7 @@ title: Prove claims about loops with a known limit
 milestone: 3
 order: 70
 status: open
-needs: known-numbers
+needs: faster-lookups
 size: medium
 touches: Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Equivalent.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/roadmap.md, examples
 check: tools/check.sh
@@ -36,7 +36,6 @@ so where a loop has an `if` in it, both of its ways count.
 
 If every round is done for every input, `Paths.follow` ends by itself in one place behind the code. Measured on a
 busy computer: a CRC-32 of one register, with 32 rounds in a loop, ends in the same rows as without a loop. The
-solver has nothing to do, and Lean's kernel takes 5 seconds for the clauses of both sides. With 200 rounds, about
-1,400 steps of the loop against 1,003 instructions without one, the kernel gives up after three minutes. So its
-time does not grow evenly with the number of steps. Counting the one bits of a word in 32 rounds takes the solver
-1 second and 38,834 steps, and Lean's kernel about 100 seconds.
+solver has nothing to do, and Lean's kernel takes 4 seconds for the clauses of both sides. With 200 rounds, about
+1,400 steps of the loop against 1,003 instructions without one, it takes 26 seconds. Counting the one bits of a
+word in 32 rounds takes the solver 1 second and 38,834 steps, and Lean's kernel about 80 seconds.

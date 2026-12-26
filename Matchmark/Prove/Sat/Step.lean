@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove.Sat.Index
 import Matchmark.Prove.Sat.Operations
 
 /-!
@@ -55,7 +56,7 @@ def Result.Matches (d : Result) (op : Op) (x y : Nat) : Prop :=
 instance (d : Result) (op : Op) (x y : Nat) : Decidable (d.Matches op x y) :=
   inferInstanceAs (Decidable (_ ∧ (_ ∨ _)))
 
-theorem Result.match_holds {d : Result} {op : Op} {x y : Nat} {rows : Nat → Word}
+theorem Result.Matches.holds {d : Result} {op : Op} {x y : Nat} {rows : Nat → Word}
     (hm : d.Matches op x y) (h : d.Holds rows) : rows d.z = op.eval (rows x) (rows y) := by
   rcases hm with ⟨rfl, (⟨rfl, rfl⟩ | ⟨hc, rfl, rfl⟩)⟩
   · exact h
@@ -123,24 +124,55 @@ theorem short_holds {op : Op} {x y : Nat} {a b : Option Word} {out : Short} {row
     · cases h
   · cases h
 
+/-- For every register the row that holds what it holds. -/
+abbrev Rows := Index (Nat × Nat)
+
+namespace Rows
+
+/-- The row of register `i`. -/
+def rowOf (t : Rows) (i : Nat) : Nat := (Index.find t i).getD 0
+
+instance : CoeFun Rows fun _ => Nat → Nat := ⟨rowOf⟩
+
+/-- Register `i` is in the row with place `i` in the list. -/
+def of (rows : List Nat) : Rows := Index.ofList 5 rows
+
+theorem of_apply (rows : List Nat) (i : Nat) : of rows i = rows.getD i 0 := by
+  simp [rowOf, of, Index.find_ofList]
+
+end Rows
+
 /-- Where things stand in a run on unknown inputs. -/
 structure State where
-  /-- the row that holds what a register holds -/
-  row : Nat → Nat
+  row : Rows
   /-- the number of rows so far -/
   next : Nat
   families : List Family
   known : List Known
-  results : List Result
-  constants : List Constant
+  /-- what was calculated, by the sum of the two rows that it was calculated from -/
+  results : Index Result
+  /-- the known numbers, each of them by its row and by its value -/
+  constants : Index Constant
 
 /-- Register `rd` is now in row `z`. Nothing is ever written to `x0`. -/
-def setRow (row : Nat → Nat) (rd : Reg) (z : Nat) : Nat → Nat :=
-  if rd.toNat = 0 then row else fun i => if i = rd.toNat then z else row i
+def setRow (row : Rows) (rd : Reg) (z : Nat) : Rows :=
+  if rd.toNat = 0 then row else Index.put row z rd.toNat
+
+/-- One more known number. -/
+def learn (constants : Index Constant) (c : Constant) : Index Constant :=
+  (constants.add c c.row).add c c.value.toNat
 
 /-- The number in row `x`, if it is the same in every run. -/
 def State.number (s : State) (x : Nat) : Option Word :=
-  (s.constants.find? fun c => c.row == x).map (·.value)
+  ((s.constants.get x).find? fun c => c.row == x).map (·.value)
+
+/-- A row that holds this number in every run. -/
+def State.holding (s : State) (value : Word) : Option Nat :=
+  ((s.constants.get value.toNat).find? fun c => decide (c.value = value)).map (·.row)
+
+/-- The row with the result of this operation, if it was calculated before. -/
+def State.calculated (s : State) (op : Op) (x y : Nat) : Option Nat :=
+  ((s.results.get (x + y)).find? fun d => decide (d.Matches op x y)).map (·.z)
 
 /--
 Register `rd` gets a result that needs no clauses. A number goes into row `fresh`, unless there is a row
@@ -149,13 +181,13 @@ with this number already. `next` is the number of rows from then on.
 def State.take (s : State) (rd : Reg) (fresh next : Nat) : Short → State
   | .row z => { s with row := setRow s.row rd z, next }
   | .number value =>
-    match s.constants.find? (fun c => decide (c.value = value)) with
-    | some c => { s with row := setRow s.row rd c.row, next }
+    match s.holding value with
+    | some z => { s with row := setRow s.row rd z, next }
     | none => { s with
       row := setRow s.row rd fresh
       next
       known := .value fresh value :: s.known
-      constants := ⟨value, fresh⟩ :: s.constants }
+      constants := learn s.constants ⟨value, fresh⟩ }
 
 def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
@@ -164,33 +196,33 @@ def step (s : State) : Instr → Option State
     match short op x y (s.number x) (s.number y) with
     | some out => some (s.take rd s.next (s.next + opSize op) out)
     | none =>
-    match s.results.find? (fun d => decide (d.Matches op x y)) with
-    | some d => some { s with row := setRow s.row rd d.z, next := s.next + opSize op }
+    match s.calculated op x y with
+    | some z => some { s with row := setRow s.row rd z, next := s.next + opSize op }
     | none =>
       (opFamilies op x y s.next).map fun (fs, ks) =>
         { row := setRow s.row rd s.next
           next := s.next + opSize op
           families := fs ++ s.families
           known := ks ++ s.known
-          results := ⟨op, x, y, s.next⟩ :: s.results
+          results := s.results.add ⟨op, x, y, s.next⟩ (x + y)
           constants := s.constants }
   | .imm op rd rs1 value =>
     let x := s.row rs1.toNat
     match short op x s.next (s.number x) (some value) with
     | some out => some (s.take rd (s.next + 1) (s.next + (opSize op + 1)) out)
     | none =>
-    let c := s.constants.find? (fun c => decide (c.value = value))
-    let y := c.map (·.row) |>.getD s.next
-    match s.results.find? (fun d => decide (d.Matches op x y)) with
-    | some d => some { s with row := setRow s.row rd d.z, next := s.next + (opSize op + 1) }
+    let c := s.holding value
+    let y := c.getD s.next
+    match s.calculated op x y with
+    | some z => some { s with row := setRow s.row rd z, next := s.next + (opSize op + 1) }
     | none =>
       (opFamilies op x y (s.next + 1)).map fun (fs, ks) =>
         { row := setRow s.row rd (s.next + 1)
           next := s.next + (opSize op + 1)
           families := fs ++ s.families
           known := (if c.isSome then [] else [.value s.next value]) ++ ks ++ s.known
-          results := ⟨op, x, y, s.next + 1⟩ :: s.results
-          constants := if c.isSome then s.constants else ⟨value, s.next⟩ :: s.constants }
+          results := s.results.add ⟨op, x, y, s.next + 1⟩ (x + y)
+          constants := if c.isSome then s.constants else learn s.constants ⟨value, s.next⟩ }
   | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
   | .branch .. | .jump .. | .ret => none
 
@@ -202,7 +234,7 @@ structure State.Fits (s : State) (rows : Nat → Word) (r : Regs) : Prop where
   results : ∀ d ∈ s.results, d.Holds rows
   constants : ∀ c ∈ s.constants, c.Holds rows
 
-theorem setRow_fits {row : Nat → Nat} {rows : Nat → Word} {r : Regs} {rd : Reg} {z : Nat} {v : Word}
+theorem setRow_fits {row : Rows} {rows : Nat → Word} {r : Regs} {rd : Reg} {z : Nat} {v : Word}
     (h : ∀ i : Reg, rows (row i.toNat) = read r i) (hz : rows z = v) (i : Reg) :
     rows (setRow row rd z i.toNat) = read (write r rd v) i := by
   unfold setRow
@@ -212,19 +244,43 @@ theorem setRow_fits {row : Nat → Nat} {rows : Nat → Word} {r : Regs} {rd : R
       by_cases hi : i = 0#5 <;> simp [RV32.read, RV32.write, hi]
     simpa [this] using h i
   · have : rd.toNat ≠ 0 := fun hn => h0 (BitVec.eq_of_toNat_eq (by simpa using hn))
-    rw [ite_eq_right this]
+    rw [ite_eq_right this, Rows.rowOf, Index.find_put]
     by_cases hi : i = rd
     · subst hi
       simp [hz, RV32.read, RV32.write, h0]
     · have : i.toNat ≠ rd.toNat := fun hn => hi (BitVec.eq_of_toNat_eq hn)
-      simp [this, h i, RV32.read, RV32.write, hi]
+      rw [ite_eq_right this]
+      simpa [Rows.rowOf, RV32.read, RV32.write, hi] using h i
 
 theorem State.Fits.number {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {x : Nat}
     {v : Word} (h : s.number x = some v) : rows x = v := by
   simp only [State.number, Option.map_eq_some_iff] at h
   obtain ⟨c, hc, rfl⟩ := h
   have same : c.row = x := by simpa using List.find?_some hc
-  exact same ▸ fits.constants c (List.mem_of_find?_eq_some hc)
+  exact same ▸ fits.constants c (Index.mem_of_mem_get (List.mem_of_find?_eq_some hc))
+
+theorem State.Fits.holding {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {z : Nat}
+    {v : Word} (h : s.holding v = some z) : rows z = v := by
+  simp only [State.holding, Option.map_eq_some_iff] at h
+  obtain ⟨c, hc, rfl⟩ := h
+  have same : c.value = v := by simpa using List.find?_some hc
+  exact same ▸ fits.constants c (Index.mem_of_mem_get (List.mem_of_find?_eq_some hc))
+
+theorem State.Fits.calculated {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r)
+    {op : Op} {x y z : Nat} (h : s.calculated op x y = some z) : rows z = op.eval (rows x) (rows y) := by
+  simp only [State.calculated, Option.map_eq_some_iff] at h
+  obtain ⟨d, hd, rfl⟩ := h
+  have same : d.Matches op x y := by simpa using List.find?_some hd
+  exact same.holds (fits.results d (Index.mem_of_mem_get (List.mem_of_find?_eq_some hd)))
+
+/-- What is known stays true if one more number is known. -/
+theorem learn_holds {constants : Index Constant} {rows : Nat → Word} {c : Constant} (hc : c.Holds rows)
+    (h : ∀ d ∈ constants, d.Holds rows) : ∀ d ∈ learn constants c, d.Holds rows := fun d hd => by
+  rcases Index.mem_add hd with rfl | hd
+  · exact hc
+  · rcases Index.mem_add hd with rfl | hd
+    · exact hc
+    · exact h d hd
 
 theorem State.Fits.take {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {rd : Reg}
     {fresh next : Nat} {out : Short} {v : Word} (hf : rows fresh = v) (ho : out.Holds rows v) :
@@ -237,17 +293,14 @@ theorem State.Fits.take {s : State} {rows : Nat → Word} {r : Regs} (fits : s.F
     subst ho
     simp only [State.take]
     split
-    · rename_i c hc
-      have he : c.value = value := by simpa using List.find?_some hc
-      have hv : rows c.row = value := he ▸ fits.constants c (List.mem_of_find?_eq_some hc)
-      exact ⟨⟨setRow_fits fits.row hv, fits.families, fits.known, fits.results, fits.constants⟩, rfl⟩
-    · refine ⟨⟨setRow_fits fits.row hf, fits.families, fun k hk => ?_, fits.results, fun c hc => ?_⟩, rfl⟩
-      · rcases List.mem_cons.1 hk with rfl | hk
-        · exact Known.value_holds hf
-        · exact fits.known k hk
-      · rcases List.mem_cons.1 hc with rfl | hc
-        · exact hf
-        · exact fits.constants c hc
+    · rename_i z hz
+      exact ⟨⟨setRow_fits fits.row (fits.holding hz), fits.families, fits.known, fits.results,
+        fits.constants⟩, rfl⟩
+    · refine ⟨⟨setRow_fits fits.row hf, fits.families, fun k hk => ?_, fits.results,
+        learn_holds hf fits.constants⟩, rfl⟩
+      rcases List.mem_cons.1 hk with rfl | hk
+      · exact Known.value_holds hf
+      · exact fits.known k hk
 
 theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     (h : step s i = some s') (fits : s.Fits rows r)
@@ -265,10 +318,8 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       have ⟨h1, h2⟩ := fits.take (rd := rd) (next := s.next + opSize op) hz ho
       exact ⟨h1, by simpa only [newRows, length_opRows] using h2⟩
     split at h
-    · rename_i d hd
-      have hm := List.find?_some hd
-      have hp : d.Matches op (s.row rs1.toNat) (s.row rs2.toNat) := by simpa using hm
-      have hz := Result.match_holds hp (fits.results d (List.mem_of_find?_eq_some hd))
+    · rename_i z hd
+      have hz := fits.calculated hd
       cases h
       simp only [newRows, length_opRows]
       refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
@@ -281,7 +332,7 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
       · exact fun k hk => (List.mem_append.1 hk).elim (h2 k) (fits.known k)
       · intro d hd
-        rcases List.mem_cons.mp hd with rfl | hd
+        rcases Index.mem_add hd with rfl | hd
         · simpa [Result.Holds, fits.row, opRows] using new 0 (by cases op <;> decide)
         · exact fits.results d hd
   | imm op rd rs1 value =>
@@ -295,19 +346,14 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       rw [fits.row, hv] at ho
       have ⟨h1, h2⟩ := fits.take (rd := rd) (next := s.next + (opSize op + 1)) hz ho
       exact ⟨h1, by simpa only [newRows, List.length_cons, length_opRows] using h2⟩
-    generalize hc : s.constants.find? (fun c => decide (c.value = value)) = c at h
-    have hv : rows ((c.map (·.row)).getD s.next) = value := by
+    generalize hc : s.holding value = c at h
+    have hv : rows (c.getD s.next) = value := by
       cases c with
       | none => simpa [newRows] using new 0 (by simp [newRows])
-      | some c =>
-        have hm := List.find?_some hc
-        have he : c.value = value := by simpa using hm
-        simpa [Constant.Holds, he] using fits.constants c (List.mem_of_find?_eq_some hc)
+      | some c => exact fits.holding hc
     split at h
-    · rename_i d hd
-      have hm := List.find?_some hd
-      have hp : d.Matches op (s.row rs1.toNat) ((c.map (·.row)).getD s.next) := by simpa using hm
-      have hz := Result.match_holds hp (fits.results d (List.mem_of_find?_eq_some hd))
+    · rename_i z hd
+      have hz := fits.calculated hd
       cases h
       simp only [newRows, List.length_cons, length_opRows]
       refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
@@ -335,19 +381,12 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
           simp only [Option.isSome_some, ite_true, List.nil_append, List.mem_append] at hk
           exact hk.elim (h2 k) (fits.known k)
       · intro d hd
-        rcases List.mem_cons.mp hd with rfl | hd
+        rcases Index.mem_add hd with rfl | hd
         · simpa [Result.Holds, fits.row, hv, opRows] using new' 0 (by cases op <;> decide)
         · exact fits.results d hd
-      · intro d hd
-        cases c with
-        | none =>
-          simp only [Option.isSome_none, Bool.false_eq_true, ite_false, List.mem_cons] at hd
-          rcases hd with rfl | hd
-          · exact hv
-          · exact fits.constants d hd
-        | some c =>
-          simp only [Option.isSome_some, ite_true] at hd
-          exact fits.constants d hd
+      · cases c with
+        | none => exact learn_holds hv fits.constants
+        | some c => exact fits.constants
   | lui rd value =>
     cases h
     exact fits.take (new 0 (by simp [newRows])) rfl

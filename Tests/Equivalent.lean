@@ -19,8 +19,8 @@ example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 
 -- A cached calculation changes only the destination row and the reserved row count.
 def cached : Sat.State :=
-  { row := id, next := 32, families := [], known := [],
-    results := [⟨.add, 10, 11, 29⟩], constants := [⟨7#32, 30⟩] }
+  { row := .of (List.range 32), next := 32, families := [], known := [],
+    results := Sat.Index.empty.add ⟨.add, 10, 11, 29⟩ (10 + 11), constants := Sat.learn .empty ⟨7#32, 30⟩ }
 
 example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
 example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.families) = some [] := by rfl

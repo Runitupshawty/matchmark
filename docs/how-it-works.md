@@ -114,6 +114,7 @@ files in `Matchmark/Prove/Sat/` do this:
 | `Rows.lean` | How bits of rows are numbered, and clauses that repeat for each bit |
 | `Bitwise.lean`, `Sum.lean`, `Shift.lean`, `Compare.lean`, `Choice.lean` | The clauses for bitwise operations, sums, shifts, comparisons and for one of two rows, and the proofs that they are true |
 | `Operations.lean` | Which rows and clauses each operation gets |
+| `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and two that meet become one |

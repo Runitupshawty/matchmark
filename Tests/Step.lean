@@ -33,23 +33,24 @@ private def wrong (i : Instr) (a b result : Word) (known : List Nat) (same : Opt
     Option String :=
   let start := #[0#32, a, b]
   let before : State :=
-    { row := id, next := 3, families := [], known := [], results := []
-      constants := (0 :: known).map fun q => ⟨start.getD q 0#32, q⟩ }
+    { row := .of (List.range 32), next := 3, families := [], known := [], results := .empty
+      constants := (0 :: known).foldl (fun t q => learn t ⟨start.getD q 0#32, q⟩) .empty }
   match step before i with
   | none => some "gives up"
   | some after =>
     let s := (fresh 3).having after
     let all := numbers s start
     let count := (newRows (fun r => start.getD r.toNat 0#32) i).length
-    let isNew := !before.constants.any (·.value == result)
+    let isNew := (before.holding result).isNone
     if !satisfied s all then some "a clause is false"
     else if all.getD (after.row 3) 0#32 != result then some "another result"
     else if after.row 1 != 1 || after.row 2 != 2 then some "another register has moved"
     else if after.next != 3 + count then some "another number of rows"
     else if after.families.isEmpty != (number || same.isSome) then some "clauses are missing or not needed"
     else if number then
-      if !after.constants.any fun c => c.row == after.row 3 && c.value == result then some "the number is not known"
-      else if after.constants.length != before.constants.length + isNew.toNat then some "a number has two rows"
+      if after.number (after.row 3) != some result then some "the number is not known"
+      -- every number is there by its row and by its value
+      else if after.constants.all.length != before.constants.all.length + 2 * isNew.toNat then some "a number has two rows"
       else none
     else if same.any (· != after.row 3) then some "the result has another row"
     else
@@ -76,9 +77,15 @@ private def one (op : Op) (a b : Word) : List Result :=
     test "the second in the instruction" (.imm op 3#5 1#5 b) [] false true,
     test "the first known, the second in the instruction" (.imm op 3#5 1#5 b) [1] true true]
 
+/-- Whoever looks for something should not have to go through many other things. -/
+private def shortLists : Result :=
+  let filled := (List.range 1024).foldl (fun t n => t.add n n) Index.empty
+  check "1024 things are not in short lists" <| (List.range 1024).all fun n =>
+    (filled.get n).length == 4 && (filled.get n).contains n
+
 def suite : Suite where
   name := "Step clauses"
-  run := return Result.all <|
+  run := return Result.all <| shortLists ::
     (ops.flatMap fun op => special.flatMap fun a => special.flatMap fun b => one op a b) ++
     special.map fun a =>
       let found := wrong (.lui 3#5 a) 5#32 6#32 a [] none true
