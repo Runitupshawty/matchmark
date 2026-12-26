@@ -33,7 +33,8 @@ model fill that gap. They check that odd return addresses have their low bit cle
 [RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) requires for JALR, and that only
 multiples of four count as addresses that every processor can return to. They also check that `x0` reads
 as zero and that an ordinary step advances one instruction. Not covered: everything that the model
-leaves out (exceptions, timing, devices and concurrent memory changes). Memory execution has direct tests but has not yet been compared with QEMU or Sail. Branch execution is checked against QEMU and by direct tests; it is not checked against Sail.
+leaves out (exceptions, timing, devices and other threads). What loads and stores do has direct tests, but is not
+compared with QEMU or Sail yet. Branch execution is checked against QEMU and by direct tests; it is not checked against Sail.
 
 One difference is known and handled when recording. For some words objdump prints a shift by 32 or
 more even when told that the processor has 32 bits, for example `slli x7,x7,0x24` for `02439393`.
