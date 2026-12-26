@@ -13,3 +13,13 @@ u32 absolute__xor(i32 x) { u32 m = (u32)(x >> 31); return ((u32)x ^ m) - m; }
 u32 absolute__add(i32 x) { u32 m = (u32)(x >> 31); return ((u32)x + m) ^ m; }
 u32 nonzero__compare(u32 x) { return x != 0; }
 u32 nonzero__bits(u32 x) { return (x | (0u - x)) >> 31; }
+u32 iszero__compare(u32 x) { return x == 0; }
+u32 iszero__bits(u32 x) { return 1u ^ ((x | (0u - x)) >> 31); }
+u32 equal__compare(u32 x, u32 y) { return x == y; }
+u32 equal__bits(u32 x, u32 y) { u32 z = x ^ y; return 1u ^ ((z | (0u - z)) >> 31); }
+u32 unequal__compare(u32 x, u32 y) { return x != y; }
+u32 unequal__bits(u32 x, u32 y) { u32 z = x ^ y; return (z | (0u - z)) >> 31; }
+u32 positive__compare(i32 x) { return x > 0; }
+u32 positive__bits(i32 x) { u32 n = (u32)x; return ((n | (0u - n)) >> 31) & ~(n >> 31); }
+u32 nonpositive__compare(i32 x) { return x <= 0; }
+u32 nonpositive__bits(i32 x) { u32 n = (u32)x; return 1u ^ (((n | (0u - n)) >> 31) & ~(n >> 31)); }
