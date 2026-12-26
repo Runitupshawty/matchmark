@@ -114,8 +114,8 @@ def anyClaim (n : Nat) : Claim :=
     mayDiffer := list 4 6 reg }
 
 /--
-Whether a claim can come through a pipe, as in `matchmark show <(cat claim.json)`. Whoever reads this
-pipe a second time gets something else than the claim.
+Whether a claim can come through a pipe, as in `matchmark show <(cat claim.json)`. Whoever opens this pipe a
+second time waits for twenty seconds and gets something else than the claim.
 -/
 def fromPipe (dir : System.FilePath) : IO Result := do
   let file := dir / "piped.json"
@@ -123,10 +123,12 @@ def fromPipe (dir : System.FilePath) : IO Result := do
   IO.FS.writeFile file (render meaning₁)
   discard <| IO.Process.run { cmd := "mkfifo", args := #[pipe.toString] }
   let writer ← IO.Process.spawn {
-    cmd := "sh", args := #["-c", "cat \"$0\" > \"$1\"; echo {} > \"$1\"", file.toString, pipe.toString]
+    cmd := "sh"
+    args := #["-c", "cat \"$0\" > \"$1\"; sleep 20; echo {} > \"$1\"", file.toString, pipe.toString]
     setsid := true }
   let understood ← readFrom pipe
-  writer.kill
+  -- it has already ended if the pipe was opened twice
+  discard writer.kill.toBaseIO
   discard writer.wait
   return check s!"a claim can come through a pipe: {repr understood}" (understood.toOption == some meaning₁)
 
