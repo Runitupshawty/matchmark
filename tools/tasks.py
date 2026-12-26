@@ -6,10 +6,15 @@ import re
 import secrets
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+import readings
 
 ID = re.compile(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
 KEYS = {'title', 'milestone', 'order', 'status', 'needs', 'size', 'touches', 'check'}
+DAY = 24 * 60 * 60
+FINISHED = {'unread': 'needs a reader', 'reading': 'somebody reads it', 'finished': 'not merged yet'}
 
 
 class Broken(Exception):
@@ -130,10 +135,30 @@ def decorate(tasks, refs):
     return sorted(tasks.values(), key=lambda t: (t['milestone'], t['order'], t['id']))
 
 
+def look(task, sha):
+    """How far a taken task is. Finished means that its own branch marks it as done."""
+    commit = git('show', '-s', '--format=%cr%n%ct%n%s', sha, check=False)
+    if commit.returncode:
+        return
+    task['last_commit_age'], when, subject = commit.stdout.splitlines()
+    try:
+        if parse(task['id'], git('show', f"{sha}:tasks/{task['id']}.md").stdout)['status'] != 'done':
+            return
+        unread = readings.unread(sha)
+    except (Broken, Unavailable, readings.Unavailable):
+        return
+    if not unread:
+        task['state'] = 'finished'
+    elif subject == 'Read ' + task['id'] and time.time() - int(when) < DAY:
+        task['state'] = 'reading'
+    else:
+        task['state'] = 'unread'
+
+
 def display(task):
     print(task['text'], end='' if task['text'].endswith('\n') else '\n')
     if 'Matchmark/Trusted/' in task['touches']:
-        print('\nTouches trusted code: a second reader is required (see AGENTS.md).')
+        print('\nTouches trusted code: another worker reads it before it is merged (see AGENTS.md).')
     if task['attempts']:
         print('Earlier attempts: ' + ', '.join(task['attempts']))
     print('Claim: python3 tools/tasks.py claim ' + task['id'])
@@ -146,7 +171,9 @@ def main():
         p = subs.add_parser(command)
         p.add_argument('--json', action='store_true')
         p.add_argument('--here', action='store_true')
-    for command in ('show', 'claim', 'done', 'release'):
+        if command == 'next':
+            p.add_argument('--no-reading', action='store_true')
+    for command in ('show', 'claim', 'read', 'done', 'release'):
         p = subs.add_parser(command)
         p.add_argument('id')
         if command in ('show', 'claim'):
@@ -176,12 +203,12 @@ def main():
     tasks = load(here)
     refs = remote_refs() if not here or args.command == 'claim' else {}
     ordered = decorate(tasks, refs)
-    if args.command == 'list':
+    if args.command in ('list', 'next', 'read') and any(t['state'] == 'taken' for t in ordered):
+        git('fetch', '--quiet', 'origin', '+refs/heads/task/*:refs/remotes/origin/task/*')
         for task in ordered:
             if task['state'] == 'taken':
-                sha = refs['task/' + task['id']]
-                fetched = git('fetch', '--quiet', 'origin', sha, check=False)
-                task['last_commit_age'] = git('show', '-s', '--format=%cr', 'FETCH_HEAD', check=False).stdout.strip() if fetched.returncode == 0 else 'time unavailable'
+                look(task, refs['task/' + task['id']])
+    if args.command == 'list':
         if args.json:
             print(json.dumps(ordered, indent=2))
         else:
@@ -190,16 +217,22 @@ def main():
                 print(f"Milestone {milestone}: {sum(t['state'] == 'done' for t in group)} of {len(group)} done")
                 for t in group:
                     suffix = ': ' + ', '.join(t['waiting']) if t['state'] == 'waiting' else ''
-                    if t['state'] == 'taken':
+                    if 'last_commit_age' in t:
                         suffix = ', last commit ' + t['last_commit_age']
-                    print(f"  {t['id']}: {t['title']} [{t['state']}{suffix}]")
+                    state = 'finished, ' + FINISHED[t['state']] if t['state'] in FINISHED else t['state']
+                    print(f"  {t['id']}: {t['title']} [{state}{suffix}]")
         return 0
     if args.command == 'next':
-        task = next((t for t in ordered if t['state'] == 'ready'), None)
+        wanted = ['ready'] if args.no_reading else ['unread', 'ready']
+        task = next((t for state in wanted for t in ordered if t['state'] == state), None)
         if not task:
             raise Unavailable('No task is ready.')
         if args.json:
             print(json.dumps(task, indent=2))
+        elif task['state'] == 'unread':
+            print(f"{task['id']} is finished and changes trusted code, which nobody has read yet.\n"
+                  f"Take the reading, unless you wrote it: python3 tools/tasks.py read {task['id']}\n"
+                  'The next task without a reading: python3 tools/tasks.py next --no-reading')
         else:
             display(task)
         return 0
@@ -208,6 +241,12 @@ def main():
     task = tasks[args.id]
     if args.command == 'show':
         display(task)
+        return 0
+    if args.command == 'read':
+        if task['state'] != 'unread':
+            raise Unavailable(f"{args.id} does not wait for a reader: "
+                              + FINISHED.get(task['state'], task['state']))
+        read(args.id, refs['task/' + args.id])
         return 0
     if task['state'] != 'ready':
         raise Unavailable(f"{args.id} is {task['state']}" + (': ' + ', '.join(task['waiting']) if task['waiting'] else ''))
@@ -250,6 +289,26 @@ def claim(name):
             return_code = 1
         raise SystemExit(return_code)
     print('Claimed ' + name)
+
+
+def read(name, sha):
+    """Takes a reading with an empty commit on the branch of the task. Only one reader can push it."""
+    branch, copy = 'task/' + name, 'read/' + name
+    if git('status', '--porcelain').stdout.strip():
+        raise Unavailable('Working tree must be clean before reading.')
+    git('switch', '--quiet', '--no-track', '-C', copy, sha)
+    git('commit', '--quiet', '--allow-empty', '-m', 'Read ' + name, '-m', 'Token: ' + secrets.token_hex(32))
+    result = git('push', '--porcelain', '--force-with-lease=refs/heads/' + branch + ':' + sha,
+                 'origin', 'HEAD:refs/heads/' + branch, check=False)
+    if result.returncode:
+        git('checkout', '--quiet', '-')
+        git('branch', '-D', copy)
+        moved = remote_refs().get(branch) != sha
+        print('Someone else was first, or the work goes on.' if moved else result.stderr.strip(), file=sys.stderr)
+        raise SystemExit(3 if moved else 1)
+    print(f'This is {copy}, a copy of {branch}. "Reading trusted code" in AGENTS.md says how a reading goes.\n'
+          'What changed:       git diff origin/main... -- $(python3 tools/readings.py files)\n'
+          f'How to push to it:  git push origin HEAD:{branch}')
 
 
 def release(name):

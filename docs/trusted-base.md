@@ -68,8 +68,9 @@ And some things are outside of every verdict:
 
 The files in `Trusted/` have about 400 lines of code together, not counting comments. In the other
 two these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and `verdictName`
-and `read`. Every change to any of this needs a second reader, and
-[an audit](../tools/audit.lean) keeps out Lean features that could hide something.
+and `read`. [An audit](../tools/audit.lean) keeps out Lean features that could hide something, and
+every change is read by somebody who did not write it. [Readings](readings/README.md) says who that was
+and what they checked.
 
 ## The rest of the computer
 

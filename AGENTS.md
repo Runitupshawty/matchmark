@@ -24,8 +24,9 @@ Lean itself, the files in `Matchmark/Trusted/`, and the few lines of `Matchmark/
 proof search in `Matchmark/Prove/`, may be wrong without making a verdict wrong. Keep it that way:
 
 - `Matchmark/Trusted/` imports only Lean and itself, and stays small enough to read in one sitting.
-- A change to any of these lines needs a second reader, a person or an agent that did not write it.
-  The pull request says who read it and what they checked.
+- A change to these files is merged only after somebody who did not write it, a person or an agent,
+  [has read it](#reading-trusted-code). [`docs/readings/`](docs/readings/README.md) says who read which
+  version, and `tools/check.sh readings` fails as long as a change is not there.
 
 ## Layout
 
@@ -38,7 +39,7 @@ proof search in `Matchmark/Prove/`, may be wrong without making a verdict wrong.
 | `examples/` | Pairs of code with a known answer |
 | `docs/` | How it works, what is trusted, the roadmap, decisions and research |
 | `tasks/` | The work queue, one file per task |
-| `tools/` | The check command, the queue tool and the audit of the trusted code |
+| `tools/` | The check command, the queue tool, and the audit and the readings of the trusted code |
 
 ## Commands
 
@@ -58,16 +59,18 @@ You are finished when your pull request is merged, not when you have a plan, a f
 part. A task often takes an hour or more, and there is nobody to ask: what it leaves open, you decide,
 and you say in the pull request what you decided and why.
 
-1. `python3 tools/tasks.py next` shows the first task that is ready and that nobody has taken.
-2. `python3 tools/tasks.py claim <id>` takes it by pushing the branch `task/<id>`. Only one worker
-   can do that, so two workers never get the same task.
+1. `python3 tools/tasks.py next` shows what comes next: a [reading](#reading-trusted-code) of
+   finished work, or the first task that is ready and that nobody has taken.
+2. `python3 tools/tasks.py claim <id>` takes the task by pushing the branch `task/<id>`. Only one
+   worker can do that, so two workers never get the same task.
 3. Read the task file. It names the files, what "done" means and how to check it. Do that task and
    nothing else.
-4. `tools/check.sh` has to pass.
+4. `tools/check.sh` has to pass. If you changed trusted files, `readings` still fails. That is right:
+   another worker does the reading.
 5. `python3 tools/tasks.py done <id>` marks the task done. Commit, push and open a pull request.
    `gh pr merge --auto --squash` merges it by itself once the checks are green.
-6. Stay until it is merged: `gh pr checks --watch`. If a check fails or the branch conflicts with
-   `main`, merge `origin/main` into it, repair it and push.
+6. Stay until it is merged, or until only `readings` fails: `gh pr checks --watch`. If another check
+   fails or the branch conflicts with `main`, merge `origin/main` into it, repair it and push.
 7. New work you found becomes a new task file in the same pull request, not a longer pull request. If
    the task itself is too much for one pull request, hand in a part that is of use without the rest:
    cut the task file down to it, put the rest into a new one, and let the tasks that need it name that.
@@ -75,6 +78,19 @@ and you say in the pull request what you decided and why.
    you are at your limit. That it is hard, or that something in it is unclear or wrong, is no reason.
    Write what you learned under "Notes" in the task file, commit, and run
    `python3 tools/tasks.py release <id>`. It keeps your work as the branch `attempt/<id>-<n>`.
+
+## Reading trusted code
+
+1. `python3 tools/tasks.py read <id>` takes the reading and switches to a copy of the branch. Never
+   read what you wrote yourself. For a change that is not from the queue, check out its branch.
+2. Read what changed in the trusted files, with the command that the tool prints, and as much around
+   it as you need to understand it. Does each line do what the documents say? Which claim could get
+   a wrong `equivalent` or `different` now? Try that, and keep a good attempt as a test.
+3. If something has to change, change it, push it and say why in a comment on the pull request. Then
+   you are an author too, and the next worker reads it again.
+4. If the trusted files are right as they are, write that down with
+   `python3 tools/readings.py add "an AI agent (<model>)" "<what you checked and tried>"`. Commit, push
+   and stay until it is merged, as in step 6 above.
 
 ## Writing code and text
 

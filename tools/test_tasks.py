@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name('tasks.py').resolve()
+READINGS = SCRIPT.with_name('readings.py')
 
 
 class QueueTests(unittest.TestCase):
@@ -136,6 +137,49 @@ class RemoteQueueTests(unittest.TestCase):
         self.assertIn('alpha: A task – with a dash [ready]', self.queue(self.a, 'list').stdout)
         self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
         self.assertIn('alpha: A task – with a dash [taken, last commit', self.queue(self.b, 'list').stdout)
+
+    def finish(self, path):
+        """In `a`, takes the task, changes this file and marks the task as done."""
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        (self.a / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.a / path).write_text('changed\n')
+        self.assertEqual(self.queue(self.a, 'done', 'alpha').returncode, 0)
+        self.git(self.a, 'add', '.')
+        self.git(self.a, 'commit', '-qm', 'Work')
+        self.git(self.a, 'push', '-q')
+
+    def test_finished_work_without_trusted_code_needs_no_reader(self):
+        self.finish('Matchmark/Prove/A.lean')
+        self.assertIn('[finished, not merged yet, last commit', self.queue(self.b, 'list').stdout)
+        self.assertEqual(self.queue(self.b, 'next').returncode, 1)
+        self.assertEqual(self.queue(self.b, 'read', 'alpha').returncode, 1)
+
+    def test_one_reader_for_trusted_code(self):
+        (self.a / 'tasks' / 'beta.md').write_text(TASK, encoding='utf-8')
+        self.git(self.a, 'add', '.')
+        self.git(self.a, 'commit', '-qm', 'One more')
+        self.git(self.a, 'push', '-q')
+        self.finish('Matchmark/Trusted/A.lean')
+        self.assertIn('[finished, needs a reader', self.queue(self.b, 'list').stdout)
+        self.assertIn('tasks.py read alpha', self.queue(self.b, 'next').stdout)
+        self.assertIn('claim beta', self.queue(self.b, 'next', '--no-reading').stdout)
+        result = self.queue(self.b, 'read', 'alpha')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.b / 'Matchmark/Trusted/A.lean').read_text(), 'changed\n')
+        # nobody else gets it now
+        self.git(self.a, 'switch', '-q', 'main')
+        self.assertEqual(self.queue(self.a, 'read', 'alpha').returncode, 1)
+        self.assertIn('claim beta', self.queue(self.a, 'next').stdout)
+        # a reader who changes something leaves the reading to the next one
+        (self.b / 'Matchmark/Trusted/A.lean').write_text('repaired\n')
+        self.git(self.b, 'commit', '-qam', 'Repair')
+        self.git(self.b, 'push', '-q', 'origin', 'HEAD:task/alpha')
+        self.assertEqual(self.queue(self.a, 'read', 'alpha').returncode, 0)
+        subprocess.run([sys.executable, str(READINGS), 'add', 'Somebody', 'All of it.'], cwd=self.a, check=True, capture_output=True)
+        self.git(self.a, 'add', '.')
+        self.git(self.a, 'commit', '-qm', 'Reading')
+        self.git(self.a, 'push', '-q', 'origin', 'HEAD:task/alpha')
+        self.assertIn('[finished, not merged yet', self.queue(self.b, 'list').stdout)
 
     def test_dirty_tree_refused(self):
         (self.a / 'dirty').write_text('x')
