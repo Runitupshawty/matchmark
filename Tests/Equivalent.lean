@@ -19,8 +19,8 @@ example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 
 -- A cached calculation changes only the destination row and the reserved row count.
 def cached : Sat.State :=
-  { row := id, next := 32, families := [], known := [],
-    results := [⟨.add, 10, 11, 29⟩], constants := [⟨7#32, 30⟩] }
+  { row := .of (List.range 32), next := 32, families := [], known := [],
+    results := Sat.Index.empty.add ⟨.add, 10, 11, 29⟩ (10 + 11), constants := Sat.learn .empty ⟨7#32, 30⟩ }
 
 example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
 example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.families) = some [] := by rfl
@@ -65,7 +65,23 @@ def fiveIfs (turned : Bool) : List RV32.Word := (List.range 5).flatMap fun k =>
 def nothingNew : List (String × Claim) := [
   ("200 identical sums and shifts", claim longCode longCode),
   ("five `if`s twice", claim (fiveIfs false) (fiveIfs false)),
-  ("five `if`s turned around", claim (fiveIfs false) (fiveIfs true))]
+  ("five `if`s turned around", claim (fiveIfs false) (fiveIfs true)),
+  -- `lui t0, 0x12345; addi t0, t0, 0x678; add a0, a0, t0` against the same with `ori`
+  ("a number calculated in two ways", claim [0x123452b7#32, 0x67828293#32, 0x00550533#32]
+    [0x123452b7#32, 0x6782e293#32, 0x00550533#32]),
+  -- `mv t0, a0; mv a0, a1; mv a1, t0` and the same with `t1`
+  ("a swap through another register",
+    claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
+      [] [5#5, 6#5]),
+  -- `add a0, a0, a1` against `addi a0, a0, 7`
+  ("a condition that says a number", claim [0x00b50533#32] [0x00750513#32] [.eq 11#5 7#32])]
+
+/--
+A loop that adds `a0` to `a2` for `a1` rounds, against three additions. A condition says that there are three
+rounds: `1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b` and `add a2, a2, a0` three times, then `li a1, 0`.
+-/
+def threeRounds : Claim := claim [0x00a60633#32, 0xfff58593#32, 0xfe059ce3#32]
+  [0x00a60633#32, 0x00a60633#32, 0x00a60633#32, 0x00000593#32] [.eq 11#5 3#32]
 
 def withBranches : List (String × Claim) := [
   -- `bgez a0, 1f; neg a0, a0; 1: ret`
@@ -122,8 +138,6 @@ def proved : List (String × Claim) := [
   ("left shift ignores high amount bits", claim [0x00b51533#32]
     [0x02058293#32, 0x00551533#32] [] [5#5]),
   ("addition in the other order", swapped),
-  -- `add a0, a0, a1` against `addi a0, a0, 7`
-  ("a condition that is needed", claim [0x00b50533#32] [0x00750513#32] [.eq 11#5 7#32]),
   -- `li t0, 1`
   ("a register that may differ", claim [0x00100293#32] [] [] [5#5]),
   -- `neg a0, a0` against `not a0, a0; addi a0, a0, 1`
@@ -141,10 +155,6 @@ def proved : List (String × Claim) := [
     [0x800002b7#32, 0x00550533#32]),
   -- `slli a0, a0, 3; add a0, a0, a1` against `slli a0, a0, 3; add a0, a1, a0`
   ("a sum after a shift", claim [0x00351513#32, 0x00b50533#32] [0x00351513#32, 0x00a58533#32]),
-  -- `mv t0, a0; mv a0, a1; mv a1, t0` and the same with `t1`
-  ("a swap through another register",
-    claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
-      [] [5#5, 6#5]),
   -- what comes after the first `ret` never runs: `addi a0, a0, 1; ret`, and a word that is no
   -- instruction
   ("code behind a `ret`", { swapped with left := swapped.left ++ [0x00150513#32, ret, 0#32] })]
@@ -204,8 +214,9 @@ def suite : Suite where
         | .failed reason => reason.contains "loops"
         | _ => false) ++
       -- if one clause is empty, there is nothing left for the solver
-      nothingNew.map (fun (label, c) => return check s!"{label}: the solver has something to do" <|
-        (Sat.problem c c.left.length).any (·.cnf.clauses.any (·.isEmpty))) ++
+      (("three rounds", threeRounds) :: nothingNew).map (fun (label, c) =>
+        return check s!"{label}: the solver has something to do" <|
+          (Sat.problem c 1000).any (·.cnf.clauses.any (·.isEmpty))) ++
       -- the numbers from before there were branches, which must not make other claims harder
       [("swapped", swapped, 437), ("absolute", absolute, 1577), ("larger", larger, 1965)].map
         fun (label, c, most) => do

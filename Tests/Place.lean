@@ -28,9 +28,9 @@ private def bit (b : Bool) : Word := if b then 1#32 else 0#32
 /-- The numbers in all rows. Those in the first rows are given. -/
 def numbers (s : Paths) (start : Array Word) : Array Word := Id.run do
   let made : List Made :=
-    s.constants.map (fun c => ⟨c.row, fun _ => [c.value]⟩) ++
-    s.results.map (fun d => ⟨d.z, fun rows => opRows d.op (rows d.x) (rows d.y)⟩) ++
-    s.facts.map fun
+    s.constants.all.map (fun c => ⟨c.row, fun _ => [c.value]⟩) ++
+    s.results.all.map (fun d => ⟨d.z, fun rows => opRows d.op (rows d.x) (rows d.y)⟩) ++
+    s.facts.all.map fun
       | .equal x y z => ⟨z - 1, fun rows => [rows x ^^^ rows y, bit (rows x == rows y)]⟩
       | .both a b out => ⟨out.row, fun rows => [bit (a.eval rows && b.eval rows)]⟩
       | .choice c x y w => ⟨w, fun rows => [if c.eval rows then rows x else rows y]⟩
@@ -54,7 +54,7 @@ The rows made for a fact in which no clause notices a changed bit. There should 
 could put a wrong number there. `pick` says which bit is changed.
 -/
 def loose (s : Paths) (all : Array Word) (pick : Nat) : List Nat :=
-  let rows := s.facts.flatMap fun
+  let rows := s.facts.all.flatMap fun
     -- where a row says yes or no, only its lowest bit means something
     | .equal _ _ z => [(z - 1, 32), (z, 1)]
     | .both _ _ out => [(out.row, 1)]
@@ -63,8 +63,8 @@ def loose (s : Paths) (all : Array Word) (pick : Nat) : List Nat :=
   (rows.filter fun (q, bits) => satisfied s (changed q bits)).map (·.1)
 
 /-- Nothing but the first rows, whose numbers are given. -/
-private def fresh (rows : Nat) : Paths :=
-  { places := [], next := rows, families := [], known := [], results := [], constants := [], facts := [] }
+def fresh (rows : Nat) : Paths :=
+  { places := [], next := rows, families := [], known := [], results := .empty, constants := .empty, facts := .empty }
 
 /-- All clauses are true of the right numbers, and only of them. -/
 private def right (s : Paths) (start : Array Word) (pick : Nat) : Bool :=
@@ -75,7 +75,7 @@ private def right (s : Paths) (start : Array Word) (pick : Nat) : Bool :=
 private def again {α : Type} [BEq α] (first second : α × Paths) : Bool :=
   first.1 == second.1 && first.2.next == second.2.next &&
     first.2.families.length == second.2.families.length &&
-    first.2.facts.length == second.2.facts.length
+    first.2.facts.all.length == second.2.facts.all.length
 
 private def equality (n : Nat) : Bool :=
   let x : Word := .ofNat 32 (n * 2654435761)

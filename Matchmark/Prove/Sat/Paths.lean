@@ -22,8 +22,11 @@ namespace Matchmark.Prove.Sat
 
 open RV32
 
+/-- The instructions of the code, each by its index. -/
+def lines (code : List Word) : Index (Word × Nat) := .ofList 8 code
+
 /-- What `step` needs to do an instruction, with the registers in these rows. -/
-def Paths.state (s : Paths) (row : Nat → Nat) : State where
+def Paths.state (s : Paths) (row : Rows) : State where
   row := row
   next := s.next
   families := s.families
@@ -63,7 +66,14 @@ def Paths.arrive (s : Paths) (p : Place) : Paths :=
   | some q =>
     let (c, guard, s) := s.either q.guard p.guard
     let (rows, s) := s.chooseAll c q.row p.row (List.range 32)
-    { s with places := put { index := p.index, guard, row := fun i => rows.getD i 0 } s.places }
+    { s with places := put { index := p.index, guard, row := .of rows } s.places }
+
+/-- Whether the branch is taken, if that is the same in every run. -/
+def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool :=
+  let t := s.state p.row
+  match t.number (p.row a.toNat), t.number (p.row b.toNat) with
+  | some v, some w => some (c.eval v w)
+  | _, _ => none
 
 /-- A literal that says whether the branch is taken, and the state with the rows that it needs. -/
 def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (Lit × Paths) :=
@@ -73,8 +83,7 @@ def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (L
   let below (op : Op) (value : Bool) :=
     match step (s.state p.row) (.reg op 0#5 a b) with
     | none => none
-    | some t =>
-      (t.results.find? fun d => decide (d.Matches op x y)).map fun d => (⟨d.z, 0, value⟩, s.having t)
+    | some t => (t.calculated op x y).map fun z => (⟨z, 0, value⟩, s.having t)
   match c with
   | .eq => some (s.equal x y)
   | .ne =>
@@ -94,22 +103,27 @@ def Paths.fork (s : Paths) (p : Place) (c : Lit) (taken next : Nat) : Paths :=
 /--
 Does one instruction, at the first of the open places. A `ret` leads to a place behind the last
 instruction. `none` means that the model does not cover the instruction, or that it leads out of the code.
+`at'` are the `lines` of the code.
 -/
-def Paths.step (code : List Word) (s : Paths) : Option Paths :=
+def Paths.step (code : List Word) (at' : Index (Word × Nat)) (s : Paths) : Option Paths :=
   match s.places with
   | [] => none
   | p :: rest =>
     let s := { s with places := rest }
-    match code[p.index]?.bind decode with
+    match (at'.find p.index).bind decode with
     | none => none
     | some .ret => some (s.arrive { p with index := code.length })
     | some (.jump offset) =>
       (target code p.index offset).map fun index => s.arrive { p with index }
     | some (.branch c a b offset) =>
-      match target code p.index offset, s.condition p c a b with
-      | some index, some (taken, s) =>
-        if p.index + 1 < code.length then some (s.fork p taken index (p.index + 1)) else none
-      | _, _ => none
+      match target code p.index offset with
+      | none => none
+      | some index =>
+        if p.index + 1 < code.length then
+          match s.decided p c a b with
+          | some taken => some (s.arrive { p with index := if taken then index else p.index + 1 })
+          | none => (s.condition p c a b).map fun (taken, s) => s.fork p taken index (p.index + 1)
+        else none
     | some i =>
       if p.index + 1 < code.length then
         (Sat.step (s.state p.row) i).map fun t =>
@@ -117,7 +131,7 @@ def Paths.step (code : List Word) (s : Paths) : Option Paths :=
       else none
 
 /-- Goes on until nothing but the place behind the last instruction is open, for at most `limit` steps. -/
-def Paths.follow (code : List Word) : Nat → Paths → Option Paths
+def Paths.follow (code : List Word) (at' : Index (Word × Nat)) : Nat → Paths → Option Paths
   | 0, s => some s
   | limit + 1, s =>
     match s.places with
@@ -125,15 +139,15 @@ def Paths.follow (code : List Word) : Nat → Paths → Option Paths
     | p :: _ =>
       if p.index = code.length then some s
       else
-        match s.step code with
+        match s.step code at' with
         | none => none
-        | some s => follow code limit s
+        | some s => follow code at' limit s
 
 /--
 The start: one place, at the first instruction, with the registers in the rows of `t`. Its guard is always
 true, because `x0` is zero. The `facts` are about rows that are there already.
 -/
-def Paths.start (code : List Word) (t : State) (facts : List Fact) : Option Paths :=
+def Paths.start (code : List Word) (t : State) (facts : Index Fact) : Option Paths :=
   if code.isEmpty then none else some {
     places := [{ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row }]
     next := t.next
@@ -269,7 +283,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs Here) (hp : p.Holds vs Here here 
     rw [hrows] at h
     obtain ⟨vs2, le2, sound2, places2, hr⟩ := h
     have le := le1.trans le2
-    have both : ({ index := p.index, guard, row := fun i => rows.getD i 0 } : Place).Holds vs2 Here
+    have both : ({ index := p.index, guard, row := .of rows } : Place).Holds vs2 Here
         (there || here) (if chosen then r' else r) := by
       refine ⟨fun h => ?_, hg.mono le2, fun i => ?_⟩
       · have := choice h
@@ -277,6 +291,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs Here) (hp : p.Holds vs Here here 
         | true => exact same ▸ hq.run this
         | false => exact hp.run this
       · have := hr i.toNat i.toNat (by simp [i.isLt])
+        rw [Rows.of_apply]
         cases chosen <;> simpa using this
     refine ⟨vs2, le, sound2.put both, ?_⟩
     rintro (rfl | h)
@@ -316,6 +331,18 @@ theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs Here)
   · obtain ⟨b, r', h⟩ := sound.places q hq
     exact ⟨b, r', h.mono le⟩
 
+theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.Sound vs Here)
+    (hp : p.Holds vs Here here r) (h : s.decided p c a b = some taken) :
+    taken = c.eval (read r a) (read r b) := by
+  have fits := sound.state hp (starts_getD vs)
+  unfold Paths.decided at h
+  simp only at h
+  split at h
+  · rename_i v w hv hw
+    cases h
+    rw [(fits.number hv).symm.trans (fits.row a), (fits.number hw).symm.trans (fits.row b)]
+  · cases h
+
 theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
     (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
     (h : s.condition p c a b = some (taken, s')) :
@@ -328,25 +355,22 @@ theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit
         (v.getLsbD 0 == value) = c.eval (read r a) (read r b))
       (h : (match Sat.step (s.state p.row) (.reg op 0#5 a b) with
         | none => none
-        | some t => (t.results.find? fun d =>
-            decide (d.Matches op (p.row a.toNat) (p.row b.toNat))).map fun d =>
-              ((⟨d.z, 0, value⟩ : Lit), s.having t)) = some (taken, s')) :
+        | some t => (t.calculated op (p.row a.toNat) (p.row b.toNat)).map fun z =>
+            ((⟨z, 0, value⟩ : Lit), s.having t)) = some (taken, s')) :
       ∃ vs', vs <+: vs' ∧ s'.Sound vs' Here ∧ s'.places = s.places ∧
         Settles vs' taken (c.eval (read r a) (read r b)) := by
     split at h
     · cases h
     · rename_i t ht
       simp only [Option.map_eq_some_iff] at h
-      obtain ⟨d, hd, h⟩ := h
+      obtain ⟨z, hz, h⟩ := h
       cases h
       have ⟨sound', fits⟩ := having_holds sound hp ht
       have le : vs <+: vs ++ newRows r (.reg op 0#5 a b) := List.prefix_append ..
       refine ⟨_, le, sound', rfl, by simp, fun rows hr => hc _ ?_⟩
-      have hm : d.Matches op (p.row a.toNat) (p.row b.toNat) := by
-        simpa using List.find?_some hd
-      have := Result.match_holds hm ((fits rows hr).results d (List.mem_of_find?_eq_some hd))
-      rw [this, (hp.row a).mono le rows hr, (hp.row b).mono le rows hr]
+      rw [(fits rows hr).calculated hz, (hp.row a).mono le rows hr, (hp.row b).mono le rows hr]
   unfold Paths.condition at h
+  simp only at h
   cases c with
   | eq =>
     rw [Option.some.inj h] at equal
@@ -411,10 +435,11 @@ theorem target_lt {code : List Word} {index j : Nat} {offset : Word}
   · cases h
 
 theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
-    (sound : s.Sound vs (Gets code start)) (h : s.step code = some s') :
+    (sound : s.Sound vs (Gets code start)) (h : s.step code (lines code) = some s') :
     ∃ vs', vs <+: vs' ∧ s'.Sound vs' (Gets code start) ∧
       (s.Open vs (Gets code start) → s'.Open vs' (Gets code start)) := by
   unfold Paths.step at h
+  simp only [lines, Index.find_ofList] at h
   split at h
   · cases h
   · rename_i p rest hs
@@ -434,7 +459,6 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
       apply Classical.byContradiction
       intro hn
       simp [List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hd
-    simp only at h
     split at h
     · cases h
     · -- `ret`
@@ -459,11 +483,10 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
     · -- a branch
       rename_i c a b offset hd
       split at h
-      · rename_i index taken s1 ht hcond
+      · cases h
+      · rename_i index ht
         split at h
         · rename_i hnext
-          cases h
-          obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
           have go : here = true → Gets code start
               (if c.eval (read r a) (read r b) then index else p.index + 1) r := by
             intro h
@@ -474,11 +497,22 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
             split
             · exact target_lt ht
             · exact hnext
-          obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds sound1 (hp.mono le1) hc go
-          exact ⟨vs2, le1.trans le2, sound2,
-            fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
+          split at h
+          · rename_i taken htaken
+            cases h
+            cases decided_holds sound0 hp htaken
+            have there : Place.Holds
+                { p with index := if c.eval (read r a) (read r b) then index else p.index + 1 } vs
+                (Gets code start) here r := ⟨go, hp.guard, hp.row⟩
+            obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
+            exact ⟨vs', le, sound', fun h => open' (others h)⟩
+          · simp only [Option.map_eq_some_iff] at h
+            obtain ⟨⟨taken, s1⟩, hcond, rfl⟩ := h
+            obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
+            obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds sound1 (hp.mono le1) hc go
+            exact ⟨vs2, le1.trans le2, sound2,
+              fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
         · cases h
-      · cases h
     · -- an instruction that calculates
       rename_i i hret hjump hbranch hd
       split at h
@@ -511,7 +545,7 @@ structure Paths.Fits (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop)
   one : s.Open vs Here
 
 theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s' : Paths}
-    (fits : s.Fits vs (Gets code start)) (h : Paths.follow code limit s = some s') :
+    (fits : s.Fits vs (Gets code start)) (h : Paths.follow code (lines code) limit s = some s') :
     ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code start) := by
   induction limit generalizing s vs with
   | zero =>
@@ -531,7 +565,7 @@ theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s' : 
           obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
           exact ⟨vs2, le1.trans le2, fits'⟩
 
-theorem Paths.start_fits {code : List Word} {t : State} {facts : List Fact}
+theorem Paths.start_fits {code : List Word} {t : State} {facts : Index Fact}
     (h : Paths.start code t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     s.Fits vs (Gets code r) := by
