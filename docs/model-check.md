@@ -22,11 +22,12 @@ all models share would stay unseen.
   input and as the destination, both inputs in the same register, and a destination that is also an
   input. After each run all 32 registers are compared.
 
-The recorded QEMU runs check the registers on return, but not the return target. A direct model test
-checks that odd return addresses have their low bit cleared, as required for JALR by the
-[RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html). The tests also check that
-`x0` reads as zero and that an ordinary step advances one instruction. Not covered: everything that
-the model leaves out (memory, branches, exceptions, timing).
+The recorded runs check the registers on return, but not the return target. A few direct tests of the
+model fill that gap. They check that odd return addresses have their low bit cleared, as the
+[RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) requires for JALR, and that only
+multiples of four count as addresses that every processor can return to. They also check that `x0` reads
+as zero and that an ordinary step advances one instruction. Not covered: everything that the model
+leaves out (memory, branches, exceptions, timing).
 
 One difference is known and handled when recording. For some words objdump prints a shift by 32 or
 more even when told that the processor has 32 bits, for example `slli x7,x7,0x24` for `02439393`.
@@ -65,11 +66,29 @@ needing Sail. The test samples behavior, not a proof that the models always agre
 
 Run `python3 tools/plant_mistakes.py` to check the checks. It builds an isolated copy of the model
 for each mistake listed in the tool, checks the unmodified model first, and reports whether the
-objdump, QEMU or Sail comparison, or a direct model test noticed it. A build failure or a
-crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. The full
-run also runs weekly on GitHub. `--only NAME` selects one mistake and can be repeated.
+objdump, QEMU or Sail comparison, or a direct test of the model noticed it. A build failure or a
+crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. GitHub runs
+all of them every week. `--only NAME` selects one mistake and can be repeated.
 
 The list covers all ten operations, instruction fields, decoding constants, sign extension,
-registers, and stepping. Swapping the operands of a commutative operation such as addition does not
-change its meaning and is not a mistake. Finding these deliberate mistakes gives evidence that the
-checks exercise the affected behaviour; it does not prove the model correct or rule out other errors.
+registers, stepping, and the return address. Swapping the operands of a commutative operation such as
+addition does not change its meaning and is not a mistake. Nothing is planted in `Returns`, which puts
+the steps of a run together: it cannot be run, so it has to be read. Finding these deliberate mistakes
+gives evidence that the checks exercise the affected behaviour; it does not prove the model correct or
+rule out other errors.
+
+## Armv6-M decoding
+
+`python3 tools/arm_decode_check.py verify` compares the recorded file with GNU Arm objdump;
+`record` replaces it. The record was made with GNU objdump 2.47.20260726. It gives objdump all
+65,536 halfwords, each followed by a 16-bit padding instruction, and records every spelling matching
+one of the six forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
+32-bit prefix from consuming the next candidate. The test compares operation and operands on all
+recorded forms and checks that every other halfword is refused. It covers every low-register
+combination and every 8-bit constant. The compact record omits unrelated disassemblies.
+
+Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
+these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
+BX encoding T1, shows zero in the low three bits, and the plan covers only `4770`. The record keeps
+these six disagreements and the test checks that they are refused. This checks decoding only, not
+execution, processor behavior, 32-bit instructions, or instructions outside the six selected forms.

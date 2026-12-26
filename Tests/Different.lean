@@ -20,8 +20,9 @@ def different : List (String × Claim) := [
   ("a register that only the left code writes", claim [0x00140413#32] []),
   -- `li a0, 0`: the left code reads nothing, but `a0` passes through it
   ("a register that only the right code writes", claim [] [0x00000513#32]),
-  ("another return address", claim [0x00200093#32] []),
-  ("a return address when `ra` may differ", claim [0x00200093#32] [] [] [1]),
+  -- `li ra, 4`
+  ("another return address", claim [0x00400093#32] []),
+  ("a return address when `ra` may differ", claim [0x00400093#32] [] [] [1]),
   -- `sltiu a0, a0, 1` against `li a0, 0`
   ("a difference that the condition allows", claim [0x00153513#32] [0x00000513#32] [.eq 10 0]),
   ("a difference just below the limit", claim [0x06352513#32] [0x00100513#32] [.below 10 100]),
@@ -41,7 +42,10 @@ def same : List (String × Claim) := [
   -- `addi x0, x0, 1`
   ("a write to `x0`", claim [0x00100013#32] []),
   -- `ret; addi a0, a0, 1; ret`
-  ("code that never runs", claim [ret, 0x00150513#32] [])]
+  ("code that never runs", claim [ret, 0x00150513#32] []),
+  -- `li ra, 2`
+  ("another return address that is not a multiple of four", claim [0x00200093#32] []),
+  ("a return address that is not a multiple of four", misaligned)]
 
 def suite : Suite where
   name := "search for differences"
@@ -57,14 +61,19 @@ def suite : Suite where
       let (input, tried) ← Different.find c 300
       return check s!"{label} is no difference: {repr input} after {tried} inputs"
         (input.isNone && tried > 1000)
-    let refused := IO.FS.withTempDir fun dir => do
-      let answer ← Different.prove (← Workshop.setUp dir orAdd) [] 120
-      return check "an input that shows nothing is not proved" (answer matches .error _)
+    let refused := [(orAdd, []), (misaligned, [(1#5, 2#32)])].map fun (c, input) => do
+      IO.FS.withTempDir fun dir => do
+        let answer ← Different.prove (← Workshop.setUp dir c) input 120
+        return check s!"{repr input} shows nothing and is not proved" (answer matches .error _)
     return .all [
-      ← sideBySide (refused :: found ++ notFound),
+      ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
         (simplified == some [(10#5, 1#32), (11#5, 1#32)]),
-      check "an input that shows nothing is not made simpler"
-        (Different.simplify orAdd [(10#5, 1#32), (11#5, 2#32)]).isNone]
+      check "an input gets a return address that is a multiple of four"
+        (Different.simplify orAdd [(1#5, 7#32), (10#5, 1#32), (11#5, 1#32)] ==
+          some [(10#5, 1#32), (11#5, 1#32)]),
+      check "an input that shows nothing is not made simpler" <|
+        (Different.simplify orAdd [(10#5, 1#32), (11#5, 2#32)]).isNone &&
+          (Different.simplify misaligned [(1#5, 2#32)]).isNone]
 
 end Tests.Different

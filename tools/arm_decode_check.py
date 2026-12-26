@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Record the six Arm encodings and operands reported by GNU objdump."""
+
+import argparse
+import re
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parent.parent / "Tests/data/arm-decode.txt"
+
+
+def record():
+    with tempfile.TemporaryDirectory() as directory:
+        binary = Path(directory) / "halfwords.bin"
+        # The padding is one 16-bit instruction. A 32-bit prefix may consume it,
+        # but cannot consume the next candidate.
+        binary.write_bytes(b"".join(struct.pack("<HH", w, 0x4770) for w in range(65536)))
+        text = subprocess.check_output([
+            "arm-none-eabi-objdump", "-D", "-z", "-b", "binary", "-m", "arm",
+            "-M", "force-thumb", str(binary)
+        ], text=True)
+    lines = []
+    seen = set()
+    for line in text.splitlines():
+        address = re.match(r"\s*([0-9a-f]+):", line)
+        if not address or int(address[1], 16) % 4:
+            continue
+        word = int(address[1], 16) // 4
+        seen.add(word)
+        match = re.match(r"\s*([0-9a-f]+):\s+([0-9a-f]+)(?:\s+[0-9a-f]{4})?\s+([.\w]+)\s*(.*)", line)
+        if not match:
+            continue
+        name, args = match[3], match[4].split("@")[0].split(";")[0].strip()
+        forms = [
+            ("adds", r"r([0-7]), r([0-7]), r([0-7])", 1),
+            ("subs", r"r([0-7]), r([0-7]), r([0-7])", 2),
+            ("movs", r"r([0-7]), #([0-9]+)", 3),
+            ("ands", r"r([0-7]), r([0-7])", 4),
+            ("lsrs", r"r([0-7]), r([0-7])", 5),
+            ("bx", r"lr", 6),
+        ]
+        for mnemonic, pattern, kind in forms:
+            operands = re.fullmatch(pattern, args)
+            if name == mnemonic and operands:
+                fields = [int(n) for n in operands.groups()]
+                lines.append(" ".join(map(str, [word, kind, *fields])))
+                break
+    if len(seen) != 65536:
+        raise RuntimeError(f"objdump produced {len(seen)} of 65536 candidate lines")
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["record", "verify"])
+    mode = parser.parse_args().mode
+    result = record()
+    if mode == "record":
+        DATA.write_text(result)
+    elif DATA.read_text() != result:
+        raise SystemExit("objdump's results differ from the recorded data")
+    print(f"{len(result.splitlines())} matching encodings; 65536 halfwords examined")
+
+
+if __name__ == "__main__":
+    main()

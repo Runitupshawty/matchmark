@@ -13,6 +13,8 @@ MODEL = Path('Matchmark/Trusted/RV32.lean')
 MISTAKES = [
     ('signed comparison uses unsigned', 'if a.slt b then', 'if a.ult b then'),
     ('return keeps low bit', 'read r 1#5 &&& 0xfffffffe#32', 'read r 1#5'),
+    ('return to 2 counts as aligned', 'e.target &&& 3#32', 'e.target &&& 1#32'),
+    ('return to 4 counts as misaligned', 'e.target &&& 3#32', 'e.target &&& 7#32'),
     ('subtract adds', '| .sub, a, b => a - b', '| .sub, a, b => a + b'),
     ('add subtracts', '| .add, a, b => a + b', '| .add, a, b => a - b'),
     ('left shift goes right', 'a <<< (b &&& 31#32)', 'a >>> (b &&& 31#32)'),
@@ -78,11 +80,10 @@ def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 22000 checkDecode
   let execute ← file "Tests/data/execute.txt" 4200 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
-  let model := Result.all (([1, 3, 0xffffffff].map checkReturn) ++ [checkZero, checkAdvance])
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
-  if !model.failures.isEmpty then IO.println "NOTICED: direct model test"
+  if !direct.failures.isEmpty then IO.println "NOTICED: direct model test"
   IO.println "CHECK COMPLETED"
   return 0
 ''')

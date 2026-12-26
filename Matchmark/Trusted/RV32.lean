@@ -13,6 +13,10 @@ Covered: the register-register and register-immediate arithmetic instructions, `
 Everything else (memory, branches, jumps, `auipc`, system instructions) decodes to `none`, and code
 that gets to such an instruction never gets a verdict.
 
+RV32I processors differ in one thing: only those with compressed instructions can jump to an address
+that is not a multiple of four. For the others that is an error. `ret` goes to every even address here,
+and `Exit.Aligned` tells whether all processors can go there.
+
 Source: The RISC-V Instruction Set Manual, Volume I, chapter "RV32I Base Integer Instruction Set".
 -/
 
@@ -115,6 +119,9 @@ def exec (r : Regs) : Instr → Regs
 structure Exit where
   target : Word
   regs : Regs
+
+/-- Whether the code jumped back to a multiple of four, as every processor can. -/
+def Exit.Aligned (e : Exit) : Prop := e.target &&& 3#32 = 0#32
 
 /-- What comes after an instruction. -/
 inductive Next

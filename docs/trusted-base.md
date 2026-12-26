@@ -28,14 +28,25 @@ The proof is handed over as data. Nothing from the search is ever built or run b
 
 ## The processor model
 
-[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 160 lines what each
+[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 170 lines what each
 instruction does and when code returns. It was written from the RISC-V manual and is
-[compared with QEMU and objdump](model-check.md) in every test run. That is testing, not proof.
+[compared with objdump, QEMU and the official Sail model](model-check.md) in every test run. That is
+testing, not proof.
 
 The model leaves things out. Anything that would need them gets no verdict:
 
 - memory, branches, jumps, calls and system instructions,
 - compressed (16-bit) instructions, multiplication and floating point.
+
+In one point RISC-V processors differ. Those without compressed instructions can only jump to a
+multiple of four; for them a return to any other address is an error. In the model it works. The address
+that counts is the one that `ret` goes to: `ra` with its lowest bit cleared. So this is what the
+verdicts mean for these processors:
+
+- `equivalent`: if the code returns to an address that is not a multiple of four, both sides end with
+  this error, and with the same values in the compared registers.
+- `different`: nothing changes, because both sides return to a multiple of four for the input that is
+  named.
 
 And some things are outside of every verdict:
 
@@ -63,7 +74,9 @@ and `read`. Every change to any of this needs a second reader, and
 ## The rest of the computer
 
 The operating system, the processor and the compiler that Lean brings along are taken for granted,
-as with any program. A certificate helps here: check it on another computer.
+as with any program. So is the program `lake`, which runs the judge: Matchmark starts the one that your
+command line would start. Whoever can put another program in its place can make Matchmark say anything,
+just as if they had replaced Matchmark itself. A certificate helps here: check it on another computer.
 
 ## What you do not have to trust
 

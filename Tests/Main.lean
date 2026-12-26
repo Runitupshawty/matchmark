@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Tests.ArmDecode
 import Tests.ClaimFile
 import Tests.Cli
 import Tests.Decode
@@ -18,6 +19,7 @@ namespace Tests
 
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
 def suites : List Suite := [
+  ArmDecode.suite,
   ClaimFile.suite,
   Cli.suite,
   Decode.suite,

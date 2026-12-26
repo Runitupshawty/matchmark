@@ -14,14 +14,14 @@ processor does.
 
 | Example | Truth | Today | What it is |
 |---|---|---|---|
-| [absolute](absolute/) | equivalent | unknown | Branch-free absolute value modulo 2^32. |
+| [absolute](absolute/) | equivalent | equivalent | Branch-free absolute value modulo 2^32. |
 | [add-commutes](add-commutes/) | equivalent | equivalent | Addition with swapped operands. |
 | [and-commutes](and-commutes/) | equivalent | equivalent | AND with swapped operands. |
 | [assumed-equal](assumed-equal/) | equivalent | equivalent | Addition with a fixed second input. |
 | [assumed-nonnegative](assumed-nonnegative/) | equivalent | equivalent | Shifts agree when the input is nonnegative. |
 | [average](average/) | equivalent | equivalent | Unsigned average without overflow. |
 | [bit-count](bit-count/) | equivalent | equivalent | Count set bits using parallel masks. |
-| [byte-swap](byte-swap/) | equivalent | unknown | Reverse the four bytes of a word. |
+| [byte-swap](byte-swap/) | equivalent | equivalent | Reverse the four bytes of a word. |
 | [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | Counting one bits in C at two optimization levels. |
 | [c-versus-assembly](c-versus-assembly/) | equivalent | equivalent | Hand-written assembly against compiled C. |
 | [clear-low-bit](clear-low-bit/) | equivalent | equivalent | Clear the lowest set bit. |

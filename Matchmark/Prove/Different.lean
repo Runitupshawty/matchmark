@@ -78,8 +78,10 @@ private def Question.differs (q : Question) (input : Values) : Bool :=
   else
     let a := q.left.foldl step input
     let b := q.right.foldl step input
-    (get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 ||
-      q.watched.any fun reg => get a reg ≠ get b reg
+    -- both have to return to a multiple of four
+    (get a 1#5 ||| get b 1#5) &&& 2#32 = 0#32 &&
+      ((get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 ||
+        q.watched.any fun reg => get a reg ≠ get b reg)
 
 private def valuesOf (input : Input) : Values :=
   input.foldl (fun values (reg, value) => values.set! reg.toNat value) (.replicate 32 0#32)
@@ -144,12 +146,12 @@ private def Question.search (q : Question) (start : Values) (deadline : Nat)
 
 /--
 An input that shows a difference and is easier to read than this one, or the same one. `none` if
-this one does not show a difference.
+this one does not show a difference, not even with a return address that is a multiple of four.
 -/
 def simplify (c : Claim) (input : Input) : Option Input := do
   let q ← Question.of c
-  let values := valuesOf input
-  guard (q.differs values)
+  let given := valuesOf input
+  let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32)].find? q.differs
   let simpler := inputOf values |>.foldl (init := values) fun values (reg, value) =>
     -- small numbers first, then those with only a few leading bits
     let options := [0#32, 1#32, 2#32] ++ (List.range 32).reverse.map fun n => value >>> n <<< n
