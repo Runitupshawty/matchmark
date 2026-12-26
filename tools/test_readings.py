@@ -60,8 +60,9 @@ class ReadingTests(unittest.TestCase):
 
     def test_every_change_waits_for_a_reader(self):
         self.assertWaiting()
-        for name in ['Main.lean', 'Matchmark/Certificate.lean', 'Matchmark/Cli.lean', 'Matchmark/Trusted/A.lean',
-                     'Matchmark/Trusted/deep/new.txt', 'lean-toolchain', 'tools/audit.lean', 'tools/readings.py']:
+        for name in ['Main.lean', 'Matchmark/Certificate.lean', 'Matchmark/Cli.lean', 'Matchmark/Show.lean',
+                     'Matchmark/Trusted/A.lean', 'Matchmark/Trusted/deep/new.txt', 'lean-toolchain',
+                     'tools/audit.lean', 'tools/readings.py']:
             for text in ['changed\n', 'changed again\n']:
                 self.write({name: text})
                 self.assertWaiting(name)
@@ -93,11 +94,10 @@ class ReadingTests(unittest.TestCase):
         path = self.root / 'Matchmark/Cli.lean'
         path.unlink()
         path.symlink_to('one\n')
-        result = self.run_tool()
-        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Matchmark/Cli.lean is a link', self.run_tool().stderr)
         self.git('add', '-A')
         self.git('commit', '--quiet', '-m', 'Replace with a link')
-        self.assertNotEqual(self.run_tool('HEAD').returncode, 0)
+        self.assertIn('Matchmark/Cli.lean is a link', self.run_tool('HEAD').stderr)
 
     def test_other_files_wait_for_nobody(self):
         self.write({'Matchmark/Prove/A.lean': 'new\n', 'Matchmark/Trusted.lean': 'new\n', 'docs/A.md': 'new\n'})

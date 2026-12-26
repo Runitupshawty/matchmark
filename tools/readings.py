@@ -18,8 +18,8 @@ import textwrap
 from pathlib import Path
 
 FOLDER = 'docs/readings'
-FILES = ['Main.lean', 'Matchmark/Certificate.lean', 'Matchmark/Cli.lean', 'Matchmark/Trusted',
-         'lean-toolchain', 'tools/audit.lean', 'tools/readings.py']
+FILES = ['Main.lean', 'Matchmark/Certificate.lean', 'Matchmark/Cli.lean', 'Matchmark/Show.lean',
+         'Matchmark/Trusted', 'lean-toolchain', 'tools/audit.lean', 'tools/readings.py']
 SHORT = 12
 READ = re.compile(rf'^- `((?:deleted-)?[0-9a-f]{{{SHORT}}})` `(.+)`$', re.M)
 
@@ -42,12 +42,12 @@ def versions(commit=None):
         entries = [line.split('\t', 1) for line in lines]
         for about, name in entries:
             if about.split()[0] == '120000':
-                raise Unavailable(f'Trusted file is a symbolic link: {name}')
+                raise Unavailable(f'{name} is a link to another file, which no reading covers.')
         return {name: about.split()[2][:SHORT] for about, name in entries}
     names = git('ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', *FILES).split('\0')
     for name in names:
         if Path(name).is_symlink():
-            raise Unavailable(f'Trusted file is a symbolic link: {name}')
+            raise Unavailable(f'{name} is a link to another file, which no reading covers.')
     names = [name for name in names if Path(name).is_file()]
     found = git('hash-object', '--stdin-paths', input='\n'.join(names)).split()
     return {name: version[:SHORT] for name, version in zip(names, found)}
@@ -64,22 +64,21 @@ def readings(commit=None):
 
 
 def changes(commit=None):
-    """Changed versions, including the version removed when a file was deleted."""
+    """The files that changed since `main`, each with its version, or with the one that was deleted."""
     start = git('merge-base', 'origin/main', commit or 'HEAD').strip()
     before, present = versions(start), versions(commit)
-    return {name: present.get(name, 'deleted-' + before[name]) if name in before else present[name]
-            for name in before.keys() | present.keys() if before.get(name) != present.get(name)}
+    return {name: present.get(name) or 'deleted-' + before[name]
+            for name in sorted(before.keys() | present.keys()) if before.get(name) != present.get(name)}
 
 
 def unread(commit=None):
     """The files that somebody changed since `main` and nobody has read in this version."""
     read = readings(commit)
-    return sorted(name for name, version in changes(commit).items() if (name, version) not in read)
+    return [name for name, version in changes(commit).items() if (name, version) not in read]
 
 
 def add(who, what, names):
-    present = versions()
-    present.update({name: version for name, version in changes().items() if version.startswith("deleted-")})
+    present = {**versions(), **changes()}
     names = names or unread()
     if not names:
         raise Unavailable('No change here waits for a reader.')

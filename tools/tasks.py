@@ -157,7 +157,8 @@ def look(task, sha):
 
 def display(task):
     print(task['text'], end='' if task['text'].endswith('\n') else '\n')
-    if 'Matchmark/Trusted/' in task['touches']:
+    touches = [path.strip() + '/' for path in task['touches'].split(',')]
+    if any(path.startswith(name + '/') for path in touches for name in readings.FILES):
         print('\nTouches trusted code: another worker reads it before it is merged (see AGENTS.md).')
     if task['attempts']:
         print('Earlier attempts: ' + ', '.join(task['attempts']))

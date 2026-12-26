@@ -19,9 +19,10 @@ A wrong `equivalent` is the worst thing this project can produce. So:
 
 ## What a verdict rests on
 
-Lean itself, the files in `Matchmark/Trusted/`, and the few lines of `Matchmark/Cli.lean` and
-`Matchmark/Certificate.lean` that pass on what the judge decided. Everything else, above all the
-proof search in `Matchmark/Prove/`, may be wrong without making a verdict wrong. Keep it that way:
+Lean itself, the files in `Matchmark/Trusted/`, the few lines of `Matchmark/Cli.lean` and
+`Matchmark/Certificate.lean` that pass on what the judge decided, and `Matchmark/Show.lean`, which says
+in words what that was about. Everything else, above all the proof search in `Matchmark/Prove/`, may be
+wrong without making a verdict wrong. Keep it that way:
 
 - `Matchmark/Trusted/` imports only Lean and itself, and stays small enough to read in one sitting.
 - A change to these files is merged only after somebody who did not write it, a person or an agent,

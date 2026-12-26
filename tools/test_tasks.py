@@ -138,6 +138,13 @@ class RemoteQueueTests(unittest.TestCase):
         self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
         self.assertIn('alpha: A task – with a dash [taken, last commit', self.queue(self.b, 'list').stdout)
 
+    def test_a_task_says_that_it_will_need_a_reader(self):
+        for path, needed in [('Matchmark/Trusted/A.lean', True), ('docs, Matchmark/Show.lean', True),
+                             ('Matchmark/Trusted', True), ('Matchmark/Prove, Matchmark/Showcase.lean', False)]:
+            (self.a / 'tasks' / 'alpha.md').write_text(TASK.replace('example.txt', path), encoding='utf-8')
+            shown = self.queue(self.a, 'show', 'alpha', '--here').stdout
+            self.assertEqual('another worker reads it' in shown, needed, path)
+
     def finish(self, path):
         """In `a`, takes the task, changes this file and marks the task as done."""
         self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
