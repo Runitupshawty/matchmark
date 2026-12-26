@@ -1,0 +1,111 @@
+[
+  {
+    "name": "round_up__add-vs-round_up__delta",
+    "function": "round_up",
+    "ways": [
+      "round_up__add",
+      "round_up__delta"
+    ],
+    "left": [
+      "00f50513",
+      "ff057513",
+      "00008067"
+    ],
+    "right": [
+      "40a007b3",
+      "00f7f793",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "mul15__subtract-vs-mul15__factor",
+    "function": "mul15",
+    "ways": [
+      "mul15__subtract",
+      "mul15__factor"
+    ],
+    "left": [
+      "00451793",
+      "40a78533",
+      "00008067"
+    ],
+    "right": [
+      "00251793",
+      "00a78533",
+      "00251793",
+      "40a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "hash33__direct-vs-hash33__split",
+    "function": "hash33",
+    "ways": [
+      "hash33__direct",
+      "hash33__split"
+    ],
+    "left": [
+      "00551793",
+      "00a78533",
+      "00b54533",
+      "00008067"
+    ],
+    "right": [
+      "00651793",
+      "00a787b3",
+      "00551513",
+      "40a78533",
+      "00b54533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O1"
+    }
+  }
+]
