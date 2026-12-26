@@ -28,15 +28,20 @@ The proof is handed over as data. Nothing from the search is ever built or run b
 
 ## The processor model
 
-[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 170 lines what each
+[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says what each
 instruction does and when code returns. It was written from the RISC-V manual and is
 [compared with objdump, QEMU and the official Sail model](model-check.md) in every test run. That is
 testing, not proof.
 
 The model leaves things out. Anything that would need them gets no verdict:
 
-- memory, calls and system instructions,
+- calls and system instructions,
 - compressed (16-bit) instructions, multiplication and floating point.
+
+The model also covers aligned byte, halfword and word loads and stores within a declared memory
+region, with the lowest byte first. Claims do not yet declare regions, so a memory access still
+cannot produce a verdict. Memory is plain memory: devices, concurrent changes and self-modifying
+code are not modeled.
 
 The model covers conditional branches and jumps without a link. The search for a difference follows them
 for a limited number of steps. The search for a proof that both do the same does not handle loops yet.
