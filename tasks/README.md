@@ -20,17 +20,21 @@ with `_` and this README are not tasks. Fill in every header field:
 
 An open task is **ready** when its prerequisites are done and no remote
 `task/<id>` branch exists. That branch means it is **taken**. An open task
-whose prerequisites are unfinished is **waiting**. The branch's last commit
-age is an approximation of when it last moved: Git does not record remote
-branch update times.
+whose prerequisites are unfinished is **waiting**. A taken task is
+**finished** when its own branch marks it as done. If it changes trusted code,
+it then waits for [a reader](../AGENTS.md#reading-trusted-code) who did not
+write it. The branch's last commit age is an approximation of when it last
+moved: Git does not record remote branch update times.
 
 Run these commands from the repository root:
 
 ```sh
 python3 tools/tasks.py list                 # queue grouped by milestone
-python3 tools/tasks.py next                 # first ready task and claim command
+python3 tools/tasks.py next                 # a reading that is needed, or the first ready task
+python3 tools/tasks.py next --no-reading    # the first ready task
 python3 tools/tasks.py show <id>            # task and earlier attempts
 python3 tools/tasks.py claim <id>           # atomically take it on origin
+python3 tools/tasks.py read <id>            # atomically take the reading of finished work
 python3 tools/tasks.py done <id>            # edit status; commit with your work
 python3 tools/tasks.py release <id>         # save committed work and free claim
 python3 tools/tasks.py check                # validate working-tree task files
@@ -46,10 +50,11 @@ copies it to `attempt/<id>-<n>` before deleting the claim, and refuses to delete
 a claim that changed during the operation. To go on from an earlier attempt,
 claim the task and merge `origin/attempt/<id>-<n>`.
 
-A claim whose last commit is more than a day old has probably been abandoned.
+A reading that brought no result within a day is offered again. A claim whose
+last commit is more than a day old has probably been abandoned.
 Free it by switching to its branch and releasing it from there:
 `git fetch && git switch task/<id> && python3 tools/tasks.py release <id>`.
 
 Exit codes are 0 for success, 1 for an unavailable action or empty queue, 2
 for bad usage or task files, and 3 for a lost claim race. `--here` cannot
-report remote claims or attempts while offline.
+report remote claims, readings or attempts while offline.

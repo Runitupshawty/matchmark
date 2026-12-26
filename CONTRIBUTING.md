@@ -18,8 +18,8 @@ has them: the layout, the commands, the task queue and what a verdict rests on.
 ## Pull requests
 
 - One change each. `tools/check.sh` has to pass, and GitHub runs the same checks.
-- If you change a line that verdicts rest on, somebody who did not write it has to read it. Say who
-  did and what they checked.
+- If you change a file that verdicts rest on, somebody who did not write it has to read it before it
+  can be merged. The check `readings` fails until then.
 - Work by an AI is welcome. Whoever opens the pull request answers for it.
 - Do not copy text or tables from processor manuals. Link to them.
 - Only offer code that you may give away. By opening a pull request you put it under the

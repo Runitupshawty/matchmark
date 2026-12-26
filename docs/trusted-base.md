@@ -65,11 +65,16 @@ And some things are outside of every verdict:
 | [`Trusted/Project.lean`](../Matchmark/Trusted/Project.lean) | The judge works with other files or tools than it should |
 | [`Trusted/Judge.lean`](../Matchmark/Trusted/Judge.lean) | A refusal is read as a yes |
 | Parts of [`Cli.lean`](../Matchmark/Cli.lean) and [`Certificate.lean`](../Matchmark/Certificate.lean) | The wrong word is printed for what the judge decided |
+| [`Show.lean`](../Matchmark/Show.lean) | The answer names other inputs, registers or instructions than those it is about |
 
-The files in `Trusted/` have about 400 lines of code together, not counting comments. In the other
-two these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and `verdictName`
-and `read`. Every change to any of this needs a second reader, and
-[an audit](../tools/audit.lean) keeps out Lean features that could hide something.
+The files in `Trusted/` have about 400 lines of code together, not counting comments. In `Cli.lean` and
+`Certificate.lean` these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and
+`verdictName` and `read`. `Show.lean` puts the question and the input into words. Whoever uses `--json`
+and a claim file of their own can do without it.
+
+[An audit](../tools/audit.lean) keeps out Lean features that could hide something, and every change is
+read by somebody who did not write it. [Readings](readings/README.md) says who that was and what they
+checked.
 
 ## The rest of the computer
 

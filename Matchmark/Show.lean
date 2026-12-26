@@ -7,7 +7,8 @@ import Matchmark.Trusted.ClaimFile
 /-!
 # Claims in words
 
-Text for people. No verdict depends on it.
+What an answer says about its question: the inputs, the registers and the code. A mistake here does not
+change a verdict, but it tells people that the verdict is about something else.
 -/
 
 set_option autoImplicit false
