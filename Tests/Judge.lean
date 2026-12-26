@@ -54,6 +54,32 @@ def forgeries (exported : String) : Except String (List (String × String × Str
     ("only the first half", (exported.take (exported.length / 2)).toString,
       "it does not prove this claim: ")]
 
+def armClaim : Armv6M.Claim := {
+  left := [0x4008#16, 0x4770#16]
+  right := [0x4008#16, 0x4008#16, 0x4770#16]
+  assume := [.bit ⟨14, by decide⟩ ⟨0, by decide⟩ true]
+  mayDiffer := []
+  compareFlags := false }
+
+def armProof : String := "  constructor\n  · refine ⟨⟨fun _ => 1#32, ⟨false, false, false, false⟩⟩, ?_⟩\n    simp [claim, Claim.Allows, Cond.Holds]\n  · intro s hs\n    have hlr : (s.regs ⟨14, by decide⟩).getLsbD 0 = true := by\n      simpa [claim, Claim.Allows, Cond.Holds] using hs\n    let t := exec s (.ands 0#3 1#3)\n    let u := exec t (.ands 0#3 1#3)\n    let a : Exit := ⟨s.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, t⟩\n    let b : Exit := ⟨s.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, u⟩\n    refine ⟨a, b, ?_, ?_, ?_⟩\n    · apply Returns.step (index' := 1) (s' := t)\n      · rfl\n      · apply Returns.ret\n        simp [step, claim, decode, t, exec, write, low, hlr, a]\n        exact hlr\n    · apply Returns.step (index' := 1) (s' := t)\n      · rfl\n      · apply Returns.step (index' := 2) (s' := u)\n        · rfl\n        · apply Returns.ret\n          simp [step, claim, decode, u, t, exec, write, low, hlr, b]\n          exact hlr\n    · simp only [Claim.Agree, a, b, claim, Bool.false_eq_true, false_implies, and_true, true_and]\n      intro i hi\n      simp only [t, u, exec, write, low]\n      split <;> simp_all\n      bv_decide\n"
+
+/-- Export a handwritten proof in the same isolated project used by the judge. -/
+def exportArm (dir : FilePath) : IO FilePath := do
+  Project.write dir
+  Project.writeFile dir "Solution.lean" ("import Std.Tactic.BVDecide\n" ++
+    Challenge.armHeader armClaim ++ Challenge.statement .equivalent ++ armProof)
+  let run (args : Array String) := do
+    let some out ← Project.run dir "lake" args 180
+      | throw <| IO.userError "Arm proof command timed out"
+    if out.code != 0 then throw <| IO.userError (out.out ++ out.err)
+    return out.out
+  discard <| run #["build", "Matchmark"]
+  discard <| run #["env", "lean", "-o", "Solution.olean", "Solution.lean"]
+  let exported ← run (#["env", "leanexport", "Solution", "--", "verdict"] ++ alwaysExported)
+  let file := dir / "proof.export"
+  IO.FS.writeFile file exported
+  return file
+
 /-- A report of the judge with these results for some of its steps. -/
 def report (changed : List (String × String) := []) (answer := "accepted")
     (checkers : List (String × String) := [("Lean default", "success"), ("Lean paranoid", "success"),
@@ -117,6 +143,7 @@ def suite : Suite where
       Different.prove (← Workshop.setUp (dir / "different") orAdd) orAddInput 120
     let good ← IO.ofExcept good.get
     let difference ← IO.ofExcept difference.get
+    let armGood ← exportArm (dir / "arm")
     let judge (label : String) (c : Claim) (v : Verdict) (file : FilePath) (expected : String) :
         IO Result := do
       let answer := describe (.ok (← Judge.judge c v file))
@@ -130,7 +157,16 @@ def suite : Suite where
         return judge label swapped .equivalent file s!"rejected: {expected}"
     let other := "rejected: it does not prove this claim: "
     let axioms := "rejected: it takes too much for granted: "
+    let judgeArm (label : String) (c : Armv6M.Claim) (file : FilePath) (expected : String) : IO Result := do
+      let answer := describe (.ok (← Judge.judgeFor (.armv6m c) .equivalent file))
+      return check s!"{label}: {answer}" (answer.startsWith expected)
     let judged ← sideBySide <| forged ++ [
+      judgeArm "Arm proof" armClaim armGood "accepted: [Lean default, ",
+      judgeArm "Arm proof without return condition" { armClaim with assume := [] } armGood other,
+      judgeArm "Arm proof with flags" { armClaim with compareFlags := true } armGood other,
+      judgeArm "Arm proof with another excluded register" { armClaim with mayDiffer := [⟨2, by decide⟩] } armGood other,
+      judgeArm "RISC-V proof for Arm" armClaim good other,
+      judge "Arm proof for RISC-V" swapped .equivalent armGood other,
       judge "a good proof" swapped .equivalent good "accepted: [Lean default, ",
       judge "a good proof of a difference" orAdd .different difference "accepted: [Lean default, ",
       judge "a proof for another claim" { swapped with mayDiffer := [10#5] } .equivalent good other,
