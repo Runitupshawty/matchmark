@@ -39,3 +39,13 @@ u32 atmost__compare(u32 x, u32 y) { return x <= y; }
 u32 atmost__carry(u32 x, u32 y) { u32 d = y - x; return 1u ^ (((~y & x) | (~(y ^ x) & d)) >> 31); }
 u32 signedless__compare(i32 x, i32 y) { return x < y; }
 u32 signedless__bits(i32 x, i32 y) { u32 a = (u32)x, b = (u32)y, d = a - b; return ((a ^ b) & (a ^ d) ^ d) >> 31; }
+u32 at_least__compare(u32 x, u32 y) { return x >= y; }
+u32 at_least__carry(u32 x, u32 y) { u32 d = x - y; return 1u ^ (((~x & y) | (~(x ^ y) & d)) >> 31); }
+u32 greater__compare(u32 x, u32 y) { return x > y; }
+u32 greater__carry(u32 x, u32 y) { u32 d = y - x; return ((~y & x) | (~(y ^ x) & d)) >> 31; }
+u32 signedatmost__compare(i32 x, i32 y) { return x <= y; }
+u32 signedatmost__bits(i32 x, i32 y) { u32 a = (u32)y, b = (u32)x, d = a - b; return 1u ^ (((a ^ b) & (a ^ d) ^ d) >> 31); }
+u32 signedgreater__compare(i32 x, i32 y) { return x > y; }
+u32 signedgreater__bits(i32 x, i32 y) { u32 a = (u32)y, b = (u32)x, d = a - b; return ((a ^ b) & (a ^ d) ^ d) >> 31; }
+u32 signedatleast__compare(i32 x, i32 y) { return x >= y; }
+u32 signedatleast__bits(i32 x, i32 y) { u32 a = (u32)x, b = (u32)y, d = a - b; return 1u ^ (((a ^ b) & (a ^ d) ^ d) >> 31); }
