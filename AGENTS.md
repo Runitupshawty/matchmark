@@ -54,6 +54,10 @@ The Lean version is pinned in `lean-toolchain`. The project depends on nothing b
 
 ## "Do the next task"
 
+You are finished when your pull request is merged, not when you have a plan, a finding or a first
+part. A task often takes an hour or more, and there is nobody to ask: what it leaves open, you decide,
+and you say in the pull request what you decided and why.
+
 1. `python3 tools/tasks.py next` shows the first task that is ready and that nobody has taken.
 2. `python3 tools/tasks.py claim <id>` takes it by pushing the branch `task/<id>`. Only one worker
    can do that, so two workers never get the same task.
@@ -62,10 +66,15 @@ The Lean version is pinned in `lean-toolchain`. The project depends on nothing b
 4. `tools/check.sh` has to pass.
 5. `python3 tools/tasks.py done <id>` marks the task done. Commit, push and open a pull request.
    `gh pr merge --auto --squash` merges it by itself once the checks are green.
-6. New work you found becomes a new task file in the same pull request, not a longer pull request.
-7. If you cannot finish, write what you learned under "Notes" in the task file, commit, and run
-   `python3 tools/tasks.py release <id>`. It keeps your work as the branch `attempt/<id>-<n>` and
-   gives the task back.
+6. Stay until it is merged: `gh pr checks --watch`. If a check fails or the branch conflicts with
+   `main`, merge `origin/main` into it, repair it and push.
+7. New work you found becomes a new task file in the same pull request, not a longer pull request. If
+   the task itself is too much for one pull request, hand in a part that is of use without the rest:
+   cut the task file down to it, put the rest into a new one, and let the tasks that need it name that.
+8. Give a task back only if nobody could finish it now, for example because a tool is not to be had or
+   you are at your limit. That it is hard, or that something in it is unclear or wrong, is no reason.
+   Write what you learned under "Notes" in the task file, commit, and run
+   `python3 tools/tasks.py release <id>`. It keeps your work as the branch `attempt/<id>-<n>`.
 
 ## Writing code and text
 

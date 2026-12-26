@@ -2,5 +2,5 @@
   "truth": "equivalent",
   "today": "equivalent",
   "evidence": "Z3 5.5.0 found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py.",
-  "description": "The same C function at two optimization levels."
+  "description": "Counting one bits in C at two optimization levels."
 }

@@ -2,7 +2,7 @@
 title: Use a function that the compiler really changes
 milestone: 2
 order: 110
-status: open
+status: done
 needs:
 size: small
 touches: examples/c-optimization-levels, examples/README.md, examples/evidence.py
