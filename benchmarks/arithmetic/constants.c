@@ -20,3 +20,10 @@ u32 carry_sum__bits(u32 x, u32 y) { u32 s = x + y; return s + (((x & y) | ((x | 
 
 
 u32 rem3__multiply(u32 x) { u32 q = (x >> 2) + (x >> 4); q += q >> 4; q += q >> 8; q += q >> 16; u32 r = x - ((q << 1) + q); return r - 3u * ((r * 11u) >> 5); }
+
+u32 round_nearest__add(u32 x) { return (x + 8u) & ~15u; }
+u32 round_nearest__delta(u32 x) { return (x & ~15u) + ((u32)((x & 15u) >= 8u) << 4); }
+u32 checksum16__fold(u32 x, u32 y) { u32 s = (x & 65535u) + (y & 65535u); return (s & 65535u) + (s >> 16); }
+u32 checksum16__subtract(u32 x, u32 y) { u32 a = x & 65535u, b = y & 65535u; u32 s = (a + b) & 65535u; return s + (s < a); }
+u32 scale_three_quarters__subtract(u32 x) { return x - ((x >> 2) + ((x & 3u) != 0u)); }
+u32 scale_three_quarters__split(u32 x) { return (x >> 2) * 3u + (((x & 3u) * 3u) >> 2); }
