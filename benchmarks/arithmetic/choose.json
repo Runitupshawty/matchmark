@@ -1657,5 +1657,46 @@
       "left": "-O2",
       "right": "-O2"
     }
+  },
+  {
+    "name": "sign__compare-vs-sign__bits",
+    "function": "sign",
+    "ways": [
+      "sign__compare",
+      "sign__bits"
+    ],
+    "left": [
+      "00a027b3",
+      "01f55513",
+      "40a78533",
+      "00008067"
+    ],
+    "right": [
+      "40a007b3",
+      "00a7e7b3",
+      "01f55713",
+      "fff74713",
+      "01f7d793",
+      "00e7f7b3",
+      "41f55513",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
   }
 ]

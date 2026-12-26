@@ -65,3 +65,5 @@ u32 maxthree__nested(u32 x, u32 y, u32 z) { u32 m = x > y ? x : y; return m > z 
 u32 maxthree__mask(u32 x, u32 y, u32 z) { u32 m = 0u - (x > y); u32 a = y ^ ((x ^ y) & m); m = 0u - (a > z); return z ^ ((a ^ z) & m); }
 u32 clamp__nested(u32 x, u32 lo, u32 hi) { u32 m = x < lo ? lo : x; return m > hi ? hi : m; }
 u32 clamp__mask(u32 x, u32 lo, u32 hi) { u32 d = x - lo; u32 m = 0u - (((~x & lo) | ((~x | lo) & d)) >> 31); u32 a = x ^ ((x ^ lo) & m); d = hi - a; m = 0u - (((~hi & a) | ((~hi | a) & d)) >> 31); return a ^ ((a ^ hi) & m); }
+u32 sign__compare(i32 x) { return (u32)(x > 0) - (u32)(x < 0); }
+u32 sign__bits(i32 x) { u32 n = (u32)x, nz = (n | (0u - n)) >> 31; return (nz & ~(n >> 31)) - (n >> 31); }
