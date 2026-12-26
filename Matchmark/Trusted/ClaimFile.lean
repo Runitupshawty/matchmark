@@ -2,27 +2,183 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Lean.Data.Json
 import Matchmark.Trusted.Claim
 
 /-!
-# Reading and writing claim files
+# Claim files
 
-A claim file is how people write down what Matchmark should compare. A mistake in reading it would
-put a proof behind the wrong question, so this file is trusted.
+Reads and writes the JSON files in which claims are given. `docs/claim-file.md` describes them.
+
+This file is trusted: if it understood something else than what is written, a verdict would answer
+another question than the one that was asked. So it never guesses. Unknown keys, keys given twice,
+unknown registers and numbers that do not fit are errors.
 -/
 
 set_option autoImplicit false
 
 namespace Matchmark.ClaimFile
 
+open Lean (Json)
+open RV32
 open System (FilePath)
 
-/-- Reads a claim file. An error says what is wrong and where. -/
-def load (_path : FilePath) : IO Claim :=
-  throw <| IO.userError "reading claim files is not written yet"
+/-- The usual names of the registers `x0` to `x31`. -/
+def names : List String := [
+  "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "s1",
+  "a0", "a1", "a2", "a3", "a4", "a5", "a6", "a7",
+  "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "s11", "t3", "t4", "t5", "t6"]
 
-/-- The same claim as a claim file with every instruction word and register spelled out. -/
-def render (_claim : Claim) : String :=
-  "writing claim files is not written yet"
+def regName (r : Reg) : String := names[r.toNat]!
+
+/-- The names `a0` to `a31`, and likewise for any other first part. -/
+def numbered (start : String) : List String :=
+  (List.range 32).map fun i => s!"{start}{i}"
+
+/-- The register with this name, such as `a0`, `x10` or `fp`. -/
+def register (name : String) : Except String Reg :=
+  if name = "fp" then .ok 8#5
+  else match names.idxOf? name <|> (numbered "x").idxOf? name with
+    | some i => .ok (BitVec.ofNat 5 i)
+    | none => .error s!"unknown register '{name}'"
+
+/-- The registers meant by a name or by a range such as `t0-t6`. -/
+def registers (s : String) : Except String (List Reg) :=
+  match s.splitOn "-" with
+  | [_] => return [← register s]
+  | [first, last] =>
+    let family := numbered (first.take 1).toString
+    match family.idxOf? first, family.idxOf? last with
+    | some i, some j =>
+      if i ≤ j then ((family.take (j + 1)).drop i).mapM register
+      else .error s!"the range '{s}' runs backwards"
+    | _, _ => .error s!"'{s}' is not a range of registers such as t0-t6"
+  | _ => .error s!"'{s}' is not a range of registers such as t0-t6"
+
+/-- The value of a number written with digits of this base and nothing else. -/
+def digits (base : Nat) (s : String) : Option Nat :=
+  if s.isEmpty then none
+  else s.toList.foldlM (init := 0) fun n c => do
+    let d ← "0123456789abcdef".toList.idxOf? c.toLower
+    if d < base then some (n * base + d) else none
+
+/-- A 32-bit number such as `7` or `0x80000000`. -/
+def number (s : String) : Except String Word :=
+  match if s.startsWith "0x" then digits 16 (s.drop 2).toString else digits 10 s with
+  | some n =>
+    if n < 2 ^ 32 then .ok (BitVec.ofNat 32 n) else .error s!"'{s}' does not fit in 32 bits"
+  | none => .error s!"'{s}' is not a number such as 7 or 0x80000000"
+
+/-- An instruction word such as `00b50533`. -/
+def word (s : String) : Except String Word :=
+  match digits 16 s, s.length with
+  | some n, 8 => .ok (BitVec.ofNat 32 n)
+  | _, _ => .error s!"'{s}' is not an instruction word of eight hexadecimal digits"
+
+/-- The instruction words in a binary file. The lowest byte of each word comes first. -/
+def words (bytes : ByteArray) : Except String (List Word) :=
+  if bytes.isEmpty || bytes.size % 4 != 0 then
+    .error s!"{bytes.size} bytes are not a whole number of instruction words"
+  else
+    .ok <| (List.range (bytes.size / 4)).map fun i =>
+      let byte (n : Nat) : BitVec 8 := bytes[4 * i + n]!.toBitVec
+      byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+
+/-- Says in which part of the file an error is. -/
+def within {α : Type} (part : String) (x : Except String α) : Except String α :=
+  x.mapError fun e => s!"{part}: {e}"
+
+/-- Reads a string. -/
+def text {α : Type} (read : String → Except String α) : Json → Except String α
+  | .str s => read s
+  | _ => .error "a string is needed here"
+
+/-- Reads a list. -/
+def list {α : Type} (read : Json → Except String α) : Json → Except String (List α)
+  | .arr items =>
+    items.toList.zipIdx.mapM fun (item, i) => within s!"entry {i + 1}" (read item)
+  | _ => .error "a list is needed here"
+
+/-- Reads an object that may have these keys and no others. The result looks up a key. -/
+def object (keys : List String) : Json → Except String (String → Option Json)
+  | .obj entries => do
+    for (key, _) in entries.toList do
+      unless keys.contains key do throw s!"unknown key '{key}'"
+    return fun key => entries.get? key
+  | _ => .error "an object is needed here"
+
+/-- A condition such as `{"register": "a0", "below": "0x80000000"}`. -/
+def condition (j : Json) : Except String Cond := do
+  let get ← object ["register", "equals", "below"] j
+  let some name := get "register" | throw "the key 'register' is missing"
+  let reg ← text register name
+  match get "equals", get "below" with
+  | some value, none => return .eq reg (← text number value)
+  | none, some value => return .below reg (← text number value)
+  | _, _ => throw "exactly one of the keys 'equals' and 'below' is needed"
+
+/-- Code: a list of instruction words, or the path of a binary file, seen from `dir`. -/
+def code (dir : FilePath) : Json → IO (Except String (List Word))
+  | .str path => do
+    let bytes ← (IO.FS.readBinFile (dir / path)).toBaseIO
+    return within s!"'{path}'" (bytes.mapError toString >>= words)
+  | j => return list (text word) j
+
+/-- The parts of a claim file. The code is still as written, because it may be in other files. -/
+structure Parts where
+  left : Json
+  right : Json
+  assume : List Cond
+  mayDiffer : List Reg
+
+/-- Reads everything but the code. The format comes first: other formats have other keys. -/
+def parts (source : String) : Except String Parts := do
+  let j ← within "this is not valid JSON" (Json.parse source)
+  match j.getObjVal? "format" with
+  | .ok 1 => pure ()
+  | .ok other => throw s!"format {other.compress} is not supported, only format 1"
+  | .error _ => throw "the key 'format' is missing"
+  let get ← object ["format", "processor", "left", "right", "assume", "mayDiffer"] j
+  let need (key : String) : Except String Json :=
+    (get key).elim (.error s!"the key '{key}' is missing") .ok
+  let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
+    (get key).elim (.ok []) fun j => within key (read j)
+  match ← need "processor" with
+  | .str "rv32i" => pure ()
+  | other => throw s!"processor {other.compress} is not supported, only \"rv32i\""
+  return {
+    left := ← need "left"
+    right := ← need "right"
+    assume := ← optional "assume" (list condition)
+    mayDiffer := (← optional "mayDiffer" (list (text registers))).flatten }
+
+/-- Reads a claim file. -/
+def load (path : FilePath) : IO Claim := do
+  let get {α : Type} (x : Except String α) : IO α := IO.ofExcept (within path.toString x)
+  let p ← get (parts (← IO.FS.readFile path))
+  let dir := path.parent.getD "."
+  return {
+    left := ← get (within "left" (← code dir p.left))
+    right := ← get (within "right" (← code dir p.right))
+    assume := p.assume
+    mayDiffer := p.mayDiffer }
+
+/-- The text of a claim file for this claim, with every instruction and register written out. -/
+def render (c : Claim) : String :=
+  let quote (s : String) := s!"\"{s}\""
+  let list (items : List String) := "[" ++ ", ".intercalate items ++ "]"
+  let cond (reg : Reg) (key : String) (value : Word) :=
+    s!"\{\"register\": {quote (regName reg)}, {quote key}: {quote ("0x" ++ value.toHex)}}"
+  let conds := c.assume.map fun
+    | .eq reg value => cond reg "equals" value
+    | .below reg value => cond reg "below" value
+  "{\n" ++
+  "  \"format\": 1,\n" ++
+  "  \"processor\": \"rv32i\",\n" ++
+  s!"  \"left\": {list (c.left.map (quote ·.toHex))},\n" ++
+  s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
+  s!"  \"assume\": {list conds},\n" ++
+  s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| regName ·))}\n" ++
+  "}\n"
 
 end Matchmark.ClaimFile

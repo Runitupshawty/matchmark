@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "unknown",
+  "evidence": "The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.",
+  "description": "Identical branches, outside the current model."
+}

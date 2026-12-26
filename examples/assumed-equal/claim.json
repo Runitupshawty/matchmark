@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "processor": "rv32i",
+  "left": [
+    "00b50533",
+    "00008067"
+  ],
+  "right": [
+    "00750513",
+    "00008067"
+  ],
+  "mayDiffer": [
+    "t0-t6"
+  ],
+  "assume": [
+    {
+      "register": "a1",
+      "equals": "7"
+    }
+  ]
+}

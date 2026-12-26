@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Records what GNU objdump and QEMU make of RV32I instructions.
+
+Tests/ModelCheck.lean compares the processor model with these records.
+
+    python3 tools/model_check.py record    write Tests/data/ anew
+    python3 tools/model_check.py verify    record again and compare with Tests/data/
+
+Needs the RISC-V versions of GNU binutils and GCC, and QEMU. docs/model-check.md has the details.
+"""
+
+import argparse
+import random
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parent.parent / "Tests" / "data"
+SEED = 0x4D415443
+WORDS = 22000
+RUNS_PER_OPERATION = 200
+TOOLS = ["riscv64-elf-objdump", "riscv64-elf-as", "riscv64-elf-gcc", "qemu-system-riscv32"]
+
+# The numbers of the operations are their places here and in `ops` in Tests/ModelCheck.lean.
+OPERATIONS = ["add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and"]
+WITH_CONSTANT = {
+    "addi": "add",
+    "slli": "sll",
+    "slti": "slt",
+    "sltiu": "sltu",
+    "xori": "xor",
+    "srli": "srl",
+    "srai": "sra",
+    "ori": "or",
+    "andi": "and",
+}
+
+# The kinds of instruction in decode.txt.
+UNCOVERED, REGISTER, CONSTANT, LUI, RET = range(5)
+
+RET_WORD = 0x00008067
+RAM = 0x80000000
+RESULTS = 0x80400000
+SERIAL_PORT = 0x10000000
+POWER_OFF = 0x100000
+BLOCK = 32 * 4
+
+
+def words():
+    """The instruction words to look at."""
+    rng = random.Random(SEED)
+
+    def instruction(opcode, funct3, funct7):
+        rd, rs1, rs2 = (rng.randrange(32) for _ in range(3))
+        return opcode | rd << 7 | funct3 << 12 | rs1 << 15 | rs2 << 20 | funct7 << 25
+
+    result = [RET_WORD]
+    # every funct3 and funct7 for the covered opcodes and for `jalr`
+    for opcode in (0x13, 0x33, 0x37, 0x67):
+        for funct3 in range(8):
+            result += [instruction(opcode, funct3, funct7) for funct7 in range(128)]
+    # ordinary instructions, many of each
+    for opcode in (0x13, 0x33):
+        for funct3 in range(8):
+            for funct7 in (0, 0x20):
+                result += [instruction(opcode, funct3, funct7) for _ in range(300)]
+    result += [0x37 | rng.getrandbits(25) << 7 for _ in range(300)]
+    # one bit away from an ordinary instruction
+    for word in (0x00B50533, 0x40628533, 0x00151513, 0x41F55513, 0xFFF50513, 0x12345537, RET_WORD):
+        result += [word ^ (1 << bit) for bit in range(32)]
+    result += [rng.getrandbits(32) for _ in range(WORDS - len(result))]
+    return result
+
+
+def disassemble(all_words, folder):
+    """What objdump calls each word: its name and its operands."""
+    code = folder / "words.bin"
+    # zeros after each word, so that objdump never reads two words as one long instruction
+    code.write_bytes(b"".join(struct.pack("<I", w) + bytes(16) for w in all_words))
+    options = ["-D", "-z", "-b", "binary", "-m", "riscv:rv32", "-M", "no-aliases,numeric"]
+    text = output(["riscv64-elf-objdump", *options, str(code)])
+    names = [("", "")] * len(all_words)
+    for line in text.splitlines():
+        found = re.match(r"\s*([0-9a-f]+):\s+[0-9a-f]+\s+([.\w]+)\s*([^#]*)", line)
+        if found and int(found[1], 16) % 20 == 0:
+            names[int(found[1], 16) // 20] = (found[2], found[3].strip())
+    return names
+
+
+def number(operand):
+    return int(operand.removeprefix("x"), 16 if "0x" in operand else 10)
+
+
+def decode(all_words, folder):
+    """The lines of decode.txt: word, kind, operation, rd, rs1, and rs2 or the constant."""
+    lines = []
+    for word, (name, operands) in zip(all_words, disassemble(all_words, folder)):
+        line = [word, UNCOVERED, 0, 0, 0, 0]
+        if name in OPERATIONS:
+            line = [word, REGISTER, OPERATIONS.index(name), *map(number, operands.split(","))]
+        elif name in WITH_CONSTANT:
+            rd, rs1, constant = map(number, operands.split(","))
+            # objdump also prints shifts by 32 and more, which only 64-bit processors have
+            if name not in ("slli", "srli", "srai") or constant < 32:
+                operation = OPERATIONS.index(WITH_CONSTANT[name])
+                line = [word, CONSTANT, operation, rd, rs1, constant % 2**32]
+        elif name == "lui":
+            rd, constant = map(number, operands.split(","))
+            line = [word, LUI, 0, rd, 0, constant << 12]
+        elif word == RET_WORD:
+            line = [word, RET, 0, 0, 0, 0]
+        lines.append(line)
+    return lines
+
+
+def cases(decoded):
+    """The instructions to run: word, kind, rd, rs1, rs2 and the two inputs."""
+    rng = random.Random(SEED + 1)
+    corners = [0, 1, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, 31, 32, 33]
+    by_operation = {}
+    for line in decoded:
+        if line[1] in (REGISTER, CONSTANT, LUI):
+            by_operation.setdefault((line[1], line[2]), []).append(line)
+    result = []
+    for _, lines in sorted(by_operation.items()):
+        for i in range(RUNS_PER_OPERATION):
+            word, kind, _, _, rs1, rs2 = lines[i % len(lines)]
+            # x0, equal registers and overwritten inputs come up often enough only on purpose
+            if kind != LUI:
+                rs1 = 0 if i % 4 == 0 else rng.randrange(1, 32)
+                word = word & ~(31 << 15) | rs1 << 15
+            if kind == REGISTER:
+                rs2 = [rng.randrange(1, 32), 0, rs1, rng.randrange(1, 32)][i % 4]
+                word = word & ~(31 << 20) | rs2 << 20
+            rd = [0, rs1, rs2 if kind == REGISTER else rs1, rng.randrange(32)][i // 4 % 4]
+            word = word & ~(31 << 7) | rd << 7
+            x, y = corners[i % 8], corners[i // 8 % 8]
+            if i >= 64:
+                x, y = rng.getrandbits(32), rng.getrandbits(32)
+            result.append((word, kind, rd, rs1, rs2, x, y))
+    return result + [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
+
+
+def program(all_cases):
+    """Assembly that runs every case, stores all registers after each, and sends them out."""
+    lines = [".option norvc", ".globl _start", "_start:"]
+    for i, (word, kind, _, rs1, rs2, x, y) in enumerate(all_cases):
+        start = [0] * 32
+        start[rs1] = x
+        if kind == REGISTER:
+            start[rs2] = y
+        lines += [f"li x{r}, {start[r]}" for r in range(1, 32)]
+        if kind == RET:
+            lines += [f"la x1, after{i}", f".word {word}", "j wrong", f"after{i}:"]
+        else:
+            lines += [f".word {word}"]
+        lines += ["csrw mscratch, x31", f"li x31, {RESULTS + i * BLOCK}"]
+        lines += [f"sw x{r}, {r * 4}(x31)" for r in range(31)]
+        lines += ["csrr x30, mscratch", "sw x30, 124(x31)"]
+    lines += [f"li x5, {RESULTS}", f"li x6, {len(all_cases) * BLOCK}", f"li x7, {SERIAL_PORT}"]
+    lines += ["1: lbu x8, 0(x5)", "sb x8, 0(x7)", "addi x5, x5, 1", "addi x6, x6, -1"]
+    lines += ["bnez x6, 1b", f"wrong: li x5, {POWER_OFF}", "li x6, 0x5555", "sw x6, 0(x5)"]
+    return "\n".join([*lines, "2: j 2b", ""])
+
+
+def execute(all_cases, folder):
+    """The lines of execute.txt: word, both inputs, and the destination register afterwards."""
+    source, binary = folder / "cases.S", folder / "cases.elf"
+    source.write_text(program(all_cases))
+    options = ["-march=rv32i_zicsr", "-mabi=ilp32", "-nostdlib", "-nostartfiles"]
+    options += [f"-Wl,-Ttext={RAM:#x}", "-Wl,--no-relax"]
+    output(["riscv64-elf-gcc", *options, str(source), "-o", str(binary)])
+    machine = ["-M", "virt", "-bios", "none", "-nographic", "-monitor", "none", "-serial", "stdio"]
+    run = ["qemu-system-riscv32", *machine, "-kernel", str(binary)]
+    sent = subprocess.run(run, check=True, capture_output=True, timeout=120).stdout
+    if len(sent) != len(all_cases) * BLOCK:
+        sys.exit(f"QEMU sent {len(sent)} bytes instead of {len(all_cases) * BLOCK}")
+    lines = []
+    for i, (word, kind, rd, rs1, rs2, x, y) in enumerate(all_cases):
+        after = struct.unpack_from("<32I", sent, i * BLOCK)
+        if kind == RET:
+            x = after[1]  # the address to return to, which only the linker knows
+        expected = [0] * 32
+        expected[rs1] = x
+        if kind == REGISTER:
+            expected[rs2] = y
+        expected[0] = 0
+        for r in range(32):
+            if r != rd and after[r] != expected[r]:
+                sys.exit(f"{word:08x} changed x{r}, which it does not name as its destination")
+        lines.append([word, x, y, after[rd]])
+    return lines
+
+
+def output(command):
+    return subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout
+
+
+def record():
+    """The content of each file in Tests/data/."""
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        decoded = decode(words(), folder)
+        executed = execute(cases(decoded), folder)
+    versions = [output([tool, "--version"]).splitlines()[0] for tool in TOOLS]
+
+    def text(lines):
+        return "".join(" ".join(map(str, line)) + "\n" for line in lines)
+
+    return {
+        "decode.txt": text(decoded),
+        "execute.txt": text(executed),
+        "versions.txt": "\n".join([*versions, ""]),
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32I.")
+    parser.add_argument("command", choices=["record", "verify"])
+    command = parser.parse_args().command
+    files = record()
+    if command == "record":
+        DATA.mkdir(parents=True, exist_ok=True)
+        for name, content in files.items():
+            (DATA / name).write_text(content, encoding="utf-8", newline="\n")
+        print("recorded " + ", ".join(f"{c.count(chr(10))} lines in {n}" for n, c in files.items()))
+        return 0
+    changed = [n for n, c in files.items() if (DATA / n).read_text(encoding="utf-8") != c]
+    print("differs: " + ", ".join(changed) if changed else "recording again gives the same files")
+    return 1 if changed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
