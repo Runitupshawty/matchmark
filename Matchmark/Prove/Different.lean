@@ -112,16 +112,19 @@ private def reachableInstructions (code : Array PreparedInstr) : List Instr := I
 
 private structure Side where
   straight : Option (List Instr)
+  length : Nat
   code : Array PreparedInstr
   reachable : List Instr
 
 private def Side.of (code : List Word) : Side :=
   let prepared := prepare code
-  { straight := instructions code, code := prepared, reachable := reachableInstructions prepared }
+  let straight := instructions code
+  { straight, length := straight.elim 0 (fun xs => xs.length + 1),
+    code := prepared, reachable := reachableInstructions prepared }
 
 private def Side.run (side : Side) (limit : Nat) (input : Values) : Option (Values × Nat) :=
   match side.straight with
-  | some code => if code.length + 1 ≤ limit then some (code.foldl step input, code.length + 1) else none
+  | some code => if side.length ≤ limit then some (code.foldl step input, side.length) else none
   | none => runPrepared side.code limit input
 
 /-- A claim, prepared for trying many inputs. -/
@@ -257,10 +260,14 @@ def find (c : Claim) (milliseconds : Nat) : IO (Option Input × Nat) := do
   let began ← IO.monoMsNow
   let deadline := began + milliseconds
   let tried ← IO.mkRef 0
-  let found ← q.search (valuesOf start) deadline fun values => do
-    tried.modify (· + 1)
-    let limit := if (← IO.monoMsNow) < began + milliseconds / 2 then 256 else searchStepLimit
-    return q.differs values limit
+  let tryWith (limit deadline : Nat) : IO (Option Values) :=
+    q.search (valuesOf start) deadline fun values => do
+      tried.modify (· + 1)
+      return q.differs values limit
+  let straight := q.left.straight.isSome && q.right.straight.isSome
+  let found ← if straight then tryWith searchStepLimit deadline else do
+    let first ← tryWith 256 (began + milliseconds / 2)
+    if first.isSome then pure first else tryWith searchStepLimit deadline
   return (found.bind fun values => simplify c (inputOf values), ← tried.get)
 
 /-- Proves that this input shows a difference. -/

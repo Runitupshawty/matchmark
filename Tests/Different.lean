@@ -17,6 +17,16 @@ def chain : List RV32.Word := (List.replicate 60 [0x00b50533#32, 0x00a585b3#32])
 /-- Claims with a difference, and what they are about. -/
 def different : List (String × Claim) := [
   ("another result", claim [0x00150513#32] []),
+  -- Three rounds, with a backward branch, before changing a0.
+  ("a backward loop", claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
+    0x00150513#32] [] [] [5]),
+  -- If a0 is nonzero the left side loops; zero takes the returning path.
+  ("a difference on a returning path", claim [0x00050463#32, 0x0000006f#32,
+    0x00100513#32] []),
+  ("an unsupported alternative", claim [0x00050463#32, 0x00052503#32,
+    0x00100513#32] []),
+  ("a branch outside the code on one path", claim [0x00050463#32, 0x0100006f#32,
+    0x00100513#32] []),
   ("a register that only the left code writes", claim [0x00140413#32] []),
   -- `li a0, 0`: the left code reads nothing, but `a0` passes through it
   ("a register that only the right code writes", claim [] [0x00000513#32]),
@@ -65,9 +75,12 @@ def suite : Suite where
       IO.FS.withTempDir fun dir => do
         let answer ← Different.prove (← Workshop.setUp dir c) input 120
         return check s!"{repr input} shows nothing and is not proved" (answer matches .error _)
+    let onlyLoop := claim [0x00050463#32, 0x0000006f#32] []
+    let loopResult ← Different.find onlyLoop 500
     let preserved ← Different.find (claim [0x00050463#32, 0x00000413#32] [0x00000413#32]) 1000
     return .all [
       check "a conditional write preserves an initial value" preserved.1.isSome,
+      check "non-returning inputs do not show a difference" loopResult.1.isNone,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
         (simplified == some [(10#5, 1#32), (11#5, 1#32)]),

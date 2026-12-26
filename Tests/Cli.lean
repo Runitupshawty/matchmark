@@ -106,12 +106,23 @@ def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
     -- the last one has the word `mul a0, a0, a1`
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
+    let loop := claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
+      0x00150513#32] [] [] [5]
+    let claims := [("loop.json", loop), ("swapped.json", swapped), ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
       Different.prove (← Workshop.setUp (dir / "differs") orAdd) orAddInput 120
+    let loopProof ← proofOf do
+      Different.prove (← Workshop.setUp (dir / "loop-proof") loop) [] 120
+    let loopCertificate := do
+      let folder := (dir / "loop-certificate").toString
+      let made ← respond ["compare", (dir / "loop.json").toString, "--certificate", folder]
+        fun _ _ _ => return .different [] loopProof
+      let checked ← respond ["recheck", folder]
+      return .all [expect "make a loop certificate" made "different" 1 "Certificate:",
+        expect "recheck a loop certificate" checked "different" 1 "after the left code"]
     let compare (label claim : String) (proposal : Proposal) (word : String) (code : UInt32)
         (mentions : String) : IO Result := do
       let answer ← respond ["compare", (dir / claim).toString] fun _ _ _ => return proposal
@@ -167,7 +178,7 @@ def suite : Suite where
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
-      json, full,
+      json, full, loopCertificate,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
