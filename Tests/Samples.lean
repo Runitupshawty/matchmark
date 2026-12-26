@@ -42,6 +42,13 @@ def orAdd : Claim := claim [0x00b56533#32] [0x00b50533#32]
 /-- An input on which the two sides of `orAdd` differ. -/
 def orAddInput : Input := [(10#5, 1#32), (11#5, 3#32)]
 
+/--
+`srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0` against `srai t0, a0, 31; add a0, a0, t0; xor a0,
+a0, t0`. Both do the same, but there is no proof yet.
+-/
+def absolute : Claim := claim [0x41f55293#32, 0x00554533#32, 0x40550533#32]
+  [0x41f55293#32, 0x00550533#32, 0x00554533#32]
+
 /-- The proof that a search has to find, or an error. -/
 def proofOf (found : IO (Except String System.FilePath)) : IO System.FilePath := do
   match ← found with

@@ -177,15 +177,13 @@ def find (c : Claim) (milliseconds : Nat) : IO (Option Input × Nat) := do
 def prove (w : Workshop) (input : Input) (seconds : Nat) : IO (Except String FilePath) := do
   let some place := (Question.of w.claim).difference (valuesOf input)
     | return .error "this input does not show a difference"
-  let regs := String.join (input.map fun (reg, value) =>
-    s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
   let agree := match place with
     | .returnAddress => "agreement.1"
     | .register reg => s!"agreement.2 {Challenge.reg reg} (by decide +kernel)"
   w.try (seconds := seconds) {
     verdict := .different
     proof :=
-s!"  let r : Regs := fun i => {regs}
+s!"  let r : Regs := {input.source}
   refine ⟨r, (run claim.left r).getD ⟨0, r⟩, (run claim.right r).getD ⟨0, r⟩, ?_, rfl, rfl, ?_⟩
   · simp [Claim.Allows, claim, Cond.Holds, RV32.read, r]
   · intro agreement

@@ -24,10 +24,15 @@ name = "symbolic"
 path = "Matchmark/Prove/Symbolic.lean"
 text = true
 
+[[input_file]]
+name = "load"
+path = "Matchmark/Prove/Sat/Load.lean"
+text = true
+
 [[lean_lib]]
 name = "Matchmark"
 globs = ["Matchmark.*"]
-needs = ["lakefile", "toolchain", "symbolic"]
+needs = ["lakefile", "toolchain", "symbolic", "load"]
 
 [[lean_lib]]
 name = "Tests"

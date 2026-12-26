@@ -34,7 +34,7 @@ def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   if let some reason := obstacle claim then return .none reason
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
-  let workshop ← Workshop.setUp dir claim Equivalent.library
+  let workshop ← Workshop.setUp dir claim
   let different (input : Input) : IO Proposal := do
     match ← Different.prove workshop input (max 10 ((← left) / 1000)) with
     | .ok exported => return .different input exported

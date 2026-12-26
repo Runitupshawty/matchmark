@@ -1,0 +1,430 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Sat.Operations
+import Matchmark.Trusted.Claim
+
+/-!
+# From a computed answer to a proof about a claim
+
+`problem` runs both pieces of code on unknown inputs. It gives every number a row and collects the
+clauses about their bits. One more clause says that some compared register ends up different. If
+resolution shows that these clauses contradict each other, the two pieces of code do the same.
+
+`equivalent_of_check` is the theorem behind this. A proof about a claim is then nothing but this
+theorem and the list of resolution steps, and Lean's kernel computes that the steps are right.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Prove.Sat
+
+open RV32
+
+/-- The instructions before the final `ret`. `none` means that the model cannot run the code. -/
+def instructions : List Word → Option (List Instr)
+  | [] => none
+  | w :: rest =>
+    match decode w with
+    | none => none
+    | some .ret => if rest.isEmpty then some [] else none
+    | some i => (instructions rest).map (i :: ·)
+
+/-- The registers after these instructions. -/
+def after (code : List Instr) (r : Regs) : Regs := code.foldl exec r
+
+theorem run_eq {code : List Word} {is : List Instr} (h : instructions code = some is) (r : Regs) :
+    run code r = some ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r⟩ := by
+  induction code generalizing is r with
+  | nil => cases h
+  | cons w rest ih =>
+    unfold instructions at h
+    unfold run
+    split at h
+    · cases h
+    · rename_i hw
+      rw [hw]
+      split at h
+      · cases h
+        simp_all [after]
+      · cases h
+    · rename_i i hi hw
+      rw [hw]
+      cases hr : instructions rest with
+      | none => simp [hr] at h
+      | some js =>
+        simp [hr] at h
+        subst h
+        cases i <;> simp_all [after]
+
+/-- The numbers that an instruction puts in new rows. -/
+def newRows (r : Regs) : Instr → List Word
+  | .reg op _ rs1 rs2 => opRows op (read r rs1) (read r rs2)
+  | .imm op _ rs1 value => value :: opRows op (read r rs1) value
+  | .lui _ value => [value]
+  | .ret => []
+
+/-- The numbers that code puts in new rows. -/
+def codeRows : List Instr → Regs → List Word
+  | [], _ => []
+  | i :: rest, r => newRows r i ++ codeRows rest (exec r i)
+
+/-- Where things stand in a run on unknown inputs. -/
+structure State where
+  /-- the row that holds what a register holds -/
+  row : Nat → Nat
+  /-- the number of rows so far -/
+  next : Nat
+  families : List Family
+  known : List Known
+
+/-- Register `rd` is now in row `z`. Nothing is ever written to `x0`. -/
+def setRow (row : Nat → Nat) (rd : Reg) (z : Nat) : Nat → Nat :=
+  if rd.toNat = 0 then row else fun i => if i = rd.toNat then z else row i
+
+def step (s : State) : Instr → Option State
+  | .reg op rd rs1 rs2 =>
+    (opFamilies op (s.row rs1.toNat) (s.row rs2.toNat) s.next).map fun (fs, ks) =>
+      { row := setRow s.row rd s.next
+        next := s.next + opSize op
+        families := fs ++ s.families
+        known := ks ++ s.known }
+  | .imm op rd rs1 value =>
+    (opFamilies op (s.row rs1.toNat) s.next (s.next + 1)).map fun (fs, ks) =>
+      { row := setRow s.row rd (s.next + 1)
+        next := s.next + (opSize op + 1)
+        families := fs ++ s.families
+        known := .value s.next value :: ks ++ s.known }
+  | .lui rd value =>
+    some { s with
+      row := setRow s.row rd s.next
+      next := s.next + 1
+      known := .value s.next value :: s.known }
+  | .ret => none
+
+def steps (s : State) : List Instr → Option State
+  | [] => some s
+  | i :: rest =>
+    match step s i with
+    | none => none
+    | some s => steps s rest
+
+/-- What the state says is true when the rows hold these numbers and the registers hold `r`. -/
+structure State.Fits (s : State) (rows : Nat → Word) (r : Regs) : Prop where
+  row : ∀ i : Reg, rows (s.row i.toNat) = read r i
+  families : ∀ f ∈ s.families, f.Holds rows
+  known : ∀ k ∈ s.known, k.Holds rows
+
+theorem setRow_fits {row : Nat → Nat} {rows : Nat → Word} {r : Regs} {rd : Reg} {z : Nat} {v : Word}
+    (h : ∀ i : Reg, rows (row i.toNat) = read r i) (hz : rows z = v) (i : Reg) :
+    rows (setRow row rd z i.toNat) = read (write r rd v) i := by
+  unfold setRow
+  by_cases h0 : rd = 0#5
+  · subst h0
+    have : read (write r 0#5 v) i = read r i := by
+      by_cases hi : i = 0#5 <;> simp [RV32.read, RV32.write, hi]
+    simpa [this] using h i
+  · have : rd.toNat ≠ 0 := fun hn => h0 (BitVec.eq_of_toNat_eq (by simpa using hn))
+    rw [ite_eq_right this]
+    by_cases hi : i = rd
+    · subst hi
+      simp [hz, RV32.read, RV32.write, h0]
+    · have : i.toNat ≠ rd.toNat := fun hn => hi (BitVec.eq_of_toNat_eq hn)
+      simp [this, h i, RV32.read, RV32.write, hi]
+
+theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
+    (h : step s i = some s') (fits : s.Fits rows r)
+    (new : ∀ j < (newRows r i).length, rows (s.next + j) = (newRows r i).getD j 0#32) :
+    s'.Fits rows (exec r i) ∧ s'.next = s.next + (newRows r i).length := by
+  cases i with
+  | reg op rd rs1 rs2 =>
+    simp only [step, Option.map_eq_some_iff] at h
+    obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
+    simp only [newRows, length_opRows] at new ⊢
+    have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, fits.row]; exact new)
+    refine ⟨⟨setRow_fits fits.row (new 0 (by cases op <;> decide)), ?_, ?_⟩, trivial⟩
+    · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
+    · exact fun k hk => (List.mem_append.1 hk).elim (h2 k) (fits.known k)
+  | imm op rd rs1 value =>
+    simp only [step, Option.map_eq_some_iff] at h
+    obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
+    simp only [newRows, List.length_cons, length_opRows] at new ⊢
+    have hv : rows s.next = value := new 0 (by omega)
+    have new' : ∀ j < opSize op, rows (s.next + 1 + j) = (opRows op (read r rs1) value).getD j 0#32 := by
+      intro j hj
+      have := new (j + 1) (by omega)
+      rw [Nat.add_assoc, Nat.add_comm 1 j]
+      exact this
+    have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, hv]; exact new')
+    refine ⟨⟨setRow_fits fits.row (new' 0 (by cases op <;> decide)), ?_, ?_⟩, trivial⟩
+    · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
+    · intro k hk
+      rcases List.mem_append.1 hk with hk | hk
+      · cases hk with
+        | head => exact Known.value_holds hv
+        | tail _ hk => exact h2 k hk
+      · exact fits.known k hk
+  | lui rd value =>
+    cases h
+    have hv : rows s.next = value := new 0 (by simp [newRows])
+    refine ⟨⟨setRow_fits fits.row hv, fits.families, ?_⟩, rfl⟩
+    intro k hk
+    cases hk with
+    | head => exact Known.value_holds hv
+    | tail _ hk => exact fits.known k hk
+  | ret => cases h
+
+theorem steps_fits {code : List Instr} {s s' : State} {rows : Nat → Word} {r : Regs}
+    (h : steps s code = some s') (fits : s.Fits rows r)
+    (new : ∀ j < (codeRows code r).length, rows (s.next + j) = (codeRows code r).getD j 0#32) :
+    s'.Fits rows (after code r) ∧ s'.next = s.next + (codeRows code r).length := by
+  induction code generalizing s r with
+  | nil =>
+    cases h
+    exact ⟨fits, rfl⟩
+  | cons i rest ih =>
+    unfold steps at h
+    split at h
+    · cases h
+    · rename_i s1 h1
+      simp only [codeRows, List.length_append] at new ⊢
+      have ⟨f1, n1⟩ := step_fits h1 fits fun j hj => by
+        rw [new j (by omega)]
+        simp [List.getD, List.getElem?_append_left hj]
+      have ⟨f2, n2⟩ := ih h f1 fun j hj => by
+        rw [n1, Nat.add_assoc, new _ (by omega)]
+        simp [List.getD, List.getElem?_append_right]
+      exact ⟨f2, by omega⟩
+
+/-- The clauses, and the bits that are known, for a claim. They contradict each other if it holds. -/
+structure Problem where
+  families : List Family
+  known : List Known
+
+/-- What the conditions of a claim say about bits. `none`: a condition is not covered yet. -/
+def conditions : List Cond → Option (List Known)
+  | [] => some []
+  | .eq reg value :: rest => (conditions rest).map (.value reg.toNat value :: ·)
+  | .below .. :: _ => none
+
+/-- The start: register `i` is in row `i`, and `x0` is zero. -/
+def start (assume : List Cond) : Option State :=
+  (conditions assume).map fun known =>
+    { row := id, next := 32, families := [], known := .value 0 0#32 :: known }
+
+/--
+The registers that have to be compared bit by bit, because they end up in different rows. The
+return address `x1` is always compared, as it is the place to which the code returns.
+-/
+def toCompare (c : Claim) (a b : Nat → Nat) : List Nat :=
+  (List.range 32).filter fun i =>
+    a i != b i && (i == 1 || !c.mayDiffer.any fun reg => reg.toNat == i)
+
+/-- Rows from `next` on hold the bits in which the compared registers differ. -/
+def diffFamilies (a b : Nat → Nat) (next : Nat) : List Nat → List Family
+  | [] => []
+  | i :: rest => xorFamilies (a i) (b i) next ++ diffFamilies a b (next + 1) rest
+
+/-- The clause that says some bit is set in the `count` rows from `next` on. -/
+def goal (next count : Nat) : Family where
+  count := 1
+  fixed := (List.range count).flatMap fun k => (List.range 32).map fun bit => ⟨next + k, bit, true⟩
+
+def problem (c : Claim) : Option Problem :=
+  match instructions c.left, instructions c.right, start c.assume with
+  | some left, some right, some s =>
+    match steps s left with
+    | some a =>
+      match steps { a with row := s.row } right with
+      | some b =>
+        let regs := toCompare c a.row b.row
+        some {
+          families := goal b.next regs.length :: diffFamilies a.row b.row b.next regs ++ b.families
+          known := b.known }
+      | none => none
+    | none => none
+  | _, _, _ => none
+
+/-- The smallest `depth` with `count ≤ 2 ^ depth`. -/
+def depthFor (count : Nat) : Nat := if count ≤ 1 then 0 else (count - 1).log2 + 1
+
+/--
+Whether these steps show that the clauses for the claim contradict each other. There has to be room
+for the clause families and for the derived clauses: `2 ^ room` and `2 ^ depth`.
+-/
+noncomputable def check (c : Claim) (room depth : Nat) (proof : Proof) : Bool :=
+  (problem c).rec false fun p =>
+    (Families.ofList room 0 p.families).force fun fs =>
+      Sat.force (Known.allFalseLits p.known) fun known => proof.check fs.clause known depth
+
+theorem conditions_hold {assume : List Cond} {ks : List Known} {rows : Nat → Word} {r : Regs}
+    (h : conditions assume = some ks) (hr : ∀ cond ∈ assume, cond.Holds r)
+    (hrows : ∀ i : Reg, rows i.toNat = read r i) : ∀ k ∈ ks, k.Holds rows := by
+  induction assume generalizing ks with
+  | nil =>
+    cases h
+    intro k hk
+    cases hk
+  | cons cond rest ih =>
+    cases cond with
+    | below => cases h
+    | eq reg value =>
+      simp only [conditions, Option.map_eq_some_iff] at h
+      obtain ⟨ks, hks, rfl⟩ := h
+      intro k hk
+      cases hk with
+      | head => exact Known.value_holds ((hrows reg).trans (hr _ (.head _)))
+      | tail _ hk => exact ih hks (fun c hc => hr c (.tail _ hc)) k hk
+
+theorem start_fits {assume : List Cond} {s : State} {rows : Nat → Word} {r : Regs}
+    (h : start assume = some s) (hr : ∀ cond ∈ assume, cond.Holds r)
+    (hrows : ∀ i : Reg, rows i.toNat = read r i) : s.Fits rows r ∧ s.next = 32 := by
+  simp only [start, Option.map_eq_some_iff] at h
+  obtain ⟨ks, hks, rfl⟩ := h
+  refine ⟨⟨hrows, by simp, ?_⟩, rfl⟩
+  intro k hk
+  cases hk with
+  | head => exact Known.value_holds (hrows 0#5)
+  | tail _ hk => exact conditions_hold hks hr hrows k hk
+
+theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
+    (h : ∀ k (hk : k < regs.length), rows (next + k) = rows (a regs[k]) ^^^ rows (b regs[k])) :
+    ∀ f ∈ diffFamilies a b next regs, f.Holds rows := by
+  induction regs generalizing next with
+  | nil =>
+    intro f hf
+    cases hf
+  | cons i rest ih =>
+    intro f hf
+    rcases List.mem_append.1 hf with hf | hf
+    · exact xorFamilies_hold (h 0 (by simp)) f hf
+    · refine ih (fun k hk => ?_) f hf
+      have := h (k + 1) (by simpa using hk)
+      simpa [Nat.add_assoc, Nat.add_comm 1 k] using this
+
+theorem goal_holds {rows : Nat → Word} {next count k : Nat} (hk : k < count)
+    (h : rows (next + k) ≠ 0#32) : (goal next count).Holds rows := by
+  intro i hi
+  have : i = 0 := by
+    have : i < 1 := hi
+    omega
+  subst this
+  have ⟨bit, hbit, one⟩ : ∃ bit < 32, (rows (next + k)).getLsbD bit = true := by
+    apply Classical.byContradiction
+    intro none
+    refine h (BitVec.eq_of_getLsbD_eq fun bit hbit => ?_)
+    cases hb : (rows (next + k)).getLsbD bit
+    · simp
+    · exact absurd ⟨bit, hbit, hb⟩ none
+  refine .inl ⟨⟨next + k, bit, true⟩, ?_, hbit, one⟩
+  simp only [goal, List.mem_flatMap, List.mem_map, List.mem_range]
+  exact ⟨k, hk, bit, hbit, rfl⟩
+
+/-- All rows: the registers at the start, the rows of both pieces of code, then the differences. -/
+def allRows (left right : List Instr) (regs : List Nat) (r : Regs) : List Word :=
+  (List.range 32).map (fun i => read r (.ofNat 5 i)) ++ (codeRows left r ++ (codeRows right r ++
+    regs.map fun i => read (after left r) (.ofNat 5 i) ^^^ read (after right r) (.ofNat 5 i)))
+
+theorem getD_before {xs ys : List Word} {j : Nat} (h : j < xs.length) :
+    (xs ++ ys).getD j 0#32 = xs.getD j 0#32 := by
+  simp [List.getD, List.getElem?_append_left h]
+
+theorem getD_after {xs ys : List Word} {n j : Nat} (h : n = xs.length) :
+    (xs ++ ys).getD (n + j) 0#32 = ys.getD j 0#32 := by
+  subst h
+  simp [List.getD, List.getElem?_append_right]
+
+/--
+The theorem behind every proof made here: if resolution shows that the clauses for the claim
+contradict each other, and some input counts, then both pieces of code do the same.
+-/
+theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input)
+    (room depth : Nat) (proof : Proof) (h : check c room depth proof = true) : c.Equivalent := by
+  refine ⟨⟨input, allowed⟩, fun r hr => ?_⟩
+  unfold check at h
+  cases hp : problem c with
+  | none =>
+    rw [hp] at h
+    cases h
+  | some p =>
+  rw [hp] at h
+  replace h : ((Families.ofList room 0 p.families).force fun fs =>
+    Sat.force (Known.allFalseLits p.known) fun known =>
+      proof.check fs.clause known depth) = true := h
+  rw [Families.force_eq, Sat.force_eq] at h
+  unfold problem at hp
+  split at hp
+  case h_2 => cases hp
+  rename_i left right s hleft hright hs
+  split at hp
+  case h_2 => cases hp
+  rename_i a ha
+  split at hp
+  case h_2 => cases hp
+  rename_i b hb
+  cases hp
+  generalize hregs : toCompare c a.row b.row = regs at h
+  let rows : Nat → Word := fun q => (allRows left right regs r).getD q 0#32
+  -- what the rows hold
+  have inputs (i : Reg) : rows i.toNat = read r i := by
+    have := i.isLt
+    simp only [rows, allRows]
+    rw [getD_before (by simpa using this)]
+    simp [List.getD, this]
+  have ⟨fs, ns⟩ := start_fits hs hr inputs
+  have ⟨fa, na⟩ := steps_fits ha fs fun j hj => by
+    simp only [rows, allRows]
+    rw [getD_after (by simp [ns]), getD_before hj]
+  have ⟨fb, nb⟩ := steps_fits (r := r) hb ⟨fs.row, fa.families, fa.known⟩ fun j hj => by
+    simp only [rows, allRows]
+    rw [na, ns, Nat.add_assoc, getD_after (by simp), getD_after rfl, getD_before hj]
+  have differences (k : Nat) (hk : k < regs.length) : rows (b.next + k) =
+      read (after left r) (.ofNat 5 regs[k]) ^^^ read (after right r) (.ofNat 5 regs[k]) := by
+    simp only [rows, allRows]
+    rw [nb]
+    simp only [na, ns, Nat.add_assoc]
+    rw [getD_after (by simp), getD_after rfl, getD_after rfl]
+    simp [List.getD, hk]
+  have small (i : Nat) (hi : i ∈ regs) : i < 32 := by
+    subst hregs
+    simp only [toCompare, List.mem_filter, List.mem_range] at hi
+    exact hi.1
+  -- no compared register can differ
+  have same (i : Reg) (hi : i.toNat ∈ regs) : read (after left r) i = read (after right r) i := by
+    apply Classical.byContradiction
+    intro differ
+    obtain ⟨k, hk, hik⟩ := List.getElem_of_mem hi
+    refine Proof.sound (truth := bits rows) (Families.holds_ofList room 0 ?_)
+      (Known.allFalse fb.known) h
+    intro f hf
+    rcases List.mem_cons.1 hf with rfl | hf
+    · refine goal_holds hk ?_
+      rw [differences k hk, hik]
+      simpa using differ
+    · rcases List.mem_append.1 hf with hf | hf
+      · refine diffFamilies_hold (fun k hk => ?_) f hf
+        have hs := small _ (List.getElem_mem hk)
+        have ea := fa.row (.ofNat 5 regs[k])
+        have eb := fb.row (.ofNat 5 regs[k])
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hs] at ea eb
+        rw [differences k hk, ea, eb]
+      · exact fb.families f hf
+  have equal (i : Reg) (hi : i = 1#5 ∨ i ∉ c.mayDiffer) :
+      read (after left r) i = read (after right r) i := by
+    by_cases hrow : a.row i.toNat = b.row i.toNat
+    · rw [← fa.row i, ← fb.row i, hrow]
+    · refine same i ?_
+      subst hregs
+      simp only [toCompare, List.mem_filter, List.mem_range]
+      refine ⟨i.isLt, ?_⟩
+      rcases hi with rfl | hi
+      · simpa using hrow
+      · simp [hrow]
+        right
+        intro reg hreg he
+        exact hi (BitVec.eq_of_toNat_eq he ▸ hreg)
+  refine ⟨_, _, run_eq hleft r, run_eq hright r, ?_, fun i hi => equal i (.inr hi)⟩
+  rw [equal 1#5 (.inl rfl)]
+
+end Matchmark.Prove.Sat

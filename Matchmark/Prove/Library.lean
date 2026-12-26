@@ -1,0 +1,74 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Sat.Check
+import Matchmark.Trusted.Project
+
+/-!
+# The lemmas that proofs use, compiled
+
+A proof that the search writes imports lemmas from `Matchmark/Prove/`. Compiling those takes longer
+than checking most proofs. So they are compiled once for each version of Matchmark and kept in the
+user's cache folder.
+
+The judge never looks there. It gets the proof as plain data, lemmas included, and compiles the
+statement by itself.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Prove.Library
+
+open System (FilePath)
+
+/-- The lemmas, with the modules that they rest on: path and content. -/
+def files : List (String × String) := Project.files ++ [
+  ("Matchmark/Prove/Symbolic.lean", include_str "Symbolic.lean"),
+  ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),
+  ("Matchmark/Prove/Sat/Rows.lean", include_str "Sat/Rows.lean"),
+  ("Matchmark/Prove/Sat/Operations.lean", include_str "Sat/Operations.lean"),
+  ("Matchmark/Prove/Sat/Check.lean", include_str "Sat/Check.lean"),
+  ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean")]
+
+/-- Where Lake puts the compiled modules of a project. -/
+private def modules (dir : FilePath) : FilePath := dir / ".lake" / "build" / "lib" / "lean"
+
+/-- Compiles modules in `dir` and says which folder has the results. -/
+def compile (dir : FilePath) (files : List (String × String)) : IO FilePath := do
+  files.forM fun (path, content) => Project.writeFile dir path content
+  let some built ← Project.run dir "lake" #["build", "Matchmark"] 600
+    | throw <| IO.userError "compiling Matchmark's lemmas took more than ten minutes"
+  if built.code != 0 then
+    throw <| IO.userError s!"Matchmark's lemmas do not compile:\n{built.out}{built.err}"
+  return modules dir
+
+/-- The user's folder for things that a program can make again, if there is one. -/
+def cache : IO (Option FilePath) := do
+  let folder (name : String) : IO (Option FilePath) :=
+    return ((← IO.getEnv name).filter (· ≠ "")).map FilePath.mk
+  return (← folder "XDG_CACHE_HOME") <|> (← folder "HOME").map (· / ".cache")
+
+/--
+The compiled lemmas. The first run of a version compiles them, and others that come meanwhile wait
+for it. If the cache folder cannot be used, they are compiled in `dir` for this run alone.
+-/
+def compiled (dir : FilePath) : IO FilePath := do
+  let some cache ← cache | compile dir files
+  let kept := cache / "matchmark" / toString (hash files)
+  let locked ← try
+      IO.FS.createDirAll kept
+      let lock ← IO.FS.Handle.mk (kept / "lock") .write
+      lock.lock
+      pure (some lock)
+    catch _ => pure none
+  let some lock := locked | compile dir files
+  try
+    let ready := modules kept / "ready"
+    unless ← ready.pathExists do
+      discard <| compile kept files
+      IO.FS.writeFile ready ""
+    return modules kept
+  finally lock.unlock
+
+end Matchmark.Prove.Library

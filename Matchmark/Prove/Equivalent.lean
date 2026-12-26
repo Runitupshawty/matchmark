@@ -3,15 +3,20 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Input
+import Matchmark.Prove.Sat.Solve
 import Matchmark.Prove.Workshop
 import Matchmark.Trusted.ClaimFile
 
 /-!
 # Looking for a proof that both pieces of code do the same
 
-The proof runs both sides on unknown register values. That leaves equations between 32-bit
-numbers, which Lean's tactics try to prove. A SAT solver is asked about those that stay open: its
-word is not a proof, but it tells whether looking further makes sense.
+There are two ways. The first one turns the claim into clauses about single bits and lets a SAT
+solver find out how they contradict each other. Lean's kernel can go through its steps, so this
+settles every claim for which there is time enough, but not all instructions are covered yet.
+
+The other way runs both sides on unknown register values. That leaves equations between 32-bit
+numbers, which Lean's tactics try to prove. The SAT solver is asked about those that stay open: its
+word alone is not a proof, but it tells whether looking further makes sense.
 -/
 
 set_option autoImplicit false
@@ -20,10 +25,6 @@ namespace Matchmark.Prove.Equivalent
 
 open RV32
 open System (FilePath)
-
-/-- The lemmas that the proofs use, copied into the workshop. -/
-def library : List (String × String) :=
-  [("Matchmark/Prove/Symbolic.lean", include_str "Symbolic.lean")]
 
 /-- How the search ended. -/
 inductive Outcome
@@ -34,7 +35,35 @@ inductive Outcome
   | refuted (input : Input)
   | failed (reason : String)
 
-/-- The proof. `finish` is the tactic for the equations that are left at the end. -/
+/-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
+private def draftFromSteps (start : Input) (families derived : Nat) : Draft where
+  verdict := .equivalent
+  imports := ["Matchmark.Prove.Sat.Check", "Matchmark.Prove.Sat.Load"]
+  lemmas := "load_steps steps \"steps.txt\"\n"
+  proof :=
+s!"  exact Matchmark.Prove.Sat.equivalent_of_check claim ({start.source})
+    (by unfold Claim.Allows; decide +kernel) {Sat.depthFor families} {Sat.depthFor (derived + 1)}
+    steps (by decide +kernel)"
+
+/-- Looks for a proof with clauses about single bits. -/
+private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
+  let some problem := Sat.problem w.claim
+    | return .failed "the code has an instruction, or the claim a condition, without clauses yet"
+  let began ← IO.monoMsNow
+  match ← Sat.solve w.dir (w.programs / "cadical") problem seconds with
+  | .failed reason => return .failed reason
+  | .input rows =>
+    return .refuted <| rows.zipIdx.filterMap fun (value, i) =>
+      if value = 0#32 then none else some (.ofNat 5 i, value)
+  | .contradiction steps =>
+    IO.FS.writeFile (w.dir / "steps.txt") steps.text
+    let spent := ((← IO.monoMsNow) - began) / 1000
+    match ← w.try (draftFromSteps start problem.families.length steps.count)
+        (max 1 (seconds - spent)) with
+    | .ok exported => return .proved exported
+    | .error _ => return .solved "Lean's kernel did not get through the SAT solver's steps."
+
+/-- The proof with tactics. `finish` is the one for the equations that are left at the end. -/
 private def draft (c : Claim) (start : Input) (finish : String) : Draft :=
   let instructions (code : List Word) := (code.filterMap decode).filter (· ≠ .ret)
   let left := instructions c.left
@@ -51,13 +80,11 @@ private def draft (c : Claim) (start : Input) (finish : String) : Draft :=
     s!"    all_goals try (by_cases h{reg.toNat} : i = {Challenge.reg reg} <;>\n" ++
     "      (try simp_all only [exec, Symbolic.read_write_other]) <;>\n" ++
     "      simp_all [claim, RV32.read, write, exec, Op.eval])\n"
-  let input := start.foldr (fun (reg, value) rest =>
-    s!"if i = {Challenge.reg reg} then {Challenge.word value} else {rest}") "0#32"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Symbolic"]
     lemmas := "open Matchmark.Prove\n\nset_option linter.all false\n"
     proof :=
-s!"  refine ⟨⟨fun i => {input}, by simp [Claim.Allows, claim, Cond.Holds, RV32.read]⟩, ?_⟩
+s!"  refine ⟨⟨{start.source}, by simp [Claim.Allows, claim, Cond.Holds, RV32.read]⟩, ?_⟩
   intro r conditions
   simp [Claim.Allows, claim, Symbolic.holds_below, Symbolic.holds_eq, RV32.read] at conditions
   refine ⟨{exit left}, {exit right}, ?_, ?_, ?_, ?_⟩
@@ -91,9 +118,8 @@ private def counterexample (messages : String) : Input :=
     let value ← (ClaimFile.number (value.replace "#32" "")).toOption
     return (.ofNat 5 reg, value)
 
-/-- Looks for a proof for about this long at most. -/
-def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
-  let some start := Input.meeting w.claim.assume | return .failed "No input meets the conditions."
+/-- Looks for a proof with tactics. -/
+private def withTactics (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome := do
   let began ← IO.monoMsNow
   match ← w.try (draft w.claim start "settle") (max 1 (seconds / 2)) with
   | .ok exported => return .proved exported
@@ -111,5 +137,17 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
       let input := counterexample answer
       if input.isEmpty then return .failed reason
       else return .refuted (input ++ start.filter fun (reg, _) => (input.lookup reg).isNone)
+
+/-- Looks for a proof for about this long at most. -/
+def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
+  let some start := Input.meeting w.claim.assume | return .failed "No input meets the conditions."
+  let began ← IO.monoMsNow
+  let first ← withBits w start (max 1 (2 * seconds / 3))
+  if first matches .proved _ | .refuted _ then return first
+  let spent := ((← IO.monoMsNow) - began) / 1000
+  let second ← withTactics w start (max 1 (seconds - spent))
+  match first, second with
+  | .solved _, .failed _ => return first
+  | _, _ => return second
 
 end Matchmark.Prove.Equivalent

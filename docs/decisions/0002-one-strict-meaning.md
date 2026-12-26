@@ -18,9 +18,9 @@ else is `unknown`. There are no weaker grades such as "probably" or "a solver sa
 
 ## What it costs
 
-Some questions that a solver settles in a second stay `unknown`, with that reason. The way out is a
-solver whose result Lean can check step by step without the axiom. That is the next milestone in the
-[roadmap](../roadmap.md).
+Some questions that a solver settles in a second stay `unknown`, with that reason. The way out is to
+[check the solver's steps](../how-it-works.md#proofs-from-a-sat-solver) in Lean's kernel, without the
+axiom. That takes more work for each instruction and more time for each proof.
 
 ## What would change the decision
 

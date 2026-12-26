@@ -2,12 +2,13 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.Project
+import Matchmark.Prove.Input
+import Matchmark.Prove.Library
 
 /-!
 # Trying out proofs
 
-A workshop is a throwaway project in which the search writes a proof as Lean source, builds it and
+A workshop is a throwaway folder in which the search writes a proof as Lean source, compiles it and
 exports it. An exported proof is plain data: every definition and proof term it rests on, one per
 line. That file is what the judge gets to see.
 -/
@@ -22,8 +23,10 @@ open System (FilePath)
 structure Workshop where
   dir : FilePath
   claim : Claim
-  /-- the program that exports a proof -/
-  exporter : String
+  /-- the folder with Lean's programs -/
+  programs : FilePath
+  /-- the folder with the compiled modules that drafts can import -/
+  modules : FilePath
 
 /-- A proof written as Lean source. -/
 structure Draft where
@@ -34,6 +37,11 @@ structure Draft where
   lemmas : String := ""
   /-- the tactics that prove the theorem, indented by two spaces -/
   proof : String
+
+/-- The registers for an input, as Lean source. -/
+def Input.source (input : Input) : String :=
+  "fun i => " ++ String.join (input.map fun (reg, value) =>
+    s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
 
 /-- The whole source file for a draft. -/
 def Draft.source (d : Draft) (c : Claim) : String :=
@@ -51,30 +59,28 @@ def alwaysExported : Array String := #[
   "String.ofList", "Char.ofNat", "List", "eagerReduce", "Nat", "String", "String.mk", "Char",
   "optParam", "autoParam", "semiOutParam", "outParam"]
 
-/--
-Sets up the folder. `library` holds the modules that drafts may import from Matchmark: path and
-content, for example `("Matchmark/Prove/Lemmas.lean", include_str "Lemmas.lean")`.
--/
-def Workshop.setUp (dir : FilePath) (claim : Claim) (library : List (String × String)) :
+/-- Sets up the folder. Drafts can import Matchmark's lemmas, or else what is in `modules`. -/
+def Workshop.setUp (dir : FilePath) (claim : Claim) (modules : Option FilePath := none) :
     IO Workshop := do
   Project.write dir
-  library.forM fun (path, content) => Project.writeFile dir path content
   let some prefix? ← Project.run dir "lean" #["--print-prefix"] 60
     | throw <| IO.userError "lean did not answer within a minute"
   if prefix?.code != 0 then
     throw <| IO.userError s!"lean does not run here: {prefix?.err.trimAscii}"
-  let exporter := FilePath.mk prefix?.out.trimAscii.toString / "bin" / "leanexport"
-  return { dir, claim, exporter := exporter.toString }
+  let programs := FilePath.mk prefix?.out.trimAscii.toString / "bin"
+  return { dir, claim, programs, modules := ← modules.getDM (Library.compiled dir) }
 
-/-- Builds a draft and exports it. The error says why that did not work. -/
+/-- Compiles a draft and exports it. The error says why that did not work. -/
 def Workshop.try (w : Workshop) (d : Draft) (seconds : Nat) : IO (Except String FilePath) := do
   Project.writeFile w.dir "Solution.lean" (d.source w.claim)
-  let some built ← Project.run w.dir "lake" #["build", "Solution"] seconds
+  let run (program : String) (args : Array String) (seconds : Nat) :=
+    Project.run w.dir "env"
+      (#[s!"LEAN_PATH={w.modules}:.", (w.programs / program).toString] ++ args) seconds
+  let some built ← run "lean" #["-o", "Solution.olean", "Solution.lean"] seconds
     | return .error s!"the proof was not finished after {seconds} seconds"
   if built.code != 0 then
     return .error (built.out ++ built.err)
-  let some exported ← Project.run w.dir "lake"
-      (#["env", w.exporter, "Solution", "--", "verdict"] ++ alwaysExported) 60
+  let some exported ← run "leanexport" (#["Solution", "--", "verdict"] ++ alwaysExported) 60
     | return .error "exporting the proof took more than a minute"
   if exported.code != 0 then
     return .error s!"the proof could not be exported: {exported.err}"
