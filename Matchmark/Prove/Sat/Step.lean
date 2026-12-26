@@ -27,7 +27,7 @@ def newRows (r : Regs) : Instr → List Word
   | .reg op _ rs1 rs2 => opRows op (read r rs1) (read r rs2)
   | .imm op _ rs1 value => value :: opRows op (read r rs1) value
   | .lui _ value => [value]
-  | .branch .. | .jump .. | .ret => []
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => []
 
 /-- A previously calculated operation on immutable rows. -/
 structure Result where
@@ -224,7 +224,7 @@ def step (s : State) : Instr → Option State
           results := s.results.add ⟨op, x, y, s.next + 1⟩ (x + y)
           constants := if c.isSome then s.constants else learn s.constants ⟨value, s.next⟩ }
   | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
-  | .branch .. | .jump .. | .ret => none
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => none
 
 /-- What the state says is true when the rows hold these numbers and the registers hold `r`. -/
 structure State.Fits (s : State) (rows : Nat → Word) (r : Regs) : Prop where
@@ -392,6 +392,8 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     exact fits.take (new 0 (by simp [newRows])) rfl
   | branch _ _ _ _ => cases h
   | jump _ => cases h
+  | load _ _ _ _ => cases h
+  | store _ _ _ _ => cases h
   | ret => cases h
 
 end Matchmark.Prove.Sat

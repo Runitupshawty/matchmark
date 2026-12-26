@@ -59,15 +59,15 @@ input must count, so impossible conditions prove nothing.
 -/
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
-  sameResult : ∀ r, c.Allows r →
-    ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
+  sameResult : ∀ s, c.Allows s.regs →
+    ∃ a b, Returns c.left [] a 0 s ∧ Returns c.right [] b 0 s ∧ c.Agree a b
 
 /--
 There is an input that counts, on which both pieces return and disagree. Both return to a multiple of
 four, so that processors without compressed instructions can do this too.
 -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧
+  ∃ s a b, c.Allows s.regs ∧ Returns c.left [] a 0 s ∧ Returns c.right [] b 0 s ∧
     a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
 
 /-- No claim can get both verdicts. -/
