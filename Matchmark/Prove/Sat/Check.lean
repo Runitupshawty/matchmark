@@ -44,6 +44,29 @@ structure Result where
 def Result.Holds (d : Result) (rows : Nat → Word) : Prop :=
   rows d.z = d.op.eval (rows d.x) (rows d.y)
 
+/-- Operations for which swapping the arguments preserves the answer. -/
+def commutative : Op → Bool
+  | .add | .xor | .and | .or => true
+  | _ => false
+
+theorem eval_swap {op : Op} (h : commutative op = true) (x y : Word) :
+    op.eval x y = op.eval y x := by
+  cases op <;> simp_all [commutative, Op.eval, BitVec.add_comm, BitVec.xor_comm,
+    BitVec.and_comm, BitVec.or_comm]
+
+def Result.Matches (d : Result) (op : Op) (x y : Nat) : Prop :=
+  d.op = op ∧ ((d.x = x ∧ d.y = y) ∨
+    (commutative op = true ∧ d.x = y ∧ d.y = x))
+
+instance (d : Result) (op : Op) (x y : Nat) : Decidable (d.Matches op x y) :=
+  inferInstanceAs (Decidable (_ ∧ (_ ∨ _)))
+
+theorem Result.match_holds {d : Result} {op : Op} {x y : Nat} {rows : Nat → Word}
+    (hm : d.Matches op x y) (h : d.Holds rows) : rows d.z = op.eval (rows x) (rows y) := by
+  rcases hm with ⟨rfl, (⟨rfl, rfl⟩ | ⟨hc, rfl, rfl⟩)⟩
+  · exact h
+  · exact h.trans (eval_swap hc _ _)
+
 /-- A row with a known constant value. -/
 structure Constant where
   value : Word
@@ -70,7 +93,7 @@ def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
     let x := s.row rs1.toNat
     let y := s.row rs2.toNat
-    match s.results.find? (fun d => decide (d.op = op ∧ d.x = x ∧ d.y = y)) with
+    match s.results.find? (fun d => decide (d.Matches op x y)) with
     | some d => some { s with row := setRow s.row rd d.z, next := s.next + opSize op }
     | none =>
       (opFamilies op x y s.next).map fun (fs, ks) =>
@@ -84,7 +107,7 @@ def step (s : State) : Instr → Option State
     let c := s.constants.find? (fun c => decide (c.value = value))
     let y := c.map (·.row) |>.getD s.next
     let x := s.row rs1.toNat
-    match s.results.find? (fun d => decide (d.op = op ∧ d.x = x ∧ d.y = y)) with
+    match s.results.find? (fun d => decide (d.Matches op x y)) with
     | some d => some { s with row := setRow s.row rd d.z, next := s.next + (opSize op + 1) }
     | none =>
       (opFamilies op x y (s.next + 1)).map fun (fs, ks) =>
@@ -146,13 +169,12 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     split at h
     · rename_i d hd
       have hm := List.find?_some hd
-      have hp : d.op = op ∧ d.x = s.row rs1.toNat ∧ d.y = s.row rs2.toNat := by
-        simpa using hm
-      have hz := fits.results d (List.mem_of_find?_eq_some hd)
+      have hp : d.Matches op (s.row rs1.toNat) (s.row rs2.toNat) := by simpa using hm
+      have hz := Result.match_holds hp (fits.results d (List.mem_of_find?_eq_some hd))
       cases h
       simp only [newRows, length_opRows]
       refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
-      simpa [Result.Holds, hp.1, hp.2.1, hp.2.2, fits.row] using hz
+      simpa [fits.row] using hz
     · simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
       simp only [newRows, length_opRows] at new ⊢
@@ -177,12 +199,12 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     split at h
     · rename_i d hd
       have hm := List.find?_some hd
-      have hp : d.op = op ∧ d.x = s.row rs1.toNat ∧ d.y = (c.map (·.row)).getD s.next := by simpa using hm
-      have hz := fits.results d (List.mem_of_find?_eq_some hd)
+      have hp : d.Matches op (s.row rs1.toNat) ((c.map (·.row)).getD s.next) := by simpa using hm
+      have hz := Result.match_holds hp (fits.results d (List.mem_of_find?_eq_some hd))
       cases h
       simp only [newRows, List.length_cons, length_opRows]
       refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
-      simpa [Result.Holds, hp.1, hp.2.1, hp.2.2, fits.row, hv] using hz
+      simpa [fits.row, hv] using hz
     · simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
       simp only [newRows, List.length_cons, length_opRows] at new ⊢
