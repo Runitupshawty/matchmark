@@ -21,7 +21,7 @@ namespace Matchmark.Cli
 
 open Lean (Json toJson)
 open System (FilePath)
-open Prove (Input Proposal runFor)
+open Prove (Input Proposal runFor armRun)
 
 def help : String :=
 "Matchmark finds out whether two pieces of machine code do the same thing.
@@ -138,14 +138,6 @@ def differences (c : Claim) (input : Input) : List (String × String × String) 
     if left = right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")
 
 
-def armRun (code : List (BitVec 16)) : Nat → Nat → Armv6M.State → Option Armv6M.Exit
-  | 0, _, _ => none
-  | fuel + 1, index, state =>
-    match Armv6M.step code index state with
-    | some (.exit e) => some e
-    | some (.at next state) => armRun code fuel next state
-    | none => none
-
 def armDifferences (c : Armv6M.Claim)
     (input : List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) : List (String × String × String) := Id.run do
   unless (input.1.map Prod.fst).eraseDups.length == input.1.length do return []
@@ -195,7 +187,7 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
       [("proofCheckers", toJson checkers)] }
 
 /-- Finds a proposal for a claim, working in an empty folder for about so many seconds. -/
-abbrev Search := Claim → FilePath → Nat → IO Proposal
+abbrev Search := Challenge.AnyClaim → FilePath → Nat → IO Proposal
 
 /-- Stops with an error if proofs cannot be judged here. -/
 def needJudge : IO Unit := do
@@ -204,22 +196,25 @@ def needJudge : IO Unit := do
 def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (search : Search) :
     IO Answer := do
   let claimAny ← ClaimFile.loadAny path
-  let .rv32 claim := claimAny | return .without "unknown" 2 "Matchmark does not search for proofs about Armv6-M code yet."
   certificate.forM Certificate.checkFree
   needJudge
   IO.FS.withTempDir fun dir => do
-    let (verdict, input, exported) ← match ← search claim dir seconds with
+    let (verdict, input, armInput, exported) ← match ← search claimAny dir seconds with
       | .none reason => return .without "unknown" 2 reason
-      | .equivalent exported => pure (Verdict.equivalent, none, exported)
-      | .different input exported => pure (Verdict.different, some input, exported)
-    match ← Judge.judge claim verdict exported with
+      | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
+      | .different input exported => pure (Verdict.different, some input, none, exported)
+      | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
+    match ← Judge.judgeFor claimAny verdict exported with
     | .rejected reason =>
       return .without "unknown" 2 s!"The search came up with a proof, but {reason}"
     | .notJudged reason =>
       return .without "unknown" 2 s!"The search came up with a proof that was not judged: {reason}"
     | .accepted checkers =>
-      let c : Certificate := { claim := .rv32 claim, verdict, input, madeBy := Certificate.thisProgram }
-      if verdict == .different && (input.elim true (differences claim · |>.isEmpty)) then
+      let c : Certificate := { claim := claimAny, verdict, input, armInput, madeBy := Certificate.thisProgram }
+      let noDifference := match claimAny with
+        | .rv32 claim => input.elim true (differences claim · |>.isEmpty)
+        | .armv6m claim => armInput.elim true (armDifferences claim · |>.isEmpty)
+      if verdict == .different && noDifference then
         return .without "unknown" 2
           s!"The proposed input does not show a difference within {Prove.searchStepLimit} steps."
       let answer := Answer.verdict c checkers
