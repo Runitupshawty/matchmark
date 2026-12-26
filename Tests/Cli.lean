@@ -90,6 +90,29 @@ def prints (args : List String) (code : UInt32) (output error : String) : IO Res
   return check s!"{args}: exit code {ended}\n{printed}--- standard error ---\n{reported}" <|
     ended == code && fits printed output && fits reported error
 
+/-- Exercise the Arm search, certificate, and changes to its input and claim. -/
+def armSearch (dir : FilePath) : IO Result := do
+  let path := dir / "arm-search.json"
+  let certificate := dir / "arm-search-certificate"
+  let c := Tests.Judge.armDifference
+  IO.FS.writeFile path (ClaimFile.renderAny (.armv6m c))
+  let answer ← respond ["compare", path.toString, "--seconds", "2", "--certificate", certificate.toString]
+  let rechecked ← respond ["recheck", certificate.toString]
+  let changedInput := dir / "arm-search-input-changed"
+  tamper certificate changedInput "certificate.json" (swap "0x00000001" "0x00000000")
+  let badInput ← respond ["recheck", changedInput.toString]
+  let changedClaim := dir / "arm-search-claim-changed"
+  tamper certificate changedClaim "claim.json" (swap "2001" "2002")
+  let badClaim ← respond ["recheck", changedClaim.toString]
+  let same := dir / "arm-search-same.json"
+  IO.FS.writeFile same (ClaimFile.renderAny (.armv6m { c with right := c.left }))
+  let unknown ← respond ["compare", same.toString, "--seconds", "1"]
+  return .all [expect "Arm search" answer "different" 1 "Proof accepted",
+    expect "Arm recheck" rechecked "different" 1 "Proof accepted",
+    expect "changed Arm input" badInput "rejected" 2,
+    expect "changed Arm claim" badClaim "rejected" 2,
+    expect "same Arm code" unknown "unknown" 2 "cannot yet prove"]
+
 /-- What the command prints where. `claim` keeps errors out of the file that its output goes to. -/
 def outputs (dir : FilePath) : IO Result := do
   let claim (name : String) := ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", name]
@@ -166,7 +189,7 @@ def suite : Suite where
       let rechecked ← respond ["recheck", (dir / "arm-cert").toString]
       let different ← respond ["recheck", (dir / "arm-diff-cert").toString]
       let readBack ← Certificate.read (dir / "arm-diff-cert")
-      let unknown ← respond ["compare", armPath.toString]
+      let unknown ← respond ["compare", armPath.toString, "--seconds", "1"]
       let shown ← respond ["show", armPath.toString]
       let tests ← ([
         ("halfword", ClaimFile.renderArm { Tests.Judge.armClaim with left := [0x4009#16, 0x4770#16] }),
@@ -198,7 +221,7 @@ def suite : Suite where
         expect "Arm different certificate rechecks" different "different" 1 "r0 is 0x00000000",
         check "Arm certificate input flags round trip" (readBack.armInput == armDiff.armInput),
         expect "Arm certificate rechecks" rechecked "equivalent" 0 "bx lr",
-        expect "Arm proof search is not available" unknown "unknown" 2 "does not search",
+        expect "Arm equivalence search is not available" unknown "unknown" 2 "cannot yet prove",
         check "Arm show decodes" (shown.2 == 0 && shown.1.contains "ands r0, r1")] ++ tests
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
@@ -283,7 +306,7 @@ def suite : Suite where
           check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) [] == shown),
           check "an input that never does" <|
             differences (claim (sometimes 1) (sometimes 2)) [(10#5, 1#32)] == []],
-      json, full, loopCertificate, armChecks,
+      json, full, loopCertificate, armChecks, armSearch dir,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",

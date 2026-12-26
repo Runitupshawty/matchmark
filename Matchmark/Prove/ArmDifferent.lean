@@ -98,6 +98,12 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     steps := fun _ _ => some (max (left.length + 1) (right.length + 1))
     straight := true }
 
+/-- Check one input with the search's decoded runner. -/
+def showsFast (c : Armv6M.Claim) (v : Values) : Bool :=
+  match prepare c.left, prepare c.right with
+  | some left, some right => ((question c left right v).outcome 0 v matches .difference)
+  | _, _ => false
+
 /-- Search only when both sides return and some starting state can count. -/
 def find (c : Armv6M.Claim) (milliseconds : Nat) : IO Search.Trials := do
   let some start := meeting c.assume | return {}
