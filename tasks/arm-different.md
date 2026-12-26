@@ -2,7 +2,7 @@
 title: Find differences in Arm code
 milestone: 4
 order: 60
-status: open
+status: done
 needs: arm-claim-file
 size: medium
 touches: Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Prove/Workshop.lean, Matchmark/Cli.lean, Tests/Different.lean, Tests/Cli.lean

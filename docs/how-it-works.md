@@ -23,7 +23,7 @@ flowchart LR
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
       a difference. For branches and jumps, it follows the actual path with a step limit; inputs on
       which either side does not return within the limit cannot show a difference.
-   2. Otherwise it looks for a proof that both do the same (`Prove/Equivalent.lean`); this part does
+   2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`); this part does
       not yet handle loops. It asks a *SAT solver*, a program that searches for a solution to a huge
       puzzle of true and false. The puzzle is made so that a solution is an input that shows a
       difference, and such an input is then proved as in the first step. If there is no solution, the
@@ -33,6 +33,9 @@ flowchart LR
       them. A SAT solver is asked about those that stay open, but this time without steps that Lean's
       kernel can check. So if it finds nothing, this is worth telling, but it is not a proof, and the
       answer is `unknown`.
+   Arm claims use `Prove/ArmDifferent.lean` and the shared input loop in `Prove/Search.lean`.
+   The Arm runner checks conditions, registers and any flags the claim compares. If it finds no
+   difference, the answer is `unknown`: equivalence search for Arm is not yet implemented.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
@@ -41,6 +44,16 @@ flowchart LR
    it use only the permitted axioms, and do all proof checkers accept it?
 6. **The answer is printed** (`Cli.lean`) and, if you asked for one, a [certificate](certificate.md)
    is written (`Certificate.lean`). `matchmark recheck` starts from it at step 4.
+
+The search files divide the work this way:
+
+| File | What it does |
+|---|---|
+| `Prove/Search.lean` | Tries and simplifies inputs for either processor |
+| `Prove/Different.lean` | Runs and proves RISC-V differences |
+| `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
+| `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
+| `Prove/Workshop.lean` | Compiles and exports a proposed proof |
 
 ## The statement
 
