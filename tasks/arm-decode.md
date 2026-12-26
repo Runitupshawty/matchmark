@@ -2,7 +2,7 @@
 title: Decode the first Arm instructions
 milestone: 4
 order: 10
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Tests/ArmDecode.lean, Tests/Main.lean
