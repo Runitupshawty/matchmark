@@ -57,3 +57,19 @@ The Sail simulator runs the same generated RV32 program and records all 32 regis
 each instruction. Its 4,200 cases produced no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
 needing Sail. The test samples behavior, not a proof that the models always agree.
+
+## Armv6-M decoding
+
+`python3 tools/arm_decode_check.py verify` compares the recorded file with GNU Arm objdump;
+`record` replaces it. The record was made with GNU objdump 2.47.20260726. It gives objdump all
+65,536 halfwords, each followed by a 16-bit padding instruction, and records every spelling matching
+one of the six forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
+32-bit prefix from consuming the next candidate. The test compares operation and operands on all
+recorded forms and checks that every other halfword is refused. It covers every low-register
+combination and every 8-bit constant. The compact record omits unrelated disassemblies.
+
+Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
+these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
+BX encoding T1, shows zero in the low three bits, and the plan covers only `4770`. The record keeps
+these six disagreements and the test checks that they are refused. This checks decoding only, not
+execution, processor behavior, 32-bit instructions, or instructions outside the six selected forms.
