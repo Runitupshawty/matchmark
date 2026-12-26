@@ -113,8 +113,10 @@ impossible.
 
 Taking the smallest index first joins the two ways of an `if` before going on. It also unrolls a
 loop, round by round. So a loop with a known largest number of rounds needs nothing new except a
-limit on the number of steps: after the last round, the solver shows that the way back to the start of
-the loop is impossible.
+limit on the number of steps: after the last round, the solver shows that the way back to the start
+of the loop is impossible. If the number of rounds is the same for every input, the solver is not
+even asked. The search knows the counter in each round, so it follows the branch at the end of the
+loop one way only, and the loop gets the rows that the same code has without a loop.
 
 ## Proofs for code with memory
 
