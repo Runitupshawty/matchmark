@@ -13,9 +13,9 @@ import Std.Tactic.BVDecide.LRAT.Parser
 
 The solver gets the clauses of a `Problem`. If it finds values that make them all true, those show
 an input on which the two pieces of code differ. If there are none, it writes down how it found
-out, and this file turns that into the steps that `check` goes through.
+out, and this file turns that into resolution steps for `load_steps`.
 
-Nothing here is trusted: if a step is wrong, `check` does not say yes.
+Nothing here is trusted: if a step is wrong, Lean's kernel does not accept the proof.
 -/
 
 set_option autoImplicit false
@@ -167,23 +167,16 @@ def derivations (cnf : Cnf) (proof : Array Std.Tactic.BVDecide.LRAT.IntAction) :
       needed := (needed.insert d.first).insertMany (d.rest.map (·.1))
   return kept.reverse
 
-/-- Steps for `check` as a file that `load_steps` reads. -/
-structure Steps where
-  text : String
-  /-- how many clauses are derived -/
-  count : Nat
-
 /-- Lean's kernel nests its work once for each clause in a derivation, so long ones are cut. -/
 def longest : Nat := 24
 
 /--
-Writes the derivations down. Each line has the number of the derived clause, the clause to start
-with, and then the clauses to resolve with, each followed by the literal that is resolved away.
-A clause is `b f i`, number `i` of family `f`, or `d k`, the derived clause with number `k`.
-The last one gets number 0, as that is where `check` looks.
+Writes the derivations down for `load_steps`. Each line is a step: the clause to start with, and
+then the clauses to resolve with, each followed by the literal that is resolved away. A clause is
+`b f i`, number `i` of family `f`, or `d k`, what line number `k` came to.
 -/
-def Cnf.steps (cnf : Cnf) (derivations : Array (Nat × Derivation)) : Steps := Id.run do
-  let mut numbers : HashMap Nat Nat := {}
+def Cnf.steps (cnf : Cnf) (derivations : Array (Nat × Derivation)) : String := Id.run do
+  let mut lines : HashMap Nat Nat := {}
   let mut text := ""
   let mut count := 0
   for (number, d) in derivations do
@@ -191,7 +184,7 @@ def Cnf.steps (cnf : Cnf) (derivations : Array (Nat × Derivation)) : Steps := I
       if h : clause - 1 < cnf.origin.size then
         let (family, i) := cnf.origin[clause - 1]
         s!"b {family} {i}"
-      else s!"d {numbers.getD clause 0}"
+      else s!"d {lines.getD clause 0}"
     let write (first : String) (rest : Array (Nat × Nat)) : String :=
       rest.foldl (init := first) fun text (clause, l) =>
         let bit := cnf.bits.getD (l / 2) 0
@@ -200,19 +193,18 @@ def Cnf.steps (cnf : Cnf) (derivations : Array (Nat × Derivation)) : Steps := I
     let mut rest := d.rest
     while rest.size ≥ longest do
       count := count + 1
-      text := text ++ s!"{count} {write first (rest.extract 0 (longest - 1))}\n"
+      text := text ++ write first (rest.extract 0 (longest - 1)) ++ "\n"
       first := s!"d {count}"
       rest := rest.extract (longest - 1) rest.size
     count := count + 1
-    numbers := numbers.insert number count
-    let isLast := derivations.back?.any (·.1 = number)
-    text := text ++ s!"{if isLast then 0 else count} {write first rest}\n"
-  return { text, count }
+    lines := lines.insert number count
+    text := text ++ write first rest ++ "\n"
+  return text
 
 /-- What the solver found. -/
 inductive Answer
-  /-- the clauses contradict each other -/
-  | contradiction (steps : Steps)
+  /-- the clauses contradict each other, by the steps in this text -/
+  | contradiction (steps : String)
   /-- the first 32 rows, with values that make all clauses true -/
   | input (rows : List Word)
   | failed (reason : String)
