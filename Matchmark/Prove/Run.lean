@@ -25,14 +25,25 @@ judge's checkers, on a busy computer.
 -/
 def searchStepLimit : Nat := 4096
 
+/-- With no regions, a successful step cannot change memory. -/
+theorem step_empty_memory {code : List Word} {index : Nat} {r : Regs} {mem : Mem}
+    {next : Nat} {s : State} (h : RV32.step code [] index ⟨r, mem⟩ = some (.at next s)) :
+    s.mem = mem := by
+  simp only [RV32.step] at h
+  split at h <;> try simp_all [RV32.allowed, Option.map_eq_some_iff] <;>
+    try (rcases h with ⟨_, rfl⟩; rfl)
+  all_goals try (split at h)
+  all_goals try simp_all [Option.map_eq_some_iff]
+  all_goals first | (rcases h with ⟨_, rfl⟩; rfl) | (rcases h with ⟨_, _, _, rfl⟩; rfl)
+
 /-- Takes at most `n` steps. `none` means that the code did not return within them. -/
 def runFor (code : List Word) : Nat → Nat → State → Option Exit
   | 0, _, _ => none
-  | n + 1, index, s =>
-    match step code [] index s with
+  | n + 1, index, ⟨r, mem⟩ =>
+    match step code [] index ⟨r, mem⟩ with
     | none => none
     | some (.exit e) => some e
-    | some (.at index s) => runFor code n index s
+    | some (.at index s) => runFor code n index ⟨s.regs, mem⟩
 
 /-- The value of each register. -/
 private abbrev Table := Vector Word (2 ^ 5)
@@ -51,7 +62,7 @@ private def runInTable (code : List Word) : Nat → Nat → Table → Mem → Op
     match step code [] index ⟨t.regs, mem⟩ with
     | none => none
     | some (.exit e) => some e
-    | some (.at index s) => runInTable code n index (.of s.regs) s.mem
+    | some (.at index s) => runInTable code n index (.of s.regs) mem
 
 /--
 What compiled code runs in place of `runFor`. Registers are a function, and the one that `exec`
@@ -73,14 +84,21 @@ theorem returns_of_runFor {code : List Word} {e : Exit} {n index : Nat} {s : Sta
   induction n generalizing index s with
   | zero => cases h
   | succ n ih =>
-    unfold runFor at h
-    split at h
-    · cases h
-    · rename_i hs
-      cases h
-      exact .ret hs
-    · rename_i hs
-      exact .step hs (ih h)
+    cases s with
+    | mk r mem =>
+      unfold runFor at h
+      split at h
+      · cases h
+      · rename_i hs
+        cases h
+        exact .ret hs
+      · rename_i index' s' hs
+        have hm := step_empty_memory hs
+        cases s' with
+        | mk regs memory =>
+          simp only at hm
+          subst memory
+          exact .step hs (ih h)
 
 instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
   unfold Claim.Allows

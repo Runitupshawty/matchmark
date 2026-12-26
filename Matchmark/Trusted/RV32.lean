@@ -232,6 +232,14 @@ def decode (w : Word) : Option Instr :=
     let offset := ((w.extractLsb' 31 1) ++ (w.extractLsb' 12 8) ++
       (w.extractLsb' 20 1) ++ (w.extractLsb' 21 10) ++ 0#1).signExtend 32
     some (.jump offset)
+  else if opcode = 0x33#7 then
+    (decodeOp funct3 funct7).map fun op => .reg op rd rs1 rs2
+  else if opcode = 0x13#7 then
+    if funct3 = 1#3 ∨ funct3 = 5#3 then
+      -- shifts by a constant: the amount is where rs2 would be
+      (decodeOp funct3 funct7).map fun op => .imm op rd rs1 (rs2.setWidth 32)
+    else
+      (decodeOp funct3 0#7).map fun op => .imm op rd rs1 ((w.extractLsb' 20 12).signExtend 32)
   else if opcode = 0x03#7 then
     let op := if funct3 = 0#3 then some Load.byte
       else if funct3 = 1#3 then some Load.half
@@ -245,14 +253,6 @@ def decode (w : Word) : Option Instr :=
       else if funct3 = 2#3 then some Store.word else none
     op.map fun o => .store o rs1 rs2
       (((w.extractLsb' 25 7) ++ (w.extractLsb' 7 5)).signExtend 32)
-  else if opcode = 0x33#7 then
-    (decodeOp funct3 funct7).map fun op => .reg op rd rs1 rs2
-  else if opcode = 0x13#7 then
-    if funct3 = 1#3 ∨ funct3 = 5#3 then
-      -- shifts by a constant: the amount is where rs2 would be
-      (decodeOp funct3 funct7).map fun op => .imm op rd rs1 (rs2.setWidth 32)
-    else
-      (decodeOp funct3 0#7).map fun op => .imm op rd rs1 ((w.extractLsb' 20 12).signExtend 32)
   else none
 
 /-- The registers after one instruction. `ret` changes none. -/
