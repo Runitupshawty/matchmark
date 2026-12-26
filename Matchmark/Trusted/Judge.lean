@@ -95,6 +95,8 @@ def read (exitCode : UInt32) (report : String) : Except String Outcome := do
   unless ← steps.allM fun step => return (← result step) == "success" do
     throw "a step was left out"
   unless checkers.contains "Lean default" do throw "Lean's own kernel is not in it"
+  unless ["Lean default", "Lean paranoid", "con-leche", "con-ron", "lean4lean", "nanoda"].all
+      checkers.contains do throw "a required proof checker is missing"
   unless (← result report) == "accepted" && exitCode == 0 do throw s!"exit code {exitCode}"
   return .accepted (checkers.toList.map (·.1))
 

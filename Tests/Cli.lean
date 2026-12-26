@@ -82,6 +82,12 @@ def certificates (dir same differs : FilePath) : IO Result := do
     tamper copy (dir / "other-version-and-proof") "proof.export" fun _ => some ""
     return expect "another version is named" (← respond ["recheck", path "other-version-and-proof"])
       "rejected" 2 "It was made by matchmark 99.0"
+  let alias := do
+    let copy := dir / "alias-input"
+    tamper (dir / "two") copy "certificate.json" fun text =>
+      some (text.replace "\"a0\":" "\"x10\": \"0x00000000\", \"a0\":")
+    return expect "two names for one input register" (← respond ["recheck", copy.toString])
+      "rejected" 2 "input does not show a difference"
   return .all [
     expect "a certificate for the same" made "equivalent" 0 "Certificate: ",
     expect "a certificate for a difference" madeToo "different" 1 "Certificate: ",
@@ -94,7 +100,7 @@ def certificates (dir same differs : FilePath) : IO Result := do
       recheck "a certificate for a difference" [path "two"] "different" 1
         "a0 is 0x00000003 after the left code and 0x00000004 after the right code",
       recheck "no certificate" [path "nowhere"] "error" 3 "there is no folder ",
-      otherVersion] ++ tampered]
+      otherVersion, alias] ++ tampered]
 
 def suite : Suite where
   name := "command"
@@ -141,7 +147,10 @@ def suite : Suite where
         ("\nWith a0 = 0x00000001, a1 = 0x00000003, all other registers 0:\n" ++
           "  a0 is 0x00000003 after the left code and 0x00000004 after the right code\n"),
       compare "an input that shows nothing is not shown" "orAdd.json" (.different [] differs)
-        "different" 1 "different\nInputs: every input\n",
+        "unknown" 2 "The proposed input does not show a difference.",
+      compare "a nonzero zero register is not shown" "orAdd.json"
+        (.different (orAddInput ++ [(0#5, 1#32)]) differs)
+        "unknown" 2 "The proposed input does not show a difference.",
       compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
         "unknown" 2 "The search came up with a proof, but it does not prove this claim",
       compare "a proof for another claim" "orAdd.json" (.equivalent same) "unknown" 2

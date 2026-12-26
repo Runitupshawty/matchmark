@@ -52,7 +52,9 @@ def forgeries (exported : String) : Except String (List (String × String × Str
 
 /-- A report of the judge with these results for some of its steps. -/
 def report (changed : List (String × String) := []) (answer := "accepted")
-    (checkers : List (String × String) := [("Lean default", "success"), ("other", "success")]) :
+    (checkers : List (String × String) := [("Lean default", "success"), ("Lean paranoid", "success"),
+      ("con-leche", "success"), ("con-ron", "success"), ("lean4lean", "success"),
+      ("nanoda", "success")]) :
     String :=
   let step (result : String) : Json := .mkObj [("judgement", .str result),
     ("output", .mkObj [("str", .mkObj [("string", .str "the message")])])]
@@ -72,11 +74,12 @@ def describe : Except String Judge.Outcome → String
 
 /-- Made-up reports, the exit code, and the start of what has to be read from them. -/
 def reports : List (String × UInt32 × String) := [
-  (report, 0, "accepted: [Lean default, other]"),
+  (report, 0, "accepted: [Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda]"),
   (report, 1, "unreadable: exit code 1"),
   (report (answer := "failure"), 0, "unreadable: exit code 0"),
   (report (checkers := []), 0, "unreadable: Lean's own kernel is not in it"),
   (report (checkers := [("other", "success")]), 0, "unreadable: Lean's own kernel is not in it"),
+  (report (checkers := [("Lean default", "success")]), 0, "unreadable: a required proof checker is missing"),
   (report (checkers := [("Lean default", "skipped")]), 0, "unreadable: a step was left out"),
   (report (checkers := [("Lean default", "success"), ("other", "failure")]), 1,
     "rejected: these proof checkers refuse it: other"),

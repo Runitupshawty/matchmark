@@ -109,6 +109,9 @@ def Answer.without (word : String) (code : UInt32) (reason : String) : Answer :=
 
 /-- What an input does, if it shows a difference: the places that differ, left and right. -/
 def differences (c : Claim) (input : Input) : List (String × String × String) := Id.run do
+  let regs := input.map Prod.fst
+  unless regs.eraseDups.length == regs.length do return []
+  if input.any (fun (reg, value) => reg == 0#5 && value != 0#32) then return []
   let r := input.regs
   unless c.Allows r do return []
   -- without jumps, code takes no more steps than it has instructions
@@ -161,6 +164,8 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (s
       return .without "unknown" 2 s!"The search came up with a proof that was not judged: {reason}"
     | .accepted checkers =>
       let c : Certificate := { claim, verdict, input, madeBy := Certificate.thisProgram }
+      if verdict == .different && (input.elim true (differences claim · |>.isEmpty)) then
+        return .without "unknown" 2 "The proposed input does not show a difference."
       let answer := Answer.verdict c checkers
       let some dir := certificate | return answer
       Certificate.write dir c checkers exported
@@ -185,6 +190,8 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
         s!"\nIt was made by {c.madeBy}, and this is {Certificate.thisProgram}."
       return rejected s!"The proof is no good: {reason}{maker}"
     | .accepted checkers =>
+      if c.verdict == .different && (c.input.elim true (differences c.claim · |>.isEmpty)) then
+        return rejected "The certificate's input does not show a difference."
       let answer := Answer.verdict c checkers
       return { answer with text := Show.code c.claim :: answer.text }
 
