@@ -33,6 +33,46 @@ private def step (values : Values) : Instr → Values
   | .lui rd value => values.set! rd.toNat value
   | .branch .. | .jump .. | .ret => values
 
+/-- Decoded instructions and branch targets, prepared once for all trial inputs. -/
+private inductive PreparedInstr where
+  | ordinary (i : Instr)
+  | branch (condition : Branch) (a b : Reg) (target : Option Nat)
+  | jump (target : Option Nat)
+  | ret
+  | unsupported
+
+private def prepare (code : List Word) : Array PreparedInstr :=
+  (code.zipIdx.map fun (word, index) => (show PreparedInstr from
+    match decode word with
+    | none => .unsupported
+    | some (.branch c a b offset) => .branch c a b (RV32.target code index offset)
+    | some (.jump offset) => .jump (RV32.target code index offset)
+    | some .ret => .ret
+    | some i => .ordinary i)).toArray
+
+/-- Returns the registers and steps at `ret`; stuck and unfinished runs return nothing. -/
+private def run (code : Array PreparedInstr) (limit : Nat) (input : Values) : Option (Values × Nat) := Id.run do
+  let mut values := input
+  let mut index : Nat := 0
+  for count in [:limit] do
+    match code[index]? with
+    | none | some .unsupported => return none
+    | some .ret => return some (values, count + 1)
+    | some (.ordinary i) =>
+      values := step values i
+      index := index + 1
+    | some (.branch condition a b target) =>
+      if condition.eval (get values a) (get values b) then
+        match target with
+        | some next => index := next
+        | none => return none
+      else index := index + 1
+    | some (.jump target) =>
+      match target with
+      | some next => index := next
+      | none => return none
+  return none
+
 /-- The register an instruction writes. Writing `x0` does nothing. -/
 private def written : Instr → Reg
   | .reg _ rd .. | .imm _ rd .. | .lui rd _ => rd
