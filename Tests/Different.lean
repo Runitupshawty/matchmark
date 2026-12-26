@@ -30,6 +30,13 @@ def oneStepTooMany : Claim := claim (countdown 2047 1) (countdown 2047 2)
 /-- `beqz a0, 8; j .`. Only zero gets to the end. -/
 def endless : Claim := claim [0x00050463#32, 0x0000006f#32] []
 
+/--
+Two loops that both leave -1 in `t0`: `andi t0, a0, 7; 1: addi t0, t0, -1; bgez t0, 1b` against the same with
+`andi t0, a1, 15`. The left side has one to eight rounds, and the right side one to sixteen.
+-/
+def rounds : Claim := claim [0x00757293#32, 0xfff28293#32, 0xfe02dee3#32]
+  [0x00f5f293#32, 0xfff28293#32, 0xfe02dee3#32]
+
 /-- Claims with a difference, and what they are about. -/
 def different : List (String × Claim) := [
   ("another result", claim [0x00150513#32] []),
@@ -62,7 +69,7 @@ def different : List (String × Claim) := [
 
 /-- Claims for which the search must not report a difference, and what its runs come to. -/
 def same : List (String × Claim × (Different.Trials → Bool)) := [
-  ("the same code", claim [] [], fun t => t.same == 1 && t.late == 0),
+  ("the same code", claim [] [], fun t => t.same == 1 && t.late == 0 && t.longest == []),
   -- `sltu a0, a0, a1` against `li a0, 0`
   ("a difference that the condition rules out",
     claim [0x00b53533#32] [0x00000513#32] [.eq 11 0], fun t => t.same > 1000 && t.late == 0),
@@ -82,7 +89,10 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
     fun t => t.same == 0 && t.late == 0),
   ("a return address that is not a multiple of four", misaligned, fun t => t.same > 1000),
   ("a loop that only one input leaves", endless, fun t => t.same > 0 && t.late > 0),
-  ("a loop with one step too many", oneStepTooMany, fun t => t.same == 0 && t.late > 0)]
+  ("a loop with one step too many", oneStepTooMany, fun t => t.same == 0 && t.late > 0),
+  ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
+    t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
+    t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]
 
 /-! ### Made-up code -/
 
@@ -180,6 +190,9 @@ def suite : Suite where
       check "the longer one of two searches counts" <|
         (({ same := 3, late := 1 } : Different.Trials).or { same := 2, late := 4 }).text ==
           ({ same := 3, late := 4 } : Different.Trials).text,
+      check "two searches together have the longest runs of both" <|
+        (({ longest := [[(10, 1)], []] } : Different.Trials).or { longest := [[], [(10, 2)]] }).longest ==
+          [[(10, 1)], [], [(10, 2)]],
       madeUp,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
