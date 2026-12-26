@@ -45,17 +45,21 @@ Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, n
 [This one](examples/average/claim.json) compares two different detours, and keeps the proof:
 
 ```console
-$ .lake/build/bin/matchmark compare examples/average/claim.json --certificate average-proof
+$ .lake/build/bin/matchmark compare examples/average/claim.json --certificate out/average-proof
 equivalent
 Inputs: every input
 Compared: the return address and all registers except t0-t6
 Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda
-Certificate: average-proof
+Certificate: out/average-proof
 ```
 
 Anyone can check that proof again without trusting whoever made it, or the search that found it:
-`matchmark recheck average-proof --claim examples/average/claim.json`. `matchmark --help` lists
-everything else.
+
+```sh
+.lake/build/bin/matchmark recheck out/average-proof --claim examples/average/claim.json
+```
+
+`.lake/build/bin/matchmark --help` lists everything else.
 
 ## Why
 
