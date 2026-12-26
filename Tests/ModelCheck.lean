@@ -76,10 +76,19 @@ def file (path : System.FilePath) (count : Nat) (problem : List Nat → Option S
   return { count := lines.size, failures := missing ++ (problems.toList.take 20) ++
     if problems.size > 20 then [s!"and {problems.size - 20} more in {path}"] else [] }
 
+/-- The return target clears bit zero, including when the address in `ra` is odd.
+See the JALR instruction in https://docs.riscv.org/reference/isa/unpriv/rv32.html. -/
+def checkReturn (address : Nat) : Result :=
+  let r := write (fun _ => 0) 1 (.ofNat 32 address)
+  match step [0x00008067#32] 0 r with
+  | some (.exit e) => check s!"return target for {address}" (e.target == (.ofNat 32 (address - address % 2)))
+  | _ => check s!"return did not exit for {address}" false
+
 def suite : Suite where
   name := "model against objdump and QEMU"
   run := return .all [
     ← file "Tests/data/decode.txt" 22000 checkDecode,
-    ← file "Tests/data/execute.txt" 4200 checkExecute]
+    ← file "Tests/data/execute.txt" 4200 checkExecute,
+    .all ([1, 3, 0xffffffff].map checkReturn)]
 
 end Tests.ModelCheck
