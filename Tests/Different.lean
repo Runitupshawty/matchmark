@@ -65,7 +65,9 @@ def suite : Suite where
       IO.FS.withTempDir fun dir => do
         let answer ← Different.prove (← Workshop.setUp dir c) input 120
         return check s!"{repr input} shows nothing and is not proved" (answer matches .error _)
+    let preserved ← Different.find (claim [0x00050463#32, 0x00000413#32] [0x00000413#32]) 1000
     return .all [
+      check "a conditional write preserves an initial value" preserved.1.isSome,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
         (simplified == some [(10#5, 1#32), (11#5, 1#32)]),

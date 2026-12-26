@@ -28,6 +28,7 @@ with branches and loops.
 ## Notes
 
 `Question.sources` lists the registers that can matter, found by going back through the code once. With
-branches it is enough to take every register that some instruction reads.
+branches take every register read by a reachable instruction, every compared register written by one,
+and `ra` if written. A branch can leave a written register unchanged on another path.
 
 A proof of `different` computes `runFor` for one input. The number of steps is known from the search.

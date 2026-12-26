@@ -51,7 +51,7 @@ private def prepare (code : List Word) : Array PreparedInstr :=
     | some i => .ordinary i)).toArray
 
 /-- Returns the registers and steps at `ret`; stuck and unfinished runs return nothing. -/
-private def run (code : Array PreparedInstr) (limit : Nat) (input : Values) : Option (Values × Nat) := Id.run do
+private def runPrepared (code : Array PreparedInstr) (limit : Nat) (input : Values) : Option (Values × Nat) := Id.run do
   let mut values := input
   let mut index : Nat := 0
   for count in [:limit] do
@@ -81,47 +81,78 @@ private def written : Instr → Reg
 private def reads : Instr → List Reg
   | .reg _ _ rs1 rs2 => [rs1, rs2]
   | .imm _ _ rs1 _ => [rs1]
-  | .lui .. | .branch .. | .jump .. | .ret => []
+  | .branch _ a b _ => [a, b]
+  | .lui .. | .jump .. | .ret => []
 
 /-- The registers whose values before the code can matter for the `wanted` ones after it. -/
 private def neededFor (wanted : List Reg) (code : List Instr) : List Reg :=
   code.foldr (init := wanted) fun i needed =>
     if written i ∈ needed then (needed.filter (· ≠ written i) ++ reads i).eraseDups else needed
 
+/-- Instructions reachable through either side of a branch. -/
+private def reachableInstructions (code : Array PreparedInstr) : List Instr := Id.run do
+  let mut pending := [0]
+  let mut seen : List Nat := []
+  let mut found : List Instr := []
+  while !pending.isEmpty do
+    let index := pending.head!
+    pending := pending.tail!
+    if index ∉ seen then
+      seen := index :: seen
+      match code[index]? with
+      | some (.ordinary i) =>
+        found := i :: found
+        pending := (index + 1) :: pending
+      | some (.branch c a b target) =>
+        found := .branch c a b 0#32 :: found
+        pending := (index + 1) :: (target.toList ++ pending)
+      | some (.jump target) => pending := target.toList ++ pending
+      | _ => pure ()
+  return found
+
+private structure Side where
+  straight : Option (List Instr)
+  code : Array PreparedInstr
+  reachable : List Instr
+
+private def Side.of (code : List Word) : Side :=
+  let prepared := prepare code
+  { straight := instructions code, code := prepared, reachable := reachableInstructions prepared }
+
+private def Side.run (side : Side) (limit : Nat) (input : Values) : Option (Values × Nat) :=
+  match side.straight with
+  | some code => if code.length + 1 ≤ limit then some (code.foldl step input, code.length + 1) else none
+  | none => runPrepared side.code limit input
+
 /-- A claim, prepared for trying many inputs. -/
 private structure Question where
   claim : Claim
-  left : List Instr
-  right : List Instr
-  /-- the compared registers that either side writes; the others cannot differ -/
+  left : Side
+  right : Side
   watched : List Reg
-  /-- the registers whose first values can matter -/
   sources : List Reg
 
-/-- `none` means that some side does not return. -/
 private def Question.of (c : Claim) : Option Question := do
-  let left ← instructions c.left
-  let right ← instructions c.right
-  let changed := ((left ++ right).map written).eraseDups.filter (· ≠ 0#5)
+  let left := Side.of c.left
+  let right := Side.of c.right
+  let changed := ((left.reachable ++ right.reachable).map written).eraseDups.filter (· ≠ 0#5)
   let watched := changed.filter (· ∉ c.mayDiffer)
-  -- the return address counts even if the claim lets `ra` differ
   let wanted := if 1#5 ∈ changed then 1#5 :: watched else watched
-  let sources := (neededFor wanted left ++ neededFor wanted right).eraseDups.filter (· ≠ 0#5)
-  return { claim := c, left, right, watched, sources }
+  let sources := match left.straight, right.straight with
+    | some l, some r => neededFor wanted l ++ neededFor wanted r
+    | _, _ => (left.reachable ++ right.reachable).flatMap reads ++ wanted
+  return { claim := c, left, right, watched, sources := sources.eraseDups.filter (· ≠ 0#5) }
 
-/-- Whether this input shows a difference. Inputs that do not count show none. -/
-private def Question.differs (q : Question) (input : Values) : Bool :=
+private def Question.differs (q : Question) (input : Values) (limit : Nat := 4096) : Bool := Id.run do
   let counts := q.claim.assume.all fun
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
-  if !counts then false
-  else
-    let a := q.left.foldl step input
-    let b := q.right.foldl step input
-    -- both have to return to a multiple of four
-    (get a 1#5 ||| get b 1#5) &&& 2#32 = 0#32 &&
-      ((get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 ||
-        q.watched.any fun reg => get a reg ≠ get b reg)
+  if !counts then return false
+  let some (a, _) := q.left.run limit input | return false
+  let some (b, _) := q.right.run limit input | return false
+  return (get a 1#5 ||| get b 1#5) &&& 2#32 = 0#32 &&
+    ((get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 ≠ 0#32 ||
+      q.watched.any fun reg => get a reg ≠ get b reg)
 
 private def valuesOf (input : Input) : Values :=
   input.foldl (fun values (reg, value) => values.set! reg.toNat value) (.replicate 32 0#32)
@@ -137,7 +168,7 @@ conditions, each with its neighbours.
 -/
 private def Question.candidates (q : Question) (start : Values) : List Word :=
   let powers := (List.range 32).map (1#32 <<< ·)
-  let constants := (q.left ++ q.right).filterMap fun
+  let constants := (q.left.reachable ++ q.right.reachable).filterMap fun
     | .imm _ _ _ value | .lui _ value => some value
     | _ => none
   let computed (code : List Instr) : List Word :=
@@ -146,7 +177,7 @@ private def Question.candidates (q : Question) (start : Values) : List Word :=
       (values, get values (written i) :: seen)).2
   let limits := q.claim.assume.map fun | .eq _ value | .below _ value => value
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++
-    computed q.left ++ computed q.right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
+    computed q.left.reachable ++ computed q.right.reachable).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 
 /-- Goes through inputs until `shows` holds for one or the time is up. -/
 private def Question.search (q : Question) (start : Values) (deadline : Nat)
@@ -191,7 +222,7 @@ this one does not show a difference, not even with a return address that is a mu
 def simplify (c : Claim) (input : Input) : Option Input := do
   let q ← Question.of c
   let given := valuesOf input
-  let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32)].find? q.differs
+  let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32)].find? (fun v => q.differs v)
   let simpler := inputOf values |>.foldl (init := values) fun values (reg, value) =>
     -- small numbers first, then those with only a few leading bits
     let options := [0#32, 1#32, 2#32] ++ (List.range 32).reverse.map fun n => value >>> n <<< n
