@@ -1,0 +1,23 @@
+name = "matchmark"
+version = "0.1.0"
+description = "Proves two pieces of machine code equivalent, or shows an input where they differ."
+license = "Apache-2.0"
+defaultTargets = ["Matchmark", "matchmark"]
+testDriver = "tests"
+
+[leanOptions]
+autoImplicit = false
+
+[[lean_lib]]
+name = "Matchmark"
+
+[[lean_lib]]
+name = "Tests"
+
+[[lean_exe]]
+name = "matchmark"
+root = "Main"
+
+[[lean_exe]]
+name = "tests"
+root = "Tests.Main"
