@@ -171,13 +171,28 @@ private def Question.candidates (q : Question) (start : Values) : List Word :=
   let constants := (q.left.reachable ++ q.right.reachable).filterMap fun
     | .imm _ _ _ value | .lui _ value => some value
     | _ => none
-  let computed (code : List Instr) : List Word :=
-    (code.foldl (init := (start, [])) fun (values, seen) i =>
-      let values := step values i
-      (values, get values (written i) :: seen)).2
+  let computed (side : Side) : List Word := Id.run do
+    let mut values := start
+    let mut index : Nat := 0
+    let mut seen := []
+    for _ in [:4096] do
+      match side.code[index]? with
+      | some (.ordinary i) =>
+        values := step values i
+        seen := get values (written i) :: seen
+        index := index + 1
+      | some (.branch c a b target) =>
+        if c.eval (get values a) (get values b) then
+          match target with
+          | some next => index := next
+          | none => break
+        else index := index + 1
+      | some (.jump (some next)) => index := next
+      | _ => break
+    return seen
   let limits := q.claim.assume.map fun | .eq _ value | .below _ value => value
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++
-    computed q.left.reachable ++ computed q.right.reachable).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
+    computed q.left ++ computed q.right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 
 /-- Goes through inputs until `shows` holds for one or the time is up. -/
 private def Question.search (q : Question) (start : Values) (deadline : Nat)
@@ -186,7 +201,9 @@ private def Question.search (q : Question) (start : Values) (deadline : Nat)
   let candidates := q.candidates start
   -- one register at a time
   for v in candidates do
+    if deadline < (← IO.monoMsNow) then return none
     for i in q.sources do
+      if deadline < (← IO.monoMsNow) then return none
       let input := start.set! i.toNat v
       if ← shows input then return input
   -- two registers with related values
@@ -211,7 +228,9 @@ private def Question.search (q : Question) (start : Values) (deadline : Nat)
       seed := seed ^^^ (seed <<< 13)
       seed := seed ^^^ (seed >>> 7)
       seed := seed ^^^ (seed <<< 17)
-      input := input.set! i (BitVec.ofNat 32 ((seed >>> 32).toNat % limit))
+      let bits := if seed &&& 1 == 0 then ((seed >>> 1).toNat % 33) else 32
+      let bound := min limit (2 ^ bits)
+      input := input.set! i (BitVec.ofNat 32 ((seed >>> 32).toNat % bound))
     if ← shows input then return input
   return none
 
@@ -235,11 +254,13 @@ def simplify (c : Claim) (input : Input) : Option Input := do
 def find (c : Claim) (milliseconds : Nat) : IO (Option Input × Nat) := do
   let some q := Question.of c | return (none, 0)
   let some start := Input.meeting c.assume | return (none, 0)
-  let deadline := (← IO.monoMsNow) + milliseconds
+  let began ← IO.monoMsNow
+  let deadline := began + milliseconds
   let tried ← IO.mkRef 0
   let found ← q.search (valuesOf start) deadline fun values => do
     tried.modify (· + 1)
-    return q.differs values
+    let limit := if (← IO.monoMsNow) < began + milliseconds / 2 then 256 else 4096
+    return q.differs values limit
   return (found.bind fun values => simplify c (inputOf values), ← tried.get)
 
 /-- Proves that this input shows a difference. -/
