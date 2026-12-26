@@ -68,3 +68,10 @@ u32 ungray__cascade(u32 x) { x ^= x >> 16; x ^= x >> 8; x ^= x >> 4; x ^= x >> 2
 u32 ungray__sum_groups(u32 x) { u32 a = x ^ (x >> 1); u32 b = (x >> 2) ^ (x >> 3); u32 c = (x >> 4) ^ (x >> 5); u32 d = (x >> 6) ^ (x >> 7); u32 y = a ^ b ^ c ^ d; return y ^ (y >> 8) ^ (y >> 16) ^ (y >> 24); }
 u32 bit_difference_count__subtract(u32 x, u32 y) { u32 z = x ^ y; z -= (z >> 1) & 0x55555555u; z = (z & 0x33333333u) + ((z >> 2) & 0x33333333u); z = (z + (z >> 4)) & 0x0f0f0f0fu; z += z >> 8; z += z >> 16; return z & 63u; }
 u32 bit_difference_count__sums(u32 x, u32 y) { u32 z = x ^ y; z = (z & 0x55555555u) + ((z >> 1) & 0x55555555u); z = (z & 0x33333333u) + ((z >> 2) & 0x33333333u); z = (z + (z >> 4)) & 0x0f0f0f0fu; z += z >> 8; z += z >> 16; return z & 63u; }
+
+u32 fill_below__or(u32 x) { x |= x >> 1; x |= x >> 2; x |= x >> 4; x |= x >> 8; x |= x >> 16; return x; }
+u32 fill_below__add(u32 x) { x += (x >> 1) & ~x; x += (x >> 2) & ~x; x += (x >> 4) & ~x; x += (x >> 8) & ~x; x += (x >> 16) & ~x; return x; }
+u32 clear_lowest__and(u32 x) { return x & (x - 1u); }
+u32 clear_lowest__nonzero(u32 x) { return x & (x - (x != 0u)); }
+u32 lowest__negative(u32 x) { return x & (0u - x); }
+u32 lowest__nonzero(u32 x) { return x ^ (x & (x - (x != 0u))); }
