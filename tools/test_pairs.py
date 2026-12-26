@@ -61,13 +61,36 @@ class RunTests(unittest.TestCase):
                                            'import sys; print("unknown\\nnot covered"); sys.exit(2)'], 10)
         self.assertEqual((answer, reason), ('unknown', 'not covered'))
 
-    def test_corpus_has_distinct_pairs_and_at_least_40_functions(self):
-        corpus = json.loads(pairs.DATA.read_text())
-        self.assertEqual(len(corpus), 100)
-        self.assertEqual(len({p['name'] for p in corpus}), 100)
-        self.assertGreaterEqual(len({p['function'] for p in corpus}), 40)
+    def test_report_separates_branch_results_and_shortens_reasons(self):
+        from types import SimpleNamespace
+        branch = dict(self.pair, name='branch', left=['00000063', '00008067'])
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'sample.c'
+            source.write_text('')
+            source.with_suffix('.json').write_text(json.dumps([self.pair, branch]))
+            output = Path(tmp) / 'results.md'
+            args = SimpleNamespace(names=[], command='unused', only=None, jobs=1,
+                                   limit=150, output=str(output))
+            answers = [('one', 'equivalent', 1, ''), ('branch', 'unknown', 2, 'x' * 250)]
+            with patch.object(pairs, 'sources', return_value=[source]), \
+                 patch.object(pairs, 'ask', side_effect=answers):
+                self.assertEqual(pairs.run(args), 0)
+            report = output.read_text()
+            self.assertIn('Without branches or jumps: 1 pairs; 1 settled, 1 within 120 seconds.', report)
+            self.assertIn('With branches or jumps: 1 pairs; 0 settled, 0 within 120 seconds.', report)
+            self.assertIn('x' * 199 + '…', report)
+            self.assertNotIn('x' * 200, report)
+
+    def test_collection_has_distinct_pairs_and_enough_branch_free_functions(self):
+        corpus = [p for source in pairs.sources(None)
+                  for p in json.loads(source.with_suffix('.json').read_text())]
+        branch_free = [p for p in corpus if not pairs.has_branch(p)]
+        self.assertGreaterEqual(len(branch_free), 100)
+        self.assertGreaterEqual(len({p['function'] for p in branch_free}), 60)
+        self.assertEqual(len({p['name'] for p in corpus}), len(corpus))
         self.assertTrue(all(p['left'] != p['right'] for p in corpus))
-        self.assertEqual(len({(tuple(p['left']), tuple(p['right'])) for p in corpus}), 100)
+        self.assertEqual(len({(tuple(p['left']), tuple(p['right'])) for p in corpus}), len(corpus))
+
 
 
 class CorpusTests(unittest.TestCase):
