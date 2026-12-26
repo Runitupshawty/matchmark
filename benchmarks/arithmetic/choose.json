@@ -401,5 +401,121 @@
       "left": "-O2",
       "right": "-O2"
     }
+  },
+  {
+    "name": "satadd__branch-vs-satadd__mask",
+    "function": "satadd",
+    "ways": [
+      "satadd__branch",
+      "satadd__mask"
+    ],
+    "left": [
+      "00050793",
+      "00b50533",
+      "00f56463",
+      "00008067",
+      "fff00513",
+      "00008067"
+    ],
+    "right": [
+      "00b505b3",
+      "00a5b533",
+      "40a00533",
+      "00b56533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O1",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "satsub__branch-vs-satsub__mask",
+    "function": "satsub",
+    "ways": [
+      "satsub__branch",
+      "satsub__mask"
+    ],
+    "left": [
+      "00b537b3",
+      "fff78793",
+      "40b50533",
+      "00a7f533",
+      "00008067"
+    ],
+    "right": [
+      "00b56663",
+      "40b50533",
+      "00008067",
+      "00000513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O1"
+    }
+  },
+  {
+    "name": "absdiff__branch-vs-absdiff__mask",
+    "function": "absdiff",
+    "ways": [
+      "absdiff__branch",
+      "absdiff__mask"
+    ],
+    "left": [
+      "00b57663",
+      "40a58533",
+      "00008067",
+      "40b50533",
+      "00008067"
+    ],
+    "right": [
+      "00b537b3",
+      "40f00733",
+      "40b50533",
+      "00e54533",
+      "00f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
   }
 ]

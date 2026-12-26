@@ -23,3 +23,9 @@ u32 positive__compare(i32 x) { return x > 0; }
 u32 positive__bits(i32 x) { u32 n = (u32)x; return ((n | (0u - n)) >> 31) & ~(n >> 31); }
 u32 nonpositive__compare(i32 x) { return x <= 0; }
 u32 nonpositive__bits(i32 x) { u32 n = (u32)x; return 1u ^ (((n | (0u - n)) >> 31) & ~(n >> 31)); }
+u32 satadd__branch(u32 x, u32 y) { u32 s = x + y; return s < x ? ~0u : s; }
+u32 satadd__mask(u32 x, u32 y) { u32 s = x + y; return s | (0u - (s < x)); }
+u32 satsub__branch(u32 x, u32 y) { return x < y ? 0u : x - y; }
+u32 satsub__mask(u32 x, u32 y) { return (x - y) & (0u - (x >= y)); }
+u32 absdiff__branch(u32 x, u32 y) { return x < y ? y - x : x - y; }
+u32 absdiff__mask(u32 x, u32 y) { u32 m = 0u - (x < y); return ((x - y) ^ m) - m; }
