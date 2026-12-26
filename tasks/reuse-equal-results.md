@@ -5,7 +5,7 @@ order: 60
 status: open
 needs: prove-shifts, prove-limits
 size: medium
-touches: Matchmark/Prove/Sat/Check.lean, Tests/Equivalent.lean, docs/how-it-works.md
+touches: Matchmark/Prove/Sat/Check.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/roadmap.md
 check: tools/check.sh
 ---
 
@@ -24,6 +24,7 @@ with the same input rows was done before, use its row again.
 - `equivalent_of_check` still holds with the same statement and only the three standard axioms.
 - A claim whose two sides are the same code, 200 instructions long with sums and shifts, is proved in
   a test, and the pull request says how long it took before and after.
+- `docs/roadmap.md` says what is still too long.
 
 ## Notes
 

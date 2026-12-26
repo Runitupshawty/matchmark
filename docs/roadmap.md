@@ -26,8 +26,10 @@ It also writes down why there is no solution, and Lean's kernel can
 [go through these steps](how-it-works.md#proofs-from-a-sat-solver). So the solver does the hard work
 and nobody has to believe it.
 
-This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`.
-Conditions with a limit are still missing, and some proofs remain beyond the search limits.
+This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`. So all
+[examples](../examples/README.md) that do the same on both sides and that the model covers are
+`equivalent`. Conditions with a limit on an input are still missing, and long code still takes the
+solver too much time.
 
 [A list of 100 pairs](../benchmarks/arithmetic/README.md) that a compiler made shows how far this is.
 All of them get a verdict today, but they are too easy: their two sides have the same instructions in
@@ -35,7 +37,6 @@ another order or with other registers. Pairs that really differ come next.
 
 **Done when**
 
-- those two examples are `equivalent`,
 - of 100 pairs that a compiler made from small C functions, at two optimization levels or from two ways
   to write the function, at least 95 get a verdict within two minutes each on GitHub's machines, and
 - the other pairs are listed with their reasons.

@@ -155,13 +155,21 @@ def look(task, sha):
         task['state'] = 'unread'
 
 
+def show_attempts(task):
+    """For each earlier attempt the command that shows what it learned."""
+    if task['attempts']:
+        git('fetch', '--quiet', 'origin',
+            *(f'+refs/heads/{branch}:refs/remotes/origin/{branch}' for branch in task['attempts']))
+    for branch in task['attempts']:
+        print(f"Earlier attempt: git show origin/{branch}:tasks/{task['id']}.md")
+
+
 def display(task):
     print(task['text'], end='' if task['text'].endswith('\n') else '\n')
     touches = [path.strip() + '/' for path in task['touches'].split(',')]
     if any(path.startswith(name + '/') for path in touches for name in readings.FILES):
         print('\nTouches trusted code: another worker reads it before it is merged (see AGENTS.md).')
-    if task['attempts']:
-        print('Earlier attempts: ' + ', '.join(task['attempts']))
+    show_attempts(task)
     print('Claim: python3 tools/tasks.py claim ' + task['id'])
 
 
@@ -251,8 +259,7 @@ def main():
         return 0
     if task['state'] != 'ready':
         raise Unavailable(f"{args.id} is {task['state']}" + (': ' + ', '.join(task['waiting']) if task['waiting'] else ''))
-    if task['attempts']:
-        print('Earlier attempts: ' + ', '.join(task['attempts']))
+    show_attempts(task)
     claim(args.id, refs)
     return 0
 
