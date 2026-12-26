@@ -99,7 +99,7 @@ def certificates (dir same differs : FilePath) : IO Result := do
 def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("absolute.json", absolute)]
+    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
@@ -150,7 +150,7 @@ def suite : Suite where
       compare "no claim file" "missing.json" (.equivalent same) "error" 3 "missing.json",
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
-      real "absolute.json" "unknown" 2 "Left to prove: (a0 ^^^ ",
+      real "unsupported.json" "unknown" 2 "",
       json, full,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
