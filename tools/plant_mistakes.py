@@ -94,6 +94,31 @@ MISTAKES = [
     ('step advances two instructions', 'some (.at (index + 1) (exec r i))', 'some (.at (index + 2) (exec r i))'),
 ]
 
+# These mistakes target the Arm statement and its Lean-text writer.
+ARM = Path('Matchmark/Trusted/ArmClaim.lean')
+CHALLENGE = Path('Matchmark/Trusted/Challenge.lean')
+ARM_MISTAKES = [
+    ('arm flag n reads z', ARM, '| .n => flags.n', '| .n => flags.z'),
+    ('arm flag z reads c', ARM, '| .z => flags.z', '| .z => flags.c'),
+    ('arm flag c reads v', ARM, '| .c => flags.c', '| .c => flags.v'),
+    ('arm flag v reads n', ARM, '| .v => flags.v', '| .v => flags.n'),
+    ('arm below allows equal', ARM, '(s.regs reg).toNat < value.toNat', '(s.regs reg).toNat ≤ value.toNat'),
+    ('arm bit uses wrong index', ARM, 'getLsbD index.val', 'getLsbD (index.val + 1)'),
+    ('arm allows only first condition', ARM, '∀ cond ∈ c.assume, cond.Holds s',
+     'match c.assume with | [] => True | cond :: _ => cond.Holds s'),
+    ('arm agree ignores target', ARM, 'a.target = b.target ∧\n    ', ''),
+    ('arm agree ignores registers', ARM,
+     '(∀ i : Reg, i ∉ c.mayDiffer → a.state.regs i = b.state.regs i) ∧\n    ', ''),
+    ('arm agree ignores flags', ARM, ' ∧\n    (c.compareFlags = true → a.state.flags = b.state.flags)', ''),
+    ('arm equivalent permits no input', ARM, '  someInput : ∃ s, c.Allows s\n', ''),
+    ('arm different ignores conditions', ARM, 'c.Allows s ∧ Returns c.left', 'Returns c.left'),
+    ('arm writes eq as below', CHALLENGE, 's!".eq {armReg r} {word v}"', 's!".below {armReg r} {word v}"'),
+    ('arm writes below as eq', CHALLENGE, 's!".below {armReg r} {word v}"', 's!".eq {armReg r} {word v}"'),
+    ('arm writes bit as eq', CHALLENGE, 's!".bit {armReg r} ⟨{i.val}, by decide⟩ {v}"',
+     's!".eq {armReg r} 0x00000000#32"'),
+    ('arm writes flag as eq', CHALLENGE, 's!".flag {armFlag f} {v}"', 's!".eq ⟨0, by decide⟩ 0x00000000#32"'),
+]
+
 def run(command, cwd):
     return subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=300)
@@ -109,21 +134,88 @@ def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 23624 checkDecode
   let execute ← file "Tests/data/execute.txt" 4200 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
+  let branch ← branchFile
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
+  if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"
   if !direct.failures.isEmpty then IO.println "NOTICED: direct model test"
   IO.println "CHECK COMPLETED"
   return 0
 ''')
 
+def run_arm(selected):
+    """Compile the trusted mutation first; only failures in checks count as noticed."""
+    with tempfile.TemporaryDirectory(prefix='matchmark-arm-mistakes-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        fixture = (ROOT / 'Tests/Judge.lean').read_text().split('def armFixture :', 1)[1].split('/-- A report', 1)[0]
+        (folder / 'ArmPlant.lean').write_text("""import Matchmark.Trusted.Challenge
+open Matchmark
+def armFixture :""" + fixture + """
+def main : IO Unit := do
+  let c := armFixture
+  IO.FS.writeFile "RoundTrip.lean" (Challenge.armHeader c ++
+    "example : claim = (" ++ (reprStr c).replace "\\n" " " ++ " : Claim) := by decide\n")
+""")
+        originals = {path: (ROOT / path).read_text() for path in (ARM, CHALLENGE)}
+        def build():
+            return run(['lake', 'build', 'Matchmark.Trusted.Challenge'], folder)
+        def check():
+            direct = run(['lake', 'env', 'lean', 'Tests/ArmClaim.lean'], folder)
+            generated = run(['lake', 'env', 'lean', '--run', 'ArmPlant.lean'], folder)
+            if generated.returncode:
+                raise RuntimeError('round-trip generator failed:\n' + generated.stdout)
+            roundtrip = run(['lake', 'env', 'lean', 'RoundTrip.lean'], folder)
+            return direct, roundtrip
+        baseline = build()
+        if baseline.returncode:
+            print('baseline build failed:\n' + baseline.stdout, file=sys.stderr)
+            return 2
+        baseline_checks = check()
+        if any(result.returncode for result in baseline_checks):
+            print('baseline checks failed:\n' + ''.join(r.stdout for r in baseline_checks), file=sys.stderr)
+            return 2
+        missed = []
+        for name, path, old, new in selected:
+            for original_path, original in originals.items():
+                (folder / original_path).write_text(original)
+            source = originals[path]
+            if source.count(old) != 1:
+                print(f'{name}: expected exactly one matching place', file=sys.stderr)
+                return 2
+            source = source.replace(old, new, 1)
+            # This theorem relies on the very condition deliberately removed here.
+            # It is not used by the checks, so remove it to test the altered definition.
+            if name == 'arm different ignores conditions':
+                start = source.index('theorem Claim.not_different_of_equivalent')
+                source = source[:start] + 'end Matchmark.Armv6M\n'
+            (folder / path).write_text(source)
+            compiled = build()
+            if compiled.returncode:
+                print(f'{name}: trusted build failed, not counted as noticed\n{compiled.stdout}', file=sys.stderr)
+                return 2
+            direct, roundtrip = check()
+            if direct.returncode or roundtrip.returncode:
+                print(f"{name}: noticed by {'claim checks' if direct.returncode else 'claim round trip'}", flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
+        return 1 if missed else 0
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    selected = [m for m in MISTAKES if not args.only or m[0] in args.only]
-    if not selected or (args.only and set(args.only) != {m[0] for m in selected}):
+    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES}
+    if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
+    arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
+    selected = [m for m in MISTAKES if not args.only or m[0] in args.only]
+    arm_result = run_arm(arm_selected) if arm_selected else 0
+    if arm_result == 2 or not selected:
+        return arm_result
     source = (ROOT / MODEL).read_text()
     with tempfile.TemporaryDirectory(prefix='matchmark-mistakes-') as tmp:
         folder = Path(tmp)
@@ -158,7 +250,7 @@ def main():
                 print(f'{name}: nobody noticed', flush=True)
                 missed.append(name)
         print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
-        return 1 if missed else 0
+        return 1 if missed or arm_result else 0
 
 if __name__ == '__main__':
     sys.exit(main())

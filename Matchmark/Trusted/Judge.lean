@@ -101,11 +101,11 @@ def read (exitCode : UInt32) (report : String) : Except String Outcome := do
   return .accepted (checkers.toList.map (·.1))
 
 /-- Finds out whether an exported proof proves this verdict for this claim. -/
-def judge (c : Claim) (v : Verdict) (exported : FilePath) : IO Outcome := do
+def judgeFor (c : Challenge.AnyClaim) (v : Verdict) (exported : FilePath) : IO Outcome := do
   if let some reason ← ready then return .notJudged reason
   IO.FS.withTempDir fun dir => do
     Project.write dir
-    Project.writeFile dir "Challenge.lean" (Challenge.source c v)
+    Project.writeFile dir "Challenge.lean" (Challenge.sourceFor c v)
     Project.writeFile dir "comparator.json" task.pretty
     IO.FS.writeBinFile (dir / "proof.export") (← IO.FS.readBinFile exported)
     -- The sandbox is for proofs that come as Lean source and have to be built. This one does not.
@@ -116,5 +116,9 @@ def judge (c : Claim) (v : Verdict) (exported : FilePath) : IO Outcome := do
     match read output.code output.out with
     | .ok outcome => return outcome
     | .error e => return .notJudged s!"the judge's report cannot be used: {e} {output.err}"
+
+/-- Judge a RISC-V claim. -/
+def judge (c : Claim) (v : Verdict) (exported : FilePath) : IO Outcome :=
+  judgeFor (.rv32 c) v exported
 
 end Matchmark.Judge

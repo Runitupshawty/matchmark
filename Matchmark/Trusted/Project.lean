@@ -33,7 +33,9 @@ def files : List (String × String) := [
     "{\"version\": \"1.3.0\", \"packagesDir\": \".lake/packages\", \"packages\": [],\n" ++
     " \"name\": \"judged\", \"lakeDir\": \".lake\", \"fixedToolchain\": false}\n"),
   ("Matchmark/Trusted/RV32.lean", include_str "RV32.lean"),
-  ("Matchmark/Trusted/Claim.lean", include_str "Claim.lean")]
+  ("Matchmark/Trusted/Claim.lean", include_str "Claim.lean"),
+  ("Matchmark/Trusted/Armv6M.lean", include_str "Armv6M.lean"),
+  ("Matchmark/Trusted/ArmClaim.lean", include_str "ArmClaim.lean")]
 
 /-- Writes one file, making the folders it needs. -/
 def writeFile (dir : FilePath) (path content : String) : IO Unit := do

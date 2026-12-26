@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Tests.ArmClaim
 import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
@@ -10,10 +11,12 @@ import Tests.ClaimFile
 import Tests.Cli
 import Tests.Decode
 import Tests.Different
+import Tests.Elf
 import Tests.Equivalent
 import Tests.Input
 import Tests.Judge
 import Tests.ModelCheck
+import Tests.Place
 import Tests.NoVerdict
 import Tests.Project
 import Tests.Show
@@ -29,11 +32,13 @@ def suites : List Suite := [
   Cli.suite,
   Decode.suite,
   Different.suite,
+  Elf.suite,
   Equivalent.suite,
   Input.suite,
   Judge.suite,
   ModelCheck.suite,
   NoVerdict.suite,
+  Place.suite,
   Project.suite,
   Show.suite]
 

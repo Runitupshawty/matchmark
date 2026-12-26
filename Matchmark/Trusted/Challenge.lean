@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.Claim
+import Matchmark.Trusted.ArmClaim
 
 /-!
 # Writing the statement down
@@ -57,6 +58,36 @@ def statement : Verdict → String
 /-- The whole statement file. Its proof is left open with `sorry`. -/
 def source (c : Claim) (v : Verdict) : String :=
   header c ++ statement v ++ "  sorry\n"
+
+/-- A claim for either supported processor. -/
+inductive AnyClaim
+  | rv32 (claim : Claim)
+  | armv6m (claim : Armv6M.Claim)
+
+def armReg (r : Armv6M.Reg) : String := s!"⟨{r.val}, by decide⟩"
+def armHalfword (w : BitVec 16) : String := s!"0x{w.toHex}#16"
+def armFlag : Armv6M.Flag → String
+  | .n => ".n" | .z => ".z" | .c => ".c" | .v => ".v"
+def armCond : Armv6M.Cond → String
+  | .eq r v => s!".eq {armReg r} {word v}"
+  | .below r v => s!".below {armReg r} {word v}"
+  | .bit r i v => s!".bit {armReg r} ⟨{i.val}, by decide⟩ {v}"
+  | .flag f v => s!".flag {armFlag f} {v}"
+
+def armHeader (c : Armv6M.Claim) : String :=
+  "import Matchmark.Trusted.ArmClaim\n\n" ++
+  "open Matchmark.Armv6M\n\n" ++
+  "def claim : Claim where\n" ++
+  s!"  left := {list armHalfword c.left}\n" ++
+  s!"  right := {list armHalfword c.right}\n" ++
+  s!"  assume := {list armCond c.assume}\n" ++
+  s!"  mayDiffer := {list armReg c.mayDiffer}\n" ++
+  s!"  compareFlags := {c.compareFlags}\n\n"
+
+def sourceFor (c : AnyClaim) (v : Verdict) : String :=
+  match c with
+  | .rv32 c => source c v
+  | .armv6m c => armHeader c ++ statement v ++ "  sorry\n"
 
 end Challenge
 
