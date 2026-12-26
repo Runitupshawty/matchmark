@@ -124,6 +124,30 @@ def file (path : System.FilePath) (count : Nat) (problem : List Nat → Option S
   return { count := lines.size, failures := missing ++ (problems.toList.take 20) ++
     if problems.size > 20 then [s!"and {problems.size - 20} more in {path}"] else [] }
 
+/-- Check the memory decoding sample still covers each instruction and offset bit. -/
+def decodeFile : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/decode.txt"
+  let parsed := lines.toList.filterMap fun l => (l.splitOn " ").mapM String.toNat?
+  let mut failures := []
+  for (kind, names) in [(7, ["lb", "lbu", "lh", "lhu", "lw"]),
+      (8, ["sb", "sh", "sw"])] do
+    for (name, op) in names.zipIdx do
+      let cases := parsed.filter fun row => row[1]? == some kind && row[2]? == some op
+      if cases.length < 200 then failures := failures ++ [s!"{name}: only {cases.length} words"]
+      for bit in List.range 12 do
+        let set := cases.any fun row => ((row[5]?.getD 0) / 2^bit) % 2 == 1
+        let clear := cases.any fun row => ((row[5]?.getD 0) / 2^bit) % 2 == 0
+        unless set && clear do failures := failures ++ [s!"{name}: offset bit {bit} not varied"]
+  for (opcode, funct3s) in [(3, [3, 6, 7]), (35, [3, 4, 5, 6, 7])] do
+    for funct3 in funct3s do
+      let cases := parsed.filter fun row => match row with
+        | w :: kind :: _ => w % 128 == opcode && w / 4096 % 8 == funct3 && kind == 0
+        | _ => false
+      if cases.length < 200 then
+        failures := failures ++ [s!"opcode {opcode}, funct3 {funct3}: only {cases.length} refused words"]
+  let checked ← file "Tests/data/decode.txt" 26824 checkDecode
+  return { checked with failures := failures ++ checked.failures }
+
 /-- Count each instruction and each observed outcome as well as checking every run. -/
 def branchFile : IO Result := do
   let lines ← IO.FS.lines "Tests/data/branches.txt"
@@ -213,7 +237,7 @@ def direct : Result :=
 def suite : Suite where
   name := "model against objdump, QEMU and Sail"
   run := return .all [
-    ← file "Tests/data/decode.txt" 26824 checkDecode,
+    ← decodeFile,
     ← file "Tests/data/execute.txt" 4200 checkExecute,
     ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
     ← branchFile,
