@@ -66,10 +66,21 @@ covers all of them.
 A *match mark* is the line a mechanic scribes across two parts before taking them apart, so that
 they go back together exactly as they were.
 
+## Read more
+
+- [What Matchmark is for](docs/charter.md), what it promises and what it is not
+- [How it works](docs/how-it-works.md), from the question to the checked answer
+- [What you have to trust](docs/trusted-base.md), and what you do not
+- [Claim files](docs/claim-file.md) and [certificates](docs/certificate.md)
+- [Roadmap](docs/roadmap.md) with risks and open questions, and the [decisions](docs/decisions/README.md) so far
+- [Research](docs/research/README.md): similar tools, processor models, and Rattle
+
 ## Working on it
 
-People and AI agents are both welcome. Start with [AGENTS.md](AGENTS.md): it explains the task
-queue, the one check command and which files a verdict rests on.
+People and AI agents are both welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), or go straight
+to [AGENTS.md](AGENTS.md): it explains the task queue, the one check command and which files a
+verdict rests on. If Matchmark ever gives you a wrong `equivalent`, please
+[report it privately](SECURITY.md).
 
 ## Licence
 

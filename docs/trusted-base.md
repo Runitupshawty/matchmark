@@ -1,0 +1,76 @@
+# What you have to trust
+
+A verdict is a mathematical statement with a checked proof. It is only worth something if you trust
+what it is built on. This page lists all of that, and what you do not have to trust.
+
+## In short
+
+If Matchmark says `equivalent`, then this is proved: for every input that meets your conditions,
+both pieces of code run to their end in the processor model, return to the same address, and leave
+the same values in all registers that you did not exclude.
+
+To take this over to a real processor you have to believe four things:
+
+1. Lean's proof checkers do not all accept a false proof.
+2. The processor model says what your processor does.
+3. The files and lines listed below ask and answer the right question.
+4. The claim is the question you mean, and its code is the code you run.
+
+## The proof checkers
+
+The judge is `lake comparator`, a part of Lean. It gets the statement and the proof, makes sure that
+the proof is about this statement and uses no axioms but Lean's three standard ones, and has the
+whole proof gone through by six checkers: Lean's own kernel in two modes, `con-leche`, `con-ron`,
+`lean4lean` and `nanoda`. They were written by several people in three programming languages. If one
+of them says no, there is no verdict.
+
+The proof is handed over as data. Nothing from the search is ever built or run by the judge.
+
+## The processor model
+
+[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 130 lines what each
+instruction does. It was written from the RISC-V manual and is
+[compared with QEMU and objdump](model-check.md) in every test run. That is testing, not proof.
+
+The model leaves things out. Anything that would need them gets no verdict:
+
+- memory, branches, jumps, calls and system instructions,
+- compressed (16-bit) instructions, multiplication and floating point.
+
+And some things are outside of every verdict:
+
+- how long the code takes and how much power it uses,
+- what happens if something interrupts the code and changes its registers,
+- faults in the hardware.
+
+## The files and lines
+
+| File | A mistake here would mean |
+|---|---|
+| [`Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) | Verdicts about a processor that does not exist |
+| [`Trusted/Claim.lean`](../Matchmark/Trusted/Claim.lean) | `equivalent` and `different` mean something else than this page says |
+| [`Trusted/ClaimFile.lean`](../Matchmark/Trusted/ClaimFile.lean) | Another question is answered than the one in your file |
+| [`Trusted/Challenge.lean`](../Matchmark/Trusted/Challenge.lean) | Another statement is proved than the one for your question |
+| [`Trusted/Project.lean`](../Matchmark/Trusted/Project.lean) | The judge works with other files or tools than it should |
+| [`Trusted/Judge.lean`](../Matchmark/Trusted/Judge.lean) | A refusal is read as a yes |
+| Parts of [`Cli.lean`](../Matchmark/Cli.lean) and [`Certificate.lean`](../Matchmark/Certificate.lean) | The wrong word is printed for what the judge decided |
+
+The files in `Trusted/` have about 400 lines of code together, not counting comments. In the other
+two these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and `verdictName`
+and `read`. Every change to any of this needs a second reader, and
+[an audit](../tools/audit.lean) keeps out Lean features that could hide something.
+
+## The rest of the computer
+
+The operating system, the processor and the compiler that Lean brings along are taken for granted,
+as with any program. A certificate helps here: check it on another computer.
+
+## What you do not have to trust
+
+- **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
+  a proposed proof that the judge refuses.
+- **SAT solvers and tactics.** They only make suggestions.
+- **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
+  judges them again.
+- **Whoever wrote the code or this project's changes, human or AI.** What counts is the proof and the
+  lines above.
