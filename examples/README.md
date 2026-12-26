@@ -46,7 +46,7 @@ processor does.
 | [single-input](single-input/) | different | different | Only the smallest signed value sets the result. |
 | [sub-order](sub-order/) | different | different | Subtraction is not commutative. |
 | [unconstrained-equal](unconstrained-equal/) | different | different | Without the fixed-input assumption the additions differ. |
-| [unsupported-branch](unsupported-branch/) | equivalent | unknown | Identical branches, outside the current model. |
+| [unsupported-branch](unsupported-branch/) | equivalent | unknown | Identical branches, outside the current search. |
 | [unsupported-load](unsupported-load/) | equivalent | unknown | Identical loads, outside the current model. |
 | [unsupported-multiply](unsupported-multiply/) | equivalent | unknown | Identical multiplication instructions, outside the current model. |
 | [wrong-mask](wrong-mask/) | different | different | Clearing a bit is not isolating it. |

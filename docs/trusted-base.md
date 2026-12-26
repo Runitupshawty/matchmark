@@ -35,8 +35,10 @@ testing, not proof.
 
 The model leaves things out. Anything that would need them gets no verdict:
 
-- memory, branches, jumps, calls and system instructions,
+- memory, calls and system instructions,
 - compressed (16-bit) instructions, multiplication and floating point.
+
+The model covers conditional branches and jumps without a link, but the search does not yet handle them.
 
 In one point RISC-V processors differ. Those without compressed instructions can only jump to a
 multiple of four; for them a return to any other address is an error. In the model it works. The address

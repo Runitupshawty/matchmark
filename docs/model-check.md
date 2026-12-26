@@ -6,7 +6,7 @@ compares the model with three tools that were written by other people for other 
 
 | Question | Compared with | Cases |
 |---|---|---|
-| Which instruction does this word stand for? | GNU objdump | 22,000 words |
+| Which instruction does this word stand for? | GNU objdump | 23,624 words |
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 4,200 runs each, 200 for each operation |
 
 This is testing, not proof. It covers a sample of the possible words and inputs, and a mistake that
@@ -16,7 +16,7 @@ all models share would stay unseen.
 
 - **Words:** hundreds of ordinary instructions of every kind; every combination of the `funct3` and
   `funct7` fields for the opcodes of the covered instructions and of `jalr`; words that are one bit
-  away from an ordinary instruction; random words. Where objdump names an instruction that the model
+  away from an ordinary instruction; random words. For each branch and `jal x0` there are 200 words and all one-bit changes of one word, covering every offset bit. Where objdump names an instruction that the model
   does not cover, the model has to refuse the word.
 - **Runs:** the smallest and largest numbers, shifts by 31, 32 and 33, random numbers, `x0` as an
   input and as the destination, both inputs in the same register, and a destination that is also an
@@ -27,7 +27,7 @@ model fill that gap. They check that odd return addresses have their low bit cle
 [RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) requires for JALR, and that only
 multiples of four count as addresses that every processor can return to. They also check that `x0` reads
 as zero and that an ordinary step advances one instruction. Not covered: everything that the model
-leaves out (memory, branches, exceptions, timing).
+leaves out (memory, exceptions, timing). Branch execution is checked directly, not against QEMU or Sail.
 
 One difference is known and handled when recording. For some words objdump prints a shift by 32 or
 more even when told that the processor has 32 bits, for example `slli x7,x7,0x24` for `02439393`.

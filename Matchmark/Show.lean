@@ -27,6 +27,11 @@ def word (w : Word) : String :=
   match decode w with
   | none => "(not covered by the model)"
   | some .ret => "ret"
+  | some (.branch c a b offset) =>
+    let name := match c with
+      | .eq => "beq" | .ne => "bne" | .lt => "blt" | .ge => "bge" | .ltu => "bltu" | .geu => "bgeu"
+    s!"{name} {reg a}, {reg b}, {offset.toInt}"
+  | some (.jump offset) => s!"j {offset.toInt}"
   | some (.reg op rd rs1 rs2) => s!"{opName op} {reg rd}, {reg rs1}, {reg rs2}"
   | some (.imm op rd rs1 value) =>
     let name := if op = .sltu then "sltiu" else opName op ++ "i"

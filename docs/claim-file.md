@@ -49,7 +49,7 @@ riscv64-elf-objcopy -O binary -j .text code.o code.bin
 ```
 
 The code has to come to a `ret`. What follows its first `ret` never runs and does not matter. Up to
-there it may use the arithmetic instructions of RV32I and `lui` today. With anything else the answer is
+there it may use the arithmetic instructions of RV32I and `lui` today. The model also covers branches and jumps, but the search does not yet handle them, so their answer is `unknown`. With anything else the answer is
 `unknown`.
 
 **Conditions** say what a register holds at the start. All of them have to hold at the same time.
