@@ -29,3 +29,13 @@ u32 satsub__branch(u32 x, u32 y) { return x < y ? 0u : x - y; }
 u32 satsub__mask(u32 x, u32 y) { return (x - y) & (0u - (x >= y)); }
 u32 absdiff__branch(u32 x, u32 y) { return x < y ? y - x : x - y; }
 u32 absdiff__mask(u32 x, u32 y) { u32 m = 0u - (x < y); return ((x - y) ^ m) - m; }
+u32 signedavg__split(i32 x, i32 y) { return (u32)((x & y) + ((x ^ y) >> 1)); }
+u32 signedavg__biased(i32 x, i32 y) { u32 a = (u32)x ^ 0x80000000u, b = (u32)y ^ 0x80000000u; return ((a & b) + ((a ^ b) >> 1)) ^ 0x80000000u; }
+u32 signedceilavg__split(i32 x, i32 y) { return (u32)((x | y) - ((x ^ y) >> 1)); }
+u32 signedceilavg__biased(i32 x, i32 y) { u32 a = (u32)x ^ 0x80000000u, b = (u32)y ^ 0x80000000u; return ((a | b) - ((a ^ b) >> 1)) ^ 0x80000000u; }
+u32 lessthan__compare(u32 x, u32 y) { return x < y; }
+u32 lessthan__carry(u32 x, u32 y) { u32 d = x - y; return ((~x & y) | (~(x ^ y) & d)) >> 31; }
+u32 atmost__compare(u32 x, u32 y) { return x <= y; }
+u32 atmost__carry(u32 x, u32 y) { u32 d = y - x; return 1u ^ (((~y & x) | (~(y ^ x) & d)) >> 31); }
+u32 signedless__compare(i32 x, i32 y) { return x < y; }
+u32 signedless__bits(i32 x, i32 y) { u32 a = (u32)x, b = (u32)y, d = a - b; return ((a ^ b) & (a ^ d) ^ d) >> 31; }
