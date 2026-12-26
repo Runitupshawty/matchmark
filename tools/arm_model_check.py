@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Record and verify Cortex-M0 execution with GNU binutils and QEMU."""
+import argparse
+import random
+import struct
+import subprocess
+import tempfile
+from pathlib import Path
+
+DATA = Path(__file__).resolve().parent.parent / 'Tests/data/arm-execute.txt'
+SEED = 0x41524d
+COUNT = 208
+TIMEOUT = 30
+
+
+def cases():
+    rng = random.Random(SEED)
+    corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff, 31, 32, 33, 255, 256, 257]
+    out = []
+    for kind in range(5):
+        for i in range(COUNT):
+            d, n, m = rng.randrange(8), rng.randrange(8), rng.randrange(8)
+            if i % 4 == 0: m = n
+            if i % 4 == 1: d = n
+            if i % 4 == 2: d = m
+            regs = [rng.getrandbits(32) for _ in range(8)]
+            if i < 121:
+                regs[n], regs[m] = corners[i % 11], corners[i // 11]
+            if kind == 0: word = 0x1800 | m << 6 | n << 3 | d
+            elif kind == 1: word = 0x1a00 | m << 6 | n << 3 | d
+            elif kind == 2: word = 0x2000 | d << 8 | (i % 256)
+            elif kind == 3: word = 0x4000 | m << 3 | d
+            else: word = 0x40c0 | m << 3 | d
+            if kind in (3, 4) and i < 121:
+                regs[d], regs[m] = corners[i % 11], corners[i // 11]
+            out.append((word, i % 16, regs))
+    return out
+
+
+def output(command):
+    result = subprocess.run(command, check=True, capture_output=True, timeout=TIMEOUT)
+    return result.stderr if command[0] == 'qemu-system-arm' else result.stdout
+
+
+def program(batch, destination):
+    lines = ['.syntax unified', '.cpu cortex-m0', '.thumb', '.section .vectors,"a"',
+             '.word 0x20004000', '.word start + 1', '.text', '.thumb_func', 'start:',
+             'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]', 'movs r0, #64', 'str r0, [r1, #8]']
+    for word, flags, regs in batch:
+        for r in range(8, 13): lines += [f'ldr r0, ={0x12340000 + r}', f'mov r{r}, r0']
+        lines += ['ldr r0, =0x12345679', 'mov lr, r0']
+        for r in range(8): lines += [f'ldr r{r}, ={regs[r]}']
+        lines += [f'ldr r0, ={flags << 28}', 'msr APSR_nzcvq, r0', f'ldr r0, ={regs[0]}',
+                  f'.hword {word}', 'push {r0-r7}', 'mrs r0, APSR',
+                  'mov r1, r8', 'mov r2, r9', 'mov r3, r10', 'mov r4, r11', 'mov r5, r12',
+                  'mov r6, sp', 'adds r6, #32', 'mov r7, lr', 'push {r1-r7}', 'push {r0}',
+                  'mov r2, sp', 'ldr r1, =0x20000000', 'str r2, [r1, #4]',
+                  'movs r0, #5', 'bkpt 0xab', 'add sp, #64', 'b 1f', '.ltorg', '1:']
+    lines += ['ldr r0, =0x18', 'ldr r1, =0x20026', 'bkpt 0xab', 'b .', '.ltorg',
+              '.align 2', f'open_args: .word name, 4, {len(str(destination))}', 'args: .word 0, 0, 64',
+              f'name: .asciz "{destination}"']
+    return '\n'.join(lines) + '\n'
+
+
+def execute(all_cases):
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        for start in range(0, len(all_cases), 32):
+            batch = all_cases[start:start+32]
+            source, obj, elf = (folder / n for n in ('test.s', 'test.o', 'test.elf'))
+            destination = folder / 'out.bin'
+            source.write_text(program(batch, destination))
+            output(['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', '-o', str(obj), str(source)])
+            (folder / 'link.ld').write_text('SECTIONS { . = 0; .vectors : { *(.vectors) } .text : { *(.text) } }')
+            output(['arm-none-eabi-ld', '-T', str(folder / 'link.ld'), '-o', str(elf), str(obj)])
+            output(['qemu-system-arm', '-M', 'microbit', '-nographic', '-monitor', 'none',
+                           '-semihosting', '-kernel', str(elf)])
+            sent = destination.read_bytes()
+            if len(sent) != 64 * len(batch):
+                raise RuntimeError(f'QEMU sent {len(sent)} bytes for {len(batch)} cases')
+            for i, (word, flags, regs) in enumerate(batch):
+                actual = struct.unpack_from('<16I', sent, i * 64)
+                rows.append([word, flags, *regs, actual[0] >> 28, *actual[8:], *actual[1:8]])
+    return ''.join(' '.join(map(str, row)) + '\n' for row in rows)
+
+
+
+def return_cases():
+    rows = []
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp)
+        destination = folder / 'return.bin'
+        for odd in (0, 1):
+            source = folder / 'return.s'
+            source.write_text(f""".syntax unified
+.cpu cortex-m0
+.thumb
+.section .vectors,"a"
+.word 0x20004000, start, 0, fault
+.text
+.thumb_func
+start:
+ movs r0, #1
+ ldr r1, =open_args
+ bkpt 0xab
+ ldr r1, =0x20000000
+ str r0, [r1]
+ movs r0, #12
+ str r0, [r1, #8]
+ ldr r2, =target
+ movs r3, #{odd}
+ orrs r2, r3
+ str r2, [r1, #16]
+ mov lr, r2
+ .hword 0x4770
+ b .
+.align 2
+target:
+ movs r0, #1
+ b done
+.thumb_func
+fault:
+ movs r0, #2
+done:
+ ldr r1, =0x20000000
+ str r0, [r1, #12]
+ ldr r0, =target
+ str r0, [r1, #20]
+ adds r1, #12
+ mov r2, r1
+ subs r1, #12
+ str r2, [r1, #4]
+ movs r0, #5
+ bkpt 0xab
+ ldr r0, =0x18
+ ldr r1, =0x20026
+ bkpt 0xab
+ b .
+.ltorg
+.align 2
+open_args: .word name, 4, {len(str(destination))}
+name: .asciz "{destination}"
+""")
+            (folder / 'link.ld').write_text('SECTIONS { . = 0; .vectors : { *(.vectors) } .text : { *(.text) } }')
+            output(['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', '-o', str(folder/'return.o'), str(source)])
+            output(['arm-none-eabi-ld', '-T', str(folder/'link.ld'), '-o', str(folder/'return.elf'), str(folder/'return.o')])
+            output(['qemu-system-arm', '-M', 'microbit', '-nographic', '-monitor', 'none',
+                    '-semihosting', '-kernel', str(folder/'return.elf')])
+            data = destination.read_bytes()
+            if len(data) != 12: raise RuntimeError(f'bad return record: {len(data)} bytes')
+            status, lr, target = struct.unpack('<3I', data)
+            if status != (1 if odd else 2) or lr != target + odd:
+                raise RuntimeError(f'bad return behavior: {status}, {lr:#x}, {target:#x}')
+            rows.append([lr, status, target])
+    return ''.join(' '.join(map(str, row)) + '\n' for row in rows)
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('mode', choices=['record', 'verify'])
+    mode = parser.parse_args().mode
+    result = execute(cases())
+    returns = return_cases()
+    return_data = DATA.with_name('arm-return.txt')
+    if mode == 'record':
+        DATA.write_text(result)
+        return_data.write_text(returns)
+    elif DATA.read_text() != result or return_data.read_text() != returns:
+        raise SystemExit('QEMU results differ from the recording')
+    print(f'{len(cases())} QEMU executions')
+
+
+if __name__ == '__main__': main()
