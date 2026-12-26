@@ -46,6 +46,7 @@ proof search in `Matchmark/Prove/`, may be wrong without making a verdict wrong.
 lake build                          # build the library and the command
 lake test                           # run the tests
 tools/check.sh                      # everything GitHub checks; run it before you push
+tools/check.sh links tasks          # only the checks with these names
 python3 tools/examples.py record    # write down the answers in examples/ after they changed
 ```
 

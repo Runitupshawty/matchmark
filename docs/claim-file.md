@@ -1,0 +1,83 @@
+# Claim files
+
+A claim file is the question you ask Matchmark: two pieces of machine code, which inputs matter and
+which results have to be the same. It is a JSON file.
+
+```json
+{
+  "format": 1,
+  "processor": "rv32i",
+  "left": ["40155513", "00008067"],
+  "right": ["00155513", "00008067"],
+  "assume": [{"register": "a0", "below": "0x80000000"}],
+  "mayDiffer": ["t0-t6"]
+}
+```
+
+`matchmark show` says in words how a claim file is understood. Look at that before you rely on an
+answer:
+
+```console
+$ .lake/build/bin/matchmark show examples/assumed-nonnegative/claim.json
+Left:
+  40155513  srai a0, a0, 1
+  00008067  ret
+Right:
+  00155513  srli a0, a0, 1
+  00008067  ret
+Inputs: every input with a0 below 0x80000000 (unsigned)
+Compared: the return address and all registers except t0-t6
+```
+
+## The keys
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `format` | yes | Always `1` |
+| `processor` | yes | Always `"rv32i"`, 32-bit RISC-V with the base instruction set |
+| `left`, `right` | yes | The two pieces of code |
+| `assume` | no | Conditions on the registers when the code is entered. Without them every input counts |
+| `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
+
+**Code** is either a list of instruction words, each written as eight hexadecimal digits the way
+`objdump` prints them, or the path of a binary file, seen from the folder of the claim file. In a
+binary file the lowest byte of each word comes first, as in memory. To get one from a compiled
+object file:
+
+```sh
+riscv64-elf-objcopy -O binary -j .text code.o code.bin
+```
+
+The code has to end with `ret`. Today it may use the arithmetic instructions of RV32I and `lui`. With
+anything else in it the answer is `unknown`.
+
+**Conditions** say what a register holds at the start. All of them have to hold at the same time.
+
+| Condition | Meaning |
+|---|---|
+| `{"register": "a1", "equals": "7"}` | The register holds exactly this value |
+| `{"register": "a0", "below": "0x80000000"}` | The register is below this value, as an unsigned number |
+
+Numbers are strings, decimal or hexadecimal with `0x`, and at most 32 bits long.
+
+**Registers** go by their usual names (`zero`, `ra`, `sp`, `a0`, `t0`, ...), by `fp`, or by number
+(`x0` to `x31`). `mayDiffer` also takes ranges such as `a1-a7`.
+
+## What to put under `mayDiffer`
+
+The calling convention decides which registers a caller may still rely on after the call. In the
+usual RISC-V convention these are not among them, so two versions of a function may leave different
+values there:
+
+```json
+"mayDiffer": ["a1-a7", "t0-t6"]
+```
+
+Leave out `a1` if the function returns a 64-bit value, because its upper half is in `a1`. `ra` may
+be listed too: the address that the code returns to is always compared by itself.
+
+## Mistakes are errors
+
+Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not
+fit or a range that runs backwards is an error, and so is a file that is missing. If no input meets
+the conditions, the answer is `unknown`: nothing can be said about code that is never run.
