@@ -43,3 +43,15 @@ the result are zero: `{ row := z, zeros := 0xfffffffe#32 }`.
 Put the clauses and their proof in a new file `Matchmark/Prove/Sat/Compare.lean` and add it to `files` in
 `Matchmark/Prove/Library.lean`. The task `prove-shifts` adds shifts to the same tables in
 `Operations.lean`. Whoever is second keeps both.
+
+An attempted implementation established the two comparison identities below, but its proofs used
+`bv_decide`. In this Lean version that tactic introduces native-evaluation axioms, so the audit and
+judge reject the result. Do not use it for these lemmas; they need kernel-checked proofs.
+
+- Unsigned: `a.ult b` equals the majority of bit 31 of `a - b`, bit 31 of `b`, and bit 31 of
+  `carries (a - b) b`.
+- Signed: `a.slt b` equals the majority of bit 31 of `a`, the opposite of bit 31 of `b`, and bit 31
+  of `carries (a - b) b`.
+
+The experimental clause generator and wiring built, but were removed because their proofs depended
+on those axioms. The complete tests and examples were not verified.
