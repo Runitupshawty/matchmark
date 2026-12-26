@@ -92,3 +92,23 @@ these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/late
 BX encoding T1, shows zero in the low three bits, and the plan covers only `4770`. The record keeps
 these six disagreements and the test checks that they are refused. This checks decoding only, not
 execution, processor behavior, 32-bit instructions, or instructions outside the six selected forms.
+
+## Armv6-M execution
+
+`python3 tools/arm_model_check.py verify` repeats the QEMU runs; `record` replaces the
+recordings. It needs GNU Arm assembler and linker and `qemu-system-arm`. Each QEMU
+invocation has a 30-second limit. The recording was made with QEMU 11.2.0 and GNU
+Arm binutils 2.47.20260726.
+
+The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands` and
+`lsrs`. Each instruction starts with all 16 flag combinations. The inputs include
+zero, one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256
+and 257, random values, and overlapping source and destination registers. The
+harness records all fifteen registers and the four flags immediately after each
+instruction. The Lean test reads the results without QEMU or the Arm tools.
+
+Two further runs exercise `bx lr`. One reaches an odd return address with its low
+bit cleared; the other enters the hard fault handler for an even return address.
+The target in these cases is a location in the test program, not an arbitrary
+address. QEMU and the model agree on all recorded runs. This is a sample, not a
+proof, and does not test a physical processor or instructions outside the model.

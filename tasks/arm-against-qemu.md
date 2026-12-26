@@ -2,7 +2,7 @@
 title: Compare the Arm model with objdump and QEMU
 milestone: 4
 order: 30
-status: open
+status: done
 needs: arm-step
 size: medium
 touches: tools/arm_model_check.py, Tests/ArmModelCheck.lean, Tests/Main.lean, Tests/data, docs/model-check.md
