@@ -8,6 +8,7 @@ compares the model with three tools that were written by other people for other 
 |---|---|---|
 | Which instruction does this word stand for? | GNU objdump | 23,624 words |
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 4,200 runs each, 200 for each operation |
+| Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 
 This is testing, not proof. It covers a sample of the possible words and inputs, and a mistake that
 all models share would stay unseen.
@@ -21,13 +22,18 @@ all models share would stay unseen.
 - **Runs:** the smallest and largest numbers, shifts by 31, 32 and 33, random numbers, `x0` as an
   input and as the destination, both inputs in the same register, and a destination that is also an
   input. After each run all 32 registers are compared.
+- **Branch runs:** 256 each of `beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` and `j`;
+  conditional branches go both ways. Inputs include zero, one, signed extremes, equal and
+  one-bit-different values, random values, `x0`, and the same register on both sides. Offsets
+  go forward and backward, including the largest aligned branch offsets in both directions.
+  QEMU records which path was taken and checks that all 32 registers are unchanged.
 
 The recorded runs check the registers on return, but not the return target. A few direct tests of the
 model fill that gap. They check that odd return addresses have their low bit cleared, as the
 [RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) requires for JALR, and that only
 multiples of four count as addresses that every processor can return to. They also check that `x0` reads
 as zero and that an ordinary step advances one instruction. Not covered: everything that the model
-leaves out (memory, exceptions, timing). Branch execution is checked directly, not against QEMU or Sail.
+leaves out (memory, exceptions, timing). Branch execution is checked against QEMU and by direct tests; it is not checked against Sail.
 
 One difference is known and handled when recording. For some words objdump prints a shift by 32 or
 more even when told that the processor has 32 bits, for example `slli x7,x7,0x24` for `02439393`.
