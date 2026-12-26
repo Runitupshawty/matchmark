@@ -32,3 +32,13 @@ u32 signed_byte__shift(u32 x) { return (u32)((i32)(x << 24) >> 24); }
 u32 signed_byte__bias(u32 x) { return (x & 127u) - (x & 128u); }
 u32 signed_half__shift(u32 x) { return (u32)((i32)(x << 16) >> 16); }
 u32 signed_half__bias(u32 x) { return (x & 32767u) - (x & 32768u); }
+
+/* Detect zero bytes and powers of two without loops. */
+u32 has_zero_byte__subtract(u32 x) { return (((x - 0x01010101u) & ~x & 0x80808080u) != 0u); }
+u32 has_zero_byte__add(u32 x) { u32 t = ((x & 0x7f7f7f7fu) + 0x7f7f7f7fu) | x | 0x7f7f7f7fu; return t != 0xffffffffu; }
+u32 power_two__compare(u32 x) { return x != 0u && (x & (x - 1u)) == 0u; }
+u32 power_two__bits(u32 x) { u32 y = x & (x - 1u); return ((x | (0u - x)) >> 31) & (1u ^ ((y | (0u - y)) >> 31)); }
+u32 at_most_one__compare(u32 x) { return (x & (x - 1u)) == 0u; }
+u32 at_most_one__bits(u32 x) { u32 y = x & (x - 1u); return 1u ^ ((y | (0u - y)) >> 31); }
+u32 equal_bytes__subtract(u32 x, u32 y) { u32 z = x ^ y; return (((z - 0x01010101u) & ~z & 0x80808080u) != 0u); }
+u32 equal_bytes__add(u32 x, u32 y) { u32 z = x ^ y; u32 t = ((z & 0x7f7f7f7fu) + 0x7f7f7f7fu) | z | 0x7f7f7f7fu; return t != 0xffffffffu; }
