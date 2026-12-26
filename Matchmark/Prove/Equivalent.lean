@@ -58,13 +58,14 @@ private def withBits (w : Workshop) (start : Input) (inputs : List Input) (secon
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
   let mut inputs := inputs
   let mut before := none
-  repeat
+  -- every further input makes a plan longer
+  for _ in [:searchStepLimit] do
     let (leftPlan, rightPlan) ← match Sat.plans w.claim inputs with
       | .ok plans => pure plans
       | .error reason => return .failed reason
-    -- the last input is not on its way any more at the end of the plans before, so it shows a difference
+    -- or it got to the end with the last plan already, and the solver says that something differs there
     if before = some (leftPlan, rightPlan) then return .refuted (inputs.getLastD start)
-    let some problem := Sat.problem w.claim leftPlan rightPlan | return .failed "the plans do not fit"
+    let some problem := Sat.problem w.claim leftPlan rightPlan | return .failed "The plans do not fit."
     match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) with
     | .failed reason => return .failed reason
     | .contradiction steps =>
@@ -77,10 +78,11 @@ private def withBits (w : Workshop) (start : Input) (inputs : List Input) (secon
       let input : Input := rows.zipIdx.filterMap fun (value, i) =>
         if value = 0#32 then none else some (.ofNat 5 i, value)
       if shows w.claim input.regs searchStepLimit then return .refuted input
+      if deadline ≤ (← IO.monoMsNow) then
+        return .failed s!"The time was up when {Show.input input} turned out to need more steps."
       before := some (leftPlan, rightPlan)
       inputs := inputs ++ [input]
-      if deadline ≤ (← IO.monoMsNow) then return .failed "the time was not enough for all rounds of a loop"
-  return .failed Sat.tooLong
+  return .failed "Too many inputs turned out to need more steps."
 
 /--
 The proof with tactics, for these instructions on the two sides. `finish` is the tactic for the

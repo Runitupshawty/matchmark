@@ -99,6 +99,60 @@ def withBranches : List (String × Claim) := [
     [0x00060463#32, 0x00250513#32, 0x00058463#32, 0x00150513#32]),
   ("a branch that is always taken", claim limited [] [.below 10#5 100#32, .eq 11#5 100#32])]
 
+/--
+`andi a1, a1, 7; addi a1, a1, 1; 1: addi a0, a0, 3; addi a1, a1, -1; bnez a1, 1b`, so one to eight rounds,
+against the same with one round less if there are eight: before the loop it also has
+`sltiu t0, a1, 8; xori t0, t0, 1; sub a1, a1, t0`
+-/
+def lastRound : Claim := claim
+  [0x0075f593#32, 0x00158593#32, 0x00350513#32, 0xfff58593#32, 0xfe059ce3#32]
+  [0x0075f593#32, 0x00158593#32, 0x0085b293#32, 0x0012c293#32, 0x405585b3#32,
+    0x00350513#32, 0xfff58593#32, 0xfe059ce3#32] [] [5#5]
+
+/-- `li t0, 4; li a1, 0; 1: andi t1, a0, 1; add a1, a1, t1; srli a0, a0, 1; addi t0, t0, -1; bnez t0, 1b`:
+the number of one bits among the lowest four bits of `a0` -/
+def fourBits : List RV32.Word := [0x00400293#32, 0x00000593#32, 0x00157313#32, 0x006585b3#32, 0x00155513#32,
+  0xfff28293#32, 0xfe0298e3#32]
+
+/-- Loops in which the input decides about the number of rounds, or the way through a round. -/
+def withLoops : List (String × Claim) := [
+  -- `andi a1, a1, 3; addi a1, a1, 1; li a2, 0; 1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b; mv a0, a2`
+  -- against `andi a1, a1, 3; mv a2, a0`, then three times `beqz a1, 1f; add a2, a2, a0` with
+  -- `addi a1, a1, -1` in between, and `1: li a1, 0; mv a0, a2`
+  ("one to four rounds against no loop",
+    claim [0x0035f593#32, 0x00158593#32, 0x00000613#32, 0x00a60633#32, 0xfff58593#32, 0xfe059ce3#32,
+      0x00060513#32]
+    [0x0035f593#32, 0x00050613#32, 0x02058063#32, 0x00a60633#32, 0xfff58593#32, 0x00058a63#32, 0x00a60633#32,
+      0xfff58593#32, 0x00058463#32, 0x00a60633#32, 0x00000593#32, 0x00060513#32]),
+  -- `li t0, 2; 1: andi t1, a1, 1; addi t1, t1, 1; 2: add a0, a0, a2; addi t1, t1, -1; bnez t1, 2b;`
+  -- `addi t0, t0, -1; bnez t0, 1b` against the same with `t0` going up to `t2` and `bgez t1, 2b`
+  ("a loop in a loop",
+    claim [0x00200293#32, 0x0015f313#32, 0x00130313#32, 0x00c50533#32, 0xfff30313#32, 0xfe031ce3#32,
+      0xfff28293#32, 0xfe0294e3#32]
+    [0x00000293#32, 0x00200393#32, 0x0015f313#32, 0x00c50533#32, 0xfff30313#32, 0xfe035ce3#32, 0x00128293#32,
+      0xfe7296e3#32] [] [5#5, 6#5, 7#5]),
+  -- `andi t0, a1, 3; 1: beqz t0, 2f; add a0, a0, a2; addi t0, t0, -1; j 1b;`
+  -- `2: andi t0, a1, 1; 3: beqz t0, 4f; xor a0, a0, a3; addi t0, t0, -1; j 3b; 4:`
+  -- against the same with the branch back at the end of each round
+  ("two loops one after the other",
+    claim [0x0035f293#32, 0x00028863#32, 0x00c50533#32, 0xfff28293#32, 0xff5ff06f#32, 0x0015f293#32,
+      0x00028863#32, 0x00d54533#32, 0xfff28293#32, 0xff5ff06f#32]
+    [0x0035f293#32, 0x00028863#32, 0x00c50533#32, 0xfff28293#32, 0xfe029ce3#32, 0x0015f293#32, 0x00028863#32,
+      0x00d54533#32, 0xfff28293#32, 0xfe029ce3#32]),
+  -- `fourBits` with `beqz t1, 2f; addi a1, a1, 1; 2:` in place of `add a1, a1, t1`
+  ("an `if` in a loop",
+    claim [0x00400293#32, 0x00000593#32, 0x00157313#32, 0x00030463#32, 0x00158593#32, 0x00155513#32,
+      0xfff28293#32, 0xfe0296e3#32] fourBits),
+  -- `li a1, 0; 1: beqz a0, 2f; addi t0, a0, -1; and a0, a0, t0; addi a1, a1, 1; j 1b; 2:`
+  ("a loop that ends when no bit is left",
+    claim [0x00000593#32, 0x00050a63#32, 0xfff50293#32, 0x00557533#32, 0x00158593#32, 0xff1ff06f#32] fourBits
+      [.below 10#5 16#32] [5#5, 6#5]),
+  -- `bltu a0, a1, 1f`, then `ecall` or `2: j 2b`, and `1:`
+  ("an unknown instruction where no input gets to",
+    claim [0x00b56463#32, 0x00000073#32] [] [.below 10#5 100#32, .eq 11#5 100#32]),
+  ("a loop without an end where no input gets to",
+    claim [0x00b56463#32, 0x0000006f#32] [] [.below 10#5 100#32, .eq 11#5 100#32])]
+
 def proved : List (String × Claim) := [
   ("swapped xor", claim [0x00b54533#32] [0x00a5c533#32]),
   ("swapped and", claim [0x00b57533#32] [0x00a5f533#32]),
@@ -179,14 +233,27 @@ def refuted : List (String × Claim) := [
   -- `xori a0, a0, 4` in place of `xori a0, a0, 5`
   ("a difference on one of the ways", otherOrder 0x00454513#32),
   ("`blt` against `bgeu`", opposite 0x00b54463#32 0x00b57463#32),
-  ("a branch that is not always taken", claim limited [] [.below 10#5 101#32, .eq 11#5 100#32])]
+  ("a branch that is not always taken", claim limited [] [.below 10#5 101#32, .eq 11#5 100#32]),
+  ("a difference only if there are eight rounds", lastRound)]
 
-/-- `1: addi a0, a0, -1; bnez a0, 1b` against itself -/
-def loop : Claim := claim [0xfff50513#32, 0xfe051ee3#32] [0xfff50513#32, 0xfe051ee3#32]
+/-- Loops that take too many steps for some input, or never end for it. The reason names such an input. -/
+def tooLong : List (String × Claim × List String) := [
+  -- `1: addi a0, a0, -1; bnez a0, 1b` against itself
+  ("a loop with 2 ^ 32 rounds", claim [0xfff50513#32, 0xfe051ee3#32] [0xfff50513#32, 0xfe051ee3#32],
+    ["With all registers 0", "the left code does not return within 4096 steps"]),
+  -- `li t0, 5; 1: beq a0, t0, 1b` against itself and against the same without the loop
+  ("a loop without an end for one input", claim [0x00500293#32, 0x00550063#32] [0x00500293#32, 0x00550063#32],
+    ["a0 = 0x00000005", "the left code does not return within 4096 steps"]),
+  ("a loop without an end against no loop", claim [0x00500293#32] [0x00500293#32, 0x00550063#32],
+    ["a0 = 0x00000005", "the right code does not return within 4096 steps"]),
+  -- `li t0, 0; 1: addi t0, t0, 1; bltu t0, a0, 1b` against itself
+  ("a loop with many rounds for most inputs",
+    claim [0x00000293#32, 0x00128293#32, 0xfea2eee3#32] [0x00000293#32, 0x00128293#32, 0xfea2eee3#32],
+    ["a0 = 0x", "the left code does not return within 4096 steps"])]
 
 /-- How many clauses the solver gets for a claim. -/
 def clauses (c : Claim) : Option Nat :=
-  (Sat.problem c c.left.length).map (·.cnf.clauses.size)
+  (Sat.problem c [c.left.length] [c.right.length]).map (·.cnf.clauses.size)
 
 def suite : Suite where
   name := "search for equivalence proofs"
@@ -204,19 +271,19 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
-      group (nothingNew ++ proved ++ withBranches) (fun _ outcome => outcome matches .proved _) ++
+      group (nothingNew ++ proved ++ withBranches ++ withLoops) (fun _ outcome => outcome matches .proved _) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
         (fun _ outcome => outcome matches .failed _) ++
-      group [("a loop", loop)] (fun _ outcome => match outcome with
-        | .failed reason => reason.contains "loops"
+      tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
+        | .failed reason => words.all (reason.contains ·)
         | _ => false) ++
       -- if one clause is empty, there is nothing left for the solver
       (("three rounds", threeRounds) :: nothingNew).map (fun (label, c) =>
         return check s!"{label}: the solver has something to do" <|
-          (Sat.problem c 1000).any (·.cnf.clauses.any (·.isEmpty))) ++
+          (Sat.problem c [1000] [1000]).any (·.cnf.clauses.any (·.isEmpty))) ++
       -- the numbers from before there were branches, which must not make other claims harder
       [("swapped", swapped, 437), ("absolute", absolute, 1577), ("larger", larger, 1965)].map
         fun (label, c, most) => do

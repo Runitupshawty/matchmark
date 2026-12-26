@@ -19,6 +19,7 @@ import Tests.ModelCheck
 import Tests.NoVerdict
 import Tests.Paths
 import Tests.Place
+import Tests.Plan
 import Tests.Project
 import Tests.Show
 import Tests.Step
@@ -42,6 +43,7 @@ def suites : List Suite := [
   NoVerdict.suite,
   Paths.suite,
   Place.suite,
+  Plan.suite,
   Project.suite,
   Show.suite,
   Step.suite]
