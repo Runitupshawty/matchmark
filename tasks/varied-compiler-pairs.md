@@ -2,7 +2,7 @@
 title: Make the compiler pairs really differ
 milestone: 2
 order: 45
-status: open
+status: done
 needs: compiler-pairs, pairs-that-choose, pairs-about-bits, pairs-with-constants
 size: small
 touches: benchmarks/arithmetic, tools/test_pairs.py, docs/roadmap.md
