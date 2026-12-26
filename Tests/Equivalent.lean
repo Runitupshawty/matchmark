@@ -12,7 +12,33 @@ namespace Tests.Equivalent
 
 open Matchmark Matchmark.Prove Samples
 
+-- Shift clauses must be available to the SAT proof search.
+example : (Sat.opFamilies .sll 0 1 2).isSome = true := by decide
+example : (Sat.opFamilies .srl 0 1 2).isSome = true := by decide
+example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
+
 def proved : List (String × Claim) := [
+  ("the absolute value", absolute),
+  -- The three operations, with the amount supplied in a register or in the instruction.
+  ("left shift by three", claim [0x00b51533#32] [0x00351513#32] [.eq 11#5 3#32]),
+  ("logical right shift by three", claim [0x00b55533#32] [0x00355513#32] [.eq 11#5 3#32]),
+  ("arithmetic right shift by three", claim [0x40b55533#32] [0x40355513#32] [.eq 11#5 3#32]),
+  ("left shift by zero", claim [0x00b51533#32] [0x00051513#32] [.eq 11#5 0#32]),
+  ("logical right shift by zero", claim [0x00b55533#32] [0x00055513#32] [.eq 11#5 0#32]),
+  ("arithmetic right shift by zero", claim [0x40b55533#32] [0x40055513#32] [.eq 11#5 0#32]),
+  ("left shift by 31", claim [0x00b51533#32] [0x01f51513#32] [.eq 11#5 31#32]),
+  ("logical right shift by 31", claim [0x00b55533#32] [0x01f55513#32] [.eq 11#5 31#32]),
+  ("arithmetic right shift by 31", claim [0x40b55533#32] [0x41f55513#32] [.eq 11#5 31#32]),
+  ("left shift by 63 wraps to 31", claim [0x00b51533#32] [0x01f51513#32] [.eq 11#5 63#32]),
+  ("logical right shift by 63 wraps to 31", claim [0x00b55533#32] [0x01f55513#32] [.eq 11#5 63#32]),
+  ("arithmetic right shift by 63 wraps to 31", claim [0x40b55533#32] [0x41f55513#32] [.eq 11#5 63#32]),
+  ("logical right shift ignores high amount bits", claim [0x00b55533#32]
+    [0x02058293#32, 0x00555533#32] [] [5#5]),
+  ("arithmetic right shift ignores high amount bits", claim [0x40b55533#32]
+    [0x02058293#32, 0x40555533#32] [] [5#5]),
+  -- `sll a0, a0, a1` against adding 32 to the shift amount first.
+  ("left shift ignores high amount bits", claim [0x00b51533#32]
+    [0x02058293#32, 0x00551533#32] [] [5#5]),
   ("addition in the other order", swapped),
   -- `add a0, a0, a1` against `addi a0, a0, 7`
   ("a condition that is needed", claim [0x00b50533#32] [0x00750513#32] [.eq 11#5 7#32]),
@@ -38,11 +64,10 @@ def proved : List (String × Claim) := [
     claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
       [] [5#5, 6#5])]
 
-/-- Claims that hold, but only a SAT solver says so. -/
-def solved : List (String × Claim) := [("the absolute value", absolute)]
-
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
+  ("arithmetic and logical right shifts differ", claim [0x40b55533#32] [0x00b55533#32]),
+  ("left shifts by one and two differ", claim [0x00151513#32] [0x00251513#32]),
   ("another result", claim [0x00150513#32] [0x00250513#32]),
   ("another return address", claim [0x00200093#32] [] [] [1#5]),
   ("another result below a limit", claim [0x06352513#32] [0x00100513#32] [.below 10#5 100#32]),
@@ -69,9 +94,6 @@ def suite : Suite where
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
       group proved (fun _ outcome => outcome matches .proved _) ++
-      group solved (fun _ outcome => match outcome with
-        | .solved reason => reason.startsWith "Left to prove: (a0 ^^^ " && !reason.contains "\n"
-        | _ => false) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++

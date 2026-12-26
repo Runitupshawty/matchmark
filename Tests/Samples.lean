@@ -44,7 +44,7 @@ def orAddInput : Input := [(10#5, 1#32), (11#5, 3#32)]
 
 /--
 `srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0` against `srai t0, a0, 31; add a0, a0, t0; xor a0,
-a0, t0`. Both do the same, but there is no proof yet.
+a0, t0`. Both do the same.
 -/
 def absolute : Claim := claim [0x41f55293#32, 0x00554533#32, 0x40550533#32]
   [0x41f55293#32, 0x00550533#32, 0x00554533#32]
