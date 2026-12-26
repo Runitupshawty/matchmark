@@ -34,7 +34,9 @@ RISC-V model.
 A run has the [same shape](beyond-straight-line.md#what-a-run-is) as on RISC-V: `Next`, `step` and
 `Returns`. `bx lr` ends it. The lowest bit of `lr` has to be one, because that says that the caller
 runs Thumb code, the only kind that this processor has. The target is `lr` with this bit cleared. If
-the bit is zero, the real processor faults, so the step is not covered.
+the bit is zero, the real processor faults, so the step is not covered. Exception return in handler
+mode, which can restore state from the stack, is not modeled; the recorded target is the return value
+with its lowest bit cleared.
 
 The result is the target, the registers and the flags. Which of them count is up to the claim. For a
 function that others call, the

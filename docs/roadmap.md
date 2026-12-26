@@ -36,8 +36,9 @@ another order or with other registers. Pairs that really differ come next.
 
 **Done when**
 
-- of 100 pairs that a compiler made from small C functions, at two optimization levels or from two ways
-  to write the function, at least 95 get a verdict within two minutes each on GitHub's machines, and
+- there are at least 100 pairs without a branch that a compiler made from small C functions, at two
+  optimization levels or from two ways to write the function,
+- 95 in a hundred of them get a verdict within two minutes each on GitHub's machines, and
 - the other pairs are listed with their reasons.
 
 ## 3. Whole functions
@@ -58,7 +59,8 @@ memory outside of what the claim names gets no verdict.
 - an absolute value with a branch and one without,
 - the same C function with a stack frame, compiled at two optimization levels,
 - a checksum (CRC-32) bit by bit and with a table,
-- a copy loop byte by byte and word by word, for every length.
+- a copy loop byte by byte and word by word, for every length,
+- 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch.
 
 ## 4. Arm Cortex-M
 
