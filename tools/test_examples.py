@@ -1,75 +1,78 @@
 import contextlib
-import importlib.util
 import io
 import json
-import shlex
 from pathlib import Path
+import shlex
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
-SPEC = importlib.util.spec_from_file_location('examples_runner', Path(__file__).with_name('examples.py'))
-runner = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(runner)
+import examples
 
 
-class ExampleRunnerTests(unittest.TestCase):
+class ExamplesTest(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.patch = mock.patch.object(runner, 'EXAMPLES', self.root)
-        self.patch.start()
-        self.addCleanup(self.patch.stop)
-        p = self.root / 'sample'
-        p.mkdir()
-        (p / 'claim.json').write_text('{}')
-        (p / 'expected.json').write_text(json.dumps({'truth': 'equivalent', 'today': 'unknown', 'description': 'sample', 'evidence': 'test'}))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        patch = mock.patch.object(examples, 'EXAMPLES', self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.expected = self.root / 'sample/expected.json'
+        self.expected.parent.mkdir()
+        (self.root / 'sample/claim.json').write_text('{}', encoding='utf-8')
+        self.expected.write_text(json.dumps(
+            {'truth': 'equivalent', 'today': 'unknown', 'description': 'a sample'}), encoding='utf-8')
+        (self.root / 'README.md').write_text(examples.table(), encoding='utf-8')
 
-    def invoke(self, action, code, timeout=1):
-        standin = self.root / 'standin.py'
-        standin.write_text(code)
-        import sys
-        args = [action, '--command', '{} {}'.format(shlex.quote(sys.executable), shlex.quote(str(standin))), '--timeout', str(timeout)]
-        with mock.patch.object(sys, 'argv', ['examples.py'] + args), contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
-            result = runner.main()
-        return result, out.getvalue(), err.getvalue()
+    def run_tool(self, action, code, *options):
+        """Runs the tool with a stand-in for Matchmark. Returns the exit code and the output."""
+        script = self.root / 'standin.py'
+        script.write_text(code, encoding='utf-8')
+        command = f'{shlex.quote(sys.executable)} {shlex.quote(str(script))}'
+        out = io.StringIO()
+        with mock.patch.object(sys, 'argv', ['examples.py', action, '--command', command, *options]), \
+                contextlib.redirect_stdout(out):
+            return examples.main(), out.getvalue()
 
-    def test_unknown_and_summary(self):
-        result, out, err = self.invoke('check', "print('unknown'); raise SystemExit(2)")
-        self.assertEqual(result, 0)
-        self.assertIn('1 examples: 0 equivalent, 0 different, 1 unknown; 0 of 1', out)
-        self.assertEqual(err, '')
+    def test_the_recorded_answer(self):
+        code, out = self.run_tool('check', "print('unknown'); raise SystemExit(2)")
+        self.assertEqual((code, out), (0, '1 examples, 0 settled, 0 failed, 0 changed\n'))
 
-    def test_wrong_verdict_is_loud_and_record_is_atomic(self):
-        before = (self.root / 'sample/expected.json').read_text()
+    def test_a_wrong_verdict_fails_and_is_never_recorded(self):
+        before = self.expected.read_text(encoding='utf-8')
         for action in ('check', 'record'):
-            result, _, err = self.invoke(action, "print('different'); raise SystemExit(1)")
-            self.assertEqual(result, 1)
-            self.assertIn('WRONG VERDICT', err)
-            self.assertEqual(before, (self.root / 'sample/expected.json').read_text())
+            code, out = self.run_tool(action, "print('different'); raise SystemExit(1)")
+            self.assertEqual(code, 1)
+            self.assertIn('sample: WRONG VERDICT different, the truth is equivalent', out)
+            self.assertEqual(self.expected.read_text(encoding='utf-8'), before)
 
-    def test_timeout(self):
-        result, _, err = self.invoke('check', 'import time\ntime.sleep(10)', 0.1)
-        self.assertEqual(result, 1)
-        self.assertIn('timeout', err)
+    def test_a_better_answer_has_to_be_recorded(self):
+        code, out = self.run_tool('check', "print('equivalent')")
+        self.assertEqual(code, 1)
+        self.assertIn('sample: equivalent, the recorded answer is unknown', out)
+        self.assertEqual(self.run_tool('record', "print('equivalent')")[0], 0)
+        self.assertEqual(self.run_tool('check', "print('equivalent')")[0], 0)
+        self.assertIn('| [sample](sample/) | equivalent | equivalent | a sample |',
+                      (self.root / 'README.md').read_text(encoding='utf-8'))
 
-    def test_mismatched_exit_code(self):
-        result, _, err = self.invoke('check', "print('unknown')")
-        self.assertEqual(result, 1)
-        self.assertIn('invalid answer', err)
+    def test_answers_that_make_no_sense(self):
+        for program in ["print('unknown')", "raise SystemExit(0)", "print('error'); raise SystemExit(3)"]:
+            code, out = self.run_tool('check', program)
+            self.assertEqual(code, 1)
+            self.assertIn('sample: exit code ', out)
 
-    def test_record_and_check_change(self):
-        result, _, err = self.invoke('check', "print('equivalent')")
-        self.assertEqual(result, 1)
-        self.assertIn('Changed answers', err)
-        self.assertEqual(self.invoke('record', "print('equivalent')")[0], 0)
-        self.assertEqual(json.loads((self.root / 'sample/expected.json').read_text())['today'], 'equivalent')
-        self.assertEqual(self.invoke('check', "print('equivalent')")[0], 0)
+    def test_no_answer_in_time(self):
+        code, out = self.run_tool('check', 'import time; time.sleep(10)', '--limit', '0.2')
+        self.assertEqual(code, 1)
+        self.assertIn('sample: no answer after 0.2 seconds', out)
 
-    def test_table(self):
-        runner.table()
-        self.assertIn('| [sample](sample/) | equivalent | unknown | sample |', (self.root / 'README.md').read_text())
+    def test_a_table_that_is_out_of_date(self):
+        (self.root / 'README.md').write_text('old', encoding='utf-8')
+        code, out = self.run_tool('check', "print('unknown'); raise SystemExit(2)")
+        self.assertEqual(code, 1)
+        self.assertIn('examples/README.md is out of date', out)
 
 
 if __name__ == '__main__':

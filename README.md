@@ -3,8 +3,9 @@
 Do these two pieces of machine code do the same thing? Matchmark answers with a proof, with an
 input that shows the difference, or with an honest "unknown".
 
-**Status: early foundation.** The processor model and the exact meaning of each answer are in
-place. The command-line tool is being built now, so there is nothing to install yet.
+**Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that only calculate:
+no branches, no memory access and no calls yet. [The examples](examples/README.md) show what it
+settles today and what it does not.
 
 ## The three answers
 
@@ -16,6 +17,45 @@ place. The command-line tool is being built now, so there is nothing to install 
 
 `equivalent` is never a guess and never "all our tests passed". Lean's proof checker has to accept
 a proof of the exact statement, or the answer is `unknown`.
+
+## Try it
+
+You need macOS or Linux and [elan](https://github.com/leanprover/elan), the Lean version manager.
+It fetches the right Lean version by itself.
+
+```sh
+git clone https://github.com/Runitupshawty/matchmark
+cd matchmark
+lake build
+```
+
+[This question](examples/overflow-average/claim.json) is about the average of two unsigned numbers.
+The left code adds them and halves the sum. The right code takes a detour that cannot overflow:
+
+```console
+$ .lake/build/bin/matchmark compare examples/overflow-average/claim.json
+different
+With a0 = 0x00000001, a1 = 0xffffffff, all other registers 0:
+  a0 is 0x00000000 after the left code and 0x80000000 after the right code
+Inputs: every input
+Compared: the return address and all registers except t0-t6
+Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda
+```
+
+[This one](examples/average/claim.json) compares two different detours, and keeps the proof:
+
+```console
+$ .lake/build/bin/matchmark compare examples/average/claim.json --certificate average-proof
+equivalent
+Inputs: every input
+Compared: the return address and all registers except t0-t6
+Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda
+Certificate: average-proof
+```
+
+Anyone can check that proof again without trusting whoever made it, or the search that found it:
+`matchmark recheck average-proof --claim examples/average/claim.json`. `matchmark --help` lists
+everything else.
 
 ## Why
 
@@ -30,14 +70,6 @@ they go back together exactly as they were.
 
 People and AI agents are both welcome. Start with [AGENTS.md](AGENTS.md): it explains the task
 queue, the one check command and which files a verdict rests on.
-
-You need [elan](https://github.com/leanprover/elan), the Lean version manager. It fetches the right
-Lean version by itself:
-
-```sh
-lake build
-lake test
-```
 
 ## Licence
 

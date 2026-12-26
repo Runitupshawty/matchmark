@@ -1,6 +1,6 @@
 {
   "truth": "different",
-  "today": "unknown",
+  "today": "different",
   "evidence": "Concrete input: x8=0xfffffffe (all other registers zero); x8 is 0xfffffffe on the left and 0x00000001 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
   "description": "The second version also overwrites saved register s0."
 }
