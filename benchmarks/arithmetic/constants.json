@@ -1678,5 +1678,60 @@
       "left": "-O2",
       "right": "-O2"
     }
+  },
+  {
+    "name": "crc_two__steps-vs-crc_two__combined",
+    "function": "crc_two",
+    "ways": [
+      "crc_two__steps",
+      "crc_two__combined"
+    ],
+    "left": [
+      "01f51693",
+      "82f64737",
+      "b7870713",
+      "00155513",
+      "41f6d793",
+      "00e7f7b3",
+      "01f51693",
+      "00f547b3",
+      "41f6d513",
+      "0017d793",
+      "00e57533",
+      "00f54533",
+      "00008067"
+    ],
+    "right": [
+      "01f51713",
+      "417b26b7",
+      "41f75793",
+      "dbc68693",
+      "01e51613",
+      "82f64737",
+      "00d7f7b3",
+      "b7870713",
+      "00255693",
+      "41f65513",
+      "00d7c7b3",
+      "00e57533",
+      "00a7c533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
   }
 ]

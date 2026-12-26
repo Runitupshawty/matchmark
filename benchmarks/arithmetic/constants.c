@@ -60,3 +60,7 @@ u32 fixed_lerp__subtract(u32 x, u32 y) { return (x | y) - ((x ^ y) >> 1) - ((x ^
 u32 mean_fixed__subtract(u32 x) { return (x | 0x12345678u) - ((x ^ 0x12345678u) >> 1) - ((x ^ 0x12345678u) & 1u); }
 u32 carry_sum__alternate(u32 x, u32 y) { u32 s = x + y; return s + (((x & y) | ((x ^ y) & ~s)) >> 31); }
 u32 div3__other_scale(u32 x) { u32 q = (x >> 2) + (x >> 4); q += q >> 4; q += q >> 8; q += q >> 16; u32 r = x - ((q << 1) + q); return q + ((r * 43u) >> 7); }
+
+/* Two low-bit-first checksum steps with an even feedback constant. */
+u32 crc_two__steps(u32 x) { u32 p = 0x82f63b78u; x = (x >> 1) ^ (p & (0u - (x & 1u))); return (x >> 1) ^ (p & (0u - (x & 1u))); }
+u32 crc_two__combined(u32 x) { u32 p = 0x82f63b78u; return (x >> 2) ^ ((p >> 1) & (0u - (x & 1u))) ^ (p & (0u - ((x >> 1) & 1u))); }
