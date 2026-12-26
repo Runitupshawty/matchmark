@@ -1,0 +1,50 @@
+# Tasks
+
+A task is one change a worker can finish and check in one sitting. Name the
+files it touches, give one command to check the result, and write a **Done when**
+list that a stranger can verify. Link to the document that explains why the
+change is needed. Split larger work into small or medium tasks.
+
+Copy `_template.md` to `tasks/<id>.md`. An id is lowercase letters or digits
+in words separated by hyphens, such as `decode-branches`. Files beginning
+with `_` and this README are not tasks. Fill in every header field:
+
+- `title`: a short description.
+- `milestone`: a whole number; earlier milestones come first.
+- `order`: a whole number; lower numbers come first within a milestone.
+- `status`: `open`, `blocked`, or `done`. Explain an external blocker in Notes.
+- `needs`: comma-separated task ids, or empty. All must be done first.
+- `size`: `small` or `medium`.
+- `touches`: comma-separated paths to the files the change concerns.
+- `check`: one command that verifies the change.
+
+An open task is **ready** when its prerequisites are done and no remote
+`task/<id>` branch exists. That branch means it is **taken**. An open task
+whose prerequisites are unfinished is **waiting**. The branch's last commit
+age is an approximation of when it last moved: Git does not record remote
+branch update times.
+
+Run these commands from the repository root:
+
+```sh
+python3 tools/tasks.py list                 # queue grouped by milestone
+python3 tools/tasks.py next                 # first ready task and claim command
+python3 tools/tasks.py show <id>            # task and earlier attempts
+python3 tools/tasks.py claim <id>           # atomically take it on origin
+python3 tools/tasks.py done <id>            # edit status; commit with your work
+python3 tools/tasks.py release <id>         # save committed work and free claim
+python3 tools/tasks.py check                # validate working-tree task files
+```
+
+`list` and `next` accept `--json`. They normally fetch and read `origin/main`;
+`--here` reads local files without fetching or checking remote claims. `show`
+also accepts `--here`. `claim --here` uses local task files but still needs
+origin to claim. A claim needs a clean tree and creates `task/<id>` from
+`origin/main` unless already on that branch. If another worker wins the push,
+try the next task. To release, commit your work on that branch first. Release
+copies it to `attempt/<id>-<n>` before deleting the remote claim, and refuses
+to delete a claim that changed during the operation.
+
+Exit codes are 0 for success, 1 for an unavailable action or empty queue, 2
+for bad usage or task files, and 3 for a lost claim race. `--here` cannot
+report remote claims or attempts while offline.
