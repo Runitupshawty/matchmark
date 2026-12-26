@@ -129,6 +129,13 @@ def direct : Result :=
   .all ([1, 3, 0xffffffff].map checkReturn ++
     [0, 1, 2, 3, 4, 0xfffffffc, 0xfffffffe].map checkAligned ++ [checkZero, checkAdvance,
      checkBranch 0 1 1 2, checkBranch 0 1 2 1,
+     checkBranch 4 0x80000000 0x7fffffff 2, checkBranch 5 0x80000000 0x7fffffff 1,
+     checkBranch 6 0x80000000 0x7fffffff 1, checkBranch 7 0x80000000 0x7fffffff 2,
+     checkBranch 4 1 1 1, checkBranch 5 1 1 2,
+     checkBranch 6 1 1 1, checkBranch 7 1 1 2,
+     checkTarget [0x0000006f#32] 0 (some 0),
+     checkTarget [0x00001463#32] 0 (some 1),
+     checkTarget [0x00001163#32] 0 (some 1),
      checkBranch 1 1 2 2, checkBranch 1 1 1 1,
      checkBranch 4 0xffffffff 1 2, checkBranch 4 1 0xffffffff 1,
      checkBranch 5 1 0xffffffff 2, checkBranch 5 0xffffffff 1 1,

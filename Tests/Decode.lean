@@ -13,6 +13,19 @@ namespace Tests.Decode
 
 open Matchmark.RV32
 
+/-- A jump to itself cannot have a finite return. -/
+theorem selfJumpNeverReturns (e : Exit) (r : Regs) : ¬ Returns [0x0000006f#32] e 0 r := by
+  intro h
+  generalize hi : 0 = i at h
+  induction h with
+  | ret h =>
+    rw [← hi] at h
+    simp [step, decode, target] at h
+  | step h rest ih =>
+    rw [← hi] at h
+    simp [step, decode, target] at h
+    exact ih (by simp_all)
+
 def cases : List (String × Word × Option Instr) := [
   ("add a0, a0, a1", 0x00b50533#32, some (.reg .add 10 10 11)),
   ("sub a0, t0, t1", 0x40628533#32, some (.reg .sub 10 5 6)),
