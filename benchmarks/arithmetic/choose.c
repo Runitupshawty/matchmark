@@ -49,3 +49,9 @@ u32 signedgreater__compare(i32 x, i32 y) { return x > y; }
 u32 signedgreater__bits(i32 x, i32 y) { u32 a = (u32)y, b = (u32)x, d = a - b; return ((a ^ b) & (a ^ d) ^ d) >> 31; }
 u32 signedatleast__compare(i32 x, i32 y) { return x >= y; }
 u32 signedatleast__bits(i32 x, i32 y) { u32 a = (u32)x, b = (u32)y, d = a - b; return 1u ^ (((a ^ b) & (a ^ d) ^ d) >> 31); }
+u32 lessthan__borrow(u32 x, u32 y) { u32 d = x - y; return ((~x & y) | ((~x | y) & d)) >> 31; }
+u32 atmost__borrow(u32 x, u32 y) { u32 d = y - x; return 1u ^ (((~y & x) | ((~y | x) & d)) >> 31); }
+u32 at_least__borrow(u32 x, u32 y) { u32 d = x - y; return 1u ^ (((~x & y) | ((~x | y) & d)) >> 31); }
+u32 greater__borrow(u32 x, u32 y) { u32 d = y - x; return ((~y & x) | ((~y | x) & d)) >> 31; }
+u32 average__subtract(u32 x, u32 y) { return (x | y) - ((x ^ y) >> 1) - ((x ^ y) & 1u); }
+u32 ceilavg__add(u32 x, u32 y) { return (x & y) + ((x ^ y) >> 1) + ((x ^ y) & 1u); }
