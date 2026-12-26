@@ -23,11 +23,31 @@ def calculation (label : String) (code : BitVec 16) (a b : Word) (f : Flags)
       t.regs ⟨2, by decide⟩ == 0x12345678#32 && t.regs ⟨1, by decide⟩ == b)
   | _ => check label false
 
+-- Neither a missing instruction nor a calculation without a return can finish a run.
+example (e : Exit) (s : State) : ¬ Returns [] e 0 s := by
+  intro h
+  cases h with
+  | ret h => simp [step] at h
+  | step h _ => simp [step] at h
+
+example (e : Exit) (s : State) : ¬ Returns [0x2000#16] e 0 s := by
+  intro h
+  cases h with
+  | ret h => simp [step, decode] at h
+  | step h rest =>
+    simp [step, decode] at h
+    rcases h with ⟨rfl, rfl⟩
+    cases rest with
+    | ret h => simp [step] at h
+    | step h _ => simp [step] at h
+
 def suite : Suite where
   name := "Arm instruction steps"
   run := do
     let f := flags true false true true
     let tests := [
+      calculation "add zero and zero" 0x1840#16 0#32 0#32 f 0#32 (flags false true false false),
+      calculation "subtract zero and zero" 0x1a40#16 0#32 0#32 f 0#32 (flags false true true false),
       calculation "add unsigned carry and zero" 0x1840#16 0xffffffff#32 1#32 f 0#32 (flags false true true false),
       calculation "add signed overflow" 0x1840#16 0x7fffffff#32 1#32 f 0x80000000#32 (flags true false false true),
       calculation "add negative overflow" 0x1840#16 0x80000000#32 0x80000000#32 f 0#32 (flags false true true true),
