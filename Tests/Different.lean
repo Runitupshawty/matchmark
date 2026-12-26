@@ -3,44 +3,61 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Different
-import Tests.Suite
+import Tests.Samples
+
+/-! Checks the search for an input that shows a difference, and the proof that it does. -/
 
 namespace Tests.Different
-open Matchmark Matchmark.Prove
 
-def claim (left right : List RV32.Word) (assume : List Cond := [])
-    (mayDiffer : List RV32.Reg := []) : Claim := ⟨left, right, assume, mayDiffer⟩
+open Matchmark Matchmark.Prove Samples
 
-def ret : List RV32.Word := [0x00008067#32]
-def result := claim [0x00150513#32, 0x00008067#32] ret
-def preserved := claim [0x00140413#32, 0x00008067#32] ret
-def target := claim [0x00200093#32, 0x00008067#32] ret [] [1]
-def conditioned := claim [0x00153513#32, 0x00008067#32] [0x00000513#32, 0x00008067#32]
-  [.eq 10 0]
-def hidden := claim [0x00b53533#32, 0x00008067#32] [0x00000513#32, 0x00008067#32]
-  [.eq 11 0]
-def single := claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32, 0x00008067#32]
-  [0x00000513#32, 0x00008067#32] [] [5, 6, 7, 28, 29, 30, 31]
-def ignored := claim [0x00128293#32, 0x00008067#32] ret [] [5]
+/-- Claims with a difference, and what they are about. -/
+def different : List (String × Claim) := [
+  ("another result", claim [0x00150513#32] []),
+  ("a register that only the left code writes", claim [0x00140413#32] []),
+  -- `li a0, 0`: the left code reads nothing, but `a0` passes through it
+  ("a register that only the right code writes", claim [] [0x00000513#32]),
+  ("another return address", claim [0x00200093#32] []),
+  ("a return address when `ra` may differ", claim [0x00200093#32] [] [] [1]),
+  -- `sltiu a0, a0, 1` against `li a0, 0`
+  ("a difference that the condition allows", claim [0x00153513#32] [0x00000513#32] [.eq 10 0]),
+  ("a difference just below the limit", claim [0x06352513#32] [0x00100513#32] [.below 10 100]),
+  -- `lui t0, 0x80000; xor t0, a0, t0; sltiu a0, t0, 1` against `li a0, 0`
+  ("a single input", claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32] [0x00000513#32] []
+    [5, 6, 7, 28, 29, 30, 31])]
 
-def runCase (label : String) (c : Claim) (expected : Bool) : IO Result :=
-  IO.FS.withTempDir fun dir => do
-    let w ← Workshop.setUp dir c []
-    let answer ← Different.prove w (if expected then 10 else 1)
-    return match answer, expected with
-      | .ok _, true => check label true
-      | .error e, false => check s!"{label}: {e}" (e.startsWith "no difference on ")
-      | .error e, true => check s!"{label}: {e}" false
-      | .ok _, false => check s!"{label}: unexpected difference" false
+/-- Claims without a difference that the search must not report. -/
+def same : List (String × Claim) := [
+  ("the same code", claim [] []),
+  -- `sltu a0, a0, a1` against `li a0, 0`
+  ("a difference that the condition rules out",
+    claim [0x00b53533#32] [0x00000513#32] [.eq 11 0]),
+  ("a register that may differ", claim [0x00128293#32] [] [] [5]),
+  -- `addi x0, x0, 1`
+  ("a write to `x0`", claim [0x00100013#32] [])]
 
 def suite : Suite where
-  name := "difference search"
+  name := "search for differences"
   run := do
-    let mut results := []
-    for (label, c, expected) in [("result", result, true), ("preserved register", preserved, true),
-        ("return address", target, true), ("condition allows", conditioned, true),
-        ("condition hides", hidden, false), ("single input", single, true),
-        ("ignored register", ignored, false), ("equivalent", claim ret ret, false)] do
-      results := (← runCase label c expected) :: results
-    return .all results
+    let simplified := Different.simplify orAdd [(10#5, 0x7ff#32), (11#5, 0xfff#32), (12#5, 5#32)]
+    let found := different.map fun (label, c) => do
+      let some input := (← Different.find c 10000).1 | return check s!"{label} is found" false
+      IO.FS.withTempDir fun dir => do
+        match ← Different.prove (← Workshop.setUp dir c []) input 120 with
+        | .ok _ => return check label true
+        | .error e => return check s!"{label} is proved: {e}" false
+    let notFound := same.map fun (label, c) => do
+      let (input, tried) ← Different.find c 300
+      return check s!"{label} is no difference: {repr input} after {tried} inputs"
+        (input.isNone && tried > 1000)
+    let refused := IO.FS.withTempDir fun dir => do
+      let answer ← Different.prove (← Workshop.setUp dir orAdd []) [] 120
+      return check "an input that shows nothing is not proved" (answer matches .error _)
+    return .all [
+      ← sideBySide (refused :: found ++ notFound),
+      check s!"an input is made simpler: {repr simplified}"
+        (simplified == some [(10#5, 1#32), (11#5, 1#32)]),
+      check "an input that shows nothing is not made simpler"
+        (Different.simplify orAdd [(10#5, 1#32), (11#5, 2#32)]).isNone]
+
 end Tests.Different

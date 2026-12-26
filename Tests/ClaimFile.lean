@@ -1,0 +1,135 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Trusted.ClaimFile
+import Tests.Suite
+
+/-! Checks that claim files mean what they say, and that anything unclear in them is refused. -/
+
+namespace Tests.ClaimFile
+
+open Matchmark RV32
+open Matchmark.ClaimFile (load names regName register render)
+
+/-- Reads a claim file with this text, in which `'` stands for `"`. -/
+def read (dir : System.FilePath) (text : String) : IO (Except String Claim) := do
+  let file := dir / "claim.json"
+  IO.FS.writeFile file (text.replace "'" "\"")
+  return (← (load file).toBaseIO).mapError toString
+
+def example₁ : String :=
+  "{'format': 1, 'processor': 'rv32i', 'left': ['00b57533', '00008067'], 'right': 'ret.bin',
+    'assume': [{'register': 'a0', 'below': '0x80000000'}, {'register': 'x11', 'equals': '7'}],
+    'mayDiffer': ['a1-a7', 'fp', 't0-t6']}"
+
+/-- What `example₁` means. -/
+def meaning₁ : Claim where
+  left := [0x00b57533#32, 0x00008067#32]
+  right := [0x00008067#32]
+  assume := [.below 10#5 0x80000000#32, .eq 11#5 7#32]
+  mayDiffer := [11, 12, 13, 14, 15, 16, 17, 8, 5, 6, 7, 28, 29, 30, 31]
+
+/-- A claim file with some of its parts replaced, or with more after them. -/
+def file (format := "1") (processor := "'rv32i'") (left := "['00008067']") (more := "") : String :=
+  s!"\{'format': {format}, 'processor': {processor}, 'left': {left}, 'right': ['00008067']{more}}"
+
+def assuming (conditions : String) : String := file (more := s!", 'assume': [{conditions}]")
+
+def ignoring (registers : String) : String := file (more := s!", 'mayDiffer': [{registers}]")
+
+/-- Claim files that are refused, and what the message says. -/
+def refused : List (String × String) := [
+  ("", "this is not valid JSON"),
+  ("[]", "the key 'format' is missing"),
+  (file (format := "2") (more := ", 'new': 1"), "format 2 is not supported, only format 1"),
+  (file (format := "'1'"), "format \"1\" is not supported, only format 1"),
+  (file (processor := "'other'"), "processor \"other\" is not supported, only \"rv32i\""),
+  (file (more := ", 'surprise': 1"), "unknown key 'surprise'"),
+  (file (more := ", 'left': []"), "duplicate object key \"left\""),
+  (file (more := ", 'l\\u0065ft': []"), "duplicate object key \"left\""),
+  (file (more := "} x"), "this is not valid JSON"),
+  ("{'format': 1, 'processor': 'rv32i', 'right': []}", "the key 'left' is missing"),
+  ("{'format': 1, 'left': [], 'right': []}", "the key 'processor' is missing"),
+  (file (left := "7"), "left: a list is needed here"),
+  (file (left := "[8067]"), "left: entry 1: a string is needed here"),
+  (file (left := "['0000806']"), "'0000806' is not an instruction word of eight hexadecimal digits"),
+  (file (left := "['00008067', '0000806g']"), "left: entry 2: '0000806g' is not an instruction"),
+  (file (left := "['0x008067']"), "'0x008067' is not an instruction word"),
+  (file (left := "'missing.bin'"), "missing.bin"),
+  (file (left := "'empty.bin'"), "'empty.bin': 0 bytes are not a whole number of instruction words"),
+  (file (left := "'odd.bin'"), "'odd.bin': 3 bytes are not a whole number of instruction words"),
+  (file (more := ", 'assume': {}"), "assume: a list is needed here"),
+  (assuming "7", "assume: entry 1: an object is needed here"),
+  (assuming "{'register': 'a0', 'equals': '4294967296'}", "'4294967296' does not fit in 32 bits"),
+  (assuming "{'register': 'a0', 'below': '0x100000000'}", "'0x100000000' does not fit in 32 bits"),
+  (assuming "{'register': 'a0', 'equals': '1_000'}", "'1_000' is not a number such as 7 or 0x8"),
+  (assuming "{'register': 'a0', 'equals': '-1'}", "'-1' is not a number"),
+  (assuming "{'register': 'a0', 'equals': '0x'}", "'0x' is not a number"),
+  (assuming "{'register': 'a0', 'equals': ''}", "'' is not a number"),
+  (assuming "{'register': 'a0', 'equals': 'ff'}", "'ff' is not a number"),
+  (assuming "{'register': 'a0', 'equals': 7}", "a string is needed here"),
+  (assuming "{'register': 'a0', 'equals': '1', 'below': '2'}", "exactly one of the keys"),
+  (assuming "{'register': 'a0'}", "exactly one of the keys 'equals' and 'below' is needed"),
+  (assuming "{'equals': '1'}", "the key 'register' is missing"),
+  (assuming "{'register': 'a0', 'above': '1'}", "unknown key 'above'"),
+  (assuming "{'register': 'a0', 'register': 'a1', 'equals': '1'}", "duplicate object key"),
+  (assuming "{'register': 'a0', 'equals': '1'}, {'register': 'a8', 'equals': '1'}",
+    "assume: entry 2: unknown register 'a8'"),
+  (assuming "{'register': 'a0-a1', 'equals': '1'}", "unknown register 'a0-a1'"),
+  (file (more := ", 'mayDiffer': 'a0'"), "mayDiffer: a list is needed here"),
+  (ignoring "'a0', 7", "mayDiffer: entry 2: a string is needed here"),
+  (ignoring "'A0'", "unknown register 'A0'"),
+  (ignoring "'x32'", "unknown register 'x32'"),
+  (ignoring "'x01'", "unknown register 'x01'"),
+  (ignoring "''", "unknown register ''"),
+  (ignoring "'a2-t3'", "'a2-t3' is not a range of registers such as t0-t6"),
+  (ignoring "'a3-a2'", "the range 'a3-a2' runs backwards"),
+  (ignoring "'a5-a9'", "unknown register 'a8'"),
+  (ignoring "'x0-x99999999999'", "is not a range of registers"),
+  (ignoring "'a0-'", "is not a range of registers"),
+  (ignoring "'a0-a1-a2'", "is not a range of registers")]
+
+/-- A claim that looks random. Each number gives another one. -/
+def anyClaim (n : Nat) : Claim :=
+  let any (i : Nat) : Nat := (hash (n, i)).toNat
+  let list {α : Type} (part longest : Nat) (item : Nat → α) : List α :=
+    (List.range (any part % (longest + 1))).map fun i => item (100 * part + 2 * i)
+  let word (i : Nat) : Word := .ofNat 32 (any i)
+  let reg (i : Nat) : Reg := .ofNat 5 (any i)
+  { left := list 1 4 word
+    right := list 2 4 word
+    assume := list 3 3 fun i =>
+      if any i % 3 = 0 then .eq (reg i) (word (i + 1)) else .below (reg i) (word (i + 1))
+    mayDiffer := list 4 6 reg }
+
+def suite : Suite where
+  name := "claim files"
+  run := IO.FS.withTempDir fun dir => do
+    IO.FS.writeBinFile (dir / "ret.bin") (.mk #[0x67, 0x80, 0x00, 0x00])
+    IO.FS.writeBinFile (dir / "empty.bin") .empty
+    IO.FS.writeBinFile (dir / "odd.bin") (.mk #[0x67, 0x80, 0x00])
+    let understood ← read dir example₁
+    let refusals ← refused.mapM fun (text, message) => do
+      match ← read dir text with
+      | .ok c => return check s!"{text} is refused, not read as {repr c}" false
+      | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
+    let namesFile := match ← read dir "[]" with
+      | .error e => e.contains "claim.json: "
+      | .ok _ => false
+    let roundTrips ← (List.range 400).mapM fun n => do
+      let c := anyClaim n
+      let again ← read dir (render c)
+      return check s!"claim {n} is the same after writing and reading it" (again.toOption == some c)
+    let registers := (List.range 32).map fun i =>
+      let r : Reg := .ofNat 5 i
+      check s!"register {i} has two names" <|
+        (register (regName r)).toOption == some r && (register s!"x{i}").toOption == some r
+    return .all <| [
+      check s!"the example is understood: {repr understood.toOption}"
+        (understood.toOption == some meaning₁),
+      check "an error names the file" namesFile,
+      check "no register name is given twice" (names.eraseDups.length == 32)] ++
+      registers ++ refusals ++ roundTrips
+
+end Tests.ClaimFile

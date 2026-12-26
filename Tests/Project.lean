@@ -2,35 +2,13 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Workshop
-import Tests.Suite
+import Tests.Samples
 
 /-! Checks the throwaway project: time limits, a clean environment, building and exporting. -/
 
 namespace Tests.Project
 
-open Matchmark Matchmark.Prove
-
-/-- `add a0, a0, a1; ret` against `add a0, a1, a0; ret` -/
-def swapped : Claim where
-  left := [0x00b50533#32, 0x00008067#32]
-  right := [0x00a58533#32, 0x00008067#32]
-  assume := []
-  mayDiffer := []
-
-/-- A handwritten proof that both do the same. -/
-def swappedProof : Draft where
-  verdict := .equivalent
-  proof :=
-"  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun r _ => ?_⟩
-  have h1 : decode 0x00b50533#32 = some (.reg .add 10#5 10#5 11#5) := by decide +kernel
-  have h2 : decode 0x00a58533#32 = some (.reg .add 10#5 11#5 10#5) := by decide +kernel
-  have h3 : decode 0x00008067#32 = some .ret := by decide +kernel
-  have same : exec r (.reg .add 10#5 10#5 11#5) = exec r (.reg .add 10#5 11#5 10#5) := by
-    simp only [exec, Op.eval]; rw [BitVec.add_comm]
-  refine ⟨_, _, by simp [claim, run, h1, h3]; rfl, by simp [claim, run, h2, h3]; rfl, ?_⟩
-  rw [same]
-  exact ⟨rfl, fun _ _ => rfl⟩"
+open Matchmark Matchmark.Prove Samples
 
 def timeLimit : IO Result :=
   IO.FS.withTempDir fun dir => do

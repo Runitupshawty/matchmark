@@ -1,0 +1,73 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Show
+import Tests.Suite
+
+/-! Checks the text that people get to read. -/
+
+namespace Tests.Show
+
+open Matchmark RV32
+
+/-- Instruction words, as the assembler makes them, and their text. -/
+def instructions : List (Word × String) := [
+  (0x00b50533#32, "add a0, a0, a1"),
+  (0x40b50533#32, "sub a0, a0, a1"),
+  (0x00b51533#32, "sll a0, a0, a1"),
+  (0x00b52533#32, "slt a0, a0, a1"),
+  (0x00b53533#32, "sltu a0, a0, a1"),
+  (0x00b54533#32, "xor a0, a0, a1"),
+  (0x00b55533#32, "srl a0, a0, a1"),
+  (0x40b55533#32, "sra a0, a0, a1"),
+  (0x00b56533#32, "or a0, a0, a1"),
+  (0x00b57533#32, "and a0, a0, a1"),
+  (0xfff50513#32, "addi a0, a0, -1"),
+  (0x00151513#32, "slli a0, a0, 1"),
+  (0x80052513#32, "slti a0, a0, -2048"),
+  (0x00153513#32, "sltiu a0, a0, 1"),
+  (0x7ff54513#32, "xori a0, a0, 2047"),
+  (0x01f55513#32, "srli a0, a0, 31"),
+  (0x41f55513#32, "srai a0, a0, 31"),
+  (0x00156513#32, "ori a0, a0, 1"),
+  (0x00157513#32, "andi a0, a0, 1"),
+  (0x12345537#32, "lui a0, 0x12345"),
+  (0x00008067#32, "ret"),
+  (0x00000000#32, "(not covered by the model)")]
+
+def sample : Claim where
+  left := [0x00b57533#32, 0x00008067#32]
+  right := [0x00008067#32]
+  assume := [.below 10#5 0x80000000#32, .eq 11#5 7#32]
+  mayDiffer := [11, 12, 13, 5, 6, 7, 28, 29, 1]
+
+def text : String :=
+"Left:
+  00b57533  and a0, a0, a1
+  00008067  ret
+Right:
+  00008067  ret
+Inputs: every input with a0 below 0x80000000 (unsigned) and a1 = 0x00000007
+Compared: the return address and all registers except a1-a3, t0-t4, ra
+"
+
+def plain : String :=
+"Left:
+Right:
+Inputs: every input
+Compared: the return address and all registers
+"
+
+def suite : Suite where
+  name := "text for people"
+  run := return .all <| [
+    check "a claim" (Show.claim sample == text),
+    check "a claim without conditions" (Show.claim ⟨[], [], [], []⟩ == plain),
+    check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==
+      "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),
+    check "the input of zeros" (Show.input [] == "all registers 0")] ++
+    instructions.map fun (word, expected) =>
+      check s!"{word.toHex} is {expected}, not {Show.word word}" (Show.word word == expected)
+
+end Tests.Show

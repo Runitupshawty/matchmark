@@ -2,19 +2,25 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Tests.Different
+import Tests.ClaimFile
 import Tests.Decode
+import Tests.Different
 import Tests.Input
+import Tests.ModelCheck
 import Tests.Project
+import Tests.Show
 
 namespace Tests
 
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
 def suites : List Suite := [
-  Different.suite,
+  ClaimFile.suite,
   Decode.suite,
+  Different.suite,
   Input.suite,
-  Project.suite]
+  ModelCheck.suite,
+  Project.suite,
+  Show.suite]
 
 def runAll : IO UInt32 := do
   let running ← suites.mapM fun s => return (s, ← IO.asTask s.run .dedicated)

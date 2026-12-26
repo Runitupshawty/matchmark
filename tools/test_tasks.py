@@ -1,0 +1,122 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPT = Path(__file__).with_name('tasks.py').resolve()
+
+
+class QueueTests(unittest.TestCase):
+    def test_empty_queue_checks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(['git', 'init', '-q', directory], check=True)
+            result = subprocess.run([sys.executable, str(SCRIPT), 'check'], cwd=directory, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+TASK = '''---
+title: A task – with a dash
+milestone: 1
+order: 1
+status: open
+needs:
+size: small
+touches: example.txt
+check: tools/check.sh
+---
+
+## Goal
+
+Do the work.
+
+## Done when
+
+- It works.
+
+## Notes
+'''
+
+
+class RemoteQueueTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.origin = self.root / 'origin.git'
+        self.a = self.root / 'a'
+        self.b = self.root / 'b'
+        self.git(self.root, 'init', '--bare', '-q', str(self.origin))
+        self.git(self.root, 'clone', '-q', str(self.origin), str(self.a))
+        self.git(self.a, 'config', 'user.name', 'Test')
+        self.git(self.a, 'config', 'user.email', 'test@example.invalid')
+        self.git(self.a, 'checkout', '-qb', 'main')
+        (self.a / 'tasks').mkdir()
+        (self.a / 'tasks' / 'alpha.md').write_text(TASK, encoding='utf-8')
+        self.git(self.a, 'add', '.')
+        self.git(self.a, 'commit', '-qm', 'Initial')
+        self.git(self.a, 'push', '-q', '-u', 'origin', 'main')
+        self.git(self.origin, 'symbolic-ref', 'HEAD', 'refs/heads/main')
+        self.git(self.root, 'clone', '-q', str(self.origin), str(self.b))
+        self.git(self.b, 'config', 'user.name', 'Test')
+        self.git(self.b, 'config', 'user.email', 'test@example.invalid')
+
+    def git(self, cwd, *args):
+        return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+    def queue(self, cwd, *args):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, encoding='utf-8')
+
+    def test_racing_claims_have_one_winner_ten_times(self):
+        for _ in range(10):
+            commands = [[sys.executable, str(SCRIPT), 'claim', 'alpha'] for _ in range(2)]
+            processes = [subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for cmd, cwd in zip(commands, (self.a, self.b))]
+            results = [p.communicate() for p in processes]
+            self.assertEqual([p.returncode for p in processes].count(0), 1, results)
+            self.git(self.a, 'push', '-q', 'origin', ':refs/heads/task/alpha')
+            for cwd in (self.a, self.b):
+                self.git(cwd, 'checkout', '-q', 'main')
+                subprocess.run(['git', 'branch', '-D', 'task/alpha'], cwd=cwd, capture_output=True)
+
+    def test_release_preserves_work(self):
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        (self.a / 'work').write_text('work')
+        self.git(self.a, 'add', 'work')
+        self.git(self.a, 'commit', '-qm', 'Work')
+        sha = self.git(self.a, 'rev-parse', 'HEAD')
+        result = self.queue(self.a, 'release', 'alpha')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.origin, 'rev-parse', 'refs/heads/attempt/alpha-1'), sha)
+        self.assertIn('attempt/alpha-1', self.queue(self.b, 'next').stdout)
+
+    def test_claimed_branch_follows_its_own_remote_branch(self):
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        upstream = self.git(self.a, 'rev-parse', '--abbrev-ref', 'task/alpha@{upstream}')
+        self.assertEqual(upstream, 'origin/task/alpha')
+
+    def test_list_shows_title_and_state(self):
+        self.assertIn('alpha: A task – with a dash [ready]', self.queue(self.a, 'list').stdout)
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        self.assertIn('alpha: A task – with a dash [taken, last commit', self.queue(self.b, 'list').stdout)
+
+    def test_dirty_tree_refused(self):
+        (self.a / 'dirty').write_text('x')
+        result = self.queue(self.a, 'claim', 'alpha')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('clean', result.stderr)
+
+    def test_validation_and_prerequisites(self):
+        a = self.a / 'tasks' / 'alpha.md'
+        b = self.a / 'tasks' / 'beta.md'
+        b.write_text(TASK.replace('needs:', 'needs: alpha'), encoding='utf-8')
+        a.write_text(TASK.replace('needs:', 'needs: beta'), encoding='utf-8')
+        self.assertIn('circle', self.queue(self.a, 'check').stderr)
+        a.write_text(TASK.replace('size: small', 'size: small\nextra: no'), encoding='utf-8')
+        self.assertIn('unknown', self.queue(self.a, 'check').stderr)
+        a.write_bytes(TASK.replace('status: open', 'status: done').replace('\n', '\r\n').encode())
+        result = self.queue(self.a, 'list', '--here', '--json')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(__import__('json').loads(result.stdout)[1]['state'], 'ready')
+
+
+if __name__ == '__main__':
+    unittest.main()
