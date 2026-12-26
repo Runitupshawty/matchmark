@@ -1,4 +1,4 @@
-# read-slot-pr57
+# memory-in-the-model
 
 Read on 2026-12-26 by an AI agent (claude-sonnet-5-6):
 
