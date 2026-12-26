@@ -41,7 +41,7 @@ def conditions : List Cond → State → State
   | .eq reg value :: rest, s =>
     conditions rest { s with
       known := .value (s.row reg.toNat) value :: s.known
-      constants := ⟨value, s.row reg.toNat⟩ :: s.constants }
+      constants := learn s.constants ⟨value, s.row reg.toNat⟩ }
   | .below reg value :: rest, s =>
     let z := s.next + 1
     let (fs, ks) := (opFamilies .sltu (s.row reg.toNat) s.next z).getD ([], [])
@@ -53,14 +53,14 @@ def conditions : List Cond → State → State
 /-- The start: register `i` is in row `i`, and `x0` is zero. -/
 def start (assume : List Cond) : State :=
   conditions assume
-    { row := id, next := 32, families := [], known := [.value 0 0#32], results := [],
-      constants := [⟨0#32, 0⟩] }
+    { row := .of (List.range 32), next := 32, families := [], known := [.value 0 0#32], results := .empty,
+      constants := learn .empty ⟨0#32, 0⟩ }
 
 /-- Follows one side for at most `limit` steps, from the registers in the rows of `t`. -/
-def side (code : List Word) (limit : Nat) (t : State) (facts : List Fact) : Option Paths :=
+def side (code : List Word) (limit : Nat) (t : State) (facts : Index Fact) : Option Paths :=
   match Paths.start code t facts with
   | none => none
-  | some s => Paths.follow code limit s
+  | some s => Paths.follow code (lines code) limit s
 
 /-- The place behind the last instruction, and those from which the code still has to go on. -/
 def Paths.ended (code : List Word) (s : Paths) : Option (Place × List Place) :=
@@ -93,7 +93,7 @@ def goal (others : List Place) (next count : Nat) : Family where
 /-- The clauses for a claim, with both sides followed for at most `limit` steps. -/
 def problem (c : Claim) (limit : Nat) : Option Problem :=
   let s := start c.assume
-  match side c.left limit s [] with
+  match side c.left limit s .empty with
   | none => none
   | some a =>
     -- the right side starts with the same registers, and may use what the left side calculated
@@ -135,13 +135,10 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
       simp only [conditions, conditionRows]
       apply ih
       · have hv : rows (s.row reg.toNat) = value := (fits.row reg).trans (hr _ (.head _))
-        refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fun c hc => ?_⟩
-        · rcases List.mem_cons.1 hk with rfl | hk
-          · exact Known.value_holds hv
-          · exact fits.known k hk
-        · rcases List.mem_cons.1 hc with rfl | hc
-          · exact hv
-          · exact fits.constants c hc
+        refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, learn_holds hv fits.constants⟩
+        rcases List.mem_cons.1 hk with rfl | hk
+        · exact Known.value_holds hv
+        · exact fits.known k hk
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
     | below reg value =>
@@ -200,17 +197,13 @@ theorem start_fits {assume : List Cond} {rows : Nat → Word} {r : Regs}
     (new : ∀ j < (conditionRows assume r).length,
       rows (32 + j) = (conditionRows assume r).getD j 0#32) :
     (start assume).Fits rows r ∧ (start assume).next = 32 + (conditionRows assume r).length :=
-  conditions_fits ⟨hrows, by simp, by
+  conditions_fits ⟨fun i => by simpa [Rows.of_apply, List.getD, i.isLt] using hrows i, by simp, by
     intro k hk
     simp only [List.mem_singleton] at hk
     subst k
-    exact Known.value_holds (hrows 0#5), by simp, by
-    intro c hc
-    simp only [List.mem_singleton] at hc
-    subst c
-    exact hrows 0#5⟩ hr new
+    exact Known.value_holds (hrows 0#5), by simp, learn_holds (hrows 0#5) (by simp)⟩ hr new
 
-theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : List Fact} {s : Paths}
+theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : Index Fact} {s : Paths}
     {vs : List Word} {r : Regs} (h : side code limit t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
