@@ -1,0 +1,28 @@
+---
+title: Offer a ready-made GitHub check
+milestone: 5
+order: 50
+status: open
+needs: releases, keep-answers, markdown-report
+size: medium
+touches: action.yml, .github/workflows/check.yml, docs/github-check.md, README.md
+check: tools/check.sh
+---
+
+## Goal
+
+Other projects should be able to check their claims on each pull request with a few lines. Add an
+[action](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
+that installs Matchmark and compares a list of claim files.
+
+## Done when
+
+- A project adds one step with the paths of its claim files. The step fails if an answer is not the one that
+  the project expects, and the summary shows every answer.
+- `unknown` fails unless the project allows it for this claim by name.
+- This repository uses the action on two of its own examples.
+- `docs/github-check.md` has a complete example that somebody can copy.
+
+## Notes
+
+The action must not run anything from the project that uses it except the claim files.

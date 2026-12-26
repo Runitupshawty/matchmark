@@ -1,0 +1,27 @@
+---
+title: Add examples of whole functions from a compiler
+milestone: 3
+order: 130
+status: open
+needs: limited-loops, prove-memory, try-inputs-with-memory
+size: medium
+touches: examples, tools/examples.py, docs/roadmap.md, tasks
+check: tools/check.sh
+---
+
+## Goal
+
+[Milestone 3](../docs/roadmap.md#3-whole-functions) names four pairs that have to get a verdict. Add the
+first three as examples, and write tasks for what still stands in their way.
+
+## Done when
+
+- There are examples for an absolute value with and without a branch, for one C function with a stack
+  frame at two optimization levels, and for CRC-32 bit by bit and with a table.
+- Each has a truth with evidence, and today's answer.
+- For each that is `unknown`, a new task says why and what to do.
+
+## Notes
+
+The table for CRC-32 is constant memory. If the claim cannot say what a part of memory holds yet, that is
+one of the new tasks.
