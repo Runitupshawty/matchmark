@@ -7,9 +7,9 @@ small tasks in [`tasks/`](../tasks/README.md); `python3 tools/tasks.py list` sho
 |---|---|---|
 | [1. Foundation](#1-foundation) | Ask about short code that only calculates, and get an answer that anyone can recheck | done |
 | [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for such code | next |
-| [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | after 2 |
-| [4. Arm Cortex-M](#4-arm-cortex-m) | Ask about firmware for Cortex-M0 and M0+ | can run beside 3 |
-| [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and have it watch every change | after 3 |
+| [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | can start beside 2 |
+| [4. Arm Cortex-M](#4-arm-cortex-m) | Ask about firmware for Cortex-M0 and M0+ | can start beside 3 |
+| [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and have it watch every change | parts can start now |
 
 ## 1. Foundation
 
@@ -40,7 +40,8 @@ do the same on both sides and come out as `unknown`: `absolute`, `byte-swap`, `m
 
 ## 3. Whole functions
 
-Real functions decide, read and write memory, and repeat. In this order:
+Real functions decide, read and write memory, and repeat. [The
+plan](design/beyond-straight-line.md) adds this in the following order:
 
 1. branches and jumps that only go forward,
 2. reading and writing memory that the claim names,
@@ -70,6 +71,7 @@ model has been compared with QEMU and objdump the way the RISC-V model was.
 
 - Take a function straight out of a compiled program (an ELF file) by its name.
 - Compare two builds of a whole program: which functions changed, and what is the answer for each?
+- Cover what RISC-V firmware is really made of: the compressed and the multiply instructions.
 - Do not ask the same question twice: keep proofs, but let the judge look at them each time.
 - A ready-made GitHub check that other projects can add in a few lines.
 - Releases that install with one command.
@@ -78,9 +80,9 @@ model has been compared with QEMU and objdump the way the RISC-V model was.
 
 ## Later
 
-More processors: the compressed and multiply instructions of RISC-V, Armv7-M, x86-64, PowerPC VLE,
-TriCore. Interrupts and devices. Suggestions for claims by an AI, which a person then reviews. A
-second checker built on other foundations, such as [Rattle's](research/rattle-and-antt.md).
+More processors: Armv7-M, x86-64, PowerPC VLE, TriCore. Interrupts and devices. Suggestions for
+claims by an AI, which a person then reviews. A second checker built on other foundations, such as
+[Rattle's](research/rattle-and-antt.md).
 
 ## Risks
 
@@ -89,7 +91,7 @@ second checker built on other foundations, such as [Rattle's](research/rattle-an
 | The processor model is wrong somewhere, and with it every verdict about that instruction | It is [compared](model-check.md) with QEMU and objdump on 26,000 cases. Planned: the official Sail model as a third opinion, and planted mistakes that the comparison has to notice |
 | The question was wrong: the conditions do not hold where the code is really used | The answer and the certificate repeat every condition, and `matchmark show` says them in words |
 | Proofs become too big or too slow | Every step has a time limit, and the answer is then `unknown`. The examples show at once what became slower |
-| Somebody weakens a line that verdicts rest on, by accident or on purpose | These lines are few, an audit reads them, a second reader has to, and the tests try to get wrong verdicts |
+| Somebody weakens a line that verdicts rest on, by accident or on purpose | These lines are few, an audit goes through them, somebody else has to read every change, and the tests try to get wrong verdicts |
 | A new Lean version changes the judge | The version is pinned. Version 4.38 [no longer brings](https://github.com/leanprover/lean-action) two of today's six checkers, so moving up is a task of its own |
 | A processor manual may not be copied | The models are written by people and agents who read it. The repository holds no manuals |
 

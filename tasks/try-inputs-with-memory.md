@@ -1,0 +1,27 @@
+---
+title: Find differences in code with memory
+milestone: 3
+order: 110
+status: open
+needs: memory-in-claim-files, try-inputs-with-branches
+size: medium
+touches: Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples
+check: tools/check.sh
+---
+
+## Goal
+
+Let the search for a difference try inputs with memory: what the registers hold, and what the parts of
+memory that the claim names hold.
+
+## Done when
+
+- A function that adds up a buffer and one that leaves out the last element get `different`. The answer and
+  the certificate show the registers and the bytes of memory that matter, made as simple as possible.
+- Inputs meet the conditions, also `multipleOf` and `apart`. If parts may overlap, inputs where they do are
+  tried too: a copy that is only right for separate buffers gets `different` without the condition `apart`.
+- A proof for one input still takes a few seconds.
+
+## Notes
+
+Memory in an input can be a short list of addresses and bytes, with zero everywhere else.
