@@ -5,3 +5,6 @@ import Matchmark.Trusted.Challenge
 import Matchmark.Trusted.Project
 import Matchmark.Show
 import Matchmark.Prove
+import Matchmark.Trusted.Judge
+import Matchmark.Certificate
+import Matchmark.Cli

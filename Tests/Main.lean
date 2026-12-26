@@ -5,6 +5,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Tests.Decode
 import Tests.Input
 import Tests.Project
+import Tests.Judge
+import Tests.Cli
 
 namespace Tests
 
@@ -12,7 +14,9 @@ namespace Tests
 def suites : List Suite := [
   Decode.suite,
   Input.suite,
-  Project.suite]
+  Project.suite,
+  Judge.suite,
+  Cli.suite]
 
 def runAll : IO UInt32 := do
   let running ← suites.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
