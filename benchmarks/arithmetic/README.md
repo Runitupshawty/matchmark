@@ -36,4 +36,5 @@ million reproducible random inputs. It is a test, not a proof. `run` builds Matc
 records [results](results.md); each comparison has a 120-second search limit and a 150-second
 process limit. A timeout or process error makes the command fail. Times are elapsed wall-clock
 seconds, not portable performance guarantees. Pairs without branches count for milestone 2; pairs
-with branches or jumps count for milestone 3. The results show the counts and verdicts for each.
+with branches or jumps count for milestone 3. The recorded run settled 95 of 104 branch-free pairs,
+93 within 120 seconds, and all 16 pairs with branches within 120 seconds.
