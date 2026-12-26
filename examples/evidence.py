@@ -64,7 +64,7 @@ def main():
             assert claim['left'] == claim['right']
             expected['evidence'] = 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.'
         elif path.parent.name == 'missing-ret':
-            expected['evidence'] = 'Neither sequence ends in ret, so RV32.run returns none and neither verdict is supported by the model.'
+            expected['evidence'] = 'Neither sequence has a ret, so in the model both run past their end and never return. Neither verdict is true.'
         else:
             regs = [num(0)] + [z3.BitVec('r%d' % i, 32) for i in range(1, 32)]
             left, right = execute(claim['left'], regs), execute(claim['right'], regs)

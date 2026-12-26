@@ -1,0 +1,140 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Trusted.Claim
+
+/-!
+# Showing that code returns
+
+The model says what one step is, and that code returns if steps lead to a `ret`. There are two ways
+to show this. For one input, `runFor` takes the steps. For all inputs at once, `instructions` lists
+what runs until the `ret`.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Prove
+
+open RV32
+
+/-- Takes at most `n` steps. `none` means that the code did not return within them. -/
+def runFor (code : List Word) : Nat → Nat → Regs → Option Exit
+  | 0, _, _ => none
+  | n + 1, index, r =>
+    match step code index r with
+    | none => none
+    | some (.exit e) => some e
+    | some (.at index r) => runFor code n index r
+
+/-- The value of each register. -/
+private abbrev Table := Vector Word (2 ^ 5)
+
+private def Table.of (r : Regs) : Table := .ofFn fun i => r ⟨i⟩
+
+private def Table.regs (t : Table) : Regs := fun i => t[i.toFin]
+
+private theorem Table.regs_of (r : Regs) : (Table.of r).regs = r := by
+  funext i
+  simp [Table.regs, Table.of]
+
+private def runInTable (code : List Word) : Nat → Nat → Table → Option Exit
+  | 0, _, _ => none
+  | n + 1, index, t =>
+    match step code index t.regs with
+    | none => none
+    | some (.exit e) => some e
+    | some (.at index r) => runInTable code n index (.of r)
+
+/--
+What compiled code runs in place of `runFor`. Registers are a function, and the one that `exec`
+returns works a value out again each time it is asked. Where each value depends on two earlier ones,
+that would take twice as long with every step.
+-/
+private def runFast (code : List Word) (n index : Nat) (r : Regs) : Option Exit :=
+  runInTable code n index (.of r)
+
+@[csimp] private theorem runFor_eq_runFast : @runFor = @runFast := by
+  funext code n index r
+  unfold runFast
+  induction n generalizing index r with
+  | zero => rfl
+  | succ n ih => simp only [runFor, runInTable, Table.regs_of, ih]
+
+theorem returns_of_runFor {code : List Word} {e : Exit} {n index : Nat} {r : Regs}
+    (h : runFor code n index r = some e) : Returns code e index r := by
+  induction n generalizing index r with
+  | zero => cases h
+  | succ n ih =>
+    unfold runFor at h
+    split at h
+    · cases h
+    · rename_i hs
+      cases h
+      exact .ret hs
+    · rename_i hs
+      exact .step hs (ih h)
+
+instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
+  unfold Claim.Allows
+  infer_instance
+
+instance (c : Claim) (a b : Exit) : Decidable (c.Agree a b) := by
+  unfold Claim.Agree
+  infer_instance
+
+/-- Whether this input counts, and both sides return within `n` steps, but do not agree. -/
+def shows (c : Claim) (r : Regs) (n : Nat) : Bool :=
+  match runFor c.left n 0 r, runFor c.right n 0 r with
+  | some a, some b => c.Allows r ∧ ¬ c.Agree a b
+  | _, _ => false
+
+theorem different_of_shows {c : Claim} {r : Regs} {n : Nat} (h : shows c r n = true) :
+    c.Different := by
+  unfold shows at h
+  split at h
+  · rename_i ha hb
+    have ⟨allowed, disagree⟩ := of_decide_eq_true h
+    exact ⟨r, _, _, allowed, returns_of_runFor ha, returns_of_runFor hb, disagree⟩
+  · cases h
+
+/-- The instructions before the first `ret`. `none` means that the code does not get to one. -/
+def instructions : List Word → Option (List Instr)
+  | [] => none
+  | w :: rest =>
+    match decode w with
+    | none => none
+    | some .ret => some []
+    | some i => (instructions rest).map (i :: ·)
+
+/-- The registers after these instructions. -/
+def after (code : List Instr) (r : Regs) : Regs := code.foldl exec r
+
+private theorem returns_behind {before code : List Word} {is : List Instr}
+    (h : instructions code = some is) (r : Regs) :
+    Returns (before ++ code) ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r⟩
+      before.length r := by
+  induction code generalizing before is r with
+  | nil => cases h
+  | cons w rest ih =>
+    unfold instructions at h
+    split at h
+    · cases h
+    · rename_i hw
+      cases h
+      exact .ret (by simp [step, hw, after])
+    · rename_i i hi hw
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨js, hjs, rfl⟩ := h
+      have next := ih (before := before ++ [w]) hjs (exec r i)
+      rw [List.append_assoc, List.length_append] at next
+      refine .step (index' := before.length + 1) (r' := exec r i) ?_ next
+      cases i <;> simp_all [step]
+
+/-- Code that gets to a `ret` returns for every input. -/
+theorem returns_of_instructions {code : List Word} {is : List Instr}
+    (h : instructions code = some is) (r : Regs) :
+    Returns code ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r⟩ 0 r :=
+  returns_behind (before := []) h r
+
+end Matchmark.Prove

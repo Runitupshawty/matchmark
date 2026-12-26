@@ -35,8 +35,9 @@ def suite : Suite where
       some "the left code does not end with `ret`"),
     check "empty code" (obstacle (claim [ret] []) ==
       some "the right code does not end with `ret`"),
-    check "code after ret" (obstacle (claim [ret, ret] [ret]) ==
-      some "the left code goes on after its `ret`, which is instruction 1"),
+    check "code after ret does not matter" (obstacle (claim [ret, load] [add, ret, add]) == none),
+    check "a load before ret does" (obstacle (claim [ret] [load, ret, load]) ==
+      some "the model does not cover instruction 1 of the right code, 00052503"),
     check "conditions nobody meets" (obstacle (claim [ret] [ret] [.eq 10 1, .eq 10 2]) ==
       some "no input meets the conditions"),
     check "nothing is below zero" (!meets [.below 10 0]),

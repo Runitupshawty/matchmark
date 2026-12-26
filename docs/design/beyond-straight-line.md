@@ -14,8 +14,9 @@ cover never returns, so it cannot be `equivalent` or `different`.
 
 ## What a run is
 
-Today `run` goes through the list of instructions once. With branches, a run is a chain of steps
-from one instruction to another. An instruction is named by its place in the list: 0, 1, 2 and so on.
+A run is a chain of steps from one instruction to another. An instruction is named by its place in the
+list: 0, 1, 2 and so on. This much is [in place](../../Matchmark/Trusted/RV32.lean), with the registers
+as the whole state; memory will be added to it.
 
 ```lean
 /-- Where one step leads. -/
@@ -35,8 +36,8 @@ inductive Returns (code : List Word) (e : Exit) : Nat → State → Prop
       Returns code e index s
 ```
 
-`Claim.Equivalent` and `Claim.Different` stay as they are, with `Returns c.left a 0 s` in place of
-`run c.left s = some a`. They exclude each other because a run has at most one result.
+`Claim.Equivalent` and `Claim.Different` say `Returns c.left a 0 s` for "started in the state `s`, the
+left code ends with `a`". They exclude each other because a run has at most one result.
 
 There is no limit on the number of steps in these definitions. The limit is a matter of the search:
 `runFor n` runs at most `n` steps, and if it ends, the code `Returns`.
@@ -133,7 +134,7 @@ test runs, later perhaps with an AI. A wrong guess only costs time.
 
 ## Order
 
-1. `step` and `Returns` replace `run`, still without new instructions.
+1. A run as a chain of steps, still without new instructions. This is done.
 2. Branches and jumps in the model, then in the search for proofs. That includes loops with a known
    limit.
 3. Memory in the model, in claim files and in the search.
