@@ -10,13 +10,20 @@ import Tests.Suite
 namespace Tests.ClaimFile
 
 open Matchmark RV32
-open Matchmark.ClaimFile (load names regName register render)
+open Matchmark.ClaimFile (loadAny names regName register render)
+
+/-- Reads an RV32I claim. -/
+def readFrom (file : System.FilePath) : IO (Except String Claim) := do
+  match ← (loadAny file).toBaseIO with
+  | .ok (.rv32 c) => return .ok c
+  | .ok (.armv6m _) => return .error "this is a claim about other code"
+  | .error e => return .error e.toString
 
 /-- Reads a claim file with this text, in which `'` stands for `"`. -/
 def read (dir : System.FilePath) (text : String) : IO (Except String Claim) := do
   let file := dir / "claim.json"
   IO.FS.writeFile file (text.replace "'" "\"")
-  return (← (load file).toBaseIO).mapError toString
+  readFrom file
 
 def example₁ : String :=
   "{'format': 1, 'processor': 'rv32i', 'left': ['00b57533', '00008067'], 'right': 'ret.bin',
@@ -105,6 +112,23 @@ def anyClaim (n : Nat) : Claim :=
     assume := list 3 3 fun i =>
       if any i % 3 = 0 then .eq (reg i) (word (i + 1)) else .below (reg i) (word (i + 1))
     mayDiffer := list 4 6 reg }
+
+/--
+Whether a claim can come through a pipe, as in `matchmark show <(cat claim.json)`. Whoever reads this
+pipe a second time gets something else than the claim.
+-/
+def fromPipe (dir : System.FilePath) : IO Result := do
+  let file := dir / "piped.json"
+  let pipe := dir / "pipe"
+  IO.FS.writeFile file (render meaning₁)
+  discard <| IO.Process.run { cmd := "mkfifo", args := #[pipe.toString] }
+  let writer ← IO.Process.spawn {
+    cmd := "sh", args := #["-c", "cat \"$0\" > \"$1\"; echo {} > \"$1\"", file.toString, pipe.toString]
+    setsid := true }
+  let understood ← readFrom pipe
+  writer.kill
+  discard writer.wait
+  return check s!"a claim can come through a pipe: {repr understood}" (understood.toOption == some meaning₁)
 
 def suite : Suite where
   name := "claim files"
@@ -201,6 +225,7 @@ def suite : Suite where
       check s!"the example is understood: {repr understood.toOption}"
         (understood.toOption == some meaning₁),
       check "an error names the file" namesFile,
+      ← fromPipe dir,
       check "no register name is given twice" (names.eraseDups.length == 32)] ++
       registers ++ refusals ++ roundTrips ++ armRefusals ++ generated
 
