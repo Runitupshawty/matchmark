@@ -3,7 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Choice
-import Matchmark.Prove.Sat.Check
+import Matchmark.Prove.Sat.Step
 
 /-! # Clauses for open places in code with branches -/
 
