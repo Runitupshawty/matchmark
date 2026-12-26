@@ -162,6 +162,54 @@ def cases(decoded):
     return result + [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
 
 
+
+def branch_cases():
+    """Independent fixed-seed branch cases: word, source registers, and input values."""
+    rng = random.Random(SEED + 2)
+    corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+    result = []
+    for funct3 in (0, 1, 4, 5, 6, 7, None):
+        for i in range(256):
+            if i < 25:
+                x, y = corners[i // 5], corners[i % 5]
+            elif i < 50:
+                x = corners[(i - 25) // 5]
+                y = x ^ (1 << ((i - 25) % 5))
+            elif i % 4 == 0:
+                x = y = rng.getrandbits(32)
+            else:
+                x, y = rng.getrandbits(32), rng.getrandbits(32)
+            rs1, rs2 = rng.randrange(1, 32), rng.randrange(1, 32)
+            if i < 25:
+                rs1, rs2 = 10, 11
+            elif i % 12 == 0:
+                rs1 = 0
+            elif i % 12 == 1:
+                rs2 = 0
+            elif i % 12 == 2:
+                rs2 = rs1
+            if funct3 in (0, 1) and i >= 50 and i % 2 == 0:
+                if rs1 == 0 or rs2 == 0:
+                    x = y = 0
+                else:
+                    y = x
+            if rs1 == rs2:
+                y = x
+            offset = [-4096, 4092, -16, -8, 8, 12, 16, 24][i % 8]
+            if funct3 is None:
+                # JAL immediate: 20 | 10:1 | 11 | 19:12.
+                imm = offset & 0x1fffff
+                word = 0x6f | ((imm >> 20) & 1) << 31 | ((imm >> 1) & 0x3ff) << 21
+                word |= ((imm >> 11) & 1) << 20 | ((imm >> 12) & 0xff) << 12
+                rs1 = rs2 = 0
+            else:
+                imm = offset & 0x1fff
+                word = 0x63 | funct3 << 12 | rs1 << 15 | rs2 << 20
+                word |= ((imm >> 12) & 1) << 31 | ((imm >> 5) & 0x3f) << 25
+                word |= ((imm >> 1) & 0xf) << 8 | ((imm >> 11) & 1) << 7
+            result.append((word, rs1, rs2, x, y, offset))
+    return result
+
 def program(all_cases):
     """Assembly that runs every case, stores all registers after each, and sends them out."""
     lines = [".option norvc", ".globl _start", "_start:"]
@@ -212,6 +260,58 @@ def execute(all_cases, folder):
         lines.append([word, x, y, after[rd]])
     return lines
 
+
+
+def branch_program(all_cases):
+    """Run each branch with distinct landing pads and save every register."""
+    block = 33 * 4
+    lines = [".option norvc", ".globl _start", "_start:"]
+    for i, (word, rs1, rs2, x, y, offset) in enumerate(all_cases):
+        start = [0] * 32
+        start[rs1] = x
+        start[rs2] = y
+        lines += [f"li x{r}, {start[r]}" for r in range(1, 32)]
+        if offset < 0:
+            lines += [f"j branch{i}", f"target{i}:", f"j taken{i}",
+                      f".space {-offset - 4}", f"branch{i}:", f".word {word}", f"j nottaken{i}"]
+        else:
+            lines += [f".word {word}", f"j nottaken{i}", f".space {offset - 8}",
+                      f"target{i}:", f"j taken{i}"]
+        lines += [f"taken{i}:", "csrwi mtval, 1", f"j save{i}",
+                  f"nottaken{i}:", "csrwi mtval, 0", f"save{i}:",
+                  "csrw mscratch, x31", f"li x31, {RESULTS + i * block}"]
+        lines += [f"sw x{r}, {r * 4}(x31)" for r in range(31)]
+        lines += ["csrr x30, mscratch", "sw x30, 124(x31)",
+                  "csrr x30, mtval", "sw x30, 128(x31)"]
+    lines += [f"li x5, {RESULTS}", f"li x6, {len(all_cases) * block}", f"li x7, {SERIAL_PORT}",
+              "1: lbu x8, 0(x5)", "sb x8, 0(x7)", "addi x5, x5, 1", "addi x6, x6, -1",
+              "bnez x6, 1b", f"li x5, {POWER_OFF}", "li x6, 0x5555", "sw x6, 0(x5)", "2: j 2b", ""]
+    return "\n".join(lines)
+
+
+def execute_branches(all_cases, folder):
+    """Record the observed path, rejecting changes to any register."""
+    source, binary = folder / "branches.S", folder / "branches.elf"
+    source.write_text(branch_program(all_cases))
+    output(["riscv64-elf-gcc", "-march=rv32i_zicsr", "-mabi=ilp32", "-nostdlib", "-nostartfiles",
+            f"-Wl,-Ttext={RAM:#x}", "-Wl,--no-relax", str(source), "-o", str(binary)])
+    machine = ["-M", "virt", "-bios", "none", "-nographic", "-monitor", "none", "-serial", "stdio"]
+    sent = subprocess.run(["qemu-system-riscv32", *machine, "-kernel", str(binary)],
+                          check=True, capture_output=True, timeout=120).stdout
+    block = 33 * 4
+    if len(sent) != len(all_cases) * block:
+        sys.exit(f"QEMU sent {len(sent)} bytes instead of {len(all_cases) * block}")
+    lines = []
+    for i, (word, rs1, rs2, x, y, _) in enumerate(all_cases):
+        after = struct.unpack_from("<33I", sent, i * block)
+        expected = [0] * 32
+        expected[rs1] = x
+        expected[rs2] = y
+        expected[0] = 0
+        if list(after[:32]) != expected or after[32] not in (0, 1):
+            sys.exit(f"branch case {i} changed registers or has an invalid path: {after}")
+        lines.append([word, x, y, after[32]])
+    return lines
 
 def verify_sail(write=False):
     """Run the recorded cases on the official Sail model and compare all registers."""
@@ -286,6 +386,7 @@ def record():
         folder = Path(name)
         decoded = decode(words(), folder)
         executed = execute(cases(decoded), folder)
+        branch_results = execute_branches(branch_cases(), folder)
     versions = [output([tool, "--version"]).splitlines()[0] for tool in TOOLS]
     version_file = DATA / "versions.txt"
     if version_file.exists():
@@ -297,6 +398,7 @@ def record():
     return {
         "decode.txt": text(decoded),
         "execute.txt": text(executed),
+        "branches.txt": text(branch_results),
         "versions.txt": "\n".join([*versions, ""]),
     }
 
