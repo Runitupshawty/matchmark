@@ -5,240 +5,423 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.Sat.Choice
 import Matchmark.Prove.Sat.Step
 
-/-! # Clauses for open places in code with branches -/
+/-!
+# Open places, and what is remembered on the way to them
+
+Code with branches is followed along all its ways. A place says where one of them has got to: the next
+instruction, the rows that hold the registers, and a guard, which is true if the run is there.
+
+Where ways part and meet, new numbers are needed: whether two registers hold the same, whether a guard and
+a condition are both true, and which of two rows counts. `Paths` remembers all of them. Whoever asks for
+the same once more gets the same row again, without new clauses. So two pieces of code that decide the same
+end up with the same rows, and nothing is left to prove about them.
+-/
 
 set_option autoImplicit false
 
 namespace Matchmark.Prove.Sat
+
 open RV32
 
+/-- How far one way through the code has got. -/
 structure Place where
-  /-- The next instruction. -/
+  /-- the next instruction -/
   index : Nat
-  /-- A bit that is one if the run got here. -/
+  /-- a literal that is true if the run got here -/
   guard : Lit
-  /-- The row holding a register, if the run got here. -/
+  /-- the row that holds a register, if the run got here -/
   row : Nat → Nat
 
-/-- If the guard is one, the rows hold registers for which `Here` is true. -/
-def Place.Fits (p : Place) (rows : Nat → Word) (Here : Nat → Regs → Prop) : Prop :=
-  p.guard.eval rows = true → ∃ r, Here p.index r ∧ ∀ i : Reg, rows (p.row i.toNat) = read r i
+/-- What a row was made for. -/
+inductive Fact where
+  /-- bit 0 of row `z` is one if rows `x` and `y` hold the same -/
+  | equal (x y z : Nat)
+  /-- `out` is true if `a` and `b` are -/
+  | both (a b out : Lit)
+  /-- row `w` holds what row `x` holds if `c` is true, and otherwise what row `y` holds -/
+  | choice (c : Lit) (x y w : Nat)
 
-/-- Row `z` holds the differing bits; bit 0 of row `z + 1` says there are none. -/
-def equalFamilies (x y z : Nat) : List Family :=
-  xorFamilies x y z ++
-    [{ count := 1, fixed := ⟨z + 1, 0, true⟩ :: (List.range 32).map fun bit => ⟨z, bit, true⟩ },
-     { count := 32, fixed := [⟨z + 1, 0, false⟩], moving := [⟨z, 0, false⟩] }]
+/-- Where things stand when code is followed along all its ways. -/
+structure Paths where
+  /-- the open places, the one with the smallest index first, and no two with the same index -/
+  places : List Place
+  /-- the number of rows so far -/
+  next : Nat
+  families : List Family
+  known : List Known
+  results : List Result
+  constants : List Constant
+  facts : List Fact
 
-theorem equalFamilies_hold {rows : Nat → Word} {x y z : Nat}
-    (h0 : rows z = rows x ^^^ rows y) (h1 : rows (z + 1) = if rows x = rows y then 1#32 else 0#32) :
-    (∀ f ∈ equalFamilies x y z, f.Holds rows) ∧
-      Lit.eval rows ⟨z + 1, 0, true⟩ = decide (rows x = rows y) := by
-  by_cases he : rows x = rows y
-  · have hz : rows z = 0#32 := by simp [h0, he]
-    have ho : rows (z + 1) = 1#32 := by simpa [he] using h1
-    constructor
-    · intro f hf
-      simp only [equalFamilies, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with hf | rfl | rfl
-      · exact xorFamilies_hold h0 f hf
-      · intro i hi
-        left
-        refine ⟨⟨z + 1, 0, true⟩, ?_, ?_⟩ <;> simp [Lit.Holds, ho]
-      · intro i hi
-        right
-        refine ⟨⟨z, 0, false⟩, by simp, ?_⟩
-        simp [Lit.Holds, hz, hi]
-    · simp [Lit.eval, ho, he]
-  · have ho : rows (z + 1) = 0#32 := by simpa [he] using h1
-    have hz : rows z ≠ 0#32 := by
-      intro h
-      apply he
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      have hv := congrArg (fun v : Word => v.getLsbD i) h
-      simp [h0] at hv
-      cases hx : (rows x).getLsbD i <;> cases hy : (rows y).getLsbD i <;> simp_all
-    have hb : ∃ i, i < 32 ∧ (rows z).getLsbD i = true := by
-      by_cases hn : ∃ i, i < 32 ∧ (rows z).getLsbD i = true
-      · exact hn
-      exfalso
-      apply hz
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      have hfalse : (rows z).getLsbD i = false := by
-        cases h : (rows z).getLsbD i <;> simp_all
-      simp [hfalse]
-    constructor
-    · intro f hf
-      simp only [equalFamilies, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
-      rcases hf with hf | rfl | rfl
-      · exact xorFamilies_hold h0 f hf
-      · intro i hi
-        obtain ⟨b, hb, hv⟩ := hb
-        left
-        refine ⟨⟨z, b, true⟩, ?_, ?_⟩
-        · simp [hb]
-        · simp [Lit.Holds, hb, hv]
-      · intro i hi
-        left
-        refine ⟨⟨z + 1, 0, false⟩, by simp, ?_⟩
-        simp [Lit.Holds, ho]
-    · simp [Lit.eval, ho, he]
+/-- A literal that is true if two rows hold the same. -/
+def Paths.equal (s : Paths) (x y : Nat) : Lit × Paths :=
+  let found := s.facts.findSome? fun
+    | .equal x' y' z => if (x' = x ∧ y' = y) ∨ (x' = y ∧ y' = x) then some z else none
+    | _ => none
+  match found with
+  | some z => (⟨z, 0, true⟩, s)
+  | none =>
+    (⟨s.next + 1, 0, true⟩, { s with
+      next := s.next + 2
+      families := equalFamilies x y s.next ++ s.families
+      facts := .equal x y (s.next + 1) :: s.facts })
 
-/-- A branch makes two places out of one. `c` says whether it is taken. -/
-def Place.split (p : Place) (c : Lit) (taken next z : Nat) : Place × Place × List Family :=
-  ({ p with index := taken, guard := ⟨z, 0, true⟩ },
-   { p with index := next, guard := ⟨z + 1, 0, true⟩ },
-   bitBothFamilies true p.guard c ⟨z, 0, true⟩ ++
-     bitBothFamilies true p.guard c.flip ⟨z + 1, 0, true⟩)
+/-- A literal that is true if both of these are. -/
+def Paths.both (s : Paths) (a b : Lit) : Lit × Paths :=
+  let found := s.facts.findSome? fun
+    | .both a' b' out => if (a' = a ∧ b' = b) ∨ (a' = b ∧ b' = a) then some out else none
+    | _ => none
+  match found with
+  | some out => (out, s)
+  | none =>
+    (⟨s.next, 0, true⟩, { s with
+      next := s.next + 1
+      families := bitBothFamilies a b ⟨s.next, 0, true⟩ ++ s.families
+      facts := .both a b ⟨s.next, 0, true⟩ :: s.facts })
 
-/-- Splitting preserves the run and gives exactly the guards selected by the condition. -/
-theorem Place.split_holds {p : Place} {c : Lit} {taken next z : Nat}
-    {rows : Nat → Word} {Here : Nat → Regs → Prop}
-    (hp : p.guard.bit < 32) (hc : c.bit < 32)
-    (ht : rows z = if p.guard.eval rows && c.eval rows then 1#32 else 0#32)
-    (hn : rows (z + 1) = if p.guard.eval rows && !c.eval rows then 1#32 else 0#32)
-    (step : ∀ r, Here p.index r →
-      Here (if c.eval rows then taken else next) r) :
-    (∀ f ∈ (p.split c taken next z).2.2, f.Holds rows) ∧
-    (p.split c taken next z).1.guard.eval rows = (p.guard.eval rows && c.eval rows) ∧
-    (p.split c taken next z).2.1.guard.eval rows = (p.guard.eval rows && !c.eval rows) ∧
-    (p.Fits rows Here → (p.split c taken next z).1.Fits rows Here ∧
-      (p.split c taken next z).2.1.Fits rows Here) := by
-  have flip : c.flip.eval rows = !c.eval rows := by
-    simp [Lit.eval, Lit.flip]
-    cases (rows c.row).getLsbD c.bit <;> cases c.value <;> rfl
-  have et : Lit.eval rows ⟨z, 0, true⟩ = (p.guard.eval rows && c.eval rows) := by
-    change ((rows z).getLsbD 0 == true) = _
-    rw [ht]
-    cases p.guard.eval rows <;> cases c.eval rows <;> rfl
-  have en : Lit.eval rows ⟨z + 1, 0, true⟩ = (p.guard.eval rows && !c.eval rows) := by
-    change ((rows (z + 1)).getLsbD 0 == true) = _
-    rw [hn]
-    cases p.guard.eval rows <;> cases c.eval rows <;> rfl
-  refine ⟨?_, et, en, ?_⟩
-  · intro f hf
-    simp only [Place.split, List.mem_append] at hf
-    rcases hf with hf | hf
-    · exact bitBothFamilies_hold hp hc (by simp) et f hf
-    · exact bitBothFamilies_hold hp (by simpa [Lit.flip] using hc) (by simp)
-        (by simpa [flip] using en) f hf
-  · intro fits
-    constructor
-    · intro h
-      change Lit.eval rows ⟨z, 0, true⟩ = true at h
-      rw [et] at h
-      have hg : p.guard.eval rows = true := (Bool.and_eq_true_iff.mp h).1
-      have hc' : c.eval rows = true := (Bool.and_eq_true_iff.mp h).2
-      obtain ⟨r, hr, rr⟩ := fits hg
-      exact ⟨r, by simpa [hc', Place.split] using step r hr, rr⟩
-    · intro h
-      change Lit.eval rows ⟨z + 1, 0, true⟩ = true at h
-      rw [en] at h
-      have hg : p.guard.eval rows = true := (Bool.and_eq_true_iff.mp h).1
-      have hc' : c.eval rows = false := by simpa using (Bool.and_eq_true_iff.mp h).2
-      obtain ⟨r, hr, rr⟩ := fits hg
-      exact ⟨r, by simpa [hc', Place.split] using step r hr, rr⟩
+/-- A row that holds what row `x` holds if `c` is true, and otherwise what row `y` holds. -/
+def Paths.choose (s : Paths) (c : Lit) (x y : Nat) : Nat × Paths :=
+  if x = y then (x, s) else
+    let found := s.facts.findSome? fun
+      | .choice c' x' y' w =>
+        if (c' = c ∧ x' = x ∧ y' = y) ∨ (c' = c.flip ∧ x' = y ∧ y' = x) then some w else none
+      | _ => none
+    match found with
+    | some w => (w, s)
+    | none =>
+      (s.next, { s with
+        next := s.next + 1
+        families := choiceFamilies c x y s.next ++ s.families
+        facts := .choice c x y s.next :: s.facts })
 
-/-- Exactly one split guard is true when the original guard is true. -/
-theorem Place.split_one {p : Place} {c : Lit} {taken next z : Nat} {rows : Nat → Word}
-    (ht : rows z = if p.guard.eval rows && c.eval rows then 1#32 else 0#32)
-    (hn : rows (z + 1) = if p.guard.eval rows && !c.eval rows then 1#32 else 0#32) :
-    ((p.split c taken next z).1.guard.eval rows ^^ (p.split c taken next z).2.1.guard.eval rows) =
-      p.guard.eval rows := by
-  change (((rows z).getLsbD 0 == true) ^^ ((rows (z + 1)).getLsbD 0 == true)) = _
-  rw [ht, hn]
-  cases p.guard.eval rows <;> cases c.eval rows <;> rfl
+/-- For each of these registers a row that holds it: the one from `a` if `c` is true, otherwise from `b`. -/
+def Paths.chooseAll (s : Paths) (c : Lit) (a b : Nat → Nat) : List Nat → List Nat × Paths
+  | [] => ([], s)
+  | i :: rest =>
+    let (w, s) := s.choose c (a i) (b i)
+    let (ws, s) := s.chooseAll c a b rest
+    (w :: ws, s)
 
-/-- The registers that are in different rows. -/
-def Place.apart (p q : Place) : List Nat :=
-  (List.range 32).filter fun i => p.row i != q.row i
+/-- The two literals from which `both` made this one. -/
+def Paths.parts (s : Paths) (l : Lit) : Option (Lit × Lit) :=
+  s.facts.findSome? fun
+    | .both a b out => if out = l then some (a, b) else none
+    | _ => none
 
-/-- Two places with the same next instruction become one. New rows start at `z`. -/
-def Place.join (p q : Place) (z : Nat) : Place × List Family :=
-  let regs := p.apart q
-  ({ index := p.index
-     guard := ⟨z, 0, true⟩
-     row := fun i => if regs.contains i then z + 1 + regs.idxOf i else p.row i },
-   bitBothFamilies false p.guard q.guard ⟨z, 0, true⟩ ++
-     regs.zipIdx.flatMap fun (i, k) => choiceFamilies p.guard (p.row i) (q.row i) (z + 1 + k))
+/--
+For two places that become one, with the guards `g` and `h`: a literal to choose by, and the guard of the
+new place. If the two ways parted at one branch and meet again, these are the condition of that branch and
+the guard from before it.
+-/
+def Paths.either (s : Paths) (g h : Lit) : Lit × Lit × Paths :=
+  let parted := match s.parts g, s.parts h with
+    | some (a, c), some (a', c') => if a' = a ∧ c' = c.flip then some (c, a) else none
+    | _, _ => none
+  match parted with
+  | some (c, guard) => (c, guard, s)
+  | none =>
+    let (neither, s) := s.both g.flip h.flip
+    -- the older of the two guards decides, no matter which place was there first
+    (if h.row < g.row then h.flip else g, neither.flip, s)
 
-/-- What `join` puts in the new rows. -/
-def Place.joinRows (p q : Place) (rows : Nat → Word) : List Word :=
-  (if p.guard.eval rows || q.guard.eval rows then 1#32 else 0#32) ::
-    (p.apart q).map fun i => if p.guard.eval rows then rows (p.row i) else rows (q.row i)
+/-! ## What is true for one input -/
 
-theorem Place.mem_apart {p q : Place} {i : Nat} :
-    i ∈ p.apart q ↔ i < 32 ∧ p.row i ≠ q.row i := by
-  simp [Place.apart]
+/-- The first rows hold the numbers `vs`. What comes behind them is open. -/
+def Starts (vs : List Word) (rows : Nat → Word) : Prop :=
+  ∀ q < vs.length, rows q = vs.getD q 0#32
 
-/-- A new register row holds the selected old row, including shared rows. -/
-theorem Place.join_row {p q : Place} {z : Nat} {rows : Nat → Word} {i : Nat}
-    (hi : i < 32)
-    (new : ∀ j < (p.joinRows q rows).length, rows (z + j) = (p.joinRows q rows).getD j 0#32) :
-    rows ((p.join q z).1.row i) =
-      if p.guard.eval rows then rows (p.row i) else rows (q.row i) := by
-  by_cases hm : i ∈ p.apart q
-  · have hk : (p.apart q).idxOf i < (p.apart q).length := List.idxOf_lt_length_iff.mpr hm
-    have hv := new ((p.apart q).idxOf i + 1) (by simp [Place.joinRows]; omega)
-    have hi' := List.getElem_idxOf hk
-    simp [Place.join, hm, Place.joinRows, hk, hi', Nat.add_assoc] at hv ⊢
-    simpa [Nat.add_comm, Nat.add_left_comm, Nat.add_assoc] using hv
-  · have he : p.row i = q.row i := by
-      have := (Place.mem_apart (p := p) (q := q) (i := i))
-      simp [hi] at this
-      exact Classical.not_not.mp (fun h => hm (this.mpr h))
-    simp [Place.join, hm, he]
+/-- What is true of the first rows stays true when rows are added. -/
+theorem Starts.of_prefix {vs vs' : List Word} {rows : Nat → Word} (h : Starts vs' rows)
+    (le : vs <+: vs') : Starts vs rows := by
+  obtain ⟨more, rfl⟩ := le
+  intro q hq
+  rw [h q (by simp; omega)]
+  simp [List.getD, List.getElem?_append_left hq]
 
-theorem Place.join_holds {p q : Place} {z : Nat} {rows : Nat → Word} {Here : Nat → Regs → Prop}
-    (hp : p.guard.bit < 32) (hq : q.guard.bit < 32) (same : p.index = q.index)
-    (new : ∀ j < (p.joinRows q rows).length, rows (z + j) = (p.joinRows q rows).getD j 0#32) :
-    (∀ f ∈ (p.join q z).2, f.Holds rows) ∧
-      (p.join q z).1.guard.eval rows = (p.guard.eval rows || q.guard.eval rows) ∧
-      (p.Fits rows Here → q.Fits rows Here → (p.join q z).1.Fits rows Here) := by
-  have hz : rows z = if p.guard.eval rows || q.guard.eval rows then 1#32 else 0#32 := by
-    have h := new 0 (by simp [Place.joinRows])
-    simpa [Place.joinRows] using h
-  have hg : Lit.eval rows ⟨z, 0, true⟩ = (p.guard.eval rows || q.guard.eval rows) := by
-    change ((rows z).getLsbD 0 == true) = _
-    rw [hz]
-    cases p.guard.eval rows <;> cases q.guard.eval rows <;> rfl
-  refine ⟨?_, hg, ?_⟩
-  · intro f hf
-    simp only [Place.join, List.mem_append, List.mem_flatMap] at hf
-    rcases hf with hf | ⟨⟨i, k⟩, hik, hf⟩
-    · exact bitBothFamilies_hold hp hq (by simp) hg f hf
-    · have hk := List.mem_zipIdx hik
-      simp only [Nat.zero_le, Nat.zero_add, Nat.sub_zero, true_and] at hk
-      have hi : i ∈ p.apart q := by
-        rw [hk.2]
-        exact List.getElem_mem hk.1
-      have hrow := Place.join_row (p := p) (q := q) (z := z) (rows := rows)
-        ((Place.mem_apart.mp hi).1) new
-      have hind : (p.apart q).idxOf i = k := by
-        rw [hk.2]
-        exact (show (p.apart q).Nodup from (List.nodup_range (n := 32)).filter _).idxOf_getElem k hk.1
-      have hchoice : rows (z + 1 + k) = if p.guard.eval rows then rows (p.row i) else rows (q.row i) := by
-        simpa [Place.join, hi, hind] using hrow
-      exact choiceFamilies_hold hp hchoice f hf
-  · intro fp fq h
-    change Lit.eval rows ⟨z, 0, true⟩ = true at h
-    rw [hg] at h
-    by_cases hp' : p.guard.eval rows = true
-    · obtain ⟨r, hr, rr⟩ := fp hp'
-      refine ⟨r, hr, ?_⟩
-      intro i
-      have hi : i.toNat < 32 := by exact i.isLt
-      have hrow := Place.join_row (p := p) (q := q) (z := z) (rows := rows) hi new
-      simpa [hp', rr i] using hrow
-    · have hq' : q.guard.eval rows = true := by simpa [hp'] using h
-      obtain ⟨r, hr, rr⟩ := fq hq'
-      refine ⟨r, ?_, ?_⟩
-      · simpa [Place.join, same] using hr
-      · intro i
-        have hi : i.toNat < 32 := by exact i.isLt
-        have hrow := Place.join_row (p := p) (q := q) (z := z) (rows := rows) hi new
-        simpa [hp', rr i] using hrow
+/-- What `more` puts behind them. -/
+theorem Starts.behind {vs more : List Word} {rows : Nat → Word} (h : Starts (vs ++ more) rows) {j : Nat}
+    (hj : j < more.length) : rows (vs.length + j) = more.getD j 0#32 := by
+  rw [h _ (by simp; omega)]
+  simp [List.getD, List.getElem?_append_right]
+
+theorem starts_getD (vs : List Word) : Starts vs fun q => vs.getD q 0#32 := fun _ _ => rfl
+
+/-- With the numbers `vs` in the first rows, row `x` holds `v`. -/
+def Puts (vs : List Word) (x : Nat) (v : Word) : Prop := ∀ rows, Starts vs rows → rows x = v
+
+theorem Puts.mono {vs vs' : List Word} {x : Nat} {v : Word} (h : Puts vs x v) (le : vs <+: vs') :
+    Puts vs' x v := fun rows hr => h rows (hr.of_prefix le)
+
+theorem Puts.unique {vs : List Word} {x : Nat} {v w : Word} (hv : Puts vs x v) (hw : Puts vs x w) :
+    v = w := (hv _ (starts_getD vs)).symm.trans (hw _ (starts_getD vs))
+
+/-- With the numbers `vs` in the first rows, the literal is `v`. -/
+structure Settles (vs : List Word) (l : Lit) (v : Bool) : Prop where
+  bit : l.bit < 32
+  eval : ∀ rows, Starts vs rows → l.eval rows = v
+
+theorem Settles.mono {vs vs' : List Word} {l : Lit} {v : Bool} (h : Settles vs l v) (le : vs <+: vs') :
+    Settles vs' l v := ⟨h.bit, fun rows hr => h.eval rows (hr.of_prefix le)⟩
+
+theorem Settles.unique {vs : List Word} {l : Lit} {v w : Bool} (hv : Settles vs l v)
+    (hw : Settles vs l w) : v = w :=
+  (hv.eval _ (starts_getD vs)).symm.trans (hw.eval _ (starts_getD vs))
+
+theorem Settles.flip {vs : List Word} {l : Lit} {v : Bool} (h : Settles vs l v) :
+    Settles vs l.flip (!v) :=
+  ⟨h.bit, fun rows hr => by rw [Lit.eval_flip, h.eval rows hr]⟩
+
+def Fact.Holds (vs : List Word) : Fact → Prop
+  | .equal x y z => ∃ v w, Puts vs x v ∧ Puts vs y w ∧ Settles vs ⟨z, 0, true⟩ (decide (v = w))
+  | .both a b out => ∃ v w, Settles vs a v ∧ Settles vs b w ∧ Settles vs out (v && w)
+  | .choice c x y w => ∃ chosen a b, Settles vs c chosen ∧ Puts vs x a ∧ Puts vs y b ∧
+      Puts vs w (if chosen then a else b)
+
+theorem Fact.Holds.mono {vs vs' : List Word} {d : Fact} (h : d.Holds vs) (le : vs <+: vs') :
+    d.Holds vs' := by
+  cases d with
+  | equal =>
+    obtain ⟨v, w, h1, h2, h3⟩ := h
+    exact ⟨v, w, h1.mono le, h2.mono le, h3.mono le⟩
+  | both =>
+    obtain ⟨v, w, h1, h2, h3⟩ := h
+    exact ⟨v, w, h1.mono le, h2.mono le, h3.mono le⟩
+  | choice =>
+    obtain ⟨chosen, a, b, h1, h2, h3, h4⟩ := h
+    exact ⟨chosen, a, b, h1.mono le, h2.mono le, h3.mono le, h4.mono le⟩
+
+/--
+With the numbers `vs` in the first rows, the guard of the place is `here`, and its rows hold the
+registers `r`. If the guard is true, the run gets to the place with these registers.
+-/
+structure Place.Holds (p : Place) (vs : List Word) (Here : Nat → Regs → Prop) (here : Bool) (r : Regs) :
+    Prop where
+  run : here = true → Here p.index r
+  guard : Settles vs p.guard here
+  row : ∀ i : Reg, Puts vs (p.row i.toNat) (read r i)
+
+theorem Place.Holds.mono {p : Place} {vs vs' : List Word} {Here : Nat → Regs → Prop} {here : Bool}
+    {r : Regs} (h : p.Holds vs Here here r) (le : vs <+: vs') : p.Holds vs' Here here r :=
+  ⟨h.run, h.guard.mono le, fun i => (h.row i).mono le⟩
+
+/-- What is true for one input if the first rows hold `vs`. `Here` says where its run gets to. -/
+structure Paths.Sound (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop where
+  next : s.next = vs.length
+  families : ∀ rows, Starts vs rows → ∀ f ∈ s.families, f.Holds rows
+  known : ∀ rows, Starts vs rows → ∀ k ∈ s.known, k.Holds rows
+  results : ∀ rows, Starts vs rows → ∀ d ∈ s.results, d.Holds rows
+  constants : ∀ rows, Starts vs rows → ∀ c ∈ s.constants, c.Holds rows
+  facts : ∀ d ∈ s.facts, d.Holds vs
+  places : ∀ p ∈ s.places, ∃ here r, p.Holds vs Here here r
+
+/-- The run is at one of the places. -/
+def Paths.Open (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop :=
+  ∃ p ∈ s.places, ∃ r, p.Holds vs Here true r
+
+/-- Open places stay open when rows are added. -/
+theorem Paths.Open.mono {s s' : Paths} {vs vs' : List Word} {Here : Nat → Regs → Prop}
+    (h : s.Open vs Here) (le : vs <+: vs') (same : s'.places = s.places) : s'.Open vs' Here := by
+  obtain ⟨p, hp, r, h⟩ := h
+  exact ⟨p, same ▸ hp, r, h.mono le⟩
+
+/-! ### New rows -/
+
+variable {s : Paths} {vs : List Word} {Here : Nat → Regs → Prop}
+
+/-- Rows are added that hold `more`, with clauses and facts that are true of these numbers. -/
+theorem Paths.Sound.add (sound : s.Sound vs Here) {more : List Word} {fs : List Family} {ds : List Fact}
+    (families : ∀ rows, Starts (vs ++ more) rows → ∀ f ∈ fs, f.Holds rows)
+    (facts : ∀ d ∈ ds, d.Holds (vs ++ more)) :
+    Paths.Sound { s with
+      next := s.next + more.length
+      families := fs ++ s.families
+      facts := ds ++ s.facts } (vs ++ more) Here := by
+  have le : vs <+: vs ++ more := List.prefix_append ..
+  refine ⟨by simp [sound.next], fun rows hr f hf => ?_, fun rows hr => sound.known rows (hr.of_prefix le),
+    fun rows hr => sound.results rows (hr.of_prefix le),
+    fun rows hr => sound.constants rows (hr.of_prefix le), fun d hd => ?_, fun p hp => ?_⟩
+  · exact (List.mem_append.1 hf).elim (families rows hr f) (sound.families rows (hr.of_prefix le) f)
+  · exact (List.mem_append.1 hd).elim (facts d) fun hd => (sound.facts d hd).mono le
+  · obtain ⟨here, r, h⟩ := sound.places p hp
+    exact ⟨here, r, h.mono le⟩
+
+theorem Paths.equal_holds {x y : Nat} {v w : Word} (sound : s.Sound vs Here) (hx : Puts vs x v)
+    (hy : Puts vs y w) :
+    ∃ vs', vs <+: vs' ∧ (s.equal x y).2.Sound vs' Here ∧ (s.equal x y).2.places = s.places ∧
+      Settles vs' (s.equal x y).1 (decide (v = w)) := by
+  unfold Paths.equal
+  simp only
+  split
+  · rename_i z found
+    refine ⟨vs, List.prefix_rfl, sound, rfl, ?_⟩
+    obtain ⟨d, hd, hf⟩ := List.exists_of_findSome?_eq_some found
+    split at hf
+    · split at hf
+      · rename_i same
+        cases hf
+        obtain ⟨v', w', hx', hy', hz⟩ := sound.facts _ hd
+        rcases same with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · rwa [hx.unique hx', hy.unique hy']
+        · rw [hx.unique hy', hy.unique hx']
+          simpa only [eq_comm] using hz
+      · cases hf
+    · cases hf
+  · let more : List Word := [v ^^^ w, if v = w then 1#32 else 0#32]
+    have le : vs <+: vs ++ more := List.prefix_append ..
+    have new (rows : Nat → Word) (hr : Starts (vs ++ more) rows) :=
+      equalFamilies_hold (rows := rows) (x := x) (y := y) (z := s.next)
+        (by
+          rw [hx.mono le rows hr, hy.mono le rows hr, sound.next]
+          exact hr.behind (j := 0) (by simp [more]))
+        (by
+          rw [hx.mono le rows hr, hy.mono le rows hr, sound.next]
+          exact hr.behind (j := 1) (by simp [more]))
+    have hz : Settles (vs ++ more) ⟨s.next + 1, 0, true⟩ (decide (v = w)) :=
+      ⟨by simp, fun rows hr => by rw [(new rows hr).2, hx.mono le rows hr, hy.mono le rows hr]⟩
+    refine ⟨_, le, sound.add (more := more) (ds := [.equal x y (s.next + 1)])
+      (fun rows hr => (new rows hr).1) ?_, rfl, hz⟩
+    intro d hd
+    cases List.mem_singleton.1 hd
+    exact ⟨v, w, hx.mono le, hy.mono le, hz⟩
+
+theorem Paths.both_holds {a b : Lit} {v w : Bool} (sound : s.Sound vs Here) (ha : Settles vs a v)
+    (hb : Settles vs b w) :
+    ∃ vs', vs <+: vs' ∧ (s.both a b).2.Sound vs' Here ∧ (s.both a b).2.places = s.places ∧
+      Settles vs' (s.both a b).1 (v && w) := by
+  unfold Paths.both
+  simp only
+  split
+  · rename_i out found
+    refine ⟨vs, List.prefix_rfl, sound, rfl, ?_⟩
+    obtain ⟨d, hd, hf⟩ := List.exists_of_findSome?_eq_some found
+    split at hf
+    · split at hf
+      · rename_i same
+        cases hf
+        obtain ⟨v', w', ha', hb', ho⟩ := sound.facts _ hd
+        rcases same with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+        · rwa [ha.unique ha', hb.unique hb']
+        · rwa [ha.unique hb', hb.unique ha', Bool.and_comm]
+      · cases hf
+    · cases hf
+  · let more : List Word := [if v && w then 1#32 else 0#32]
+    have le : vs <+: vs ++ more := List.prefix_append ..
+    have ho : Settles (vs ++ more) ⟨s.next, 0, true⟩ (v && w) := by
+      refine ⟨by simp, fun rows hr => ?_⟩
+      have : rows s.next = if v && w then 1#32 else 0#32 := by
+        rw [sound.next]
+        exact hr.behind (j := 0) (by simp [more])
+      cases v <;> cases w <;> simp [Lit.eval, this]
+    refine ⟨_, le, sound.add (more := more) (ds := [.both a b ⟨s.next, 0, true⟩]) (fun rows hr => ?_) ?_, rfl, ho⟩
+    · refine bitBothFamilies_hold ha.bit hb.bit ho.bit ?_
+      rw [ho.eval rows hr, (ha.mono le).eval rows hr, (hb.mono le).eval rows hr]
+    · intro d hd
+      cases List.mem_singleton.1 hd
+      exact ⟨v, w, ha.mono le, hb.mono le, ho⟩
+
+theorem Paths.choose_holds {c : Lit} {x y : Nat} {chosen : Bool} {v w : Word} (sound : s.Sound vs Here)
+    (hc : Settles vs c chosen) (hx : Puts vs x v) (hy : Puts vs y w) :
+    ∃ vs', vs <+: vs' ∧ (s.choose c x y).2.Sound vs' Here ∧ (s.choose c x y).2.places = s.places ∧
+      Puts vs' (s.choose c x y).1 (if chosen then v else w) := by
+  unfold Paths.choose
+  split
+  · rename_i same
+    subst same
+    refine ⟨vs, List.prefix_rfl, sound, rfl, ?_⟩
+    cases hx.unique hy
+    simpa using hx
+  simp only
+  split
+  · rename_i z found
+    refine ⟨vs, List.prefix_rfl, sound, rfl, ?_⟩
+    obtain ⟨d, hd, hf⟩ := List.exists_of_findSome?_eq_some found
+    split at hf
+    · split at hf
+      · rename_i same
+        cases hf
+        obtain ⟨chosen', v', w', hc', hx', hy', hz⟩ := sound.facts _ hd
+        rcases same with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+        · rwa [hc.unique hc', hx.unique hx', hy.unique hy']
+        · rw [hx.unique hy', hy.unique hx']
+          have := hc.flip.unique hc'
+          subst this
+          cases chosen <;> simpa using hz
+      · cases hf
+    · cases hf
+  · let more : List Word := [if chosen then v else w]
+    have le : vs <+: vs ++ more := List.prefix_append ..
+    have hz : Puts (vs ++ more) s.next (if chosen then v else w) := fun rows hr => by
+      rw [sound.next]
+      exact hr.behind (j := 0) (by simp [more])
+    refine ⟨_, le, sound.add (more := more) (ds := [.choice c x y s.next]) (fun rows hr => ?_) ?_, rfl, hz⟩
+    · refine choiceFamilies_hold hc.bit ?_
+      rw [hz rows hr, (hc.mono le).eval rows hr, hx.mono le rows hr, hy.mono le rows hr]
+    · intro d hd
+      cases List.mem_singleton.1 hd
+      exact ⟨chosen, v, w, hc.mono le, hx.mono le, hy.mono le, hz⟩
+
+theorem Paths.chooseAll_holds {c : Lit} {a b : Nat → Nat} {regs : List Nat} {chosen : Bool}
+    {va vb : Nat → Word} (sound : s.Sound vs Here) (hc : Settles vs c chosen)
+    (ha : ∀ i ∈ regs, Puts vs (a i) (va i)) (hb : ∀ i ∈ regs, Puts vs (b i) (vb i)) :
+    ∃ vs', vs <+: vs' ∧ (s.chooseAll c a b regs).2.Sound vs' Here ∧
+      (s.chooseAll c a b regs).2.places = s.places ∧
+      ∀ k i, regs[k]? = some i →
+        Puts vs' ((s.chooseAll c a b regs).1.getD k 0) (if chosen then va i else vb i) := by
+  induction regs generalizing s vs with
+  | nil => exact ⟨vs, List.prefix_rfl, sound, rfl, by simp⟩
+  | cons i rest ih =>
+    obtain ⟨vs1, le1, sound1, places1, h1⟩ := choose_holds sound hc (ha i (.head _)) (hb i (.head _))
+    obtain ⟨vs2, le2, sound2, places2, h2⟩ := ih sound1 (hc.mono le1)
+      (fun j hj => (ha j (.tail _ hj)).mono le1) (fun j hj => (hb j (.tail _ hj)).mono le1)
+    refine ⟨vs2, le1.trans le2, sound2, places2.trans places1, fun k j hk => ?_⟩
+    cases k with
+    | zero =>
+      cases Option.some.inj hk
+      exact h1.mono le2
+    | succ k => exact h2 k j hk
+
+theorem Paths.parts_holds {l a b : Lit} (sound : s.Sound vs Here) (h : s.parts l = some (a, b)) :
+    (Fact.both a b l).Holds vs := by
+  obtain ⟨d, hd, hf⟩ := List.exists_of_findSome?_eq_some h
+  split at hf
+  · split at hf
+    · rename_i same
+      cases hf
+      exact same ▸ sound.facts _ hd
+    · cases hf
+  · cases hf
+
+/-- The new guard is true if one of the two is. If so, the literal chooses one that is true. -/
+theorem Paths.either_holds {g h : Lit} {v w : Bool} (sound : s.Sound vs Here) (hg : Settles vs g v)
+    (hh : Settles vs h w) :
+    ∃ vs', vs <+: vs' ∧ (s.either g h).2.2.Sound vs' Here ∧ (s.either g h).2.2.places = s.places ∧
+      Settles vs' (s.either g h).2.1 (v || w) ∧
+      ∃ chosen, Settles vs' (s.either g h).1 chosen ∧ ((v || w) = true → (if chosen then v else w) = true) := by
+  unfold Paths.either
+  simp only
+  split
+  · rename_i c guard parted
+    split at parted
+    · rename_i a c0 a' c' hg0 hh0
+      split at parted
+      · rename_i same
+        obtain ⟨rfl, rfl⟩ := same
+        cases parted
+        obtain ⟨u, chosen, ha, hc, hg'⟩ := parts_holds sound hg0
+        obtain ⟨u', chosen', ha', hc', hh'⟩ := parts_holds sound hh0
+        cases ha.unique ha'
+        cases hc.flip.unique hc'
+        cases hg.unique hg'
+        cases hh.unique hh'
+        refine ⟨vs, List.prefix_rfl, sound, rfl, ?_, chosen, hc, ?_⟩
+        · cases chosen <;> simpa using ha
+        · cases chosen <;> simp
+      · cases parted
+    · cases parted
+  · obtain ⟨vs', le, sound', places, hn⟩ := both_holds sound hg.flip hh.flip
+    refine ⟨vs', le, sound', places, by simpa using hn.flip, ?_⟩
+    split
+    · exact ⟨!w, hh.flip.mono le, by cases v <;> cases w <;> simp⟩
+    · exact ⟨v, hg.mono le, by cases v <;> cases w <;> simp⟩
 
 end Matchmark.Prove.Sat

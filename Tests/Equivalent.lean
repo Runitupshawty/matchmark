@@ -47,6 +47,26 @@ def opposite (skip take : RV32.Word) : Claim :=
 /-- `bltu a0, a1, 1f; li a0, 0; 1: ret`. It leaves `a0` alone if the branch is taken. -/
 def limited : List RV32.Word := [0x00b56463#32, 0x00000513#32]
 
+/--
+`if (a0 < a1 + k) a0 += a2; else a0 ^= a3;` for `k` from 0 to 4. With `turned`, every condition is turned
+around, and the two parts are in the other order.
+-/
+def fiveIfs (turned : Bool) : List RV32.Word := (List.range 5).flatMap fun k =>
+  -- `addi t0, a1, k`
+  (0x00058293#32 ||| BitVec.ofNat 32 k <<< 20) ::
+    if turned then
+      -- `bltu a0, t0, 1f; xor a0, a0, a3; j 2f; 1: add a0, a0, a2; 2:`
+      [0x00556663#32, 0x00d54533#32, 0x0080006f#32, 0x00c50533#32]
+    else
+      -- `bgeu a0, t0, 1f; add a0, a0, a2; j 2f; 1: xor a0, a0, a3; 2:`
+      [0x00557663#32, 0x00c50533#32, 0x0080006f#32, 0x00d54533#32]
+
+/-- Claims in which the right side calculates and decides only what the left side does too. -/
+def nothingNew : List (String × Claim) := [
+  ("200 identical sums and shifts", claim longCode longCode),
+  ("five `if`s twice", claim (fiveIfs false) (fiveIfs false)),
+  ("five `if`s turned around", claim (fiveIfs false) (fiveIfs true))]
+
 def withBranches : List (String × Claim) := [
   -- `bgez a0, 1f; neg a0, a0; 1: ret`
   ("an absolute value with a branch",
@@ -64,7 +84,6 @@ def withBranches : List (String × Claim) := [
   ("a branch that is always taken", claim limited [] [.below 10#5 100#32, .eq 11#5 100#32])]
 
 def proved : List (String × Claim) := [
-  ("200 identical sums and shifts", claim longCode longCode),
   ("swapped xor", claim [0x00b54533#32] [0x00a5c533#32]),
   ("swapped and", claim [0x00b57533#32] [0x00a5f533#32]),
   ("swapped or", claim [0x00b56533#32] [0x00a5e533#32]),
@@ -175,7 +194,7 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
-      group (proved ++ withBranches) (fun _ outcome => outcome matches .proved _) ++
+      group (nothingNew ++ proved ++ withBranches) (fun _ outcome => outcome matches .proved _) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
@@ -184,6 +203,9 @@ def suite : Suite where
       group [("a loop", loop)] (fun _ outcome => match outcome with
         | .failed reason => reason.contains "loops"
         | _ => false) ++
+      -- if one clause is empty, there is nothing left for the solver
+      nothingNew.map (fun (label, c) => return check s!"{label}: the solver has something to do" <|
+        (Sat.problem c c.left.length).any (·.cnf.clauses.any (·.isEmpty))) ++
       -- the numbers from before there were branches, which must not make other claims harder
       [("swapped", swapped, 437), ("absolute", absolute, 1577), ("larger", larger, 1965)].map
         fun (label, c, most) => do

@@ -41,7 +41,7 @@ structure Lit where
   row : Nat
   bit : Nat
   value : Bool
-  deriving Repr
+  deriving Repr, DecidableEq
 
 namespace Lit
 
