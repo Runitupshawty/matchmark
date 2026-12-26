@@ -1,0 +1,432 @@
+[
+  {
+    "name": "popcount__sums-vs-popcount__subtract",
+    "function": "popcount",
+    "ways": [
+      "popcount__sums",
+      "popcount__subtract"
+    ],
+    "left": [
+      "555557b7",
+      "00155713",
+      "55578793",
+      "00f77733",
+      "00f577b3",
+      "00e787b3",
+      "33333737",
+      "33370713",
+      "0027d693",
+      "00e6f6b3",
+      "00e7f7b3",
+      "00d787b3",
+      "0047d713",
+      "00f707b3",
+      "0f0f1737",
+      "f0f70713",
+      "00e7f7b3",
+      "0087d713",
+      "00f707b3",
+      "0107d513",
+      "00f50533",
+      "03f57513",
+      "00008067"
+    ],
+    "right": [
+      "55555737",
+      "00155793",
+      "55570713",
+      "00e7f7b3",
+      "40f50533",
+      "333337b7",
+      "33378793",
+      "00255713",
+      "00f77733",
+      "00f57533",
+      "00e50533",
+      "00455793",
+      "0f0f1737",
+      "00a787b3",
+      "f0f70713",
+      "00e7f7b3",
+      "0087d713",
+      "00f707b3",
+      "0107d513",
+      "00f50533",
+      "03f57513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "popcount__sums-vs-popcount__bytes",
+    "function": "popcount",
+    "ways": [
+      "popcount__sums",
+      "popcount__bytes"
+    ],
+    "left": [
+      "555557b7",
+      "00155713",
+      "55578793",
+      "00f77733",
+      "00f577b3",
+      "00e787b3",
+      "33333737",
+      "33370713",
+      "0027d693",
+      "00e6f6b3",
+      "00e7f7b3",
+      "00d787b3",
+      "0047d713",
+      "00f707b3",
+      "0f0f1737",
+      "f0f70713",
+      "00e7f7b3",
+      "0087d713",
+      "00f707b3",
+      "0107d513",
+      "00f50533",
+      "03f57513",
+      "00008067"
+    ],
+    "right": [
+      "55555737",
+      "00155793",
+      "55570713",
+      "00e7f7b3",
+      "40f50533",
+      "333337b7",
+      "33378793",
+      "00255713",
+      "00f77733",
+      "00f57533",
+      "00e50533",
+      "00455793",
+      "0f0f1737",
+      "00a787b3",
+      "f0f70713",
+      "00e7f7b3",
+      "00879513",
+      "00f50533",
+      "01051793",
+      "00f50533",
+      "01855513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "popcount__subtract-vs-popcount__bytes",
+    "function": "popcount",
+    "ways": [
+      "popcount__subtract",
+      "popcount__bytes"
+    ],
+    "left": [
+      "55555737",
+      "00155793",
+      "55570713",
+      "00e7f7b3",
+      "40f50533",
+      "333337b7",
+      "33378793",
+      "00255713",
+      "00f77733",
+      "00f57533",
+      "00e50533",
+      "00455793",
+      "0f0f1737",
+      "00a787b3",
+      "f0f70713",
+      "00e7f7b3",
+      "0087d713",
+      "00f707b3",
+      "0107d513",
+      "00f50533",
+      "03f57513",
+      "00008067"
+    ],
+    "right": [
+      "55555737",
+      "00155793",
+      "55570713",
+      "00e7f7b3",
+      "40f50533",
+      "333337b7",
+      "33378793",
+      "00255713",
+      "00f77733",
+      "00f57533",
+      "00e50533",
+      "00455793",
+      "0f0f1737",
+      "00a787b3",
+      "f0f70713",
+      "00e7f7b3",
+      "00879513",
+      "00f50533",
+      "01051793",
+      "00f50533",
+      "01855513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "parity__fold-vs-parity__count",
+    "function": "parity",
+    "ways": [
+      "parity__fold",
+      "parity__count"
+    ],
+    "left": [
+      "01055793",
+      "00a7c533",
+      "00855793",
+      "00a7c7b3",
+      "0047d513",
+      "00f54533",
+      "00255793",
+      "00a7c7b3",
+      "0017d513",
+      "00f54533",
+      "00157513",
+      "00008067"
+    ],
+    "right": [
+      "55555737",
+      "00155793",
+      "55570713",
+      "00e7f7b3",
+      "40f50533",
+      "333337b7",
+      "33378793",
+      "00255713",
+      "00f77733",
+      "00f57533",
+      "00e50533",
+      "00455793",
+      "0f0f1737",
+      "00a787b3",
+      "f0f70713",
+      "00e7f7b3",
+      "0087d713",
+      "00f707b3",
+      "0107d513",
+      "00f50533",
+      "00157513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "parity__fold-vs-parity__nibble",
+    "function": "parity",
+    "ways": [
+      "parity__fold",
+      "parity__nibble"
+    ],
+    "left": [
+      "01055793",
+      "00a7c533",
+      "00855793",
+      "00a7c7b3",
+      "0047d513",
+      "00f54533",
+      "00255793",
+      "00a7c7b3",
+      "0017d513",
+      "00f54533",
+      "00157513",
+      "00008067"
+    ],
+    "right": [
+      "01055793",
+      "00a7c7b3",
+      "0087d513",
+      "00f54533",
+      "00455793",
+      "00a7c7b3",
+      "00007537",
+      "00f7f793",
+      "99650513",
+      "00f55533",
+      "00157513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "parity__count-vs-parity__nibble",
+    "function": "parity",
+    "ways": [
+      "parity__count",
+      "parity__nibble"
+    ],
+    "left": [
+      "55555737",
+      "00155793",
+      "55570713",
+      "00e7f7b3",
+      "40f50533",
+      "333337b7",
+      "33378793",
+      "00255713",
+      "00f77733",
+      "00f57533",
+      "00e50533",
+      "00455793",
+      "0f0f1737",
+      "00a787b3",
+      "f0f70713",
+      "00e7f7b3",
+      "0087d713",
+      "00f707b3",
+      "0107d513",
+      "00f50533",
+      "00157513",
+      "00008067"
+    ],
+    "right": [
+      "01055793",
+      "00a7c7b3",
+      "0087d513",
+      "00f54533",
+      "00455793",
+      "00a7c7b3",
+      "00007537",
+      "00f7f793",
+      "99650513",
+      "00f55533",
+      "00157513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "through_lowest__xor-vs-through_lowest__or",
+    "function": "through_lowest",
+    "ways": [
+      "through_lowest__xor",
+      "through_lowest__or"
+    ],
+    "left": [
+      "fff50793",
+      "00a7c533",
+      "00008067"
+    ],
+    "right": [
+      "40a007b3",
+      "00a7f533",
+      "fff50793",
+      "00a7e533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  }
+]
