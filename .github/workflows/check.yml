@@ -1,17 +1,21 @@
-# Runs every check of tools/check.sh on Linux and macOS, in three parts at the same time.
-# `all-green` is the one result that a change needs.
+# Runs every check of tools/check.sh, in three parts at the same time. `all-green` is the one result
+# that a change needs. macOS is left to the weekly run and to runs started by hand: GitHub has so few
+# Macs that a job sometimes never gets one.
 name: check
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -19,7 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name)
+          && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
         checks: [tests, examples, audit kernel tools links tasks]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
