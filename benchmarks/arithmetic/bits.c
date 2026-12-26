@@ -24,3 +24,11 @@ u32 pairswap__xor(u32 x) { u32 d = (x ^ (x >> 2)) & 0x33333333u; return x ^ d ^ 
 /* Select and exchange fields using a mask supplied by the caller. */
 u32 insert__or(u32 a, u32 b, u32 m) { return (a & ~m) | (b & m); }
 u32 insert__sum(u32 a, u32 b, u32 m) { return (a & ~m) + (b & m); }
+
+/* Propagate the highest set bit and derive related results. */
+u32 highest__subtract(u32 x) { x |= x >> 1; x |= x >> 2; x |= x >> 4; x |= x >> 8; x |= x >> 16; return x - (x >> 1); }
+u32 highest__xor(u32 x) { x |= x >> 1; x |= x >> 2; x |= x >> 4; x |= x >> 8; x |= x >> 16; return x ^ (x >> 1); }
+u32 signed_byte__shift(u32 x) { return (u32)((i32)(x << 24) >> 24); }
+u32 signed_byte__bias(u32 x) { return (x & 127u) - (x & 128u); }
+u32 signed_half__shift(u32 x) { return (u32)((i32)(x << 16) >> 16); }
+u32 signed_half__bias(u32 x) { return (x & 32767u) - (x & 32768u); }
