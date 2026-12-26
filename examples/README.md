@@ -22,7 +22,7 @@ processor does.
 | [average](average/) | equivalent | equivalent | Unsigned average without overflow. |
 | [bit-count](bit-count/) | equivalent | equivalent | Count set bits using parallel masks. |
 | [byte-swap](byte-swap/) | equivalent | unknown | Reverse the four bytes of a word. |
-| [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | The same C function at two optimization levels. |
+| [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | Counting one bits in C at two optimization levels. |
 | [c-versus-assembly](c-versus-assembly/) | equivalent | equivalent | Hand-written assembly against compiled C. |
 | [clear-low-bit](clear-low-bit/) | equivalent | equivalent | Clear the lowest set bit. |
 | [compare-sign](compare-sign/) | different | different | Signed and unsigned comparisons differ. |

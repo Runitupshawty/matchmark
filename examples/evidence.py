@@ -76,8 +76,13 @@ def main():
                     solver.add(z3.ULT(value, num(int(condition['below'], 0))))
                 else:
                     solver.add(value == num(int(condition['equals'], 0)))
-            # All claims ignore only t0-t6; x0 is hardwired to zero.
-            ignored = {5, 6, 7, 28, 29, 30, 31}
+            # Match the register exclusions in each claim.
+            groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
+                      'a1-a7': set(range(11, 18))}
+            ignored = set()
+            for group in claim.get('mayDiffer', []):
+                assert group in groups, (path, group)
+                ignored.update(groups[group])
             solver.add(z3.Or(*[left[i] != right[i] for i in range(32) if i not in ignored]))
             result = solver.check()
             assert result != z3.unknown, (path, solver.reason_unknown())
