@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Cli
 import Tests.Samples
+import Tests.Judge
 
 /-! Checks the command: what it prints, its exit codes, and certificates. -/
 
@@ -109,6 +110,34 @@ def suite : Suite where
     let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
+    let armPath := dir / "arm.json"
+    IO.FS.writeFile armPath (ClaimFile.renderArm Tests.Judge.armClaim)
+    let armProof ← Tests.Judge.exportArm (dir / "arm-proof") Tests.Judge.armClaim .equivalent Tests.Judge.armProof
+    let armCert : Certificate := ⟨.armv6m Tests.Judge.armClaim, .equivalent, none, none, Certificate.thisProgram⟩
+    Certificate.write (dir / "arm-cert") armCert [] armProof
+    let armDiffProof ← Tests.Judge.exportArm (dir / "arm-diff-proof") Tests.Judge.armDifference .different Tests.Judge.armDifferentProof
+    let armDiff : Certificate := ⟨.armv6m Tests.Judge.armDifference, .different, none,
+      some ([(⟨14, by decide⟩, 1#32)], ⟨false, true, false, true⟩), Certificate.thisProgram⟩
+    Certificate.write (dir / "arm-diff-cert") armDiff [] armDiffProof
+    let armChecks := do
+      let rechecked ← respond ["recheck", (dir / "arm-cert").toString]
+      let different ← respond ["recheck", (dir / "arm-diff-cert").toString]
+      let readBack ← Certificate.read (dir / "arm-diff-cert")
+      let unknown ← respond ["compare", armPath.toString]
+      let shown ← respond ["show", armPath.toString]
+      let tests ← ([
+        ("halfword", ClaimFile.renderArm { Tests.Judge.armClaim with left := [0x4009#16, 0x4770#16] }),
+        ("condition", ClaimFile.renderArm { Tests.Judge.armClaim with assume := [] }),
+        ("flags", ClaimFile.renderArm { Tests.Judge.armClaim with compareFlags := true })] : List (String × String)).mapM fun (name, claim) => do
+          let copy := dir / s!"arm-{name}"
+          tamper (dir / "arm-cert") copy "claim.json" fun _ => some claim
+          return expect s!"Arm certificate with changed {name}" (← respond ["recheck", copy.toString])
+            "rejected" 2 "does not prove this claim"
+      return .all <| [expect "Arm different certificate rechecks" different "different" 1 "r0 is 0x00000000",
+        check "Arm certificate input flags round trip" (readBack.armInput == armDiff.armInput),
+        expect "Arm certificate rechecks" rechecked "equivalent" 0 "bx lr",
+        expect "Arm proof search is not available" unknown "unknown" 2 "does not search",
+        check "Arm show decodes" (shown.2 == 0 && shown.1.contains "ands r0, r1")] ++ tests
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
       Different.prove (← Workshop.setUp (dir / "differs") orAdd) orAddInput 120
@@ -167,7 +196,7 @@ def suite : Suite where
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
-      json, full,
+      json, full, armChecks,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",

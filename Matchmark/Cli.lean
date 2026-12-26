@@ -163,20 +163,31 @@ def armDifferences (c : Armv6M.Claim)
 
 /-- The answer for a proof that the judge accepted. -/
 def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
-  let shown := match c.claim with
-    | .rv32 claim => c.input.elim [] fun input => (differences claim input).map (input, ·)
-    | .armv6m _ => []
+  let (shown, inputText, inputJson) := match c.claim with
+    | .rv32 claim =>
+      let values := c.input.elim [] (differences claim ·)
+      let input := if values.isEmpty then none else c.input
+      (values, input.map Show.input, input.map Certificate.inputJson)
+    | .armv6m claim =>
+      let values := c.armInput.elim [] (armDifferences claim ·)
+      let input := if values.isEmpty then none else c.armInput
+      let describe (i : List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) :=
+        let regs := i.1.map fun (p : Armv6M.Reg × Armv6M.Word) => s!"{ClaimFile.armRegName p.1} = 0x{p.2.toHex}"
+        let flags := [s!"N = {i.2.n}", s!"Z = {i.2.z}", s!"C = {i.2.c}", s!"V = {i.2.v}"]
+        ", ".intercalate (regs ++ ["all other registers 0"] ++ flags)
+      (values, input.map describe, input.map Certificate.armInputJson)
   { word := Certificate.verdictName c.verdict
     code := match c.verdict with | .equivalent => 0 | .different => 1
     text :=
-      (shown.take 1).map (fun (input, _) => s!"With {Show.input input}:") ++
-      shown.map (fun (_, place, left, right) =>
+      inputText.toList.map (fun input => s!"With {input}:") ++
+      shown.map (fun (place, left, right) =>
         s!"  {place} is {left} after the left code and {right} after the right code") ++
-      [((match c.claim with | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim)), s!"Proof accepted by: {", ".intercalate checkers}"]
+      [(match c.claim with | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim),
+        s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
-      (shown.take 1).map (fun (input, _) => ("input", Certificate.inputJson input)) ++
-      (if shown.isEmpty then [] else [("differences", .arr <| shown.toArray.map
-        fun (_, place, left, right) => .mkObj [
+      inputJson.toList.map ("input", ·) ++
+      (if shown.isEmpty then [] else [("differences", Json.arr <| shown.toArray.map
+        fun (place, left, right) => Json.mkObj [
           ("place", toJson place), ("left", toJson left), ("right", toJson right)])]) ++
       [("proofCheckers", toJson checkers)] }
 

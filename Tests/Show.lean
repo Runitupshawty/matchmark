@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Show
 import Tests.Suite
+import Tests.ArmDecode
 
 /-! Checks the text that people get to read. -/
 
@@ -59,9 +60,25 @@ Inputs: every input
 Compared: the return address and all registers
 "
 
+def recordedText : List Nat → Option (Nat × String)
+  | [w, 1, d, n, m] => some (w, s!"adds r{d}, r{n}, r{m}")
+  | [w, 2, d, n, m] => some (w, s!"subs r{d}, r{n}, r{m}")
+  | [w, 3, d, i] => some (w, s!"movs r{d}, #{i}")
+  | [w, 4, d, m] => some (w, s!"ands r{d}, r{m}")
+  | [w, 5, d, m] => some (w, s!"lsrs r{d}, r{m}")
+  | [w, 6] => some (w, "bx lr")
+  | _ => none
+
 def suite : Suite where
   name := "text for people"
-  run := return .all <| [
+  run := do
+    let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
+    let arm := lines.toList.filterMap fun line => do
+      let (w, expected) ← (line.splitOn " ").mapM String.toNat? >>= recordedText
+      if Tests.ArmDecode.reserved w then none else
+        some <| check s!"Arm halfword {w}: expected {expected}, got {Show.armWord (.ofNat 16 w)}"
+          (Show.armWord (.ofNat 16 w) == expected)
+    return .all <| arm ++ [
     check "Arm adds" (Show.armWord 0x1888#16 == "adds r0, r1, r2"),
     check "Arm subs" (Show.armWord 0x1a88#16 == "subs r0, r1, r2"),
     check "Arm movs" (Show.armWord 0x2001#16 == "movs r0, #1"),

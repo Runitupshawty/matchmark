@@ -143,6 +143,13 @@ def suite : Suite where
     let badWords := badArm.all fun w => (Matchmark.ClaimFile.halfword w).toOption.isNone
     let badRegs := ["a0", "pc", "r15", "R0", "fp"]
     let badRegisters := badRegs.all fun r => (Matchmark.ClaimFile.armRegister r).toOption.isNone
+    let flagN := Matchmark.ClaimFile.armCondition (Lean.Json.mkObj [("flag", .str "N"), ("equals", Lean.toJson (1 : Nat))])
+    let flagV := Matchmark.ClaimFile.armCondition (Lean.Json.mkObj [("flag", .str "V"), ("equals", Lean.toJson (1 : Nat))])
+    IO.FS.writeFile armFile "{\"format\":1,\"processor\":\"armv6-m\",\"left\":[],\"right\":[]}"
+    let minimal ← Matchmark.ClaimFile.loadAny armFile
+    let minimalCorrect := match minimal with
+      | .armv6m c => c.assume.isEmpty && c.mayDiffer.isEmpty && !c.compareFlags
+      | _ => false
     let armErrors : List (String × String) := [
       ("\"left\":[\"12345678\"]", "four hexadecimal digits"),
       ("\"left\":[\"123\"]", "four hexadecimal digits"),
@@ -182,6 +189,9 @@ def suite : Suite where
         | .armv6m d => c == d
         | _ => false
     return .all <| [
+      check "Arm flag N is N" (flagN.toOption == some (.flag .n true)),
+      check "Arm flag V is V" (flagV.toOption == some (.flag .v true)),
+      check "Arm optional fields add no assumptions" minimalCorrect,
       check "Arm claim round trips" armRoundTrip,
       check "Arm invalid words and register names are refused" (badWords && badRegisters),
       check "Arm claim includes exactly the conditions and reads little-endian halfwords" armCorrect,
