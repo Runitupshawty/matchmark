@@ -141,6 +141,16 @@ theorem Place.split_holds {p : Place} {c : Lit} {taken next z : Nat}
       obtain ⟨r, hr, rr⟩ := fits hg
       exact ⟨r, by simpa [hc', Place.split] using step r hr, rr⟩
 
+/-- Exactly one split guard is true when the original guard is true. -/
+theorem Place.split_one {p : Place} {c : Lit} {taken next z : Nat} {rows : Nat → Word}
+    (ht : rows z = if p.guard.eval rows && c.eval rows then 1#32 else 0#32)
+    (hn : rows (z + 1) = if p.guard.eval rows && !c.eval rows then 1#32 else 0#32) :
+    ((p.split c taken next z).1.guard.eval rows ^^ (p.split c taken next z).2.1.guard.eval rows) =
+      p.guard.eval rows := by
+  change (((rows z).getLsbD 0 == true) ^^ ((rows (z + 1)).getLsbD 0 == true)) = _
+  rw [ht, hn]
+  cases p.guard.eval rows <;> cases c.eval rows <;> rfl
+
 /-- The registers that are in different rows. -/
 def Place.apart (p q : Place) : List Nat :=
   (List.range 32).filter fun i => p.row i != q.row i
