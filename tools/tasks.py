@@ -20,8 +20,13 @@ class Unavailable(Exception):
     pass
 
 
+# so that commit text and file names are read the same way on every system
+sys.stdout.reconfigure(encoding='utf-8')
+sys.stderr.reconfigure(encoding='utf-8')
+
+
 def git(*args, check=True):
-    p = subprocess.run(['git', *args], text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = subprocess.run(['git', *args], encoding='utf-8', stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if check and p.returncode:
         raise Unavailable(p.stderr.strip() or 'git command failed')
     return p
@@ -162,6 +167,7 @@ def main():
         if count != 1:
             raise Broken('Could not update status')
         path.write_bytes(text)
+        print('Marked as done. Commit it with your work, push, and open a pull request.')
         return 0
     if args.command == 'release':
         release(args.id)
@@ -185,8 +191,8 @@ def main():
                 for t in group:
                     suffix = ': ' + ', '.join(t['waiting']) if t['state'] == 'waiting' else ''
                     if t['state'] == 'taken':
-                        suffix = ' (last commit ' + t['last_commit_age'] + ')'
-                    print(f"  {t['id']}: {t['state']}{suffix}")
+                        suffix = ', last commit ' + t['last_commit_age']
+                    print(f"  {t['id']}: {t['title']} [{t['state']}{suffix}]")
         return 0
     if args.command == 'next':
         task = next((t for t in ordered if t['state'] == 'ready'), None)
@@ -218,10 +224,11 @@ def claim(name):
         raise Unavailable('Working tree must be clean before claiming.')
     created = current != branch
     if created:
-        git('switch', '-c', branch, 'origin/main')
+        git('switch', '--no-track', '-c', branch, 'origin/main')
     old = git('rev-parse', 'HEAD').stdout.strip()
     git('commit', '--quiet', '--allow-empty', '-m', 'Claim ' + name, '-m', 'Token: ' + secrets.token_hex(32))
-    result = git('push', '--porcelain', '--force-with-lease=refs/heads/' + branch + ':', 'origin', 'HEAD:refs/heads/' + branch, check=False)
+    result = git('push', '--porcelain', '--set-upstream', '--force-with-lease=refs/heads/' + branch + ':',
+                 'origin', 'HEAD:refs/heads/' + branch, check=False)
     if result.returncode:
         git('reset', '--hard', old)
         if created:

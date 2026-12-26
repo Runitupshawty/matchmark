@@ -45,6 +45,10 @@ try the next task. To release, commit your work on that branch first. Release
 copies it to `attempt/<id>-<n>` before deleting the remote claim, and refuses
 to delete a claim that changed during the operation.
 
+A claim whose last commit is more than a day old has probably been abandoned.
+Free it by switching to its branch and releasing it from there:
+`git fetch && git switch task/<id> && python3 tools/tasks.py release <id>`.
+
 Exit codes are 0 for success, 1 for an unavailable action or empty queue, 2
 for bad usage or task files, and 3 for a lost claim race. `--here` cannot
 report remote claims or attempts while offline.

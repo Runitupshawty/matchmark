@@ -15,7 +15,7 @@ class QueueTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
 
 TASK = '''---
-title: A task
+title: A task – with a dash
 milestone: 1
 order: 1
 status: open
@@ -51,7 +51,7 @@ class RemoteQueueTests(unittest.TestCase):
         self.git(self.a, 'config', 'user.email', 'test@example.invalid')
         self.git(self.a, 'checkout', '-qb', 'main')
         (self.a / 'tasks').mkdir()
-        (self.a / 'tasks' / 'alpha.md').write_text(TASK)
+        (self.a / 'tasks' / 'alpha.md').write_text(TASK, encoding='utf-8')
         self.git(self.a, 'add', '.')
         self.git(self.a, 'commit', '-qm', 'Initial')
         self.git(self.a, 'push', '-q', '-u', 'origin', 'main')
@@ -64,7 +64,7 @@ class RemoteQueueTests(unittest.TestCase):
         return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
     def queue(self, cwd, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, text=True)
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, encoding='utf-8')
 
     def test_racing_claims_have_one_winner_ten_times(self):
         for _ in range(10):
@@ -88,6 +88,16 @@ class RemoteQueueTests(unittest.TestCase):
         self.assertEqual(self.git(self.origin, 'rev-parse', 'refs/heads/attempt/alpha-1'), sha)
         self.assertIn('attempt/alpha-1', self.queue(self.b, 'next').stdout)
 
+    def test_claimed_branch_follows_its_own_remote_branch(self):
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        upstream = self.git(self.a, 'rev-parse', '--abbrev-ref', 'task/alpha@{upstream}')
+        self.assertEqual(upstream, 'origin/task/alpha')
+
+    def test_list_shows_title_and_state(self):
+        self.assertIn('alpha: A task – with a dash [ready]', self.queue(self.a, 'list').stdout)
+        self.assertEqual(self.queue(self.a, 'claim', 'alpha').returncode, 0)
+        self.assertIn('alpha: A task – with a dash [taken, last commit', self.queue(self.b, 'list').stdout)
+
     def test_dirty_tree_refused(self):
         (self.a / 'dirty').write_text('x')
         result = self.queue(self.a, 'claim', 'alpha')
@@ -97,10 +107,10 @@ class RemoteQueueTests(unittest.TestCase):
     def test_validation_and_prerequisites(self):
         a = self.a / 'tasks' / 'alpha.md'
         b = self.a / 'tasks' / 'beta.md'
-        b.write_text(TASK.replace('needs:', 'needs: alpha'))
-        a.write_text(TASK.replace('needs:', 'needs: beta'))
+        b.write_text(TASK.replace('needs:', 'needs: alpha'), encoding='utf-8')
+        a.write_text(TASK.replace('needs:', 'needs: beta'), encoding='utf-8')
         self.assertIn('circle', self.queue(self.a, 'check').stderr)
-        a.write_text(TASK.replace('size: small', 'size: small\nextra: no'))
+        a.write_text(TASK.replace('size: small', 'size: small\nextra: no'), encoding='utf-8')
         self.assertIn('unknown', self.queue(self.a, 'check').stderr)
         a.write_bytes(TASK.replace('status: open', 'status: done').replace('\n', '\r\n').encode())
         result = self.queue(self.a, 'list', '--here', '--json')
