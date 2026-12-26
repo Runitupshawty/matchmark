@@ -21,6 +21,8 @@ open Matchmark.RV32
 def ops : Array Op := #[.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and]
 
 def branches : Array Branch := #[.eq, .ne, .lt, .ge, .ltu, .geu]
+def loads : Array Load := #[.byte, .byteUnsigned, .half, .halfUnsigned, .word]
+def stores : Array Store := #[.byte, .half, .word]
 
 /-- A line of `decode.txt`: the word, and what objdump made of it. -/
 def recorded : List Nat → Option (Word × Option Instr)
@@ -37,6 +39,12 @@ def recorded : List Nat → Option (Word × Option Instr)
         let condition ← branches[opIndex]?
         some (some (.branch condition (reg rs1) (reg (last % 32)) (.ofNat 32 (last / 32))))
       | 6 => some (some (.jump (.ofNat 32 last)))
+      | 7 => do
+        let op ← loads[opIndex]?
+        some (some (.load op (reg rd) (reg rs1) (.ofNat 32 last)))
+      | 8 => do
+        let op ← stores[opIndex]?
+        some (some (.store op (reg rs1) (reg rd) (.ofNat 32 last)))
       | _ => none
     return (.ofNat 32 w, instr)
   | _ => none
@@ -52,12 +60,12 @@ def before (i : Instr) (x y : Word) : Regs :=
   | .reg _ _ rs1 rs2 => write (write (fun _ => 0) rs1 x) rs2 y
   | .imm _ _ rs1 _ => write (fun _ => 0) rs1 x
   | .lui .. => fun _ => 0
-  | .branch .. | .jump .. => fun _ => 0
+  | .branch .. | .jump .. | .load .. | .store .. => fun _ => 0
   | .ret => write (fun _ => 0) 1 x
 
 def destination : Instr → Reg
   | .reg _ rd _ _ | .imm _ rd _ _ | .lui rd _ => rd
-  | .branch .. | .jump .. | .ret => 0
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => 0
 
 /-- A recorded execution: the word, both inputs, and the destination result. -/
 def checkExecute : List Nat → Option String
@@ -96,10 +104,10 @@ def checkBranchRecord : List Nat → Option String
       write (write (fun _ => 0) rs1 (.ofNat 32 x)) rs2 (.ofNat 32 y)
     let expected := if taken == 1 then dest else index + 1
     if taken > 1 || offset % 4 != 0 then some s!"invalid branch record {w}"
-    else match step code index start with
+    else match step code [] index ⟨start, fun _ => 0#8⟩ with
       | some (.at actual after) =>
         if actual == expected && (List.range 32).all (fun n =>
-            read after (.ofNat 5 n) == read start (.ofNat 5 n)) then none
+            read after.regs (.ofNat 5 n) == read start (.ofNat 5 n)) then none
         else some s!"branch {w} with {x} and {y}: step {actual}, expected {expected}, or registers changed"
       | _ => some s!"branch {w} with {x} and {y} did not step"
   | line => some s!"unreadable branch line {line}"
@@ -138,13 +146,13 @@ def branchFile : IO Result := do
 See the JALR instruction in https://docs.riscv.org/reference/isa/unpriv/rv32.html. -/
 def checkReturn (address : Nat) : Result :=
   let r := write (fun _ => 0) 1 (.ofNat 32 address)
-  match step [0x00008067#32] 0 r with
+  match step [0x00008067#32] [] 0 ⟨r, fun _ => 0#8⟩ with
   | some (.exit e) => check s!"return target for {address}" (e.target == (.ofNat 32 (address - address % 2)))
   | _ => check s!"return did not exit for {address}" false
 
 /-- Every processor can return to a multiple of four, and only some can return to other addresses. -/
 def checkAligned (target : Nat) : Result :=
-  let e : Exit := ⟨.ofNat 32 target, fun _ => 0⟩
+  let e : Exit := ⟨.ofNat 32 target, fun _ => 0, fun _ => 0⟩
   have : Decidable e.Aligned := by unfold Exit.Aligned; infer_instance
   check s!"whether every processor can return to {target}" (decide e.Aligned == (target % 4 == 0))
 
@@ -154,7 +162,7 @@ def checkZero : Result :=
 
 /-- A normal instruction advances by one instruction. -/
 def checkAdvance : Result :=
-  match step [0x00000013#32] 0 (fun _ => 0) with
+  match step [0x00000013#32] [] 0 ⟨fun _ => 0, fun _ => 0⟩ with
   | some (.at index _) => check "step advances one instruction" (index == 1)
   | _ => check "step did not advance" false
 
@@ -162,15 +170,15 @@ def checkAdvance : Result :=
 def checkBranch (funct3 : Nat) (x y : Word) (expected : Nat) : Result :=
   let w : Word := .ofNat 32 (0x00b50463 + funct3 * 4096)
   let r := write (write (fun _ => 99#32) 10 x) 11 y
-  match step [w, 0x13#32, 0x13#32] 0 r with
+  match step [w, 0x13#32, 0x13#32] [] 0 ⟨r, fun _ => 0#8⟩ with
   | some (.at index after) =>
     check s!"branch {funct3}, {x}, {y}" (index == expected &&
-      (List.range 32).all fun n => read after (.ofNat 5 n) == read r (.ofNat 5 n))
+      (List.range 32).all fun n => read after.regs (.ofNat 5 n) == read r (.ofNat 5 n))
   | _ => check s!"branch {funct3} did not step" false
 
 /-- Targets must be aligned instruction starts inside the list. -/
 def checkTarget (code : List Word) (index : Nat) (expected : Option Nat) : Result :=
-  let actual := match step code index (fun _ => 0) with
+  let actual := match step code [] index ⟨fun _ => 0, fun _ => 0⟩ with
     | some (.at n _) => some n
     | _ => none
   check s!"target at {index}: {actual}, expected {expected}" (actual == expected)
@@ -205,7 +213,7 @@ def direct : Result :=
 def suite : Suite where
   name := "model against objdump, QEMU and Sail"
   run := return .all [
-    ← file "Tests/data/decode.txt" 23624 checkDecode,
+    ← file "Tests/data/decode.txt" 26824 checkDecode,
     ← file "Tests/data/execute.txt" 4200 checkExecute,
     ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
     ← branchFile,
