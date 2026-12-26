@@ -19,6 +19,13 @@ example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 
 def proved : List (String × Claim) := [
   ("the absolute value", absolute),
+  ("the larger of two numbers", larger),
+  ("signed comparison with constant", claim [0x00b52533#32] [0x00752513#32] [.eq 11#5 7#32]),
+  ("unsigned comparison with constant", claim [0x00b53533#32] [0x00753513#32] [.eq 11#5 7#32]),
+  ("signed comparison of equal values", claim [0x00a52533#32] [0x00000513#32]),
+  ("unsigned comparison of equal values", claim [0x00a53533#32] [0x00000513#32]),
+  ("signed comparison by flipping sign bits", claim [0x00b52533#32]
+    [0x800002b7#32, 0x00554333#32, 0x0055c3b3#32, 0x00733533#32] [] [5#5, 6#5, 7#5]),
   -- The three operations, with the amount supplied in a register or in the instruction.
   ("left shift by three", claim [0x00b51533#32] [0x00351513#32] [.eq 11#5 3#32]),
   ("logical right shift by three", claim [0x00b55533#32] [0x00355513#32] [.eq 11#5 3#32]),
@@ -68,10 +75,11 @@ def proved : List (String × Claim) := [
   ("code behind a `ret`", { swapped with left := swapped.left ++ [0x00150513#32, ret, 0#32] })]
 
 /-- Claims that hold, but only a SAT solver says so. -/
-def solved : List (String × Claim) := [("the larger of two numbers", larger)]
+def solved : List (String × Claim) := [("comparison under a limit", withinLimit)]
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
+  ("signed and unsigned comparisons differ", claim [0x00b52533#32] [0x00b53533#32]),
   ("arithmetic and logical right shifts differ", claim [0x40b55533#32] [0x00b55533#32]),
   ("left shifts by one and two differ", claim [0x00151513#32] [0x00251513#32]),
   ("another result", claim [0x00150513#32] [0x00250513#32]),

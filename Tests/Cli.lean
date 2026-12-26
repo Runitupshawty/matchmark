@@ -106,7 +106,7 @@ def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
     -- the last one has the word `mul a0, a0, a1`
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("larger.json", larger),
+    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
@@ -164,7 +164,7 @@ def suite : Suite where
       compare "no claim file" "missing.json" (.equivalent same) "error" 3 "missing.json",
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
-      real "larger.json" "unknown" 2 "Left to prove: ",
+      real "withinLimit.json" "unknown" 2 "Left to prove: ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
       json, full,

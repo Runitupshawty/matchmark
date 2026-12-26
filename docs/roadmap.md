@@ -26,9 +26,8 @@ It also writes down why there is no solution, and Lean's kernel can
 [go through these steps](how-it-works.md#proofs-from-a-sat-solver). So the solver does the hard work
 and nobody has to believe it.
 
-This works for sums, differences, shifts, the bitwise instructions and `lui`. Comparisons and
-conditions with a limit are still missing. That is why two of the [examples](../examples/README.md)
-do the same on both sides and come out as `unknown`: `max-unsigned` and `sign`.
+This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`.
+Conditions with a limit are still missing, and some proofs remain beyond the search limits.
 
 [A list of 100 pairs](../benchmarks/arithmetic/README.md) that a compiler made shows how far this is.
 All of them get a verdict today, but they are too easy: their two sides have the same instructions in

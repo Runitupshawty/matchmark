@@ -29,7 +29,7 @@ processor does.
 | [complement](complement/) | equivalent | equivalent | Two ways to complement a word. |
 | [double](double/) | equivalent | equivalent | Double a word. |
 | [isolate-low-bit](isolate-low-bit/) | equivalent | equivalent | Isolate the lowest set bit. |
-| [max-unsigned](max-unsigned/) | equivalent | unknown | Unsigned maximum using masks. |
+| [max-unsigned](max-unsigned/) | equivalent | equivalent | Unsigned maximum using masks. |
 | [min-signed](min-signed/) | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | unknown | unknown | Neither instruction sequence returns in the model. |
 | [negate](negate/) | equivalent | equivalent | Two ways to negate a word. |
@@ -41,7 +41,7 @@ processor does.
 | [round-power-two](round-power-two/) | equivalent | equivalent | Round up to a power of two with wraparound. |
 | [shift-amount](shift-amount/) | different | different | Different shift amounts. |
 | [shift-sign](shift-sign/) | different | different | Arithmetic and logical right shifts differ for negative words. |
-| [sign](sign/) | equivalent | unknown | Sign as -1, 0 or 1. |
+| [sign](sign/) | equivalent | equivalent | Sign as -1, 0 or 1. |
 | [signed-overflow](signed-overflow/) | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | different | different | Only the smallest signed value sets the result. |
 | [sub-order](sub-order/) | different | different | Subtraction is not commutative. |

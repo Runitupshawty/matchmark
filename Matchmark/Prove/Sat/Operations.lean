@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.Sat.Bitwise
 import Matchmark.Prove.Sat.Sum
 import Matchmark.Prove.Sat.Shift
+import Matchmark.Prove.Sat.Compare
 
 /-!
 # What the operations do with bits
@@ -32,12 +33,14 @@ def opRows (op : Op) (a b : Word) : List Word :=
     | .add => [carries a b]
     -- `a - b` is the number that gives `a` when `b` is added
     | .sub => [carries (a - b) b]
+    | .slt | .sltu => [a - b, carries (a - b) b]
     | _ => []
 
 /-- The number of rows, which does not depend on the values. -/
 def opSize : Op → Nat
   | .sll | .srl | .sra => 5
   | .add | .sub => 2
+  | .slt | .sltu => 3
   | _ => 1
 
 theorem length_opRows (op : Op) (a b : Word) : (opRows op a b).length = opSize op := by
@@ -51,13 +54,15 @@ def opFamilies (op : Op) (x y z : Nat) : Option (List Family × List Known) :=
   match op with
   | .add => some (adderFamilies x y (z + 1) z, adderKnown (z + 1))
   | .sub => some (adderFamilies z y (z + 1) x, adderKnown (z + 1))
+  | .slt | .sltu => some (adderFamilies (z + 1) y (z + 2) x ++
+      compareFamilies (op == .slt) x y (z + 1) (z + 2) z,
+      adderKnown (z + 2) ++ compareKnown z)
   | .sll => some (leftFamilies x y z, [])
   | .srl => some (rightFamilies x y z, [])
   | .sra => some (signedFamilies x y z, [])
   | .xor => some (xorFamilies x y z, [])
   | .and => some (bothFamilies true x y z, [])
   | .or => some (bothFamilies false x y z, [])
-  | _ => none
 
 theorem opFamilies_hold {op : Op} {x y z : Nat} {fs : List Family} {ks : List Known}
     {rows : Nat → Word} (h : opFamilies op x y z = some (fs, ks))
@@ -74,6 +79,24 @@ theorem opFamilies_hold {op : Op} {x y z : Nat} {fs : List Family} {ks : List Kn
       rw [h0]
       exact hz 1 (by decide)
     exact ⟨adderFamilies_hold (by rw [h0, BitVec.sub_add_cancel]) h1, adderKnown_holds h1⟩
+  case slt | sltu =>
+    have hd : rows (z + 1) = rows x - rows y := hz 1 (by decide)
+    have hc : rows (z + 2) = carries (rows (z + 1)) (rows y) := by
+      rw [hd]
+      exact hz 2 (by decide)
+    have hs : rows x = rows (z + 1) + rows y := by rw [hd, BitVec.sub_add_cancel]
+    have h0 := hz 0 (by decide)
+    constructor
+    · intro f hf
+      simp only [List.mem_append] at hf
+      rcases hf with hf | hf
+      · exact adderFamilies_hold hs hc f hf
+      · exact compareFamilies_hold hd hc h0 f hf
+    · intro k hk
+      simp only [List.mem_append] at hk
+      rcases hk with hk | hk
+      · exact adderKnown_holds hc k hk
+      · exact compareKnown_holds h0 k hk
   case sll =>
     exact ⟨leftFamilies_hold (hz 0 (by decide)) (hz 1 (by decide)) (hz 2 (by decide))
       (hz 3 (by decide)) (hz 4 (by decide)), by simp⟩
