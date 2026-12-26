@@ -2,7 +2,7 @@
 title: Add pairs of functions that move and count bits
 milestone: 2
 order: 44
-status: open
+status: done
 needs: pair-two-ways
 size: medium
 touches: benchmarks/arithmetic/bits.c, benchmarks/arithmetic/bits.json

@@ -123,6 +123,8 @@ matchmark show claim.json
 matchmark compare claim.json
 ```
 
+If that does not work, the reason goes to standard error, and the output file stays empty.
+
 The files need symbol tables with a unique, defined function of that name and a nonzero size.
 The command rejects code that still needs relocation by the linker, including branch relocations.
 Compile with `-mno-relax` or use a linked program to resolve them. It does not run a linker or

@@ -1,0 +1,1737 @@
+[
+  {
+    "name": "round_up__add-vs-round_up__delta",
+    "function": "round_up",
+    "ways": [
+      "round_up__add",
+      "round_up__delta"
+    ],
+    "left": [
+      "00f50513",
+      "ff057513",
+      "00008067"
+    ],
+    "right": [
+      "40a007b3",
+      "00f7f793",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "mul15__subtract-vs-mul15__factor",
+    "function": "mul15",
+    "ways": [
+      "mul15__subtract",
+      "mul15__factor"
+    ],
+    "left": [
+      "00451793",
+      "40a78533",
+      "00008067"
+    ],
+    "right": [
+      "00251793",
+      "00a78533",
+      "00251793",
+      "40a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "hash33__direct-vs-hash33__split",
+    "function": "hash33",
+    "ways": [
+      "hash33__direct",
+      "hash33__split"
+    ],
+    "left": [
+      "00551793",
+      "00a78533",
+      "00b54533",
+      "00008067"
+    ],
+    "right": [
+      "00651793",
+      "00a787b3",
+      "00551513",
+      "40a78533",
+      "00b54533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O1"
+    }
+  },
+  {
+    "name": "div3__compare-vs-div3__multiply",
+    "function": "div3",
+    "ways": [
+      "div3__compare",
+      "div3__multiply"
+    ],
+    "left": [
+      "00455713",
+      "00255793",
+      "00e787b3",
+      "0047d713",
+      "00f70733",
+      "00875793",
+      "00e787b3",
+      "0107d693",
+      "00f686b3",
+      "00169793",
+      "00d787b3",
+      "40f507b3",
+      "0037b713",
+      "0067b613",
+      "00163613",
+      "0097b593",
+      "00173713",
+      "00c70733",
+      "0015b593",
+      "00c7b613",
+      "00b70733",
+      "00163613",
+      "00f7b793",
+      "00c70733",
+      "0017b793",
+      "00f707b3",
+      "00d78533",
+      "00008067"
+    ],
+    "right": [
+      "00455713",
+      "00255793",
+      "00e787b3",
+      "0047d713",
+      "00f70733",
+      "00875793",
+      "00e787b3",
+      "0107d693",
+      "00f686b3",
+      "00169793",
+      "00d787b3",
+      "40f50733",
+      "00171793",
+      "00e787b3",
+      "00279793",
+      "40e787b3",
+      "0057d793",
+      "00d78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "div3__compare-vs-div3__other_scale",
+    "function": "div3",
+    "ways": [
+      "div3__compare",
+      "div3__other_scale"
+    ],
+    "left": [
+      "00455713",
+      "00255793",
+      "00e787b3",
+      "0047d713",
+      "00f70733",
+      "00875793",
+      "00e787b3",
+      "0107d693",
+      "00f686b3",
+      "00169793",
+      "00d787b3",
+      "40f507b3",
+      "0037b713",
+      "0067b613",
+      "00163613",
+      "0097b593",
+      "00173713",
+      "00c70733",
+      "0015b593",
+      "00c7b613",
+      "00b70733",
+      "00163613",
+      "00f7b793",
+      "00c70733",
+      "0017b793",
+      "00f707b3",
+      "00d78533",
+      "00008067"
+    ],
+    "right": [
+      "00455713",
+      "00255793",
+      "00e787b3",
+      "0047d713",
+      "00f70733",
+      "00875793",
+      "00e787b3",
+      "0107d693",
+      "00f686b3",
+      "00169793",
+      "00d787b3",
+      "40f50733",
+      "00171793",
+      "00e787b3",
+      "00279793",
+      "40e787b3",
+      "00279793",
+      "40e787b3",
+      "0077d793",
+      "00d78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "div3__multiply-vs-div3__other_scale",
+    "function": "div3",
+    "ways": [
+      "div3__multiply",
+      "div3__other_scale"
+    ],
+    "left": [
+      "00455713",
+      "00255793",
+      "00e787b3",
+      "0047d713",
+      "00f70733",
+      "00875793",
+      "00e787b3",
+      "0107d693",
+      "00f686b3",
+      "00169793",
+      "00d787b3",
+      "40f50733",
+      "00171793",
+      "00e787b3",
+      "00279793",
+      "40e787b3",
+      "0057d793",
+      "00d78533",
+      "00008067"
+    ],
+    "right": [
+      "00455713",
+      "00255793",
+      "00e787b3",
+      "0047d713",
+      "00f70733",
+      "00875793",
+      "00e787b3",
+      "0107d693",
+      "00f686b3",
+      "00169793",
+      "00d787b3",
+      "40f50733",
+      "00171793",
+      "00e787b3",
+      "00279793",
+      "40e787b3",
+      "00279793",
+      "40e787b3",
+      "0077d793",
+      "00d78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "rem3__compare-vs-rem3__multiply",
+    "function": "rem3",
+    "ways": [
+      "rem3__compare",
+      "rem3__multiply"
+    ],
+    "left": [
+      "00455793",
+      "00255713",
+      "00f70733",
+      "00475793",
+      "00e787b3",
+      "0087d713",
+      "00f70733",
+      "01075793",
+      "00e787b3",
+      "00179713",
+      "00f707b3",
+      "40f50533",
+      "00353793",
+      "00653693",
+      "0016b693",
+      "00953713",
+      "0017b793",
+      "00d787b3",
+      "00173713",
+      "00c53693",
+      "00e787b3",
+      "0016b693",
+      "00f53713",
+      "00d787b3",
+      "00173713",
+      "00e787b3",
+      "00179713",
+      "00f707b3",
+      "40f50533",
+      "00008067"
+    ],
+    "right": [
+      "00455793",
+      "00255713",
+      "00f70733",
+      "00475793",
+      "00e787b3",
+      "0087d713",
+      "00f70733",
+      "01075793",
+      "00e787b3",
+      "00179713",
+      "00f707b3",
+      "40f50533",
+      "00151793",
+      "00a787b3",
+      "00279793",
+      "40a787b3",
+      "0057d793",
+      "00179713",
+      "00f707b3",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "mean_fixed__split-vs-mean_fixed__bits",
+    "function": "mean_fixed",
+    "ways": [
+      "mean_fixed__split",
+      "mean_fixed__bits"
+    ],
+    "left": [
+      "091a37b7",
+      "b3c78793",
+      "00155513",
+      "00f50533",
+      "00008067"
+    ],
+    "right": [
+      "091a36b7",
+      "12345737",
+      "00155793",
+      "b3c68693",
+      "67870713",
+      "00d7c7b3",
+      "00e57533",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "mean_fixed__split-vs-mean_fixed__subtract",
+    "function": "mean_fixed",
+    "ways": [
+      "mean_fixed__split",
+      "mean_fixed__subtract"
+    ],
+    "left": [
+      "091a37b7",
+      "b3c78793",
+      "00155513",
+      "00f50533",
+      "00008067"
+    ],
+    "right": [
+      "091a36b7",
+      "00155793",
+      "b3c68693",
+      "12345737",
+      "00d7c7b3",
+      "67870713",
+      "00157693",
+      "00d787b3",
+      "00e56533",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "mean_fixed__bits-vs-mean_fixed__subtract",
+    "function": "mean_fixed",
+    "ways": [
+      "mean_fixed__bits",
+      "mean_fixed__subtract"
+    ],
+    "left": [
+      "091a36b7",
+      "12345737",
+      "00155793",
+      "b3c68693",
+      "67870713",
+      "00d7c7b3",
+      "00e57533",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "091a36b7",
+      "00155793",
+      "b3c68693",
+      "12345737",
+      "00d7c7b3",
+      "67870713",
+      "00157693",
+      "00d787b3",
+      "00e56533",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "carry_sum__compare-vs-carry_sum__bits",
+    "function": "carry_sum",
+    "ways": [
+      "carry_sum__compare",
+      "carry_sum__bits"
+    ],
+    "left": [
+      "00b505b3",
+      "00a5b533",
+      "00b50533",
+      "00008067"
+    ],
+    "right": [
+      "00b50733",
+      "00b567b3",
+      "fff74693",
+      "00b57533",
+      "00d7f7b3",
+      "00a7e7b3",
+      "01f7d793",
+      "00e78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "carry_sum__compare-vs-carry_sum__alternate",
+    "function": "carry_sum",
+    "ways": [
+      "carry_sum__compare",
+      "carry_sum__alternate"
+    ],
+    "left": [
+      "00b505b3",
+      "00a5b533",
+      "00b50533",
+      "00008067"
+    ],
+    "right": [
+      "00b50733",
+      "00b547b3",
+      "fff74693",
+      "00b57533",
+      "00d7f7b3",
+      "00a7e7b3",
+      "01f7d793",
+      "00e78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "carry_sum__bits-vs-carry_sum__alternate",
+    "function": "carry_sum",
+    "ways": [
+      "carry_sum__bits",
+      "carry_sum__alternate"
+    ],
+    "left": [
+      "00b50733",
+      "00b567b3",
+      "fff74693",
+      "00b57533",
+      "00d7f7b3",
+      "00a7e7b3",
+      "01f7d793",
+      "00e78533",
+      "00008067"
+    ],
+    "right": [
+      "00b50733",
+      "00b547b3",
+      "fff74693",
+      "00b57533",
+      "00d7f7b3",
+      "00a7e7b3",
+      "01f7d793",
+      "00e78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "round_nearest__add-vs-round_nearest__delta",
+    "function": "round_nearest",
+    "ways": [
+      "round_nearest__add",
+      "round_nearest__delta"
+    ],
+    "left": [
+      "00850513",
+      "ff057513",
+      "00008067"
+    ],
+    "right": [
+      "00151793",
+      "0107f793",
+      "ff057513",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "checksum16__fold-vs-checksum16__subtract",
+    "function": "checksum16",
+    "ways": [
+      "checksum16__fold",
+      "checksum16__subtract"
+    ],
+    "left": [
+      "01051513",
+      "01059593",
+      "01055513",
+      "0105d593",
+      "00b507b3",
+      "01079513",
+      "01055513",
+      "0107d793",
+      "00f50533",
+      "00008067"
+    ],
+    "right": [
+      "01051513",
+      "01055513",
+      "00b505b3",
+      "01059593",
+      "0105d593",
+      "00a5b533",
+      "00b50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "scale_three_quarters__subtract-vs-scale_three_quarters__split",
+    "function": "scale_three_quarters",
+    "ways": [
+      "scale_three_quarters__subtract",
+      "scale_three_quarters__split"
+    ],
+    "left": [
+      "00255713",
+      "00357793",
+      "00f037b3",
+      "40e50533",
+      "40f50533",
+      "00008067"
+    ],
+    "right": [
+      "00357713",
+      "00171793",
+      "00255513",
+      "00e787b3",
+      "00151713",
+      "0027d793",
+      "00a70533",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "signed_div8__bias-vs-signed_div8__magnitude",
+    "function": "signed_div8",
+    "ways": [
+      "signed_div8__bias",
+      "signed_div8__magnitude"
+    ],
+    "left": [
+      "41f55793",
+      "0077f793",
+      "00a78533",
+      "40355513",
+      "00008067"
+    ],
+    "right": [
+      "41f55793",
+      "00a7c533",
+      "40f50533",
+      "00355513",
+      "00f54533",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "signed_div8__bias-vs-signed_div8__remainder",
+    "function": "signed_div8",
+    "ways": [
+      "signed_div8__bias",
+      "signed_div8__remainder"
+    ],
+    "left": [
+      "41f55793",
+      "0077f793",
+      "00a78533",
+      "40355513",
+      "00008067"
+    ],
+    "right": [
+      "41f55793",
+      "00a7f7b3",
+      "00078863",
+      "40a007b3",
+      "0077f793",
+      "00f50533",
+      "40355513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "signed_div8__magnitude-vs-signed_div8__remainder",
+    "function": "signed_div8",
+    "ways": [
+      "signed_div8__magnitude",
+      "signed_div8__remainder"
+    ],
+    "left": [
+      "41f55793",
+      "00a7c533",
+      "40f50533",
+      "00355513",
+      "00f54533",
+      "40f50533",
+      "00008067"
+    ],
+    "right": [
+      "41f55793",
+      "00a7f7b3",
+      "00078863",
+      "40a007b3",
+      "0077f793",
+      "00f50533",
+      "40355513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "saturate_byte__compare-vs-saturate_byte__mask",
+    "function": "saturate_byte",
+    "ways": [
+      "saturate_byte__compare",
+      "saturate_byte__mask"
+    ],
+    "left": [
+      "0ff00793",
+      "00a7f463",
+      "00078513",
+      "00008067"
+    ],
+    "right": [
+      "00855793",
+      "00f037b3",
+      "40f007b3",
+      "00a7e533",
+      "0ff57513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "scale_half_up__split-vs-scale_half_up__negate",
+    "function": "scale_half_up",
+    "ways": [
+      "scale_half_up__split",
+      "scale_half_up__negate"
+    ],
+    "left": [
+      "00155793",
+      "00157513",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00155793",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "fold_byte__sum-vs-fold_byte__halves",
+    "function": "fold_byte",
+    "ways": [
+      "fold_byte__sum",
+      "fold_byte__halves"
+    ],
+    "left": [
+      "01855693",
+      "0ff57793",
+      "00855713",
+      "00d787b3",
+      "0ff77713",
+      "01055513",
+      "00e787b3",
+      "0ff57513",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00ff0737",
+      "0ff70713",
+      "00855793",
+      "00e7f7b3",
+      "00e57533",
+      "00a787b3",
+      "01079513",
+      "01055513",
+      "0107d793",
+      "00f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "signed_rem8__divide-vs-signed_rem8__magnitude",
+    "function": "signed_rem8",
+    "ways": [
+      "signed_rem8__divide",
+      "signed_rem8__magnitude"
+    ],
+    "left": [
+      "41f55793",
+      "01d7d793",
+      "00f50533",
+      "00757513",
+      "40f50533",
+      "00008067"
+    ],
+    "right": [
+      "41f55793",
+      "00a7c533",
+      "40f50533",
+      "00757513",
+      "00f54533",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "abs_distance_fixed__compare-vs-abs_distance_fixed__mask",
+    "function": "abs_distance_fixed",
+    "ways": [
+      "abs_distance_fixed__compare",
+      "abs_distance_fixed__mask"
+    ],
+    "left": [
+      "3e700793",
+      "00a7e863",
+      "3e800793",
+      "40a78533",
+      "00008067",
+      "c1850513",
+      "00008067"
+    ],
+    "right": [
+      "3e853793",
+      "40f00733",
+      "c1850513",
+      "00e54533",
+      "00f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "abs_distance_fixed__compare-vs-abs_distance_fixed__borrow",
+    "function": "abs_distance_fixed",
+    "ways": [
+      "abs_distance_fixed__compare",
+      "abs_distance_fixed__borrow"
+    ],
+    "left": [
+      "3e700793",
+      "00a7e863",
+      "3e800793",
+      "40a78533",
+      "00008067",
+      "c1850513",
+      "00008067"
+    ],
+    "right": [
+      "fff54713",
+      "3e876793",
+      "c1850513",
+      "00a7f7b3",
+      "3e877713",
+      "00e7e7b3",
+      "41f7d793",
+      "00f54533",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "abs_distance_fixed__mask-vs-abs_distance_fixed__borrow",
+    "function": "abs_distance_fixed",
+    "ways": [
+      "abs_distance_fixed__mask",
+      "abs_distance_fixed__borrow"
+    ],
+    "left": [
+      "3e853793",
+      "40f00733",
+      "c1850513",
+      "00e54533",
+      "00f50533",
+      "00008067"
+    ],
+    "right": [
+      "fff54713",
+      "3e876793",
+      "c1850513",
+      "00a7f7b3",
+      "3e877713",
+      "00e7e7b3",
+      "41f7d793",
+      "00f54533",
+      "40f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "round_away_zero__bias-vs-round_away_zero__magnitude",
+    "function": "round_away_zero",
+    "ways": [
+      "round_away_zero__bias",
+      "round_away_zero__magnitude"
+    ],
+    "left": [
+      "01f55793",
+      "00757713",
+      "00e03733",
+      "0017c793",
+      "00e7f7b3",
+      "40355513",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "41f55693",
+      "00a6c7b3",
+      "40d787b3",
+      "0077f713",
+      "00e03733",
+      "0037d793",
+      "00f707b3",
+      "00d7c7b3",
+      "40d78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "weighted_mean__split-vs-weighted_mean__difference",
+    "function": "weighted_mean",
+    "ways": [
+      "weighted_mean__split",
+      "weighted_mean__difference"
+    ],
+    "left": [
+      "00357713",
+      "00171793",
+      "00255513",
+      "0035f693",
+      "00e787b3",
+      "00151713",
+      "00d787b3",
+      "0025d593",
+      "00a70533",
+      "0027d793",
+      "00b50533",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00357713",
+      "00271793",
+      "0035f693",
+      "40e787b3",
+      "0025d593",
+      "ffc57713",
+      "00d787b3",
+      "00b70733",
+      "00255513",
+      "0027d793",
+      "40a70533",
+      "00f50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "weighted_mean__split-vs-weighted_mean__halves",
+    "function": "weighted_mean",
+    "ways": [
+      "weighted_mean__split",
+      "weighted_mean__halves"
+    ],
+    "left": [
+      "00357713",
+      "00171793",
+      "00255513",
+      "0035f693",
+      "00e787b3",
+      "00151713",
+      "00d787b3",
+      "0025d593",
+      "00a70533",
+      "0027d793",
+      "00b50533",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "0035f693",
+      "00151793",
+      "00357713",
+      "0067f613",
+      "00d70733",
+      "0025d593",
+      "00255693",
+      "00155793",
+      "00c70733",
+      "00b68533",
+      "ffe7f793",
+      "00275713",
+      "00f50533",
+      "00a70533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "weighted_mean__difference-vs-weighted_mean__halves",
+    "function": "weighted_mean",
+    "ways": [
+      "weighted_mean__difference",
+      "weighted_mean__halves"
+    ],
+    "left": [
+      "00357713",
+      "00271793",
+      "0035f693",
+      "40e787b3",
+      "0025d593",
+      "ffc57713",
+      "00d787b3",
+      "00b70733",
+      "00255513",
+      "0027d793",
+      "40a70533",
+      "00f50533",
+      "00008067"
+    ],
+    "right": [
+      "0035f693",
+      "00151793",
+      "00357713",
+      "0067f613",
+      "00d70733",
+      "0025d593",
+      "00255693",
+      "00155793",
+      "00c70733",
+      "00b68533",
+      "ffe7f793",
+      "00275713",
+      "00f50533",
+      "00a70533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "checksum32__compare-vs-checksum32__bits",
+    "function": "checksum32",
+    "ways": [
+      "checksum32__compare",
+      "checksum32__bits"
+    ],
+    "left": [
+      "00b505b3",
+      "00a5b533",
+      "00b50533",
+      "fff54513",
+      "00008067"
+    ],
+    "right": [
+      "00b50733",
+      "00b567b3",
+      "fff74693",
+      "00d7f7b3",
+      "00b57533",
+      "00a7e533",
+      "01f55513",
+      "00e50533",
+      "fff54513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "checksum32__compare-vs-checksum32__alternate",
+    "function": "checksum32",
+    "ways": [
+      "checksum32__compare",
+      "checksum32__alternate"
+    ],
+    "left": [
+      "00b505b3",
+      "00a5b533",
+      "00b50533",
+      "fff54513",
+      "00008067"
+    ],
+    "right": [
+      "00b50733",
+      "00b547b3",
+      "fff74693",
+      "00d7f7b3",
+      "00b57533",
+      "00a7e533",
+      "01f55513",
+      "00e50533",
+      "fff54513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "checksum32__bits-vs-checksum32__alternate",
+    "function": "checksum32",
+    "ways": [
+      "checksum32__bits",
+      "checksum32__alternate"
+    ],
+    "left": [
+      "00b50733",
+      "00b567b3",
+      "fff74693",
+      "00d7f7b3",
+      "00b57533",
+      "00a7e533",
+      "01f55513",
+      "00e50533",
+      "fff54513",
+      "00008067"
+    ],
+    "right": [
+      "00b50733",
+      "00b547b3",
+      "fff74693",
+      "00d7f7b3",
+      "00b57533",
+      "00a7e533",
+      "01f55513",
+      "00e50533",
+      "fff54513",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "fixed_lerp__halves-vs-fixed_lerp__parts",
+    "function": "fixed_lerp",
+    "ways": [
+      "fixed_lerp__halves",
+      "fixed_lerp__parts"
+    ],
+    "left": [
+      "00b547b3",
+      "0017d793",
+      "00b57533",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00155793",
+      "00b57533",
+      "0015d593",
+      "00b787b3",
+      "00157513",
+      "00a78533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "fixed_lerp__halves-vs-fixed_lerp__subtract",
+    "function": "fixed_lerp",
+    "ways": [
+      "fixed_lerp__halves",
+      "fixed_lerp__subtract"
+    ],
+    "left": [
+      "00b547b3",
+      "0017d793",
+      "00b57533",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00b547b3",
+      "0017d713",
+      "0017f793",
+      "00b56533",
+      "00f70733",
+      "40e50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "fixed_lerp__parts-vs-fixed_lerp__subtract",
+    "function": "fixed_lerp",
+    "ways": [
+      "fixed_lerp__parts",
+      "fixed_lerp__subtract"
+    ],
+    "left": [
+      "00155793",
+      "00b57533",
+      "0015d593",
+      "00b787b3",
+      "00157513",
+      "00a78533",
+      "00008067"
+    ],
+    "right": [
+      "00b547b3",
+      "0017d713",
+      "0017f793",
+      "00b56533",
+      "00f70733",
+      "40e50533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  },
+  {
+    "name": "crc_two__steps-vs-crc_two__combined",
+    "function": "crc_two",
+    "ways": [
+      "crc_two__steps",
+      "crc_two__combined"
+    ],
+    "left": [
+      "01f51693",
+      "82f64737",
+      "b7870713",
+      "00155513",
+      "41f6d793",
+      "00e7f7b3",
+      "01f51693",
+      "00f547b3",
+      "41f6d513",
+      "0017d793",
+      "00e57533",
+      "00f54533",
+      "00008067"
+    ],
+    "right": [
+      "01f51713",
+      "417b26b7",
+      "41f75793",
+      "dbc68693",
+      "01e51613",
+      "82f64737",
+      "00d7f7b3",
+      "b7870713",
+      "00255693",
+      "41f65513",
+      "00d7c7b3",
+      "00e57533",
+      "00a7c533",
+      "00008067"
+    ],
+    "mayDiffer": [
+      "a1-a7",
+      "t0-t6"
+    ],
+    "compiler": "riscv64-elf-gcc (GCC) 16.2.0",
+    "options": {
+      "common": [
+        "-march=rv32i",
+        "-mabi=ilp32",
+        "-ffreestanding",
+        "-ffunction-sections",
+        "-mno-relax"
+      ],
+      "left": "-O2",
+      "right": "-O2"
+    }
+  }
+]
