@@ -65,6 +65,13 @@ def Paths.arrive (s : Paths) (p : Place) : Paths :=
     let (rows, s) := s.chooseAll c q.row p.row (List.range 32)
     { s with places := put { index := p.index, guard, row := fun i => rows.getD i 0 } s.places }
 
+/-- Whether the branch is taken, if that is the same in every run. -/
+def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool :=
+  let t := s.state p.row
+  match t.number (p.row a.toNat), t.number (p.row b.toNat) with
+  | some v, some w => some (c.eval v w)
+  | _, _ => none
+
 /-- A literal that says whether the branch is taken, and the state with the rows that it needs. -/
 def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (Lit × Paths) :=
   let x := p.row a.toNat
@@ -106,10 +113,14 @@ def Paths.step (code : List Word) (s : Paths) : Option Paths :=
     | some (.jump offset) =>
       (target code p.index offset).map fun index => s.arrive { p with index }
     | some (.branch c a b offset) =>
-      match target code p.index offset, s.condition p c a b with
-      | some index, some (taken, s) =>
-        if p.index + 1 < code.length then some (s.fork p taken index (p.index + 1)) else none
-      | _, _ => none
+      match target code p.index offset with
+      | none => none
+      | some index =>
+        if p.index + 1 < code.length then
+          match s.decided p c a b with
+          | some taken => some (s.arrive { p with index := if taken then index else p.index + 1 })
+          | none => (s.condition p c a b).map fun (taken, s) => s.fork p taken index (p.index + 1)
+        else none
     | some i =>
       if p.index + 1 < code.length then
         (Sat.step (s.state p.row) i).map fun t =>
@@ -316,6 +327,18 @@ theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs Here)
   · obtain ⟨b, r', h⟩ := sound.places q hq
     exact ⟨b, r', h.mono le⟩
 
+theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.Sound vs Here)
+    (hp : p.Holds vs Here here r) (h : s.decided p c a b = some taken) :
+    taken = c.eval (read r a) (read r b) := by
+  have fits := sound.state hp (starts_getD vs)
+  unfold Paths.decided at h
+  simp only at h
+  split at h
+  · rename_i v w hv hw
+    cases h
+    rw [(fits.number hv).symm.trans (fits.row a), (fits.number hw).symm.trans (fits.row b)]
+  · cases h
+
 theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
     (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
     (h : s.condition p c a b = some (taken, s')) :
@@ -459,11 +482,10 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
     · -- a branch
       rename_i c a b offset hd
       split at h
-      · rename_i index taken s1 ht hcond
+      · cases h
+      · rename_i index ht
         split at h
         · rename_i hnext
-          cases h
-          obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
           have go : here = true → Gets code start
               (if c.eval (read r a) (read r b) then index else p.index + 1) r := by
             intro h
@@ -474,11 +496,22 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
             split
             · exact target_lt ht
             · exact hnext
-          obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds sound1 (hp.mono le1) hc go
-          exact ⟨vs2, le1.trans le2, sound2,
-            fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
+          split at h
+          · rename_i taken htaken
+            cases h
+            cases decided_holds sound0 hp htaken
+            have there : Place.Holds
+                { p with index := if c.eval (read r a) (read r b) then index else p.index + 1 } vs
+                (Gets code start) here r := ⟨go, hp.guard, hp.row⟩
+            obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
+            exact ⟨vs', le, sound', fun h => open' (others h)⟩
+          · simp only [Option.map_eq_some_iff] at h
+            obtain ⟨⟨taken, s1⟩, hcond, rfl⟩ := h
+            obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
+            obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds sound1 (hp.mono le1) hc go
+            exact ⟨vs2, le1.trans le2, sound2,
+              fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
         · cases h
-      · cases h
     · -- an instruction that calculates
       rename_i i hret hjump hbranch hd
       split at h

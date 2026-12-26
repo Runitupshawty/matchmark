@@ -8,7 +8,8 @@ import Matchmark.Prove.Sat.Operations
 # One instruction on unknown inputs
 
 `step` does an instruction that calculates: the numbers it puts in new rows get clauses, and the
-register it writes is then in another row. What was calculated before is not calculated again.
+register it writes is then in another row. What was calculated before is not calculated again. Numbers
+that are the same in every run are calculated right away, without clauses.
 
 `step_fits` says that this is right: with the numbers of a real run in the new rows, all clauses are
 true, and the rows hold what the registers hold after the instruction.
@@ -67,6 +68,59 @@ structure Constant where
 
 def Constant.Holds (c : Constant) (rows : Nat → Word) : Prop := rows c.row = c.value
 
+/-- What can be said about a result without clauses. -/
+inductive Short where
+  /-- it is the number in this row -/
+  | row (z : Nat)
+  /-- it is this number, in every run -/
+  | number (value : Word)
+
+def Short.Holds (rows : Nat → Word) (result : Word) : Short → Prop
+  | .row z => rows z = result
+  | .number value => value = result
+
+/-- Whether the operation gives back its first number if the second one is `b`. -/
+def keepsFirst (op : Op) (b : Word) : Bool :=
+  match op with
+  | .add | .sub | .xor | .or | .sll | .srl | .sra => b == 0#32
+  | .and => b == 0xffffffff#32
+  | .slt | .sltu => false
+
+theorem eval_of_keepsFirst {op : Op} {b : Word} (h : keepsFirst op b = true) (a : Word) :
+    op.eval a b = a := by
+  cases op <;> simp_all [keepsFirst, Op.eval, BitVec.sshiftRight'] <;> exact BitVec.and_allOnes
+
+/--
+The result of an operation on the numbers in rows `x` and `y`, if it needs no clauses. `a` and `b` are
+these numbers, where they are known.
+-/
+def short (op : Op) (x y : Nat) : (a b : Option Word) → Option Short
+  | some a, some b => some (.number (op.eval a b))
+  | none, some b => if keepsFirst op b then some (.row x) else none
+  | some a, none => if commutative op && keepsFirst op a then some (.row y) else none
+  | none, none => none
+
+theorem short_holds {op : Op} {x y : Nat} {a b : Option Word} {out : Short} {rows : Nat → Word}
+    (h : short op x y a b = some out) (ha : ∀ v, a = some v → rows x = v)
+    (hb : ∀ v, b = some v → rows y = v) : out.Holds rows (op.eval (rows x) (rows y)) := by
+  unfold short at h
+  split at h
+  · cases h
+    simp [Short.Holds, ha _ rfl, hb _ rfl]
+  · split at h
+    · rename_i keeps
+      cases h
+      simp [Short.Holds, hb _ rfl, eval_of_keepsFirst keeps]
+    · cases h
+  · split at h
+    · rename_i keeps
+      simp only [Bool.and_eq_true] at keeps
+      cases h
+      rw [ha _ rfl, eval_swap keeps.1]
+      exact (eval_of_keepsFirst keeps.2 _).symm
+    · cases h
+  · cases h
+
 /-- Where things stand in a run on unknown inputs. -/
 structure State where
   /-- the row that holds what a register holds -/
@@ -82,10 +136,32 @@ structure State where
 def setRow (row : Nat → Nat) (rd : Reg) (z : Nat) : Nat → Nat :=
   if rd.toNat = 0 then row else fun i => if i = rd.toNat then z else row i
 
+/-- The number in row `x`, if it is the same in every run. -/
+def State.number (s : State) (x : Nat) : Option Word :=
+  (s.constants.find? fun c => c.row == x).map (·.value)
+
+/--
+Register `rd` gets a result that needs no clauses. A number goes into row `fresh`, unless there is a row
+with this number already. `next` is the number of rows from then on.
+-/
+def State.take (s : State) (rd : Reg) (fresh next : Nat) : Short → State
+  | .row z => { s with row := setRow s.row rd z, next }
+  | .number value =>
+    match s.constants.find? (fun c => decide (c.value = value)) with
+    | some c => { s with row := setRow s.row rd c.row, next }
+    | none => { s with
+      row := setRow s.row rd fresh
+      next
+      known := .value fresh value :: s.known
+      constants := ⟨value, fresh⟩ :: s.constants }
+
 def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
     let x := s.row rs1.toNat
     let y := s.row rs2.toNat
+    match short op x y (s.number x) (s.number y) with
+    | some out => some (s.take rd s.next (s.next + opSize op) out)
+    | none =>
     match s.results.find? (fun d => decide (d.Matches op x y)) with
     | some d => some { s with row := setRow s.row rd d.z, next := s.next + opSize op }
     | none =>
@@ -97,9 +173,12 @@ def step (s : State) : Instr → Option State
           results := ⟨op, x, y, s.next⟩ :: s.results
           constants := s.constants }
   | .imm op rd rs1 value =>
+    let x := s.row rs1.toNat
+    match short op x s.next (s.number x) (some value) with
+    | some out => some (s.take rd (s.next + 1) (s.next + (opSize op + 1)) out)
+    | none =>
     let c := s.constants.find? (fun c => decide (c.value = value))
     let y := c.map (·.row) |>.getD s.next
-    let x := s.row rs1.toNat
     match s.results.find? (fun d => decide (d.Matches op x y)) with
     | some d => some { s with row := setRow s.row rd d.z, next := s.next + (opSize op + 1) }
     | none =>
@@ -110,14 +189,7 @@ def step (s : State) : Instr → Option State
           known := (if c.isSome then [] else [.value s.next value]) ++ ks ++ s.known
           results := ⟨op, x, y, s.next + 1⟩ :: s.results
           constants := if c.isSome then s.constants else ⟨value, s.next⟩ :: s.constants }
-  | .lui rd value =>
-    match s.constants.find? (fun c => decide (c.value = value)) with
-    | some c => some { s with row := setRow s.row rd c.row, next := s.next + 1 }
-    | none => some { s with
-      row := setRow s.row rd s.next
-      next := s.next + 1
-      known := .value s.next value :: s.known
-      constants := ⟨value, s.next⟩ :: s.constants }
+  | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
   | .branch .. | .jump .. | .ret => none
 
 /-- What the state says is true when the rows hold these numbers and the registers hold `r`. -/
@@ -145,6 +217,36 @@ theorem setRow_fits {row : Nat → Nat} {rows : Nat → Word} {r : Regs} {rd : R
     · have : i.toNat ≠ rd.toNat := fun hn => hi (BitVec.eq_of_toNat_eq hn)
       simp [this, h i, RV32.read, RV32.write, hi]
 
+theorem State.Fits.number {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {x : Nat}
+    {v : Word} (h : s.number x = some v) : rows x = v := by
+  simp only [State.number, Option.map_eq_some_iff] at h
+  obtain ⟨c, hc, rfl⟩ := h
+  have same : c.row = x := by simpa using List.find?_some hc
+  exact same ▸ fits.constants c (List.mem_of_find?_eq_some hc)
+
+theorem State.Fits.take {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {rd : Reg}
+    {fresh next : Nat} {out : Short} {v : Word} (hf : rows fresh = v) (ho : out.Holds rows v) :
+    (s.take rd fresh next out).Fits rows (write r rd v) ∧ (s.take rd fresh next out).next = next := by
+  cases out with
+  | row z =>
+    exact ⟨⟨setRow_fits fits.row ho, fits.families, fits.known, fits.results, fits.constants⟩, rfl⟩
+  | number value =>
+    have ho : value = v := ho
+    subst ho
+    simp only [State.take]
+    split
+    · rename_i c hc
+      have he : c.value = value := by simpa using List.find?_some hc
+      have hv : rows c.row = value := he ▸ fits.constants c (List.mem_of_find?_eq_some hc)
+      exact ⟨⟨setRow_fits fits.row hv, fits.families, fits.known, fits.results, fits.constants⟩, rfl⟩
+    · refine ⟨⟨setRow_fits fits.row hf, fits.families, fun k hk => ?_, fits.results, fun c hc => ?_⟩, rfl⟩
+      · rcases List.mem_cons.1 hk with rfl | hk
+        · exact Known.value_holds hf
+        · exact fits.known k hk
+      · rcases List.mem_cons.1 hc with rfl | hc
+        · exact hf
+        · exact fits.constants c hc
+
 theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     (h : step s i = some s') (fits : s.Fits rows r)
     (new : ∀ j < (newRows r i).length, rows (s.next + j) = (newRows r i).getD j 0#32) :
@@ -152,6 +254,14 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
   cases i with
   | reg op rd rs1 rs2 =>
     simp only [step] at h
+    split at h
+    · rename_i out ho
+      cases h
+      have hz : rows s.next = op.eval (read r rs1) (read r rs2) := new 0 (by simp [newRows, opRows])
+      have ho := short_holds ho (fun v => fits.number) (fun v => fits.number)
+      rw [fits.row, fits.row] at ho
+      have ⟨h1, h2⟩ := fits.take (rd := rd) (next := s.next + opSize op) hz ho
+      exact ⟨h1, by simpa only [newRows, length_opRows] using h2⟩
     split at h
     · rename_i d hd
       have hm := List.find?_some hd
@@ -174,6 +284,15 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
         · exact fits.results d hd
   | imm op rd rs1 value =>
     simp only [step] at h
+    split at h
+    · rename_i out ho
+      cases h
+      have hv : rows s.next = value := new 0 (by simp [newRows])
+      have hz : rows (s.next + 1) = op.eval (read r rs1) value := new 1 (by simp [newRows, opRows])
+      have ho := short_holds ho (fun v => fits.number) (fun v h => hv.trans (Option.some.inj h))
+      rw [fits.row, hv] at ho
+      have ⟨h1, h2⟩ := fits.take (rd := rd) (next := s.next + (opSize op + 1)) hz ho
+      exact ⟨h1, by simpa only [newRows, List.length_cons, length_opRows] using h2⟩
     generalize hc : s.constants.find? (fun c => decide (c.value = value)) = c at h
     have hv : rows ((c.map (·.row)).getD s.next) = value := by
       cases c with
@@ -228,26 +347,8 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
           simp only [Option.isSome_some, ite_true] at hd
           exact fits.constants d hd
   | lui rd value =>
-    simp only [step] at h
-    split at h
-    · rename_i c hc
-      have hm := List.find?_some hc
-      have he : c.value = value := by simpa using hm
-      have hv := fits.constants c (List.mem_of_find?_eq_some hc)
-      cases h
-      simp only [newRows, List.length_cons, List.length_nil]
-      exact ⟨⟨setRow_fits fits.row (by simpa [Constant.Holds, he] using hv), fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
-    · cases h
-      have hv : rows s.next = value := new 0 (by simp [newRows])
-      refine ⟨⟨setRow_fits fits.row hv, fits.families, ?_, fits.results, ?_⟩, rfl⟩
-      · intro k hk
-        cases hk with
-        | head => exact Known.value_holds hv
-        | tail _ hk => exact fits.known k hk
-      · intro c hc
-        rcases List.mem_cons.mp hc with rfl | hc
-        · exact hv
-        · exact fits.constants c hc
+    cases h
+    exact fits.take (new 0 (by simp [newRows])) rfl
   | branch _ _ _ _ => cases h
   | jump _ => cases h
   | ret => cases h
