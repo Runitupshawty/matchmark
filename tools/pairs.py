@@ -17,7 +17,7 @@ DATA = DIR / 'pairs.json'
 OPTIONS = ['-O1', '-O2', '-O3', '-Os']
 ALLOWED = {'add', 'addi', 'sub', 'and', 'andi', 'or', 'ori', 'xor', 'xori',
            'sll', 'slli', 'srl', 'srli', 'sra', 'srai', 'slt', 'slti',
-           'sltu', 'sltiu', 'lui', 'auipc'}
+           'sltu', 'sltiu', 'lui'}
 
 
 def instructions(disassembly, name):
@@ -55,12 +55,18 @@ def build():
                 variants[name][option] = instructions(listing, name)
     pairs = []
     for name, versions in variants.items():
+        made = 0
         for left, right in itertools.combinations(OPTIONS, 2):
             if versions[left] != versions[right]:
                 pairs.append({'name': f'{name}-{left[1:]}-{right[1:]}', 'function': name,
                               'left': versions[left], 'right': versions[right],
                               'mayDiffer': ['a1-a7', 't0-t6'], 'compiler': compiler,
                               'options': {'common': flags[:-1], 'left': left, 'right': right}})
+                made += 1
+                if made == 2:
+                    break
+        if made != 2:
+            raise ValueError(f'{name}: fewer than two distinct pairs')
     DATA.write_text(json.dumps(pairs, indent=2) + '\n')
     print(f'{len(pairs)} pairs from {len(names)} functions')
 
@@ -69,6 +75,7 @@ def ask(pair, command, limit):
     claim = {k: pair[k] for k in ('left', 'right', 'mayDiffer')}
     claim.update(format=1, processor='rv32i')
     start = time.monotonic()
+    reason = ''
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / 'claim.json'
         path.write_text(json.dumps(claim))
@@ -77,11 +84,14 @@ def ask(pair, command, limit):
             answer = result.stdout.splitlines()[0] if result.stdout else ''
             if answer not in ('equivalent', 'different', 'unknown') or result.returncode != ('equivalent', 'different', 'unknown').index(answer):
                 answer = 'error'
+                reason = f'exit {result.returncode}: {result.stdout.strip()} {result.stderr.strip()}'
+            elif answer == 'unknown':
+                reason = ' '.join(result.stdout.splitlines()[1:]).strip()
         except subprocess.TimeoutExpired:
-            answer = 'timeout'
-        except OSError:
-            answer = 'error'
-    return pair['name'], answer, time.monotonic() - start
+            answer, reason = 'timeout', f'no answer after {limit} seconds'
+        except OSError as error:
+            answer, reason = 'error', str(error)
+    return pair['name'], answer, time.monotonic() - start, reason
 
 
 def run(args):
@@ -92,12 +102,12 @@ def run(args):
             raise ValueError(f'no pair named {args.only}')
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         answers = list(pool.map(lambda p: ask(p, shlex.split(args.command), args.limit), pairs))
-    settled = sum(a in ('equivalent', 'different') for _, a, _ in answers)
-    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled.\n\n| Pair | Verdict | Seconds |\n|---|---|---:|\n'
-    table += ''.join(f'| {n} | {a} | {s:.2f} |\n' for n, a, s in answers)
+    settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
+    table = f'# Arithmetic benchmark\n\n{settled} of {len(answers)} pairs settled.\n\n| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
+    table += ''.join(f'| {n} | {a} | {s:.2f} | {reason.replace(chr(124), chr(92) + chr(124))} |\n' for n, a, s, reason in answers)
     Path(args.output).write_text(table)
     print(f'{settled} of {len(answers)} settled; table: {args.output}')
-    return int(any(a in ('error', 'timeout') for _, a, _ in answers))
+    return int(any(a in ('error', 'timeout') for _, a, _, _ in answers))
 
 
 def main():
