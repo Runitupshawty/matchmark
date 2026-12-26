@@ -20,6 +20,8 @@ def different : List (String × Claim) := [
   -- Three rounds, with a backward branch, before changing a0.
   ("a backward loop", claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
     0x00150513#32] [] [] [5]),
+  ("a backward jump", claim [0x00100293#32, 0x00028663#32, 0xfff28293#32,
+    0xff9ff06f#32, 0x00150513#32] [] [] [5]),
   -- If a0 is nonzero the left side loops; zero takes the returning path.
   ("a difference on a returning path", claim [0x00050463#32, 0x0000006f#32,
     0x00100513#32] []),
