@@ -2,7 +2,7 @@
 title: Read Arm claims from files
 milestone: 4
 order: 50
-status: open
+status: done
 needs: arm-claim
 size: medium
 touches: Matchmark/Trusted/ClaimFile.lean, Matchmark/Show.lean, Matchmark/Certificate.lean, Tests/ClaimFile.lean, Tests/Show.lean, docs/claim-file.md, docs/certificate.md
