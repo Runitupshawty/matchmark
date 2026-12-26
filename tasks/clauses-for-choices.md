@@ -2,7 +2,7 @@
 title: Add clauses that choose between two numbers
 milestone: 3
 order: 50
-status: open
+status: done
 needs:
 size: small
 touches: Matchmark/Prove/Sat/Choice.lean, Matchmark/Prove/Library.lean, Tests
