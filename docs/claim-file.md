@@ -82,3 +82,22 @@ be listed too: the address that the code returns to is always compared by itself
 Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not
 fit or a range that runs backwards is an error, and so is a file that is missing. If no input meets
 the conditions, the answer is `unknown`: nothing can be said about code that is never run.
+
+## From compiled functions
+
+To extract a named function from two 32-bit, little-endian RISC-V ELF object files or linked
+programs, write the command's output to a file:
+
+```sh
+matchmark claim old.o new.o --function example > claim.json
+matchmark show claim.json
+matchmark compare claim.json
+```
+
+The files need symbol tables with a unique, defined function of that name and a nonzero size.
+The command rejects code that still needs relocation by the linker. It does not run a linker or
+fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
+and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. Edit the claim
+if the function returns a 64-bit value or needs a different calling convention or assumptions.
+The code may contain instructions that Matchmark cannot yet prove anything about; those yield
+`unknown` during comparison. Inspect the claim with `show` before relying on the answer.

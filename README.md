@@ -89,3 +89,5 @@ verdict rests on. If Matchmark ever gives you a wrong `equivalent`, please
 ## Licence
 
 [Apache License 2.0](LICENSE). Copyright 2026 The Matchmark Authors.
+
+To make a claim from compiled RISC-V functions, run `matchmark claim old.o new.o --function NAME > claim.json`. See [claim files](docs/claim-file.md#from-compiled-functions) for the calling convention and limits.

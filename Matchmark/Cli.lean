@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Elf
 import Matchmark.Certificate
 import Matchmark.Prove
 import Matchmark.Show
@@ -10,7 +11,7 @@ import Matchmark.Trusted.Judge
 /-!
 # The `matchmark` command
 
-Every answer starts with one word on a line of its own. The exit code 0 always means that the two
+A comparison answer starts with one word on a line of its own. Its exit code 0 means that the two
 pieces of code are proved equivalent.
 -/
 
@@ -24,6 +25,9 @@ open Prove (Input Proposal runFor)
 
 def help : String :=
 "Matchmark finds out whether two pieces of machine code do the same thing.
+
+  matchmark claim OLD.elf NEW.elf --function NAME
+      Writes a claim for the named function to standard output.
 
   matchmark compare CLAIM [--certificate DIR] [--seconds N] [--json]
       Compares the two pieces of code in a claim file.
@@ -52,6 +56,7 @@ The first line of an answer is one of these words. --json prints a JSON object i
 
 /-- What the user asked for. -/
 inductive Command
+  | claim (left right : FilePath) (name : String)
   | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat)
   | recheck (certificate : FilePath) (claim : Option FilePath)
   | show (claim : FilePath)
@@ -75,6 +80,11 @@ def sort (known : List String) :
 def command : List String → Except String Command
   | ["--help"] => return .help
   | ["--version"] => return .version
+  | "claim" :: rest => do
+    let ([left, right], options) ← sort ["--function"] rest
+      | throw "claim needs two ELF files"
+    let some name := options.lookup "--function" | throw "claim needs --function NAME"
+    return .claim left right name
   | "compare" :: rest => do
     let ([claim], options) ← sort ["--certificate", "--seconds"] rest
       | throw "compare needs one claim file"
@@ -207,6 +217,7 @@ def respond (args : List String) (search : Search := Prove.propose) : IO (String
     | .error reason => return write (.without "error" 3 s!"{reason}; see matchmark --help")
     | .ok .help => return (help, 0)
     | .ok .version => return (Certificate.thisProgram ++ "\n", 0)
+    | .ok (.claim left right name) => return (← Elf.claim left right name, 0)
     | .ok (.show path) => return (Show.claim (← ClaimFile.load path), 0)
     | .ok (.compare path certificate seconds) =>
       return write (← compare path certificate seconds search)
