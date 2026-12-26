@@ -44,10 +44,13 @@ optimization level.
 
 ### Attempt notes
 
+Correction, added after the attempt: the table on this branch is wrong. The folder still held an older
+build of Matchmark. With a fresh build, `average` and `parity` are `equivalent`, in 22 and 13 seconds. `min`
+and `max` are `unknown`, because the model does not cover branches yet. The task has also been cut into
+smaller ones since: `pair-two-ways`, `pairs-that-choose`, `pairs-about-bits` and `pairs-with-constants`.
+
 An initial five-pair slice is on the attempt branch. A host C compiler was used to compare
-each pair on 100,000 sampled inputs, including boundary values. One pair settled, two were
-unknown because branches are not covered, and two lacked a kernel-checkable proof. Sampling
-is not a proof.
+each pair on 100,000 sampled inputs, including boundary values. Sampling is not a proof.
 
 This slice is unfinished and is not ready to merge. In particular, the builder links object
 files to resolve local branches but must check that control flow and relocations cannot reach
