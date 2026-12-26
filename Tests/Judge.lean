@@ -63,11 +63,17 @@ def armClaim : Armv6M.Claim := {
 
 def armProof : String := "  constructor\n  · refine ⟨⟨fun _ => 1#32, ⟨false, false, false, false⟩⟩, ?_⟩\n    simp [claim, Claim.Allows, Cond.Holds]\n  · intro s hs\n    have hlr : (s.regs ⟨14, by decide⟩).getLsbD 0 = true := by\n      simpa [claim, Claim.Allows, Cond.Holds] using hs\n    let t := exec s (.ands 0#3 1#3)\n    let u := exec t (.ands 0#3 1#3)\n    let a : Exit := ⟨s.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, t⟩\n    let b : Exit := ⟨s.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, u⟩\n    refine ⟨a, b, ?_, ?_, ?_⟩\n    · apply Returns.step (index' := 1) (s' := t)\n      · rfl\n      · apply Returns.ret\n        simp [step, claim, decode, t, exec, write, low, hlr, a]\n        exact hlr\n    · apply Returns.step (index' := 1) (s' := t)\n      · rfl\n      · apply Returns.step (index' := 2) (s' := u)\n        · rfl\n        · apply Returns.ret\n          simp [step, claim, decode, u, t, exec, write, low, hlr, b]\n          exact hlr\n    · simp only [Claim.Agree, a, b, claim, Bool.false_eq_true, false_implies, and_true, true_and]\n      intro i hi\n      simp only [t, u, exec, write, low]\n      split <;> simp_all\n      simp [BitVec.and_assoc]\n"
 
+def armDifference : Armv6M.Claim := {
+  left := [0x2000#16, 0x4770#16], right := [0x2001#16, 0x4770#16]
+  assume := [], mayDiffer := [], compareFlags := false }
+
+def armDifferentProof : String := "  let s : State := ⟨fun _ => 1#32, ⟨false, false, false, false⟩⟩\n  let a : Exit := ⟨0#32, exec s (.movs 0#3 0#8)⟩\n  let b : Exit := ⟨0#32, exec s (.movs 0#3 1#8)⟩\n  refine ⟨s, a, b, ?_, ?_, ?_, ?_⟩\n  · simp [Claim.Allows, claim]\n  · apply Returns.step (index' := 1) (s' := exec s (.movs 0#3 0#8))\n    · rfl\n    · apply Returns.ret\n      simp [step, claim, decode, s, exec, write, low, a, b]\n  · apply Returns.step (index' := 1) (s' := exec s (.movs 0#3 1#8))\n    · rfl\n    · apply Returns.ret\n      simp [step, claim, decode, s, exec, write, low, a, b]\n  · simp [Claim.Agree, claim, a, b, exec, write, low, s]\n"
+
 /-- Export a handwritten proof in the same isolated project used by the judge. -/
-def exportArm (dir : FilePath) : IO FilePath := do
+def exportArm (dir : FilePath) (c : Armv6M.Claim) (v : Verdict) (proof : String) : IO FilePath := do
   Project.write dir
   Project.writeFile dir "Solution.lean" ("import Std.Tactic.BVDecide\n" ++
-    Challenge.armHeader armClaim ++ Challenge.statement .equivalent ++ armProof)
+    Challenge.armHeader c ++ Challenge.statement v ++ proof)
   let run (args : Array String) := do
     let some out ← Project.run dir "lake" args 180
       | throw <| IO.userError "Arm proof command timed out"
@@ -79,6 +85,15 @@ def exportArm (dir : FilePath) : IO FilePath := do
   let file := dir / "proof.export"
   IO.FS.writeFile file exported
   return file
+
+def armFixture : Armv6M.Claim := {
+  left := [0#16, 0xffff#16], right := [0x4770#16]
+  assume := [.eq ⟨0, by decide⟩ 0#32, .below ⟨14, by decide⟩ 0xffffffff#32,
+    .bit ⟨0, by decide⟩ ⟨0, by decide⟩ false,
+    .bit ⟨14, by decide⟩ ⟨31, by decide⟩ true,
+    .flag .n true, .flag .n false, .flag .z true, .flag .z false,
+    .flag .c true, .flag .c false, .flag .v true, .flag .v false]
+  mayDiffer := [⟨0, by decide⟩, ⟨14, by decide⟩], compareFlags := true }
 
 /-- A report of the judge with these results for some of its steps. -/
 def report (changed : List (String × String) := []) (answer := "accepted")
@@ -143,7 +158,15 @@ def suite : Suite where
       Different.prove (← Workshop.setUp (dir / "different") orAdd) orAddInput 120
     let good ← IO.ofExcept good.get
     let difference ← IO.ofExcept difference.get
-    let armGood ← exportArm (dir / "arm")
+    let armGood ← exportArm (dir / "arm") armClaim .equivalent armProof
+    let armDifferent ← exportArm (dir / "arm-different") armDifference .different armDifferentProof
+    -- Compile the emitted Lean and compare it with the independently derived representation.
+    for c in [armFixture, { armFixture with compareFlags := false }] do
+      Project.writeFile (dir / "arm") "RoundTrip.lean" (Challenge.armHeader c ++
+        "example : claim = (" ++ (reprStr c).replace "\n" " " ++ " : Claim) := by decide\n")
+      let some out ← Project.run (dir / "arm") "lake" #["env", "lean", "RoundTrip.lean"] 180
+        | throw <| IO.userError "Arm claim round trip timed out"
+      if out.code != 0 then throw <| IO.userError (out.out ++ out.err)
     let judge (label : String) (c : Claim) (v : Verdict) (file : FilePath) (expected : String) :
         IO Result := do
       let answer := describe (.ok (← Judge.judge c v file))
@@ -160,7 +183,12 @@ def suite : Suite where
     let judgeArm (label : String) (c : Armv6M.Claim) (file : FilePath) (expected : String) : IO Result := do
       let answer := describe (.ok (← Judge.judgeFor (.armv6m c) .equivalent file))
       return check s!"{label}: {answer}" (answer.startsWith expected)
+    let judgeArmDifference (c : Armv6M.Claim) (expected : String) : IO Result := do
+      let answer := describe (.ok (← Judge.judgeFor (.armv6m c) .different armDifferent))
+      return check s!"Arm different: {answer}" (answer.startsWith expected)
     let judged ← sideBySide <| forged ++ [
+      judgeArmDifference armDifference "accepted: [Lean default, ",
+      judgeArmDifference { armDifference with mayDiffer := [⟨0, by decide⟩] } other,
       judgeArm "Arm proof" armClaim armGood "accepted: [Lean default, ",
       judgeArm "Arm proof without return condition" { armClaim with assume := [] } armGood other,
       judgeArm "Arm proof with flags" { armClaim with compareFlags := true } armGood other,

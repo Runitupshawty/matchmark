@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Tests.ArmClaim
 import Tests.ArmDecode
 import Tests.ArmStep
 import Tests.Choice
