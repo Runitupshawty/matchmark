@@ -91,7 +91,8 @@ For an ordinary Arm function, `"mayDiffer": ["r2", "r3", "r12", "lr"]` is a star
 include or exclude registers according to the function and its calling convention. The return
 address is always compared separately. Flags normally do not count after a call. See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
-Arm proof search is not implemented yet, so `compare` returns `unknown` for Arm claims.
+For Arm claims `compare` finds and proves differences. It cannot prove yet that two pieces of Arm
+code do the same, so the answer is `unknown` when it finds no difference.
 
 ## What to put under `mayDiffer`
 

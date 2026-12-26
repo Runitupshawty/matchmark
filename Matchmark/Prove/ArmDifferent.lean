@@ -111,12 +111,18 @@ def find (c : Armv6M.Claim) (milliseconds : Nat) : IO Search.Trials := do
   let some right := prepare c.right | return {}
   (question c left right start).find start milliseconds
 
+/-- Why this code never returns, as far as the model goes, if that is so. -/
+private def codeObstacle (side : String) (code : List (BitVec 16)) : Option String :=
+  match code.zipIdx.find? fun (w, _) => decode w matches none | some .bxLr with
+  | none => some s!"the {side} code does not end with `bx lr`"
+  | some (w, index) =>
+    if (decode w).isSome then none else
+      some s!"the model does not cover instruction {index + 1} of the {side} code, {w.toHex}"
+
 /-- Why the search cannot return a verdict for this claim. -/
 def obstacle (c : Armv6M.Claim) : Option String :=
-  if (prepare c.left).isNone then some "the left code contains an unsupported instruction or does not end with bx lr"
-  else if (prepare c.right).isNone then some "the right code contains an unsupported instruction or does not end with bx lr"
-  else if (meeting c.assume).isNone then some "no returning input meets the conditions"
-  else none
+  codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
+    if (meeting c.assume).isNone then some "no input with an odd `lr` meets the conditions" else none
 
 /-- Source for the state that the proof checks. -/
 def Input.source (i : Input) : String :=

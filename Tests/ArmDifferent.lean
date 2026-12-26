@@ -49,6 +49,20 @@ private def shouldNotFind : List (String × Armv6M.Claim) := [
   ("impossible condition", claim [0x2000] [0x2001] false [] [.eq 0 1, .eq 0 2]),
   ("no return", ⟨[0x2000], [0x2001], [], [], false⟩)]
 
+/-- Claims that no search is started for, and why. -/
+private def obstacles : List (Armv6M.Claim × Option String) := [
+  (claim [0x2000] [0x2001], none),
+  (claim [0x2000, 0xf000] [0x2001], some "the model does not cover instruction 2 of the left code, f000"),
+  (claim [0x2000] [0xffff], some "the model does not cover instruction 1 of the right code, ffff"),
+  -- what comes after the return is never run
+  (⟨[0x2000, 0x4770, 0xf000], [0x2001, 0x4770], [], [], false⟩, none),
+  (⟨[0x2000, 0x4770], [0x2001], [], [], false⟩, some "the right code does not end with `bx lr`"),
+  (⟨[], [], [], [], false⟩, some "the left code does not end with `bx lr`"),
+  (claim [0x2000] [0x2001] (assume := [.eq 14 3]), none),
+  (claim [0x2000] [0x2001] (assume := [.eq 14 4]), some "no input with an odd `lr` meets the conditions"),
+  (claim [0x2000] [0x2001] (assume := [.flag .c true, .flag .c false]),
+    some "no input with an odd `lr` meets the conditions")]
+
 def suite : Suite where
   name := "Arm difference search"
   run := do
@@ -73,6 +87,9 @@ def suite : Suite where
       let c := claim [0x40c8] [0x2000] true [0]
       check s!"carry for shift by {n}" <|
         ArmDifferent.showsFast c v == expected && armShows c (ArmDifferent.state v) 2 == expected
+    let obstacles := obstacles.map fun (c, reason) =>
+      check s!"obstacle: {repr (ArmDifferent.obstacle c)}" (ArmDifferent.obstacle c == reason)
     let even := initial.set! 14 0
-    return .all (madeUp :: check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) :: shifts ++ highBitShifts ++ found ++ absent)
+    return .all (madeUp :: check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
+      shifts ++ highBitShifts ++ found ++ absent ++ obstacles)
 end Tests.ArmDifferent

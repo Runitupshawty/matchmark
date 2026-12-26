@@ -107,7 +107,24 @@ def armSearch (dir : FilePath) : IO Result := do
   let same := dir / "arm-search-same.json"
   IO.FS.writeFile same (ClaimFile.renderAny (.armv6m { c with right := c.left }))
   let unknown ← respond ["compare", same.toString, "--seconds", "1"]
-  return .all [expect "Arm search" answer "different" 1 "Proof accepted",
+  -- proofs that are good, but not for what the search says about them
+  let proof := certificate / "proof.export"
+  let flags : Armv6M.Flags := ⟨false, false, false, false⟩
+  IO.FS.writeFile (dir / "arm-search-other.json") (ClaimFile.render (claim [0x00150513#32] [0x00250513#32]))
+  let wrong ← ([
+    ("an Arm input that shows nothing", "arm-search.json", .armDifferent ([(14, 2#32)], flags) proof,
+      "The proposed input does not show a difference"),
+    ("a RISC-V input for Arm code", "arm-search.json", .different [(1#5, 1#32)] proof,
+      "The proposed input does not show a difference"),
+    ("the proof of a difference for the same Arm code", "arm-search.json", .equivalent proof,
+      "The search came up with a proof, but it does not prove this claim"),
+    ("an Arm input and proof for RISC-V code", "arm-search-other.json",
+      .armDifferent ([(14, 1#32)], flags) proof,
+      "The search came up with a proof, but it does not prove this claim")] :
+      List (String × String × Proposal × String)).mapM fun (name, file, proposal, message) =>
+    return expect name (← respond ["compare", (dir / file).toString] fun _ _ _ => return proposal)
+      "unknown" 2 message
+  return .all <| wrong ++ [expect "Arm search" answer "different" 1 "Proof accepted",
     expect "Arm recheck" rechecked "different" 1 "Proof accepted",
     expect "changed Arm input" badInput "rejected" 2,
     expect "changed Arm claim" badClaim "rejected" 2,
