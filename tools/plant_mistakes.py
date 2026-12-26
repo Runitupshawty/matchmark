@@ -119,6 +119,19 @@ ARM_MISTAKES = [
     ('arm writes flag as eq', CHALLENGE, 's!".flag {armFlag f} {v}"', 's!".eq ⟨0, by decide⟩ 0x00000000#32"'),
 ]
 
+CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
+FILE_MISTAKES = [
+    ('arm halfword byte order', 'bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec',
+     'bytes[2 * i]!.toBitVec ++ bytes[2 * i + 1]!.toBitVec'),
+    ('arm flag N and V mixed', '| "N" => .ok .n', '| "N" => .ok .v'),
+    ('arm bit index too high', '⟨index, h⟩ (← bitValue v)', '⟨(index + 1) % 32, Nat.mod_lt _ (by decide)⟩ (← bitValue v)'),
+    ('arm silently assumes lr', 'assume, mayDiffer := mayDiffer.flatten, compareFlags',
+     'assume := .bit ⟨14, by decide⟩ ⟨0, by decide⟩ true :: assume, mayDiffer := mayDiffer.flatten, compareFlags'),
+    ('arm ignores compareFlags', 'assume, mayDiffer := mayDiffer.flatten, compareFlags',
+     'assume, mayDiffer := mayDiffer.flatten, compareFlags := false'),
+]
+
+
 def run(command, cwd):
     return subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=300)
@@ -204,18 +217,53 @@ def main : IO Unit := do
         print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
         return 1 if missed else 0
 
+def run_file(selected):
+    with tempfile.TemporaryDirectory(prefix='matchmark-claim-mistakes-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        (folder / 'ClaimPlant.lean').write_text("""import Tests.ClaimFile
+open Tests
+def main : IO UInt32 := do
+  let result ← Tests.ClaimFile.suite.run
+  if result.failures.isEmpty then return 0
+  IO.println (String.intercalate "\\n" result.failures)
+  return 1
+""")
+        source = (ROOT / CLAIM_FILE).read_text()
+        def check():
+            built = run(['lake', 'build', 'Tests.ClaimFile'], folder)
+            if built.returncode:
+                raise RuntimeError('claim build failed, not counted as noticed:\n' + built.stdout)
+            return run(['lake', 'env', 'lean', '--run', 'ClaimPlant.lean'], folder)
+        if check().returncode:
+            raise RuntimeError('baseline claim checks failed')
+        missed = []
+        for name, old, new in selected:
+            if source.count(old) != 1:
+                raise RuntimeError(f'{name}: expected exactly one matching place')
+            (folder / CLAIM_FILE).write_text(source.replace(old, new, 1))
+            if check().returncode:
+                print(f'{name}: noticed by claim checks', flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        return 1 if missed else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES}
+    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
     selected = [m for m in MISTAKES if not args.only or m[0] in args.only]
+    file_selected = [m for m in FILE_MISTAKES if not args.only or m[0] in args.only]
+    file_result = run_file(file_selected) if file_selected else 0
     arm_result = run_arm(arm_selected) if arm_selected else 0
     if arm_result == 2 or not selected:
-        return arm_result
+        return arm_result or file_result
     source = (ROOT / MODEL).read_text()
     with tempfile.TemporaryDirectory(prefix='matchmark-mistakes-') as tmp:
         folder = Path(tmp)
@@ -250,7 +298,7 @@ def main():
                 print(f'{name}: nobody noticed', flush=True)
                 missed.append(name)
         print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
-        return 1 if missed or arm_result else 0
+        return 1 if missed or arm_result or file_result else 0
 
 if __name__ == '__main__':
     sys.exit(main())

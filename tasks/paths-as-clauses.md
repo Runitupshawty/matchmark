@@ -2,7 +2,7 @@
 title: Follow code along all its ways and collect clauses
 milestone: 3
 order: 55
-status: open
+status: done
 needs: branches-in-the-model, clauses-for-places, reuse-equal-results
 size: medium
 touches: Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Library.lean, Tests/Paths.lean, Tests/Main.lean
@@ -35,40 +35,11 @@ use it in the next task, `prove-branches`.
 
 `Place.lean` has the pieces for a branch and for joining. New is the walk through the code.
 
-These definitions compile. The state says what is known for all inputs, `Paths.Fits` what is true for one of
-them:
-
-```lean
-/-- The first rows hold the numbers `vs`. What comes behind them is open. -/
-def Starts (vs : List Word) (rows : Nat → Word) : Prop :=
-  ∀ q < vs.length, rows q = vs.getD q 0#32
-
-/-- The rows that hold `vs` and nothing behind them. -/
-def numbers (vs : List Word) (q : Nat) : Word := vs.getD q 0#32
-
-structure Paths where
-  /-- the open places, the one with the smallest index first, and no two with the same index -/
-  places : List Place
-  /-- the number of rows so far -/
-  next : Nat
-  families : List Family
-  known : List Known
-
-structure Paths.Fits (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop where
-  next : s.next = vs.length
-  families : ∀ rows, Starts vs rows → ∀ f ∈ s.families, f.Holds rows
-  known : ∀ rows, Starts vs rows → ∀ k ∈ s.known, k.Holds rows
-  /-- places speak only about rows that are there -/
-  inside : ∀ p ∈ s.places, p.guard.row < s.next ∧ p.guard.bit < 32 ∧ ∀ i : Reg, p.row i.toNat < s.next
-  places : ∀ p ∈ s.places, p.Fits (numbers vs) Here
-  /-- the run is at one of the places -/
-  one : ∃ p ∈ s.places, p.guard.eval (numbers vs) = true
-```
-
-What is true for all rows that start with `vs` stays true when `vs` gets longer. So a step only has to look at
-what it adds. If the function also says which numbers belong into the new rows, given the ones before, then
-the theorem for a step is: from `s.Fits vs Here` follows `s'.Fits (vs ++ new (numbers vs)) Here`. The test uses
-the same numbers.
+What is true for all rows that start with the numbers `vs` stays true when `vs` gets longer. So a step only has
+to look at what it adds. `Paths.follow_fits` says that there are numbers for the new rows, and not which ones. That
+is enough for the check, and the function that calculates them is only in the test. The same for a place:
+`Place.Holds` speaks about all rows that start with `vs`, so nobody has to show that a place only uses rows that are
+there.
 
 `Here` is "the run that starts at instruction 0 with these registers gets to this instruction with those".
 

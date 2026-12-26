@@ -30,6 +30,14 @@ design](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches) sa
 Follow the left side first. The right side starts from the same registers, with the rows and the known
 results of the left side.
 
+`Paths.start_fits` and `Paths.follow_fits` say what is true of one side. The place behind the last instruction of the
+left side keeps its truth when the right side adds rows (`Place.Holds.append`). There `Gets` says that the code
+returns, and with which registers.
+
+Joining gives a place a function for its rows that asks the two functions before it. In Lean's kernel, code with many
+`if`s in a row may ask the same thing again and again. Try five in a row early on. If that is slow, turn the 32 rows
+into numbers at each join, as `Sat.force` does for one number.
+
 In the end each side has one place behind its last instruction, unless the limit on the number of steps was
 too small. The last clauses say: a place that is not the end is still open, or the results differ. Both have to be
 impossible. The first half is what `limited-loops` needs later, and for code that only goes forward no such
