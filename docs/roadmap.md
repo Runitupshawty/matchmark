@@ -31,9 +31,10 @@ This works for sums, differences, shifts, comparisons, the bitwise instructions 
 `equivalent`, including claims that limit an input. Identical code with 200 sums and shifts can now be proved by reusing rows. Long code with different
 calculations can still take the solver too much time, and longer identical code has not been measured.
 
-[A list of 100 pairs](../benchmarks/arithmetic/README.md) that a compiler made shows how far this is.
-All of them get a verdict today, but they are too easy: their two sides have the same instructions in
-another order or with other registers. Pairs that really differ come next.
+[Compiler pairs](../benchmarks/arithmetic/results.md) show how far this is: 95 of 104 pairs
+without branches got a verdict, and 93 did so within 120 seconds on the recorded run. This is below
+the aim of 95 in a hundred within two minutes; [settle-compiler-pairs](../tasks/settle-compiler-pairs.md)
+is the next task to find out why. Pairs with branches count for milestone 3.
 
 **Done when**
 

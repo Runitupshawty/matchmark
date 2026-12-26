@@ -54,9 +54,6 @@ u32 weighted_mean__halves(u32 x, u32 y) { u32 lo = ((x & 3u) << 1) + (x & 3u) + 
 u32 checksum32__compare(u32 x, u32 y) { u32 s = x + y; return ~(s + (s < x)); }
 u32 checksum32__bits(u32 x, u32 y) { u32 s = x + y; return ~(s + (((x & y) | ((x | y) & ~s)) >> 31)); }
 u32 checksum32__alternate(u32 x, u32 y) { u32 s = x + y; return ~(s + (((x & y) | ((x ^ y) & ~s)) >> 31)); }
-u32 fixed_lerp__halves(u32 x, u32 y) { return (x & y) + ((x ^ y) >> 1); }
-u32 fixed_lerp__parts(u32 x, u32 y) { return (x >> 1) + (y >> 1) + (x & y & 1u); }
-u32 fixed_lerp__subtract(u32 x, u32 y) { return (x | y) - ((x ^ y) >> 1) - ((x ^ y) & 1u); }
 u32 mean_fixed__subtract(u32 x) { return (x | 0x12345678u) - ((x ^ 0x12345678u) >> 1) - ((x ^ 0x12345678u) & 1u); }
 u32 carry_sum__alternate(u32 x, u32 y) { u32 s = x + y; return s + (((x & y) | ((x ^ y) & ~s)) >> 31); }
 u32 div3__other_scale(u32 x) { u32 q = (x >> 2) + (x >> 4); q += q >> 4; q += q >> 8; q += q >> 16; u32 r = x - ((q << 1) + q); return q + ((r * 43u) >> 7); }
