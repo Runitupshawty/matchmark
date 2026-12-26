@@ -3,9 +3,13 @@
 These 100 questions compare two versions of each of 100 small C functions. Each function was written
 for this benchmark. They use unsigned 32-bit arithmetic, so overflow wraps around. They exercise bit
 operations, rounding, clamping a signed input to zero before adding a mix, byte rearrangement, checksums, hashes, fixed-point scaling, field packing and
-unpacking, and comparisons. Many functions share a pattern with different shift amounts: this is a
-small, synthetic benchmark, not a representative sample of all compiler output. Some other natural clamping expressions compiled to branches or identical code at the tested
-optimization levels and are excluded.
+unpacking, and comparisons. Some other natural clamping expressions compiled to branches or identical
+code at the tested optimization levels and are excluded.
+
+**These pairs are easy.** The functions follow ten patterns with other numbers in them. In all 100
+pairs, both sides have the same instructions, only in another order or with other registers. So the
+results say that Matchmark copes with that. They do not say how it does on code that a compiler really
+changed. The task [`varied-compiler-pairs`](../../tasks/varied-compiler-pairs.md) replaces them.
 
 `pairs.json` records the instruction words, registers that may differ, compiler version and options.
 The caller may rely on the return value in `a0`, the return address and the callee-saved registers;

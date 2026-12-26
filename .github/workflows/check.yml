@@ -40,9 +40,23 @@ jobs:
         env: # GitHub checks what a pull request makes of `main`; readings are about the pull request itself
           PULL_REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
 
+  planted-mistakes:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
+        with:
+          auto-config: false
+          use-github-cache: false
+      - run: python3 tools/plant_mistakes.py
+
   all-green:
     if: always()
-    needs: check
+    needs: [check, planted-mistakes]
     runs-on: ubuntu-latest
     steps:
-      - run: test '${{ needs.check.result }}' = success
+      - run: |
+          test '${{ needs.check.result }}' = success
+          test '${{ needs.planted-mistakes.result }}' = success || test '${{ needs.planted-mistakes.result }}' = skipped

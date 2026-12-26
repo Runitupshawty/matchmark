@@ -3,7 +3,7 @@ title: Settle 95 of the 100 compiler pairs
 milestone: 2
 order: 50
 status: open
-needs: prove-comparisons, prove-shifts, prove-limits, compiler-pairs, reuse-equal-results
+needs: prove-comparisons, prove-shifts, prove-limits, varied-compiler-pairs, reuse-equal-results
 size: medium
 touches: benchmarks/arithmetic, docs/roadmap.md, tasks
 check: tools/check.sh

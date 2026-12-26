@@ -3,7 +3,6 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Rows
-import Lean
 
 /-! # Five stages for shifts
 
