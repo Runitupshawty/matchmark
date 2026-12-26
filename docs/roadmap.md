@@ -28,8 +28,7 @@ and nobody has to believe it.
 
 This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`. So all
 [examples](../examples/README.md) that do the same on both sides and that the model covers are
-`equivalent`. Conditions with a limit on an input are still missing, and long code still takes the
-solver too much time.
+`equivalent`, including claims that limit an input. Long code still takes the solver too much time.
 
 [A list of 100 pairs](../benchmarks/arithmetic/README.md) that a compiler made shows how far this is.
 All of them get a verdict today, but they are too easy: their two sides have the same instructions in

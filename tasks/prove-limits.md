@@ -2,7 +2,7 @@
 title: Prove claims with a limit on an input
 milestone: 2
 order: 30
-status: open
+status: done
 needs: prove-comparisons
 size: medium
 touches: Matchmark/Prove/Sat/Check.lean, Tests, docs/roadmap.md, examples

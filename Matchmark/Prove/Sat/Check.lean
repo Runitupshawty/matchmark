@@ -52,13 +52,13 @@ def step (s : State) : Instr → Option State
     (opFamilies op (s.row rs1.toNat) (s.row rs2.toNat) s.next).map fun (fs, ks) =>
       { row := setRow s.row rd s.next
         next := s.next + opSize op
-        families := fs ++ s.families
+        families := fs ++ s.families,
         known := ks ++ s.known }
   | .imm op rd rs1 value =>
     (opFamilies op (s.row rs1.toNat) s.next (s.next + 1)).map fun (fs, ks) =>
       { row := setRow s.row rd (s.next + 1)
         next := s.next + (opSize op + 1)
-        families := fs ++ s.families
+        families := fs ++ s.families,
         known := .value s.next value :: ks ++ s.known }
   | .lui rd value =>
     some { s with
@@ -166,16 +166,29 @@ structure Problem where
   families : List Family
   known : List Known
 
-/-- What the conditions of a claim say about bits. `none`: a condition is not covered yet. -/
-def conditions : List Cond → Option (List Known)
-  | [] => some []
-  | .eq reg value :: rest => (conditions rest).map (.value reg.toNat value :: ·)
-  | .below .. :: _ => none
+/-- Rows used to express the limits on the initial registers. -/
+def conditionRows : List Cond → Regs → List Word
+  | [], _ => []
+  | .eq _ _ :: rest, r => conditionRows rest r
+  | .below reg value :: rest, r =>
+    value :: opRows .sltu (read r reg) value ++ conditionRows rest r
+
+/-- Add the clauses for the conditions to the initial state. -/
+def conditions : List Cond → State → State
+  | [], s => s
+  | .eq reg value :: rest, s =>
+    conditions rest { s with known := .value (s.row reg.toNat) value :: s.known }
+  | .below reg value :: rest, s =>
+    let z := s.next + 1
+    let (fs, ks) := (opFamilies .sltu (s.row reg.toNat) s.next z).getD ([], [])
+    conditions rest { s with
+      next := s.next + 4
+      families := fs ++ s.families
+      known := .value s.next value :: .value z 1#32 :: ks ++ s.known }
 
 /-- The start: register `i` is in row `i`, and `x0` is zero. -/
 def start (assume : List Cond) : Option State :=
-  (conditions assume).map fun known =>
-    { row := id, next := 32, families := [], known := .value 0 0#32 :: known }
+  some (conditions assume { row := id, next := 32, families := [], known := [.value 0 0#32] })
 
 /--
 The registers that have to be compared bit by bit, because they end up in different rows. The
@@ -222,35 +235,88 @@ noncomputable def check (c : Claim) (room depth : Nat) (proof : Proof) : Bool :=
     (Families.ofList room 0 p.families).force fun fs =>
       Sat.force (Known.allFalseLits p.known) fun known => proof.check fs.clause known depth
 
-theorem conditions_hold {assume : List Cond} {ks : List Known} {rows : Nat → Word} {r : Regs}
-    (h : conditions assume = some ks) (hr : ∀ cond ∈ assume, cond.Holds r)
-    (hrows : ∀ i : Reg, rows i.toNat = read r i) : ∀ k ∈ ks, k.Holds rows := by
-  induction assume generalizing ks with
-  | nil =>
-    cases h
-    intro k hk
-    cases hk
+theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {r : Regs}
+    (fits : s.Fits rows r) (hr : ∀ cond ∈ assume, cond.Holds r)
+    (new : ∀ j < (conditionRows assume r).length,
+      rows (s.next + j) = (conditionRows assume r).getD j 0#32) :
+    (conditions assume s).Fits rows r ∧
+      (conditions assume s).next = s.next + (conditionRows assume r).length := by
+  induction assume generalizing s with
+  | nil => exact ⟨fits, by simp [conditions, conditionRows]⟩
   | cons cond rest ih =>
     cases cond with
-    | below => cases h
     | eq reg value =>
-      simp only [conditions, Option.map_eq_some_iff] at h
-      obtain ⟨ks, hks, rfl⟩ := h
-      intro k hk
-      cases hk with
-      | head => exact Known.value_holds ((hrows reg).trans (hr _ (.head _)))
-      | tail _ hk => exact ih hks (fun c hc => hr c (.tail _ hc)) k hk
+      simp only [conditions, conditionRows]
+      apply ih
+      · exact ⟨fits.row, fits.families, fun k hk => by
+          cases hk with
+          | head => exact Known.value_holds ((fits.row reg).trans (hr _ (.head _)))
+          | tail _ hk => exact fits.known k hk⟩
+      · exact fun c hc => hr c (.tail _ hc)
+      · exact new
+    | below reg value =>
+      have hv : rows s.next = value := new 0 (by simp [conditionRows])
+      have hn : ∀ j < opSize .sltu,
+          rows (s.next + 1 + j) = (opRows .sltu (rows (s.row reg.toNat)) (rows s.next)).getD j 0#32 := by
+        intro j hj
+        have hj : j < 3 := by simpa [opSize] using hj
+        rw [fits.row, hv]
+        have h := new (j + 1) (by simp only [conditionRows, List.length_cons, List.length_append, length_opRows, opSize] <;> omega)
+        simp only [conditionRows, List.getD] at h
+        rw [List.getElem?_append_left (by simp [length_opRows, opSize]; omega)] at h
+        simpa [List.getD, Nat.add_assoc, Nat.add_comm 1 j] using h
+      have ⟨hf, hk⟩ := opFamilies_hold (op := .sltu) rfl hn
+      have hval : rows (s.next + 1) = 1#32 := by
+        have h := hn 0 (by decide)
+        have hlt : (read r reg).ult value = true := by
+          simpa [Cond.Holds, BitVec.ult] using hr _ (.head _)
+        simpa [fits.row, hv, opRows, RV32.Op.eval, hlt] using h
+      simp only [conditions, conditionRows]
+      have result := ih (s := { s with
+          next := s.next + 4
+          families := ((opFamilies .sltu (s.row reg.toNat) s.next (s.next + 1)).getD ([], [])).1 ++ s.families
+          known := .value s.next value :: .value (s.next + 1) 1#32 ::
+            ((opFamilies .sltu (s.row reg.toNat) s.next (s.next + 1)).getD ([], [])).2 ++ s.known })
+        (by
+          refine ⟨fits.row, ?_, ?_⟩
+          · intro f h
+            simp only [opFamilies, Option.getD_some] at h
+            rcases List.mem_append.mp h with h | h
+            · exact hf f h
+            · exact fits.families f h
+          · intro k h
+            simp only [opFamilies, Option.getD_some] at h
+            rcases List.mem_cons.mp h with rfl | h
+            · exact Known.value_holds hv
+            rcases List.mem_cons.mp h with rfl | h
+            · exact Known.value_holds hval
+            rcases List.mem_append.mp h with h | h
+            · exact hk k h
+            · exact fits.known k h)
+        (fun c hc => hr c (.tail _ hc))
+        (by
+          intro j hj
+          have h := new (4 + j) (by simp only [conditionRows, List.length_cons, List.length_append, length_opRows, opSize] <;> omega)
+          simp only [conditionRows, List.getD] at h
+          rw [List.getElem?_append_right (by simp [length_opRows, opSize])] at h
+          simpa [List.getD, length_opRows, opSize, Nat.add_assoc] using h)
+      simp only [opFamilies, Option.getD_some] at result ⊢
+      refine ⟨result.1, ?_⟩
+      simp only [List.length_append, List.length_cons, length_opRows, opSize]
+      omega
 
 theorem start_fits {assume : List Cond} {s : State} {rows : Nat → Word} {r : Regs}
     (h : start assume = some s) (hr : ∀ cond ∈ assume, cond.Holds r)
-    (hrows : ∀ i : Reg, rows i.toNat = read r i) : s.Fits rows r ∧ s.next = 32 := by
-  simp only [start, Option.map_eq_some_iff] at h
-  obtain ⟨ks, hks, rfl⟩ := h
-  refine ⟨⟨hrows, by simp, ?_⟩, rfl⟩
-  intro k hk
-  cases hk with
-  | head => exact Known.value_holds (hrows 0#5)
-  | tail _ hk => exact conditions_hold hks hr hrows k hk
+    (hrows : ∀ i : Reg, rows i.toNat = read r i)
+    (new : ∀ j < (conditionRows assume r).length,
+      rows (32 + j) = (conditionRows assume r).getD j 0#32) :
+    s.Fits rows r ∧ s.next = 32 + (conditionRows assume r).length := by
+  cases h
+  exact conditions_fits ⟨hrows, by simp, by
+    intro k hk
+    simp only [List.mem_singleton] at hk
+    subst k
+    exact Known.value_holds (hrows 0#5)⟩ hr new
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
     (h : ∀ k (hk : k < regs.length), rows (next + k) = rows (a regs[k]) ^^^ rows (b regs[k])) :
@@ -285,10 +351,10 @@ theorem goal_holds {rows : Nat → Word} {next count k : Nat} (hk : k < count)
   simp only [goal, List.mem_flatMap, List.mem_map, List.mem_range]
   exact ⟨k, hk, bit, hbit, rfl⟩
 
-/-- All rows: the registers at the start, the rows of both pieces of code, then the differences. -/
-def allRows (left right : List Instr) (regs : List Nat) (r : Regs) : List Word :=
-  (List.range 32).map (fun i => read r (.ofNat 5 i)) ++ (codeRows left r ++ (codeRows right r ++
-    regs.map fun i => read (after left r) (.ofNat 5 i) ^^^ read (after right r) (.ofNat 5 i)))
+/-- All rows: initial registers and conditions, both pieces of code, then the differences. -/
+def allRows (assume : List Cond) (left right : List Instr) (regs : List Nat) (r : Regs) : List Word :=
+  (List.range 32).map (fun i => read r (.ofNat 5 i)) ++ (conditionRows assume r ++ (codeRows left r ++ (codeRows right r ++
+    regs.map fun i => read (after left r) (.ofNat 5 i) ^^^ read (after right r) (.ofNat 5 i))))
 
 theorem getD_before {xs ys : List Word} {j : Nat} (h : j < xs.length) :
     (xs ++ ys).getD j 0#32 = xs.getD j 0#32 := by
@@ -329,26 +395,28 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
   rename_i b hb
   cases hp
   generalize hregs : toCompare c a.row b.row = regs at h
-  let rows : Nat → Word := fun q => (allRows left right regs r).getD q 0#32
+  let rows : Nat → Word := fun q => (allRows c.assume left right regs r).getD q 0#32
   -- what the rows hold
   have inputs (i : Reg) : rows i.toNat = read r i := by
     have := i.isLt
     simp only [rows, allRows]
     rw [getD_before (by simpa using this)]
     simp [List.getD, this]
-  have ⟨fs, ns⟩ := start_fits hs hr inputs
+  have ⟨fs, ns⟩ := start_fits hs hr inputs (fun j hj => by
+    simp only [rows, allRows]
+    rw [getD_after (by simp), getD_before hj])
   have ⟨fa, na⟩ := steps_fits ha fs fun j hj => by
     simp only [rows, allRows]
-    rw [getD_after (by simp [ns]), getD_before hj]
+    rw [ns, Nat.add_assoc, getD_after (by simp), getD_after rfl, getD_before hj]
   have ⟨fb, nb⟩ := steps_fits (r := r) hb ⟨fs.row, fa.families, fa.known⟩ fun j hj => by
     simp only [rows, allRows]
-    rw [na, ns, Nat.add_assoc, getD_after (by simp), getD_after rfl, getD_before hj]
+    rw [na, ns, Nat.add_assoc, Nat.add_assoc, getD_after (by simp), getD_after rfl, getD_after rfl, getD_before hj]
   have differences (k : Nat) (hk : k < regs.length) : rows (b.next + k) =
       read (after left r) (.ofNat 5 regs[k]) ^^^ read (after right r) (.ofNat 5 regs[k]) := by
     simp only [rows, allRows]
     rw [nb]
     simp only [na, ns, Nat.add_assoc]
-    rw [getD_after (by simp), getD_after rfl, getD_after rfl]
+    rw [getD_after (by simp), getD_after rfl, getD_after rfl, getD_after rfl]
     simp [List.getD, hk]
   have small (i : Nat) (hi : i ∈ regs) : i < 32 := by
     subst hregs
