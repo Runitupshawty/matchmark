@@ -44,6 +44,15 @@ theorem goesOn {code : List Word} {index index' : Nat} {next : Regs → Regs}
   | ret h' => rw [h] at h'; cases h'
   | step h' rest => rw [h] at h'; cases h'; exact stuck _ _ rest
 
+/-- `j .` goes on for ever. -/
+theorem endless (e : Exit) (r : Regs) : ¬ Returns [0x0000006f#32] e 0 r := by
+  have never {index : Nat} {r : Regs} (h : Returns [0x0000006f#32] e index r) : index ≠ 0 := by
+    have again (r : Regs) : step [0x0000006f#32] 0 r = some (.at 0 r) := rfl
+    induction h with
+    | ret h => rintro rfl; rw [again] at h; cases h
+    | step h _ ih => rintro rfl; rw [again] at h; cases h; exact ih rfl
+  exact fun h => never h rfl
+
 /-- Both verdicts need both sides to return. -/
 theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
@@ -101,6 +110,12 @@ def cases : List Case := [
   { label := "an instruction that the model does not cover, against nothing"
     claim := { left := [ret], right := [illegal, ret], assume := [], mayDiffer := [] }
     proof := rightStuck (stuck fun _ => rfl) },
+  { label := "a loop without an end, against itself"
+    claim := { left := [0x0000006f#32], right := [0x0000006f#32], assume := [], mayDiffer := [] }
+    proof := leftStuck endless },
+  { label := "a loop without an end, against code that returns"
+    claim := { left := [ret], right := [0x0000006f#32], assume := [], mayDiffer := [] }
+    proof := rightStuck endless },
   { label := "a condition that nothing meets"
     claim := { left := [ret], right := [add, ret], assume := [.below 10#5 0#32], mayDiffer := [] }
     proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) },
@@ -112,9 +127,9 @@ def suite : Suite where
   name := "claims without a verdict"
   -- the proofs are checked when this file is compiled, and the searches must not find one
   run := Samples.sideBySide <| cases.map fun c => do
-    let (input, _) ← Different.find c.claim 300
+    let trials ← Different.find c.claim 300
     let outcome ← IO.FS.withTempDir fun dir => do
       Equivalent.prove (← Workshop.setUp dir c.claim) 60
-    return check c.label (input.isNone && !(outcome matches .proved _))
+    return check c.label (trials.input.isNone && !(outcome matches .proved _))
 
 end Tests.NoVerdict

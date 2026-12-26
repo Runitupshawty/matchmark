@@ -38,7 +38,8 @@ The model leaves things out. Anything that would need them gets no verdict:
 - memory, calls and system instructions,
 - compressed (16-bit) instructions, multiplication and floating point.
 
-The model covers conditional branches and jumps without a link. The difference search follows them within a step limit; the equivalence search does not yet handle them.
+The model covers conditional branches and jumps without a link. The search for a difference follows them
+for a limited number of steps. The search for a proof that both do the same does not handle them yet.
 
 In one point RISC-V processors differ. Those without compressed instructions can only jump to a
 multiple of four; for them a return to any other address is an error. In the model it works. The address

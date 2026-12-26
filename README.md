@@ -3,8 +3,10 @@
 Do these two pieces of machine code do the same thing? Matchmark answers with a proof, with an
 input that shows the difference, or with an honest "unknown".
 
-**Status: early foundation.** It works for short pieces of RISC-V code (RV32I) with arithmetic, branches and jumps. It does not cover memory access or calls yet. [The examples](examples/README.md) show what it
-settles today and what it does not.
+**Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that only calculate:
+no memory access and no calls yet. In code with branches and loops it finds differences, but it cannot
+prove yet that there are none. [The examples](examples/README.md) show what it settles today and what
+it does not.
 
 ## The three answers
 
