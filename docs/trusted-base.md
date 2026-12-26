@@ -56,11 +56,29 @@ And some things are outside of every verdict:
 - what happens if something interrupts the code and changes its registers,
 - faults in the hardware.
 
+## Arm claims
+
+An Armv6-M claim names two lists of 16-bit instruction halfwords, conditions on the initial
+registers or flags, registers whose final values may differ, and whether to compare the final flags.
+Conditions can give an exact register value, an unsigned upper bound, one register bit, or one flag.
+`equivalent` requires at least one permitted initial state and, for every permitted state, both
+runs must return to the same target and agree on the selected registers and flags. `different`
+requires one permitted state where both return and their results disagree. The target is always
+compared, even if the return register is excluded. The model does not return when the low bit of
+`lr` is zero; the claim must state any condition on that bit itself.
+
+The [Arm model](../Matchmark/Trusted/Armv6M.lean) covers only its listed calculation instructions and
+`bx lr`. Memory, branches, calls, interrupts, faults, timing, and exception return are not modeled.
+The claim and judge can be used directly; the command and claim-file format do not yet accept Arm
+claims. Testing the model is not a proof that it matches hardware.
+
 ## The files and lines
 
 | File | A mistake here would mean |
 |---|---|
 | [`Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) | Verdicts about a processor that does not exist |
+| [`Trusted/Armv6M.lean`](../Matchmark/Trusted/Armv6M.lean) | Arm verdicts about a processor that does not exist |
+| [`Trusted/ArmClaim.lean`](../Matchmark/Trusted/ArmClaim.lean) | Arm verdicts mean something else than this page says |
 | [`Trusted/Claim.lean`](../Matchmark/Trusted/Claim.lean) | `equivalent` and `different` mean something else than this page says |
 | [`Trusted/ClaimFile.lean`](../Matchmark/Trusted/ClaimFile.lean) | Another question is answered than the one in your file |
 | [`Trusted/Challenge.lean`](../Matchmark/Trusted/Challenge.lean) | Another statement is proved than the one for your question |
@@ -69,7 +87,7 @@ And some things are outside of every verdict:
 | Parts of [`Cli.lean`](../Matchmark/Cli.lean) and [`Certificate.lean`](../Matchmark/Certificate.lean) | The wrong word is printed for what the judge decided |
 | [`Show.lean`](../Matchmark/Show.lean) | The answer names other inputs, registers or instructions than those it is about |
 
-The files in `Trusted/` have about 400 lines of code together, not counting comments. In `Cli.lean` and
+In `Cli.lean` and
 `Certificate.lean` these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and
 `verdictName` and `read`. `Show.lean` puts the question and the input into words. Whoever uses `--json`
 and a claim file of their own can do without it.
