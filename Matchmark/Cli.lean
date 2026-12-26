@@ -117,6 +117,7 @@ def differences (c : Claim) (input : Input) : List (String × String × String) 
   -- without jumps, code takes no more steps than it has instructions
   let some a := runFor c.left c.left.length 0 r | return []
   let some b := runFor c.right c.right.length 0 r | return []
+  unless a.Aligned ∧ b.Aligned do return []
   let compared := (List.range 32).map (BitVec.ofNat 5) |>.filter (· ∉ c.mayDiffer)
   let values := ("the return address", a.target, b.target) :: compared.map fun reg =>
     (ClaimFile.regName reg, RV32.read a.regs reg, RV32.read b.regs reg)

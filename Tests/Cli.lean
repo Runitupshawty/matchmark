@@ -105,7 +105,8 @@ def certificates (dir same differs : FilePath) : IO Result := do
 def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
-    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("absolute.json", absolute)]
+    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd), ("absolute.json", absolute),
+      ("misaligned.json", misaligned)]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
@@ -151,6 +152,9 @@ def suite : Suite where
       compare "a nonzero zero register is not shown" "orAdd.json"
         (.different (orAddInput ++ [(0#5, 1#32)]) differs)
         "unknown" 2 "The proposed input does not show a difference.",
+      compare "a return address that is not a multiple of four is not shown" "orAdd.json"
+        (.different ((1#5, 2#32) :: orAddInput) differs)
+        "unknown" 2 "The proposed input does not show a difference.",
       compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
         "unknown" 2 "The search came up with a proof, but it does not prove this claim",
       compare "a proof for another claim" "orAdd.json" (.equivalent same) "unknown" 2
@@ -160,6 +164,7 @@ def suite : Suite where
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
       real "absolute.json" "unknown" 2 "Left to prove: (a0 ^^^ ",
+      real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       json, full,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",

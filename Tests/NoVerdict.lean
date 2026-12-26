@@ -2,8 +2,9 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Input
-import Tests.Suite
+import Matchmark.Prove.Different
+import Matchmark.Prove.Equivalent
+import Tests.Samples
 
 /-!
 Claims that must not get a verdict. Each comes with a proof that neither `Equivalent` nor `Different`
@@ -57,6 +58,33 @@ theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right e 0 r) :
 theorem noInput {c : Claim} (h : ∀ r, ¬ c.Allows r) : ¬ c.Equivalent ∧ ¬ c.Different :=
   ⟨fun ⟨⟨r, hr⟩, _⟩ => h r hr, fun ⟨r, _, _, hr, _⟩ => h r hr⟩
 
+/-- `different` needs an input for which the return address is a multiple of four. -/
+theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.Different := by
+  -- what the two sides do for any input
+  have left (r : Regs) := returns_of_instructions (code := Samples.misaligned.left)
+    (is := [.imm .and 10#5 1#5 2#32]) (by decide +kernel) r
+  have right (r : Regs) := returns_of_instructions (code := Samples.misaligned.right)
+    (is := [.imm .add 10#5 0#5 0#32]) (by decide +kernel) r
+  constructor
+  · intro same
+    obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult (fun _ => 2#32) (by intro _ h; cases h)
+    cases ha.unique (left _)
+    cases hb.unique (right _)
+    exact absurd (agree 10#5 (by intro h; cases h)) (by decide +kernel)
+  · rintro ⟨r, a, b, _, ha, hb, aligned, _, disagree⟩
+    cases ha.unique (left r)
+    cases hb.unique (right r)
+    have ra (value : Word) : read (write r 10#5 value) 1#5 = r 1#5 := rfl
+    simp only [Exit.Aligned, after, List.foldl, exec, ra] at aligned
+    -- the bit that goes to `a0` is zero
+    have bit : r 1#5 &&& 2#32 = 0#32 := by
+      have : r 1#5 &&& 2#32 = (r 1#5 &&& 0xfffffffe#32 &&& 3#32) &&& 2#32 := by
+        simp only [BitVec.and_assoc]; rfl
+      rw [this, aligned]; rfl
+    have same : exec r (.imm .and 10#5 1#5 2#32) = exec r (.imm .add 10#5 0#5 0#32) :=
+      congrArg (write r 10#5) bit
+    exact disagree (by simp [Claim.Agree, after, same])
+
 def cases : List Case := [
   { label := "no code"
     claim := { left := [], right := [], assume := [], mayDiffer := [] }
@@ -75,11 +103,18 @@ def cases : List Case := [
     proof := rightStuck (stuck fun _ => rfl) },
   { label := "a condition that nothing meets"
     claim := { left := [ret], right := [add, ret], assume := [.below 10#5 0#32], mayDiffer := [] }
-    proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) }]
+    proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) },
+  { label := "a difference only where the return address is not a multiple of four"
+    claim := Samples.misaligned
+    proof := misaligned }]
 
 def suite : Suite where
   name := "claims without a verdict"
-  -- the proofs are checked when this file is compiled; the search has to say why it gives up
-  run := return .all <| cases.map fun c => check c.label (obstacle c.claim).isSome
+  -- the proofs are checked when this file is compiled, and the searches must not find one
+  run := Samples.sideBySide <| cases.map fun c => do
+    let (input, _) ← Different.find c.claim 300
+    let outcome ← IO.FS.withTempDir fun dir => do
+      Equivalent.prove (← Workshop.setUp dir c.claim) 60
+    return check c.label (input.isNone && !(outcome matches .proved _))
 
 end Tests.NoVerdict

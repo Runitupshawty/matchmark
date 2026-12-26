@@ -62,13 +62,17 @@ structure Claim.Equivalent (c : Claim) : Prop where
   sameResult : ∀ r, c.Allows r →
     ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
 
-/-- There is an input that counts, on which both pieces return and disagree. -/
+/--
+There is an input that counts, on which both pieces return and disagree. Both return to a multiple of
+four, so that processors without compressed instructions can do this too.
+-/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ ¬ c.Agree a b
+  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧
+    a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
 
 /-- No claim can get both verdicts. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
-  rintro ⟨r, a, b, hr, ha, hb, hn⟩
+  rintro ⟨r, a, b, hr, ha, hb, _, _, hn⟩
   obtain ⟨a', b', ha', hb', hab⟩ := h.sameResult r hr
   cases ha.unique ha'
   cases hb.unique hb'

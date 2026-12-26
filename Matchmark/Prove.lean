@@ -50,7 +50,8 @@ def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
       s!"That is not yet a proof that Lean's kernel can check.\n{reason}"
     | .refuted input =>
       if let some input := Different.simplify claim input then return ← different input
-      pure "A SAT solver named an input, but the results for it are the same."
+      pure <| "A SAT solver named an input, but it shows no difference: the results are the same, " ++
+        "or a return address is not a multiple of four."
     | .failed reason => pure reason
   let (found, more) ← Different.find claim (min 10000 (← left))
   if let some input := found then return ← different input

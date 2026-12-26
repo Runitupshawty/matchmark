@@ -52,7 +52,8 @@ structure Claim.Equivalent (c : Claim) : Prop where
     ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
 
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ ¬ c.Agree a b
+  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧
+    a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
 ```
 
 `r` stands for the registers when the code is entered, and `Allows` for the conditions of the claim.
@@ -61,6 +62,10 @@ gets to a `ret` and ends with the result `a`. It gets there in single steps, and
 [the processor model](../Matchmark/Trusted/RV32.lean) says what each one does. Code that runs past its
 end, or gets to an instruction that the model does not cover, does not return in this sense, so
 nothing is ever proved about it. `Agree` compares the return address and the registers.
+
+`a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
+those without compressed instructions can jump to no other address. So a difference that Matchmark
+names shows on every one of them.
 
 `someInput` is there because of a trap: with conditions that no input meets, "all inputs give the
 same result" would be true for any two pieces of code.

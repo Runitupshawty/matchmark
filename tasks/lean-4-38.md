@@ -26,3 +26,6 @@ it. Move to it, and decide what replaces them.
 
 Blocked until 4.38.0 is released. Only release candidates exist so far. The two checkers are nanoda and
 lean4lean; both are projects of their own and could be fetched at a fixed version.
+
+`Judge.read` in `Matchmark/Trusted/Judge.lean` says yes only if all six checkers of today are in the
+report by name. That list has to follow the decision.

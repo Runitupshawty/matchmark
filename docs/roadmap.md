@@ -88,7 +88,7 @@ claims by an AI, which a person then reviews. A second checker built on other fo
 
 | What could go wrong | What we do about it |
 |---|---|
-| The processor model is wrong somewhere, and with it every verdict about that instruction | It is [compared](model-check.md) with QEMU and objdump on 26,000 cases. Planned: the official Sail model as a third opinion, and planted mistakes that the comparison has to notice |
+| The processor model is wrong somewhere, and with it every verdict about that instruction | It is [compared](model-check.md) with objdump, QEMU and the official Sail model on 30,000 cases. Planned: planted mistakes that the comparison has to notice |
 | The question was wrong: the conditions do not hold where the code is really used | The answer and the certificate repeat every condition, and `matchmark show` says them in words |
 | Proofs become too big or too slow | Every step has a time limit, and the answer is then `unknown`. The examples show at once what became slower |
 | Somebody weakens a line that verdicts rest on, by accident or on purpose | These lines are few, an audit goes through them, somebody else has to read every change, and the tests try to get wrong verdicts |

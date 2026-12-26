@@ -40,6 +40,12 @@ def orAdd : Claim := claim [0x00b56533#32] [0x00b50533#32]
 def orAddInput : Input := [(10#5, 1#32), (11#5, 3#32)]
 
 /--
+`andi a0, ra, 2` against `li a0, 0`. They differ only if `ra` is not a multiple of four. The code then
+returns on some processors and ends in an error on others, so that there is no verdict.
+-/
+def misaligned : Claim := claim [0x0020f513#32] [0x00000513#32]
+
+/--
 `srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0` against `srai t0, a0, 31; add a0, a0, t0; xor a0,
 a0, t0`. Both do the same, but there is no proof yet.
 -/

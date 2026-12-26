@@ -47,7 +47,8 @@ def solved : List (String × Claim) := [("the absolute value", absolute)]
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
   ("another result", claim [0x00150513#32] [0x00250513#32]),
-  ("another return address", claim [0x00200093#32] [] [] [1#5]),
+  -- `li ra, 4`
+  ("another return address", claim [0x00400093#32] [] [] [1#5]),
   ("another result below a limit", claim [0x06352513#32] [0x00100513#32] [.below 10#5 100#32]),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; xor t0, t0, t1; sltiu a0, t0, 1`
   -- against `li a0, 0`: a single input in four billion shows the difference

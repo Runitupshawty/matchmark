@@ -83,10 +83,17 @@ instance (c : Claim) (a b : Exit) : Decidable (c.Agree a b) := by
   unfold Claim.Agree
   infer_instance
 
-/-- Whether this input counts, and both sides return within `n` steps, but do not agree. -/
+instance (e : Exit) : Decidable e.Aligned := by
+  unfold Exit.Aligned
+  infer_instance
+
+/--
+Whether this input counts, and both sides return within `n` steps to a multiple of four, but do not
+agree.
+-/
 def shows (c : Claim) (r : Regs) (n : Nat) : Bool :=
   match runFor c.left n 0 r, runFor c.right n 0 r with
-  | some a, some b => c.Allows r ∧ ¬ c.Agree a b
+  | some a, some b => c.Allows r ∧ a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
   | _, _ => false
 
 theorem different_of_shows {c : Claim} {r : Regs} {n : Nat} (h : shows c r n = true) :
@@ -94,8 +101,8 @@ theorem different_of_shows {c : Claim} {r : Regs} {n : Nat} (h : shows c r n = t
   unfold shows at h
   split at h
   · rename_i ha hb
-    have ⟨allowed, disagree⟩ := of_decide_eq_true h
-    exact ⟨r, _, _, allowed, returns_of_runFor ha, returns_of_runFor hb, disagree⟩
+    have ⟨allowed, rest⟩ := of_decide_eq_true h
+    exact ⟨r, _, _, allowed, returns_of_runFor ha, returns_of_runFor hb, rest⟩
   · cases h
 
 /-- The instructions before the first `ret`. `none` means that the code does not get to one. -/
