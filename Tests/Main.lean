@@ -3,10 +3,12 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.ClaimFile
+import Tests.Cli
 import Tests.Decode
 import Tests.Different
 import Tests.Equivalent
 import Tests.Input
+import Tests.Judge
 import Tests.ModelCheck
 import Tests.Project
 import Tests.Show
@@ -16,10 +18,12 @@ namespace Tests
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
 def suites : List Suite := [
   ClaimFile.suite,
+  Cli.suite,
   Decode.suite,
   Different.suite,
   Equivalent.suite,
   Input.suite,
+  Judge.suite,
   ModelCheck.suite,
   Project.suite,
   Show.suite]

@@ -1,0 +1,162 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Cli
+import Tests.Samples
+
+/-! Checks the command: what it prints, its exit codes, and certificates. -/
+
+namespace Tests.Cli
+
+open Lean (Json toJson)
+open Matchmark Matchmark.Prove Matchmark.Cli Samples
+open System (FilePath)
+
+/-- Whether the command answers with this word and exit code and mentions this. -/
+def expect (label : String) (answer : String × UInt32) (word : String) (code : UInt32)
+    (mentions : String := "") : Result :=
+  check s!"{label}: exit code {answer.2}\n{answer.1}" <|
+    answer.2 == code && answer.1.startsWith (word ++ "\n") && answer.1.contains mentions
+
+def wrongArguments : List (List String × String) := [
+  ([], "a command is missing; see matchmark --help"),
+  (["campare", "a.json"], "unknown command campare"),
+  (["--help", "compare"], "unknown command --help"),
+  (["compare"], "compare needs one claim file"),
+  (["compare", "a.json", "b.json"], "compare needs one claim file"),
+  (["compare", "a.json", "--certificate"], "--certificate needs a value"),
+  (["compare", "a.json", "--claim", "b.json"], "unknown option --claim"),
+  (["compare", "a.json", "--seconds", "0"], "--seconds needs a whole number above 0, not '0'"),
+  (["compare", "a.json", "--seconds", "1.5"], "--seconds needs a whole number above 0"),
+  (["compare", "a.json", "--seconds", "1", "--seconds", "2"], "--seconds is given twice"),
+  (["recheck"], "recheck needs one certificate folder"),
+  (["recheck", "a", "--seconds", "1"], "unknown option --seconds"),
+  (["show", "a.json", "b.json"], "show needs one claim file")]
+
+/-- Copies a certificate and changes one of its files. No new content means that it is deleted. -/
+def tamper (certificate copy : FilePath) (name : String) (change : String → Option String) :
+    IO Unit := do
+  IO.FS.createDirAll copy
+  for file in ["claim.json", "certificate.json", "proof.export"] do
+    let text ← IO.FS.readFile (certificate / file)
+    if let some text := if file = name then change text else some text then
+      IO.FS.writeFile (copy / file) text
+
+/-- Other text in place of some text. -/
+def swap (old new text : String) : Option String := some (text.replace old new)
+
+/--
+Changes that make a certificate worthless: the file, a name for the change, the change, and what
+the answer mentions.
+-/
+def changes : List (String × String × (String → Option String) × String) := [
+  ("claim.json", "code", swap "00a58533" "00a50533", "The proof is no good: it does not prove"),
+  ("claim.json", "layout", swap "[]" "[ ]", "is not written the way Matchmark writes it"),
+  ("claim.json", "nothing", fun _ => none, "claim.json"),
+  ("certificate.json", "verdict", swap "\"equivalent\"" "\"different\"",
+    "The proof is no good: it does not prove this claim"),
+  ("certificate.json", "word", swap "\"equivalent\"" "\"proved\"", "unknown verdict 'proved'"),
+  ("certificate.json", "format", swap "\"format\": 1" "\"format\": 2", "only format 1 is supported"),
+  ("certificate.json", "nothing", fun _ => none, "certificate.json"),
+  ("proof.export", "half", fun text => some (text.take (text.length / 2)).toString,
+    "The proof is no good"),
+  ("proof.export", "nothing", fun _ => none, "proof.export")]
+
+def certificates (dir same differs : FilePath) : IO Result := do
+  let path (name : String) := (dir / name).toString
+  let compare (claim folder : String) (proposal : Proposal) : IO (String × UInt32) :=
+    respond ["compare", path claim, "--certificate", path folder] fun _ _ _ => return proposal
+  let made ← compare "swapped.json" "one" (.equivalent same)
+  let madeToo ← compare "orAdd.json" "two" (.different orAddInput differs)
+  let tampered := changes.map fun (file, label, change, message) => do
+    let copy := dir / s!"{file}-{label}"
+    tamper (dir / "one") copy file change
+    return expect s!"{file}, {label}" (← respond ["recheck", copy.toString]) "rejected" 2 message
+  let recheck (label : String) (args : List String) (word : String) (code : UInt32)
+      (mentions : String) : IO Result := do
+    return expect label (← respond ("recheck" :: args)) word code mentions
+  let otherVersion := do
+    let copy := dir / "other-version"
+    tamper (dir / "one") copy "certificate.json" (swap "matchmark 0" "matchmark 99.0")
+    tamper copy (dir / "other-version-and-proof") "proof.export" fun _ => some ""
+    return expect "another version is named" (← respond ["recheck", path "other-version-and-proof"])
+      "rejected" 2 "It was made by matchmark 99.0"
+  return .all [
+    expect "a certificate for the same" made "equivalent" 0 "Certificate: ",
+    expect "a certificate for a difference" madeToo "different" 1 "Certificate: ",
+    ← sideBySide <| [
+      recheck "a good certificate" [path "one"] "equivalent" 0 "00a58533  add a0, a1, a0",
+      recheck "a certificate for this claim" [path "one", "--claim", path "swapped.json"]
+        "equivalent" 0 "",
+      recheck "a certificate for another claim" [path "one", "--claim", path "orAdd.json"]
+        "rejected" 2 "The certificate is not for the claim in ",
+      recheck "a certificate for a difference" [path "two"] "different" 1
+        "a0 is 0x00000003 after the left code and 0x00000004 after the right code",
+      recheck "no certificate" [path "nowhere"] "error" 3 "there is no folder ",
+      otherVersion] ++ tampered]
+
+def suite : Suite where
+  name := "command"
+  run := IO.FS.withTempDir fun dir => do
+    let claims := [("swapped.json", swapped), ("orAdd.json", orAdd),
+      ("lowest-bit.json", claim [0x40a002b3#32, 0x00557533#32]
+        [0xfff50293#32, 0xfff2c293#32, 0x00557533#32] [] [5#5])]
+    for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
+    let same ← proofOf do (← Workshop.setUp (dir / "same") swapped []).try swappedProof 120
+    let differs ← proofOf do
+      Different.prove (← Workshop.setUp (dir / "differs") orAdd []) orAddInput 120
+    let compare (label claim : String) (proposal : Proposal) (word : String) (code : UInt32)
+        (mentions : String) : IO Result := do
+      let answer ← respond ["compare", (dir / claim).toString] fun _ _ _ => return proposal
+      return expect label answer word code mentions
+    let real (claim word : String) (code : UInt32) (mentions : String) : IO Result := do
+      return expect s!"a real search for {claim}" (← respond ["compare", (dir / claim).toString])
+        word code mentions
+    let json := do
+      let (text, code) ← respond ["compare", (dir / "orAdd.json").toString, "--json"]
+        fun _ _ _ => return .different orAddInput differs
+      let fields := (Json.parse text).toOption.bind fun j => do
+        let get (key : String) := (j.getObjVal? key).toOption
+        return (← get "answer", ← get "input", ← get "differences")
+      let expected : Json × Json × Json := (toJson "different",
+        .mkObj [("a0", toJson "0x00000001"), ("a1", toJson "0x00000003")],
+        .arr #[.mkObj [("place", toJson "a0"), ("left", toJson "0x00000003"),
+          ("right", toJson "0x00000004")]])
+      return check s!"JSON for a difference: {text}" (code == 1 && fields == some expected)
+    let full := do
+      IO.FS.createDirAll (dir / "full" / "something")
+      let answer ← respond ["compare", (dir / "swapped.json").toString, "--certificate",
+        (dir / "full").toString] fun _ _ _ => throw <| IO.userError "it searched first"
+      return expect "a folder that is not empty" answer "error" 3 "is not empty"
+    let plain (args : List String) (start : String) : IO Result := do
+      let (text, code) ← respond args
+      return check s!"{args}: {text}" (code == 0 && text.startsWith start)
+    let refused := wrongArguments.map fun (args, message) => do
+      return .all [expect s!"{args}" (← respond args) "error" 3 message,
+        check s!"{args} with --json" <| (← respond (args ++ ["--json"])).1.startsWith
+          "{\"answer\":\"error\",\"reason\":"]
+    sideBySide <| [
+      compare "the same" "swapped.json" (.equivalent same) "equivalent" 0
+        "Proof accepted by: Lean default, ",
+      compare "a difference" "orAdd.json" (.different orAddInput differs) "different" 1
+        ("\nWith a0 = 0x00000001, a1 = 0x00000003, all other registers 0:\n" ++
+          "  a0 is 0x00000003 after the left code and 0x00000004 after the right code\n"),
+      compare "an input that shows nothing is not shown" "orAdd.json" (.different [] differs)
+        "different" 1 "different\nInputs: every input\n",
+      compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
+        "unknown" 2 "The search came up with a proof, but it does not prove this claim",
+      compare "a proof for another claim" "orAdd.json" (.equivalent same) "unknown" 2
+        "The search came up with a proof, but it does not prove this claim",
+      compare "no proof" "swapped.json" (.none "for a reason") "unknown" 2 "for a reason",
+      compare "no claim file" "missing.json" (.equivalent same) "error" 3 "missing.json",
+      real "swapped.json" "equivalent" 0 "",
+      real "orAdd.json" "different" 1 " after the left code and ",
+      real "lowest-bit.json" "unknown" 2 "Left to prove: a0 &&& ",
+      json, full,
+      plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
+      plain ["--help"] "Matchmark finds out ",
+      plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
+      certificates dir same differs] ++ refused
+
+end Tests.Cli
