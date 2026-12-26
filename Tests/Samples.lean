@@ -48,9 +48,12 @@ def proofOf (found : IO (Except String System.FilePath)) : IO System.FilePath :=
   | .ok file => return file
   | .error e => throw <| IO.userError s!"a sample proof failed: {e}"
 
-/-- Runs checks side by side. -/
+/--
+Runs checks side by side, at most one for each processor core at a time. Most checks start Lean, and
+too many at once would run out of time or memory on a small computer.
+-/
 def sideBySide (checks : List (IO Result)) : IO Result := do
-  let tasks ← checks.mapM fun c => IO.asTask c .dedicated
+  let tasks ← checks.mapM fun c => IO.asTask c
   return .all (← tasks.mapM fun task => IO.ofExcept task.get)
 
 end Tests.Samples

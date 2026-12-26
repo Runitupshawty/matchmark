@@ -1,0 +1,44 @@
+# Runs every check of tools/check.sh, in three parts at the same time. `all-green` is the one result
+# that a change needs. macOS is left to the weekly run and to runs started by hand: GitHub has so few
+# Macs that a job sometimes never gets one.
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name)
+          && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+        checks: [tests, examples, audit kernel tools links tasks]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c # v1.8.0
+        with: # installs Lean and nothing else
+          auto-config: false
+          use-github-cache: false
+      - run: tools/check.sh ${{ matrix.checks }}
+
+  all-green:
+    if: always()
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - run: test '${{ needs.check.result }}' = success

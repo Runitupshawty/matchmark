@@ -97,7 +97,7 @@ def suite : Suite where
   run := IO.FS.withTempDir fun dir => do
     -- every proof gets its own folder, because an export always has the same name in it
     let export' (name : String) (d : Draft) (library : List (String × String) := []) :=
-      IO.asTask (prio := .dedicated) <| proofOf do
+      IO.asTask <| proofOf do
         (← Workshop.setUp (dir / name) swapped library).try d 120
     let good ← export' "good" swappedProof
     let withSorry ← export' "sorry" { swappedProof with proof := "  sorry" }
@@ -106,7 +106,7 @@ def suite : Suite where
     let otherModel ← export' "model" swappedProof [("Matchmark/Trusted/RV32.lean",
       (include_str "../Matchmark/Trusted/RV32.lean").replace
         "if i = 0#5 then 0#32 else r i" "if i = 0#5 then 1#32 else r i")]
-    let difference ← IO.asTask (prio := .dedicated) <| proofOf do
+    let difference ← IO.asTask <| proofOf do
       Different.prove (← Workshop.setUp (dir / "different") orAdd []) orAddInput 120
     let good ← IO.ofExcept good.get
     let difference ← IO.ofExcept difference.get

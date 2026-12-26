@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
-"""Build and run the readable RV32I example claims."""
+"""Runs Matchmark on the pairs of code in examples/ and compares its answers with the known ones.
+
+  check     fails if an answer is wrong or differs from the recorded one
+  record    writes down today's answers, unless one of them is wrong
+  rebuild   builds the machine code from the sources again (needs riscv64-elf-gcc and -objcopy)
+"""
 import argparse
 import concurrent.futures
 import json
+import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -11,118 +17,136 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / 'examples'
-ANSWERS = ('equivalent', 'different', 'unknown')
+VERDICTS = ('equivalent', 'different')
+ANSWERS = VERDICTS + ('unknown',)  # in the order of their exit codes
+
+INTRODUCTION = '''# Examples
+
+Pairs of small programs for which the right answer is known. **Truth** is that answer, and
+`expected.json` in each folder says how it was found out. **Today** is what Matchmark answers now.
+`tools/examples.py record` writes this table.
+
+`python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
+package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
+that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
+from the sources again.
+
+Some examples use instructions that the model does not cover yet. Their truth is what a real
+processor does.
+
+| Example | Truth | Today | What it is |
+|---|---|---|---|
+'''
+
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf-8'))
+
+
+def write(path, text):
+    path.write_bytes(text.encode('utf-8'))
 
 
 def examples():
-    return sorted(p for p in EXAMPLES.iterdir() if (p / 'claim.json').is_file())
-
-
-def load(path):
-    return json.loads(path.read_text())
-
-
-def run_one(path, command, timeout):
-    try:
-        result = subprocess.run(command + ['compare', str(path / 'claim.json')], capture_output=True,
-                                text=True, timeout=timeout)
-        words = result.stdout.split()
-        answer = words[0] if words else ''
-        if answer not in ANSWERS or result.returncode != ANSWERS.index(answer):
-            return None, 'invalid answer or exit status: {} {}'.format(result.returncode, result.stdout.strip())
-        return answer, ''
-    except subprocess.TimeoutExpired:
-        return None, 'timeout after {} seconds'.format(timeout)
-    except OSError as e:
-        return None, str(e)
-
-
-def evaluate(args):
-    paths = examples()
-    command = shlex.split(args.command) if args.command else [str(ROOT / '.lake/build/bin/matchmark')]
-    with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-        results = list(pool.map(lambda p: run_one(p, command, args.timeout), paths))
-    wrong, changed, errors = [], [], []
-    for path, (answer, error) in zip(paths, results):
-        expected = load(path / 'expected.json')
-        if error:
-            errors.append('{}: {}'.format(path.name, error))
-        elif expected['truth'] in ANSWERS[:2] and answer in ANSWERS[:2] and answer != expected['truth']:
-            wrong.append('{}: WRONG VERDICT: {} (truth: {})'.format(path.name, answer, expected['truth']))
-        elif answer != expected['today']:
-            changed.append('{}: {} (recorded: {})'.format(path.name, answer, expected['today']))
-    for heading, entries in [('WRONG VERDICTS', wrong), ('Errors', errors), ('Changed answers', changed)]:
-        if entries:
-            print(heading + ':', file=sys.stderr)
-            for entry in entries:
-                print('  ' + entry, file=sys.stderr)
-    counts = {a: sum(answer == a for answer, _ in results) for a in ANSWERS}
-    decidable = sum(load(p / 'expected.json')['truth'] in ANSWERS[:2] for p in paths)
-    decided = sum(answer in ANSWERS[:2] and load(p / 'expected.json')['truth'] in ANSWERS[:2]
-                  for p, (answer, _) in zip(paths, results))
-    print('{} examples: {}; {} of {} decidable ones decided'.format(
-        len(paths), ', '.join('{} {}'.format(counts[a], a) for a in ANSWERS), decided, decidable))
-    if args.action == 'record' and not wrong and not errors:
-        for path, (answer, _) in zip(paths, results):
-            expected = load(path / 'expected.json')
-            expected['today'] = answer
-            (path / 'expected.json').write_text(json.dumps(expected, indent=2) + '\n')
-        return 0
-    return int(bool(wrong or errors or changed))
-
-
-def compile_side(path, side):
-    meta = load(path / 'build.json')[side]
-    source = path / meta['source']
-    with tempfile.TemporaryDirectory() as d:
-        obj, binary = Path(d) / 'out.o', Path(d) / 'out.bin'
-        flags = ['-march=rv32i', '-mabi=ilp32'] + meta.get('flags', [])
-        subprocess.run(['riscv64-elf-gcc', *flags, '-c', str(source), '-o', str(obj)], check=True)
-        subprocess.run(['riscv64-elf-objcopy', '-O', 'binary', '-j', '.text', str(obj), str(binary)], check=True)
-        data = binary.read_bytes()
-        if len(data) % 4:
-            raise ValueError('code is not a whole number of instructions')
-        return ['{:08x}'.format(int.from_bytes(data[i:i+4], 'little')) for i in range(0, len(data), 4)]
-
-
-def rebuild():
-    failures = 0
-    for path in examples():
-        claim = load(path / 'claim.json')
-        for side in ('left', 'right'):
-            try:
-                actual = compile_side(path, side)
-                if actual != claim[side]:
-                    print('{} {}: expected {}, compiled {}'.format(path.name, side, claim[side], actual))
-                    failures += 1
-            except (OSError, ValueError, subprocess.CalledProcessError) as e:
-                print('{} {}: {}'.format(path.name, side, e), file=sys.stderr)
-                failures += 1
-    print('Rebuilt {} examples; {} differences or errors'.format(len(examples()), failures))
-    return int(bool(failures))
+    return sorted(path.parent for path in EXAMPLES.glob('*/claim.json'))
 
 
 def table():
-    lines = ['# Examples', '', 'Truth is independently checked; today is the last recorded Matchmark answer.', '',
-             'Reproduce the independent evidence with `python3 examples/evidence.py` (requires the `z3-solver` Python package) and `python3 examples/exhaustive.py` (requires a C compiler; checks all 2^32 input values). Rebuild the instruction words with `python3 tools/examples.py rebuild` (requires the RISC-V cross compiler and objcopy).', '', 'Examples with unsupported instructions describe the equality of the code under ordinary execution; the current model cannot produce a verdict for them. The missing-return example has no verdict under the model.', '', '| Example | Truth | Today | Description |', '| --- | --- | --- | --- |']
-    for p in examples():
-        e = load(p / 'expected.json')
-        lines.append('| [{}]({}/) | {} | {} | {} |'.format(p.name, p.name, e['truth'], e['today'], e['description']))
-    (EXAMPLES / 'README.md').write_text('\n'.join(lines) + '\n')
-    return 0
+    rows = []
+    for path in examples():
+        expected = read(path / 'expected.json')
+        rows.append(f'| [{path.name}]({path.name}/) | {expected["truth"]} | {expected["today"]} | '
+                    f'{expected["description"]} |\n')
+    return INTRODUCTION + ''.join(rows)
+
+
+def ask(path, command, limit):
+    """Matchmark's answer for one example and an empty text, or `None` and what went wrong."""
+    try:
+        result = subprocess.run([*command, str(path / 'claim.json')], stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, encoding='utf-8', timeout=limit)
+    except subprocess.TimeoutExpired:
+        return None, f'no answer after {limit} seconds'
+    except OSError as error:
+        return None, str(error)
+    word = result.stdout.partition('\n')[0]
+    if word in ANSWERS and result.returncode == ANSWERS.index(word):
+        return word, ''
+    return None, f'exit code {result.returncode}: {result.stdout.strip()}'
+
+
+def compare(command, limit, jobs, record):
+    paths = examples()
+    with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
+        answers = list(pool.map(lambda path: ask(path, command, limit), paths))
+    failed, changed = [], []
+    settled = 0
+    for path, (answer, error) in zip(paths, answers):
+        expected = read(path / 'expected.json')
+        if error:
+            failed.append(f'{path.name}: {error}')
+        elif answer in VERDICTS and answer != expected['truth']:
+            failed.append(f'{path.name}: WRONG VERDICT {answer}, the truth is {expected["truth"]}')
+        elif answer != expected['today']:
+            changed.append(f'{path.name}: {answer}, the recorded answer is {expected["today"]}')
+        settled += answer in VERDICTS
+    print(f'{len(paths)} examples, {settled} settled, {len(failed)} failed, {len(changed)} changed')
+    for line in failed + changed:
+        print('  ' + line)
+    if failed or not paths:
+        return 1
+    if record:
+        for path, (answer, _) in zip(paths, answers):
+            expected = {**read(path / 'expected.json'), 'today': answer}
+            write(path / 'expected.json', json.dumps(expected, indent=2) + '\n')
+        write(EXAMPLES / 'README.md', table())
+        return 0
+    if (EXAMPLES / 'README.md').read_text(encoding='utf-8') != table():
+        print('  examples/README.md is out of date')
+        changed.append('README.md')
+    if changed:
+        print('If this is right, run: python3 tools/examples.py record')
+    return 1 if changed else 0
+
+
+def build(folder, side):
+    """The machine code of one side, as the claim file writes it."""
+    with tempfile.TemporaryDirectory() as work:
+        compiled, code = Path(work) / 'code.o', Path(work) / 'code.bin'
+        subprocess.run(['riscv64-elf-gcc', '-march=rv32i', '-mabi=ilp32', *side.get('flags', []),
+                        '-c', str(folder / side['source']), '-o', str(compiled)], check=True)
+        subprocess.run(['riscv64-elf-objcopy', '-O', 'binary', '-j', '.text', str(compiled), str(code)],
+                       check=True)
+        data = code.read_bytes()
+    return [data[i:i + 4][::-1].hex() for i in range(0, len(data), 4)]
+
+
+def rebuild():
+    differing = 0
+    for path in examples():
+        claim, sides = read(path / 'claim.json'), read(path / 'build.json')
+        for side in ('left', 'right'):
+            code = build(path, sides[side])
+            if code != claim[side]:
+                print(f'{path.name}, {side}: the claim has {claim[side]}, the source gives {code}')
+                differing += 1
+    print(f'{len(examples())} examples built, {differing} programs differ')
+    return 1 if differing else 0
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['check', 'record', 'rebuild', 'table'])
-    parser.add_argument('--command', help='command and optional arguments, quoted as in a shell')
-    parser.add_argument('--timeout', type=float, default=10)
-    parser.add_argument('--jobs', type=int, default=4)
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('action', choices=['check', 'record', 'rebuild'])
+    parser.add_argument('--command', default=f'{shlex.quote(str(ROOT / ".lake/build/bin/matchmark"))} '
+                        'compare --seconds 120', help='what to run, the claim file is added at the end')
+    parser.add_argument('--limit', type=float, default=600, help='seconds until an answer is given up')
+    parser.add_argument('--jobs', type=int, default=max(2, (os.cpu_count() or 1) // 2),
+                        help='how many examples run at the same time')
     args = parser.parse_args()
-    if args.timeout <= 0 or args.jobs <= 0:
-        parser.error('timeout and jobs must be positive')
-    return {'check': lambda: evaluate(args), 'record': lambda: evaluate(args),
-            'rebuild': rebuild, 'table': table}[args.action]()
+    if args.action == 'rebuild':
+        return rebuild()
+    return compare(shlex.split(args.command), args.limit, args.jobs, args.action == 'record')
 
 
 if __name__ == '__main__':
