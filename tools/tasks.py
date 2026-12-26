@@ -220,11 +220,19 @@ def main():
 def claim(name):
     branch = 'task/' + name
     current = git('branch', '--show-current').stdout.strip()
+    back = [current] if current else ['--detach', git('rev-parse', 'HEAD').stdout.strip()]
     if git('status', '--porcelain').stdout.strip():
         raise Unavailable('Working tree must be clean before claiming.')
     created = current != branch
     if created:
-        git('switch', '--no-track', '-c', branch, 'origin/main')
+        # a branch that an earlier attempt left here is replaced if its commits are on origin too
+        left = git('rev-parse', '--quiet', '--verify', 'refs/heads/' + branch, check=False).stdout.strip()
+        if left and not git('branch', '--remotes', '--contains', left).stdout.strip():
+            raise Unavailable(f'The local branch {branch} has commits that are nowhere else. '
+                              'Push them to another branch or delete it.')
+        if git('switch', '--no-track', '-C', branch, 'origin/main', check=False).returncode:
+            print(f'Another worktree here is on {branch}.', file=sys.stderr)
+            raise SystemExit(3)
     old = git('rev-parse', 'HEAD').stdout.strip()
     git('commit', '--quiet', '--allow-empty', '-m', 'Claim ' + name, '-m', 'Token: ' + secrets.token_hex(32))
     result = git('push', '--porcelain', '--set-upstream', '--force-with-lease=refs/heads/' + branch + ':',
@@ -232,7 +240,7 @@ def claim(name):
     if result.returncode:
         git('reset', '--hard', old)
         if created:
-            git('switch', '--quiet', current)
+            git('switch', '--quiet', *back)
             git('branch', '-D', branch)
         if branch in remote_refs():
             print('Someone else claimed ' + name + ' first.', file=sys.stderr)
@@ -275,6 +283,8 @@ def release(name):
     result = git('push', '--porcelain', '--force-with-lease=refs/heads/' + branch + ':' + sha, 'origin', ':refs/heads/' + branch, check=False)
     if result.returncode:
         raise Unavailable('Saved ' + attempt + ', but the claim changed; it was not deleted.')
+    git('switch', '--quiet', '--detach', 'origin/main')
+    git('branch', '--quiet', '-D', branch)
     print('Saved ' + attempt + ' and released ' + branch)
 
 
