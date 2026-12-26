@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
-# Builds everything and runs every check. GitHub runs the same script on every change.
+# Builds everything and runs every check. GitHub runs the same checks on every change.
 #
-#   tools/check.sh
+#   tools/check.sh                  all checks
+#   tools/check.sh tests examples   only these
 #
 # Needs Lean (installed with elan) and python3.
 set -u
 cd "$(dirname "$0")/.."
+
+all='tests examples audit kernel tools links tasks'
+[ $# -gt 0 ] || set -- $all
+for name in "$@"; do
+  if [[ " $all " != *" $name "* ]]; then
+    echo "there is no check '$name', only: $all"
+    exit 1
+  fi
+done
 
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
@@ -17,6 +27,19 @@ check() {
   "$@" > "$logs/$name.log" 2>&1 || result=FAILED
   printf '%-7s %s, %d s\n' "$result" "$name" $((SECONDS - start))
   echo "$result" > "$logs/$name.result"
+}
+
+# start NAME   runs the check with this name
+start() {
+  case $1 in
+    tests) check tests lake test ;;
+    examples) check examples python3 tools/examples.py check ;;
+    audit) check audit lake env lean --run tools/audit.lean Matchmark ;;
+    kernel) check kernel lake env leanchecker Matchmark ;;
+    tools) check tools python3 -m unittest discover -s tools ;;
+    links) check links python3 tools/links.py ;;
+    tasks) check tasks python3 tools/tasks.py check ;;
+  esac
 }
 
 # report NAME...   shows the output of the checks that did not succeed, and ends the script
@@ -37,14 +60,11 @@ report() {
 
 check build lake build --wfail Matchmark matchmark Tests tests
 report build
-
-check tests lake test &
-check audit lake env lean --run tools/audit.lean Matchmark &
-check kernel lake env leanchecker Matchmark &
-check tools python3 -m unittest discover -s tools &
-check links python3 tools/links.py &
-check tasks python3 tools/tasks.py check &
-check examples python3 tools/examples.py check &
+for name in "$@"; do
+  start "$name" &
+  # one after the other on a small computer
+  [ "$(getconf _NPROCESSORS_ONLN)" -ge 8 ] || wait
+done
 wait
-report tests audit kernel tools links tasks examples
+report "$@"
 echo 'all checks passed'

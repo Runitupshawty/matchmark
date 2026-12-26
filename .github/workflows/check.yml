@@ -1,4 +1,5 @@
-# Runs tools/check.sh on Linux and macOS. `all-green` is the one result that a change needs.
+# Runs every check of tools/check.sh on Linux and macOS, in three parts at the same time.
+# `all-green` is the one result that a change needs.
 name: check
 
 on:
@@ -19,6 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
+        checks: [tests, examples, audit kernel tools links tasks]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -27,7 +29,7 @@ jobs:
         with: # installs Lean and nothing else
           auto-config: false
           use-github-cache: false
-      - run: tools/check.sh
+      - run: tools/check.sh ${{ matrix.checks }}
 
   all-green:
     if: always()
