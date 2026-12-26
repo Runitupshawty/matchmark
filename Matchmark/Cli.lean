@@ -21,7 +21,7 @@ namespace Matchmark.Cli
 
 open Lean (Json toJson)
 open System (FilePath)
-open Prove (Input Proposal runFor)
+open Prove (Input Proposal runFor armRun)
 
 def help : String :=
 "Matchmark finds out whether two pieces of machine code do the same thing.
@@ -136,14 +136,6 @@ def differences (c : Claim) (input : Input) : List (String × String × String) 
   return values.filterMap fun (place, left, right) =>
     if left = right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")
 
-
-def armRun (code : List (BitVec 16)) : Nat → Nat → Armv6M.State → Option Armv6M.Exit
-  | 0, _, _ => none
-  | fuel + 1, index, state =>
-    match Armv6M.step code index state with
-    | some (.exit e) => some e
-    | some (.at next state) => armRun code fuel next state
-    | none => none
 
 def armDifferences (c : Armv6M.Claim)
     (input : List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) : List (String × String × String) := Id.run do
