@@ -37,14 +37,14 @@ inductive Outcome
   | failed (reason : String)
 
 /-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
-private def draftFromSteps (start : Input) (limit families derived : Nat) : Draft where
-  verdict := .equivalent
-  imports := ["Matchmark.Prove.Sat.Check", "Matchmark.Prove.Sat.Load"]
-  lemmas := "load_steps steps \"steps.txt\"\n"
-  proof :=
-s!"  exact Matchmark.Prove.Sat.equivalent_of_check claim ({start.source})
-    (by decide +kernel) {limit} {Sat.depthFor families} {Sat.depthFor (derived + 1)} steps
-    (by decide +kernel)"
+private def draftFromSteps (start : Input) (limit families : Nat) : Draft :=
+  let room := Sat.depthFor families
+  { verdict := .equivalent
+    imports := ["Matchmark.Prove.Sat.Load"]
+    lemmas := s!"load_steps last (Matchmark.Prove.Sat.problem claim {limit}) {room} \"steps.txt\"\n"
+    proof :=
+s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim ({start.source})
+    (by decide +kernel) {limit} {room} last (by decide +kernel)" }
 
 /-- Whether some branch or jump goes back to an earlier instruction, or to itself. -/
 private def goesBack (code : List Word) : Bool :=
@@ -69,10 +69,9 @@ private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome
     return .refuted <| rows.zipIdx.filterMap fun (value, i) =>
       if value = 0#32 then none else some (.ofNat 5 i, value)
   | .contradiction steps =>
-    IO.FS.writeFile (w.dir / "steps.txt") steps.text
+    IO.FS.writeFile (w.dir / "steps.txt") steps
     let spent := ((← IO.monoMsNow) - began) / 1000
-    match ← w.try (draftFromSteps start limit problem.families.length steps.count)
-        (max 1 (seconds - spent)) with
+    match ← w.try (draftFromSteps start limit problem.families.length) (max 1 (seconds - spent)) with
     | .ok exported => return .proved exported
     | .error _ => return .solved "Lean's kernel did not get through the SAT solver's steps."
 
