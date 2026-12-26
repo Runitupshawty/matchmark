@@ -36,14 +36,18 @@ theorem step_empty_memory {code : List Word} {index : Nat} {r : Regs} {mem : Mem
   all_goals try simp_all [Option.map_eq_some_iff]
   all_goals first | (rcases h with ⟨_, rfl⟩; rfl) | (rcases h with ⟨_, _, _, rfl⟩; rfl)
 
-/-- Takes at most `n` steps. `none` means that the code did not return within them. -/
-def runFor (code : List Word) : Nat → Nat → State → Option Exit
-  | 0, _, _ => none
-  | n + 1, index, ⟨r, mem⟩ =>
+/-- Runs with no memory regions, carrying the unchanged memory separately. -/
+private def runForRegs (code : List Word) : Nat → Nat → Regs → Mem → Option Exit
+  | 0, _, _, _ => none
+  | n + 1, index, r, mem =>
     match step code [] index ⟨r, mem⟩ with
     | none => none
     | some (.exit e) => some e
-    | some (.at index s) => runFor code n index ⟨s.regs, mem⟩
+    | some (.at index s) => runForRegs code n index s.regs mem
+
+/-- Takes at most `n` steps. `none` means that the code did not return within them. -/
+def runFor (code : List Word) (n index : Nat) (s : State) : Option Exit :=
+  runForRegs code n index s.regs s.mem
 
 /-- The value of each register. -/
 private abbrev Table := Vector Word (2 ^ 5)
@@ -74,31 +78,37 @@ private def runFast (code : List Word) (n index : Nat) (s : State) : Option Exit
 
 @[csimp] private theorem runFor_eq_runFast : @runFor = @runFast := by
   funext code n index s
-  unfold runFast
-  induction n generalizing index s with
-  | zero => rfl
-  | succ n ih => cases s; simp only [runFor, runInTable, Table.regs_of, ih]
+  cases s with
+  | mk r mem =>
+    simp only [runFor, runFast]
+    induction n generalizing index r with
+    | zero => rfl
+    | succ n ih => simp only [runForRegs, runInTable, Table.regs_of, ih]
+
+private theorem returns_of_runForRegs {code : List Word} {e : Exit} {n index : Nat}
+    {r : Regs} {mem : Mem} (h : runForRegs code n index r mem = some e) :
+    Returns code [] e index ⟨r, mem⟩ := by
+  induction n generalizing index r with
+  | zero => cases h
+  | succ n ih =>
+    unfold runForRegs at h
+    split at h
+    · cases h
+    · rename_i hs
+      cases h
+      exact .ret hs
+    · rename_i index' s' hs
+      have hm := step_empty_memory hs
+      cases s' with
+      | mk regs memory =>
+        simp only at hm
+        subst memory
+        exact .step hs (ih h)
 
 theorem returns_of_runFor {code : List Word} {e : Exit} {n index : Nat} {s : State}
     (h : runFor code n index s = some e) : Returns code [] e index s := by
-  induction n generalizing index s with
-  | zero => cases h
-  | succ n ih =>
-    cases s with
-    | mk r mem =>
-      unfold runFor at h
-      split at h
-      · cases h
-      · rename_i hs
-        cases h
-        exact .ret hs
-      · rename_i index' s' hs
-        have hm := step_empty_memory hs
-        cases s' with
-        | mk regs memory =>
-          simp only at hm
-          subst memory
-          exact .step hs (ih h)
+  cases s with
+  | mk r mem => exact returns_of_runForRegs h
 
 instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
   unfold Claim.Allows
