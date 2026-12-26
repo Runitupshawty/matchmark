@@ -47,18 +47,6 @@ python3 tools/model_check.py record    # replace the files
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.
 
-## Planted mistakes
-
-Run `python3 tools/plant_mistakes.py` to check the checks. It builds an isolated copy of the model
-for each mistake listed in the tool, checks the unmodified model first, and reports whether the
-objdump, QEMU or Sail comparison, or a direct model test noticed it. A build failure or a
-crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. The full
-run also runs weekly on GitHub. `--only NAME` selects one mistake and can be repeated.
-
-The list covers all ten operations, instruction fields, decoding constants, sign extension,
-registers, and stepping. Swapping the operands of a commutative operation such as addition does not
-change its meaning and is not a mistake. Finding these deliberate mistakes gives evidence that the
-checks exercise the affected behaviour; it does not prove the model correct or rule out other errors.
 To compare the same cases with the official Sail model, install its
 [release](https://github.com/riscv/sail-riscv/releases/tag/0.17.1) and put
 `sail_riscv_sim` on the path, alongside the RISC-V GCC and binutils:
@@ -72,3 +60,16 @@ The Sail simulator runs the same generated RV32 program and records all 32 regis
 each instruction. Its 4,200 cases produced no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
 needing Sail. The test samples behavior, not a proof that the models always agree.
+
+## Planted mistakes
+
+Run `python3 tools/plant_mistakes.py` to check the checks. It builds an isolated copy of the model
+for each mistake listed in the tool, checks the unmodified model first, and reports whether the
+objdump, QEMU or Sail comparison, or a direct model test noticed it. A build failure or a
+crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. The full
+run also runs weekly on GitHub. `--only NAME` selects one mistake and can be repeated.
+
+The list covers all ten operations, instruction fields, decoding constants, sign extension,
+registers, and stepping. Swapping the operands of a commutative operation such as addition does not
+change its meaning and is not a mistake. Finding these deliberate mistakes gives evidence that the
+checks exercise the affected behaviour; it does not prove the model correct or rule out other errors.
