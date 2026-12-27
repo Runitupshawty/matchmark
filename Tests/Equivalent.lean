@@ -356,7 +356,7 @@ def suite : Suite where
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
       [do
-        let some problem := Sat.problem swapped swapped.left.length
+        let some problem := Sat.problem swapped [swapped.left.length] [swapped.right.length]
           | return check "solver input has a problem" false
         let cnf := problem.cnf
         let some i := cnf.bits.findIdx? (· < 1024)
