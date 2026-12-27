@@ -33,7 +33,7 @@ The proof is handed over as data. Nothing from the search is ever built or run b
 [`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 310 lines what each
 instruction does and when code returns. It was written from the RISC-V manual and is
 [compared with objdump, QEMU and the official Sail model](model-check.md) in every test run. That is
-testing, not proof. What loads and stores do is only tested by hand-written cases so far. That a number that is
+testing, not proof. What loads and stores do is compared with QEMU, not yet with Sail. That a number that is
 stored comes back when it is read is proved in [`Memory.lean`](../Matchmark/Prove/Memory.lean).
 
 The model leaves things out. Anything that would need them gets no verdict:
