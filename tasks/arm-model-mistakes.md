@@ -2,7 +2,7 @@
 title: Plant mistakes in the Arm model
 milestone: 4
 order: 95
-status: open
+status: done
 needs:
 size: small
 touches: tools/plant_mistakes.py, tools/test_plant_mistakes.py, docs/model-check.md
