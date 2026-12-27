@@ -29,9 +29,11 @@ def swappedProof : Draft where
 "  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun ⟨r, mem⟩ _ => ?_⟩
   have same : exec r (.reg .add 10#5 10#5 11#5) = exec r (.reg .add 10#5 11#5 10#5) := by
     simp only [exec, Op.eval]; rw [BitVec.add_comm]
-  refine ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), ?_, fun i _ => ?_⟩
+  refine ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), ?_, (fun i _ => ?_), ?_⟩
   · exact congrArg (read · 1#5 &&& 0xfffffffe#32) same
-  · exact congrArg (read · i) same"
+  · exact congrArg (read · i) same
+  · intro address _
+    rfl"
 
 /-- `or a0, a0, a1` against `add a0, a0, a1`. They differ if both registers have a bit in common. -/
 def orAdd : Claim := claim [0x00b56533#32] [0x00b50533#32]
