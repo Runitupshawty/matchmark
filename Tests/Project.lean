@@ -57,6 +57,20 @@ def cleanEnvironment : IO Result :=
     return .all [check "LEAN_PATH does not reach the commands" (answer.out.trimAscii == "absent"),
       check "settings can be passed to commands" (added.out.trimAscii == "test")]
 
+-- Run the probe in its own process, so changing SYSTEMROOT cannot affect other tests.
+def stopFailure : IO Result := do
+  if !System.Platform.isWindows then return check "Windows stop failure is not applicable" true
+  IO.FS.withTempDir fun dir => do
+    IO.FS.writeFile (dir / "sleeper.lean") "def main : IO Unit := IO.sleep 7000\n"
+    IO.FS.writeFile (dir / "probe.lean")
+      "import Matchmark.Trusted.Project\n\ndef main (args : List String) : IO Unit := do\n  let result ← (Matchmark.Project.run (System.FilePath.mk args.head!) \"lean\" #[\"--run\", \"sleeper.lean\"] 2).toBaseIO\n  match result with\n  | .error e => IO.println s!\"error: {e}\"\n  | .ok _ => IO.println \"no error\"\n"
+    let answer ← IO.Process.output {
+      cmd := "lean"
+      args := #["--run", (dir / "probe.lean").toString, dir.toString]
+      env := #[("SYSTEMROOT", some dir.toString)] }
+    return check s!"a failed stop is an error: {answer.stdout} {answer.stderr}"
+      (answer.exitCode == 0 && answer.stdout.contains "could not be stopped")
+
 def buildAndExport : IO Result :=
   IO.FS.withTempDir fun dir => do
     let w ← Workshop.setUp dir swapped
@@ -70,6 +84,6 @@ def buildAndExport : IO Result :=
 
 def suite : Suite where
   name := "project folder"
-  run := return .all [← timeLimit, ← cleanEnvironment, ← buildAndExport]
+  run := return .all [← timeLimit, ← cleanEnvironment, ← stopFailure, ← buildAndExport]
 
 end Tests.Project
