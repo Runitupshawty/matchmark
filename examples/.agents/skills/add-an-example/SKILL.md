@@ -25,7 +25,8 @@ description: Use when adding or changing a Matchmark example and independently c
 
 - Let only registers used as scratch differ.
 - For Arm, assume `lr` is odd; use `compareFlags` only when the example concerns flags.
-- Run `python3 tools/examples.py rebuild` and put the assembler's words in `claim.json`.
+- Run `python3 tools/examples.py rebuild`; it prints the assembled words only when they differ from the claim.
+- Copy those words into `claim.json` and run `rebuild` again.
 
 ## 3. Establish truth independently
 
