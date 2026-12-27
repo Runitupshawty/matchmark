@@ -14,6 +14,9 @@ flowchart LR
   search -->|nothing found| unknown
 ```
 
+If the same claim got a verdict before, its [kept proof](#kept-proofs) goes to the judge first, and the
+search starts only if the judge refuses it.
+
 1. **The claim file is read** (`Trusted/ClaimFile.lean`). The result is a `Claim`: two lists of
    instruction words, conditions on the inputs and the registers that may differ.
 2. The search looks for a proof (`Prove.lean`), in a throwaway folder with the few files that a
@@ -159,11 +162,35 @@ recheck takes about 4 seconds. For the hardest of the [compiler pairs](../benchm
 the solver needs 60,000 steps. They take about 40 seconds, and most of that is for the checkers.
 The search stops after a minute, or after the time you give with `--seconds`.
 
+If the proof was [kept](#kept-proofs), the answer takes about as long as a recheck.
+
 The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use
 and keeps them in `~/.cache/matchmark`, or in `$XDG_CACHE_HOME/matchmark` if that is set.
+
+## Kept proofs
+
+`matchmark compare` keeps the [certificate](certificate.md) of each verdict in `~/.cache/matchmark/answers`, or in
+`$XDG_CACHE_HOME/matchmark/answers` if that is set. When the same claim comes again, it needs no search, and
+the answer says that a kept proof was used (`Prove/Kept.lean`).
+
+**The judge checks a kept proof every time**, together with the claim that you ask about now. It makes
+no difference to the judge where a proof comes from. So files that were damaged, mixed up or replaced on
+purpose cannot lead to a wrong verdict. They are refused and the search starts.
+
+- `--fresh` searches in any case. It does not look at the kept proofs and adds nothing to them.
+- `unknown` is not kept, because more time or a newer version may settle the claim.
+- The name of an entry is a hash, a number calculated from the claim, the version of Matchmark and Lean, and
+  the files that give a verdict its meaning. The same code with other conditions is another claim, and so is
+  the same claim after a change to the processor model.
+- All entries together take at most 1 GB. Those that were not used for the longest time are deleted first. You
+  can delete the folder whenever no search is running.
+- Only one run at a time works in the folder, for as long as it takes to copy a proof. The search and the judge do
+  not hold up others. Two runs that ask the same at the same time both search, and one of the proofs is kept.
+- If the folder cannot be used, nothing is kept and nothing else changes.
 
 ## For programs
 
 `--json` gives the same answer as a JSON object. The exit code is 0 for `equivalent`, 1 for
-`different`, 2 for `unknown` or a rejected certificate and 3 for an error. So a script that only
+`different`, 2 for `unknown` or a rejected certificate and 3 for an error. `"keptProof": true` is there if a
+kept proof was used. So a script that only
 looks for 0 can never take anything else for a yes.

@@ -102,7 +102,7 @@ implemented yet. Testing the model is not a proof that it matches hardware.
 | [`Show.lean`](../Matchmark/Show.lean) | The answer names other inputs, registers or instructions than those it is about |
 
 In `Cli.lean` and
-`Certificate.lean` these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and
+`Certificate.lean` these definitions count: `Answer.verdict`, `judged`, `compare`, `recheck` and `respond`, and
 `verdictName` and `read`. `Show.lean` puts the question and the input into words. Whoever uses `--json`
 and a claim file of their own can do without it.
 
@@ -124,6 +124,8 @@ just as if they had replaced Matchmark itself. A certificate helps here: check i
 - **SAT solvers and tactics.** They only make suggestions.
 - **The compiled lemmas in `~/.cache/matchmark`.** Only the search uses them. The judge gets the
   lemmas as part of the proof and checks them again.
+- **The [kept proofs](how-it-works.md#kept-proofs) in `~/.cache/matchmark/answers`.** Each one goes through the
+  judge again, with the claim of the current call.
 - **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
   judges them again.
 - **Whoever wrote the code or this project's changes, human or AI.** What counts is the proof and the
