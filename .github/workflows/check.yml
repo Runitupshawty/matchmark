@@ -25,7 +25,7 @@ jobs:
       matrix:
         os: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name)
           && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
-        checks: [tests, examples, audit kernel tools links tasks readings]
+        checks: [tests, examples, audit kernel tools links tasks readings skills]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

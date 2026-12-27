@@ -195,6 +195,7 @@ def suite : Suite where
     check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
     check "a memory claim" (Show.claim memorySample == memoryText),
+    check "a positive part offset" (Show.part ⟨10#5, 12#32, 2, .read⟩ == "2 bytes from a0 + 12"),
     check "a fixed address and a single byte" (Show.part ⟨0#5, 1024#32, 1, .read⟩ == "1 byte from address 0x00000400"),
     check "a claim without conditions" (Show.claim ⟨[], [], [], [], []⟩ == plain),
     check s!"a claim as Markdown:\n{Show.markdownClaim (.rv32 sample)}"
