@@ -1,0 +1,145 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.ArmEquivalent
+import Tests.Samples
+
+/-! Checks the search for a proof that two pieces of Arm code do the same, and how it ends. -/
+
+namespace Tests.ArmEquivalent
+
+open Matchmark Matchmark.Prove Armv6M Samples
+
+def ret : BitVec 16 := 0x4770
+
+/-- The condition without which nothing has to return: the lowest bit of `lr` is one. -/
+def odd : Armv6M.Cond := .bit 14 0 true
+
+/-- A claim about code that ends with `bx lr`, for inputs with an odd `lr`. It compares the flags. -/
+def flags (left right : List (BitVec 16)) (assume : List Armv6M.Cond := []) (mayDiffer : List Reg := []) :
+    Armv6M.Claim :=
+  ⟨left ++ [ret], right ++ [ret], odd :: assume, mayDiffer, true⟩
+
+/-- The same claim about the registers alone. -/
+def registers (c : Armv6M.Claim) : Armv6M.Claim := { c with compareFlags := false }
+
+/-- `ands r0, r1` twice and once -/
+def andsTwice : Armv6M.Claim := registers (flags [0x4008, 0x4008] [0x4008])
+
+/-- `adds r0, r0, r1` and `adds r0, r1, r0` -/
+def swapped : Armv6M.Claim := flags [0x1840] [0x1808]
+
+/--
+Claims that are false only because of the flag in the name: about the registers alone, they hold.
+In all of them the conditions leave one input for the registers that are read.
+-/
+def oneFlag : List (String × Armv6M.Claim) := [
+  -- `ands r0, r0` and `ands r1, r1`
+  ("N", flags [0x4000] [0x4009] [.eq 0 0x80000000, .eq 1 1]),
+  ("Z", flags [0x4000] [0x4009] [.eq 0 0, .eq 1 1]),
+  -- `subs r2, r0, r0` borrows nothing, so C is one; and `movs r2, #0` leaves C alone
+  ("C", flags [0x1a02] [0x2200] [.flag .c false, .flag .v false]),
+  -- `adds r2, r0, r1` gets to the lowest negative number from a positive one, `adds r2, r3, r4` starts there
+  ("V", flags [0x1842] [0x191a] [.eq 0 0x7fffffff, .eq 1 1, .eq 3 0x80000000, .eq 4 0])]
+
+/--
+`adds r2, r0, r1` and `movs r3, #0; subs r3, r3, r1; subs r2, r0, r3`. The flags are the same, unless `r1` is
+0, which changes C, or 0x80000000, which changes V.
+-/
+def lessTheNegative (assume : List Armv6M.Cond) : Armv6M.Claim :=
+  flags [0x1842] [0x2300, 0x1a5b, 0x1ac2] assume [3]
+
+/-- `lsrs r0, r1` and other code, if `r1` holds `amount` -/
+def shifted (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
+  flags [0x40c8] right (.eq 1 amount :: assume)
+
+def proved : List (String × Armv6M.Claim) := [
+  ("`ands` twice and once", andsTwice),
+  ("`ands` twice and once, with the flags", { andsTwice with compareFlags := true }),
+  ("a sum with its inputs swapped", registers swapped),
+  ("a sum with its inputs swapped, with the flags", swapped),
+  ("adding 5 and subtracting -5", flags [0x1842] [0x1ac2] [.eq 1 5, .eq 3 (-5)]),
+  ("adding a number and subtracting its negative", lessTheNegative [.bit 1 31 false, .bit 1 0 true]),
+  -- `subs r2, r0, r0` and `movs r2, #0`: no borrow
+  ("the carry says that nothing was borrowed", flags [0x1a02] [0x2200] [.flag .c true, .flag .v false]),
+  -- `ands r0, r0` keeps C and V
+  ("a shift by 0", shifted 0 [0x4000]),
+  -- `movs r0, #0`
+  ("a shift by 32, with a carry", shifted 32 [0x2000] [.bit 0 31 true, .flag .c true]),
+  ("a shift by 32, without a carry", shifted 32 [0x2000] [.bit 0 31 false, .flag .c false]),
+  ("a shift by 33", shifted 33 [0x2000] [.flag .c false]),
+  ("a shift by 255", shifted 255 [0x2000] [.flag .c false]),
+  ("a shift by 256", shifted 256 [0x4000]),
+  -- `lsrs r0, r2`
+  ("a shift by 257", shifted 257 [0x40d0] [.eq 2 1]),
+  -- `movs r2, #255; ands r2, r1; lsrs r0, r2`
+  ("the lowest eight bits of any amount", flags [0x40c8] [0x22ff, 0x400a, 0x40d0] [] [2]),
+  -- `lsrs r0, r1` twice and `lsrs r0, r2`
+  ("two shifts by 1 and one by 2", flags [0x40c8, 0x40c8] [0x40d0] [.eq 1 1, .eq 2 2]),
+  ("a number below a limit", registers (shifted 3 [0x2000] [.below 0 8])),
+  -- `movs r3, #7`
+  ("a register that may differ", registers (flags [0x2307] [] [] [3])),
+  ("a return address that is given", { andsTwice with assume := [.eq 14 5] }),
+  -- `movs r0, #1` behind the first return, and a halfword that is no instruction
+  ("code behind a return", { swapped with left := swapped.left ++ [0x2001, ret, 0xffff] })] ++
+  oneFlag.map fun (flag, c) => (s!"all but the flag {flag}", registers c)
+
+/-- Claims that do not hold. The solver has to name an input that shows it. -/
+def refuted : List (String × Armv6M.Claim) := [
+  ("subtraction is not commutative", registers (flags [0x1a40] [0x1a08])),
+  -- `movs r0, #0` and `movs r0, #1`
+  ("another number", registers (flags [0x2000] [0x2001])),
+  ("another number, without a condition on `lr`", ⟨[0x2000, ret], [0x2001, ret], [], [], false⟩),
+  ("a number that reaches the limit", registers (shifted 3 [0x2000] [.below 0 9])),
+  ("the carry of 0", lessTheNegative [.bit 1 31 false]),
+  ("the overflow of a single number", lessTheNegative [.bit 1 31 true]),
+  -- `subs r0, r0, r0` sets C
+  ("a shift by 0 does not set the carry", shifted 0 [0x1a00] [.eq 0 0, .flag .v false]),
+  ("the carry of a shift by 32", shifted 32 [0x2000] [.flag .c false]),
+  ("no carry after a shift by 33", shifted 33 [0x2000] [.bit 0 31 true, .flag .c true]),
+  -- `movs r2, #31; ands r2, r1; lsrs r0, r2`
+  ("five bits of the amount are not enough", registers (flags [0x40c8] [0x221f, 0x400a, 0x40d0] [] [2])),
+  -- `movs r2, #127` in the same place
+  ("seven bits of the amount are not enough", registers (flags [0x40c8] [0x227f, 0x400a, 0x40d0] [] [2]))] ++
+  oneFlag.map fun (flag, c) => (s!"only the flag {flag}", c)
+
+def suite : Suite where
+  name := "search for equivalence proofs of Arm code"
+  run := do
+    let search (c : Armv6M.Claim) : IO ArmEquivalent.Outcome := IO.FS.withTempDir fun dir => do
+      -- if nothing meets the conditions, the search gets an input that does not count
+      let start := (ArmDifferent.meeting c.assume).getD (.replicate 19 1)
+      ArmEquivalent.prove (← Workshop.setUpArm dir c) c start 120
+    let describe : ArmEquivalent.Outcome → String
+      | .proved _ => "proved"
+      | .refuted input => s!"refuted: {repr (ArmDifferent.input input)}"
+      | .failed reason => s!"failed: {reason}"
+    let group (cases : List (String × Armv6M.Claim)) (good : Armv6M.Claim → ArmEquivalent.Outcome → Bool) :
+        List (IO Result) :=
+      cases.map fun (label, c) => do
+        let outcome ← search c
+        return check s!"{label}: {describe outcome}" (good c outcome)
+    sideBySide <|
+      group proved (fun _ outcome => outcome matches .proved _) ++
+      group refuted (fun c outcome => match outcome with
+        -- the model itself says that the smaller input shows a difference
+        | .refuted input => (ArmDifferent.simplify c input).any fun input =>
+          armShows c (ArmDifferent.state input) (max c.left.length c.right.length)
+        | _ => false) ++
+      group [("no condition on `lr`", { andsTwice with assume := [] })] (fun _ outcome => match outcome with
+        | .failed reason => reason.contains "only if the lowest bit of `lr` is one"
+        | _ => false) ++
+      -- nothing returns for these inputs, or there are none, and so nothing may be proved
+      group [("an even `lr`", { andsTwice with assume := [.eq 14 4] }),
+          ("conditions that nothing meets", { andsTwice with assume := [odd, .eq 0 1, .bit 0 0 false] }),
+          ("a flag that is both", { andsTwice with assume := [odd, .flag .z true, .flag .z false] }),
+          ("no return", { andsTwice with right := [0x4008] }),
+          ("an unknown instruction", { andsTwice with right := [0x4008, 0xffff, ret] })]
+        (fun _ outcome => outcome matches .failed _) ++
+      -- both sides get the same rows, so that one clause is empty and nothing is left for the solver
+      [("`adds` swapped", swapped), ("the same shift", flags [0x40c8] [0x40c8])].map fun (label, c) =>
+        return check s!"{label}: the solver has something to do" <|
+          (Sat.Arm.problem c).any (·.cnf.clauses.any (·.isEmpty))
+
+end Tests.ArmEquivalent

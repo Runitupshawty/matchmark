@@ -104,9 +104,21 @@ def armSearch (dir : FilePath) : IO Result := do
   let changedClaim := dir / "arm-search-claim-changed"
   tamper certificate changedClaim "claim.json" (swap "2001" "2002")
   let badClaim ← respond ["recheck", changedClaim.toString]
+  -- `adds r0, r0, r1` and `adds r0, r1, r0`, with the flags
+  let swapped : Armv6M.Claim := ⟨[0x1840, 0x4770], [0x1808, 0x4770], [.bit 14 0 true], [], true⟩
   let same := dir / "arm-search-same.json"
-  IO.FS.writeFile same (ClaimFile.renderAny (.armv6m { c with right := c.left }))
-  let unknown ← respond ["compare", same.toString, "--seconds", "1"]
+  let sameCertificate := dir / "arm-search-same-certificate"
+  IO.FS.writeFile same (ClaimFile.renderAny (.armv6m swapped))
+  let equivalent ← respond ["compare", same.toString, "--certificate", sameCertificate.toString]
+  let equivalentAgain ← respond ["recheck", sameCertificate.toString]
+  -- `subs r0, r1, r0` in place of the sum
+  let changedSame := dir / "arm-search-same-changed"
+  tamper sameCertificate changedSame "claim.json" (swap "1808" "1a08")
+  let badSame ← respond ["recheck", changedSame.toString]
+  -- without the condition on `lr` nothing has to return
+  let even := dir / "arm-search-even.json"
+  IO.FS.writeFile even (ClaimFile.renderAny (.armv6m { swapped with assume := [] }))
+  let unknown ← respond ["compare", even.toString, "--seconds", "5"]
   -- proofs that are good, but not for what the search says about them
   let proof := certificate / "proof.export"
   let flags : Armv6M.Flags := ⟨false, false, false, false⟩
@@ -128,7 +140,10 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "Arm recheck" rechecked "different" 1 "Proof accepted",
     expect "changed Arm input" badInput "rejected" 2,
     expect "changed Arm claim" badClaim "rejected" 2,
-    expect "same Arm code" unknown "unknown" 2 "cannot yet prove"]
+    expect "a swapped Arm sum" equivalent "equivalent" 0 "Proof accepted",
+    expect "a swapped Arm sum again" equivalentAgain "equivalent" 0 "Proof accepted",
+    expect "a changed claim about a swapped Arm sum" badSame "rejected" 2,
+    expect "no condition on `lr`" unknown "unknown" 2 "lowest bit of `lr`"]
 
 /-- What the command prints where. `claim` keeps errors out of the file that its output goes to. -/
 def outputs (dir : FilePath) : IO Result := do

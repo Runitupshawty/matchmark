@@ -8,8 +8,8 @@ branch: no memory access and no calls yet. In code with loops it finds differenc
 prove yet that there are none. [The examples](examples/README.md) show what it settles today and what
 it does not.
 
-For Armv6-M, Matchmark can find and prove differences in straight-line code using the five
-modeled arithmetic instructions and `bx lr`. It does not yet prove Arm code equivalent.
+For Armv6-M, Matchmark gives both answers for straight-line code that uses the five modeled
+arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
 ## The three answers
 

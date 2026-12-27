@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Different
 import Matchmark.Prove.ArmDifferent
+import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
 
 /-!
@@ -59,17 +60,30 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   if let some input := trials.input then return ← different input
   return .none s!"{trials.text} There is no proof that the results are always the same.\n{reason}"
 
-/-- Search Arm inputs and compile a proof when one shows a difference. -/
+/-- The same for Arm code. -/
 def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   if let some reason := ArmDifferent.obstacle claim then return .none reason
-  let trials ← ArmDifferent.find claim (seconds * 1000)
-  let some v := trials.input | return .none <|
-    s!"In {trials.same} trial runs both sides gave the same results. " ++
-    "Matchmark cannot yet prove that Arm code does the same."
-  let w ← Workshop.setUpArm dir claim
-  match ← ArmDifferent.prove w claim v (max 10 seconds) with
-  | .ok exported => return .armDifferent (ArmDifferent.input v) exported
-  | .error reason => return .none s!"An input showed a difference, but the proof failed: {reason}"
+  let some start := ArmDifferent.meeting claim.assume | return .none "No input meets the conditions."
+  let deadline := (← IO.monoMsNow) + 1000 * seconds
+  let left : IO Nat := return deadline - (← IO.monoMsNow)
+  let workshop ← Workshop.setUpArm dir claim
+  let different (v : ArmDifferent.Values) : IO Proposal := do
+    match ← ArmDifferent.prove workshop claim v (max 10 ((← left) / 1000)) with
+    | .ok exported => return .armDifferent (ArmDifferent.input v) exported
+    | .error reason => return .none s!"An input showed a difference, but the proof failed: {reason}"
+  -- most differences show up at once
+  let first ← ArmDifferent.find claim (min 1000 (← left))
+  if let some v := first.input then return ← different v
+  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
+    | .proved exported => return .equivalent exported
+    | .refuted v =>
+      if let some v := ArmDifferent.simplify claim v then return ← different v
+      pure "A SAT solver named an input, but it shows no difference."
+    | .failed reason => pure reason
+  let trials := first.or (← ArmDifferent.find claim (min 10000 (← left)))
+  if let some v := trials.input then return ← different v
+  return .none <| s!"In {trials.same} trial runs both sides gave the same results. " ++
+    s!"There is no proof that they always do.\n{reason}"
 
 def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO Proposal :=
   match claim with
