@@ -1,5 +1,5 @@
 # Runs every check of tools/check.sh, in three parts at the same time. `all-green` is the one result
-# that a change needs. macOS is left to the weekly run and to runs started by hand: GitHub has so few
+# that a change needs. macOS and Windows are left to the weekly run and to runs started by hand: GitHub has so few
 # Macs that a job sometimes never gets one.
 name: check
 
@@ -24,8 +24,11 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name)
-          && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+          && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
         checks: [tests, examples, audit kernel tools links tasks readings]
+        exclude:
+          - os: windows-latest
+            checks: audit kernel tools links tasks readings
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -36,7 +39,8 @@ jobs:
         with: # installs Lean and nothing else
           auto-config: false
           use-github-cache: false
-      - run: tools/check.sh ${{ matrix.checks }}
+      - run: export PATH="$HOME/.elan/bin:$PATH"; tools/check.sh ${{ matrix.checks }}
+        shell: bash
         env: # GitHub checks what a pull request makes of `main`; readings are about the pull request itself
           PULL_REQUEST_HEAD: ${{ github.event.pull_request.head.sha }}
 
