@@ -51,7 +51,7 @@ installer yet; on Windows, build from source.
 
 To build from source, you need Linux, macOS or Windows and [elan](https://github.com/leanprover/elan),
 the Lean version manager. It fetches the right Lean version by itself. On Windows, run the commands below
-in Git Bash.
+in Git Bash. The test suite also needs Python 3.
 
 ```sh
 git clone https://github.com/Runitupshawty/matchmark
