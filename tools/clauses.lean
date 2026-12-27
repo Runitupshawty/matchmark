@@ -1,7 +1,15 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
 import Matchmark.Prove.Input
 import Matchmark.Prove.Sat.Plan
 import Matchmark.Prove.Sat.Solve
 import Matchmark.Trusted.ClaimFile
+
+/-! Writes a RISC-V claim's first search plan as DIMACS clauses.
+Run `lake env lean --run tools/clauses.lean CLAIM.json OUT.cnf`.
+-/
 
 open Matchmark Matchmark.Prove
 
