@@ -105,7 +105,9 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     | .below r w => if r.val == i then min n w.toNat else n
     | _ => n
   let sources := List.range 8 ++ if c.compareFlags then [15,16,17,18] else []
-  let constants := (left ++ right).filterMap fun | .movs _ w | .addsConst _ _ w | .subsConst _ _ w => some (w.setWidth 32) | _ => none
+  let constants := (left ++ right).filterMap fun
+    | .movs _ w | .addsConst _ _ w | .subsConst _ _ w => some (w.setWidth 32)
+    | _ => none
   let limits := c.assume.filterMap fun | .eq _ w | .below _ w => some w | _ => none
   let powers := (List.range 32).map (1#32 <<< ·)
   { candidates := ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits).flatMap

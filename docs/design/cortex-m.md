@@ -93,7 +93,8 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 - `lsrs` by a register uses the lowest *eight* bits of the amount, not five as on RISC-V. By 0, the C
   flag stays as it was. By 32, the result is zero and C is the old bit 31. By more, both are zero.
 - Constants are zero extended; the 8-bit forms read their destination before writing it.
-- After `subs` or `rsbs`, C means "no borrow": it is one if the first operand is not below the second as an unsigned number.
+- After `subs` or `rsbs`, C means "no borrow": it is one if the first operand is not below the second as
+  an unsigned number.
 - `ands` and `movs` leave C and V as they were, and `lsrs` leaves V.
 - The flags at the start can be anything, and an instruction can keep one of them until the end.
 - `Rd` can be the same register as `Rn` or `Rm`.
