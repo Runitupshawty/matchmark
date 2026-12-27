@@ -6,7 +6,7 @@ small tasks in [`tasks/`](../tasks/README.md); `python3 tools/tasks.py list` sho
 | Milestone | What a user can do at the end | State |
 |---|---|---|
 | [1. Foundation](#1-foundation) | Ask about short code that only calculates, and get an answer that anyone can recheck | done |
-| [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for such code | next |
+| [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for such code | done |
 | [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | under way |
 | [4. Arm Cortex-M](#4-arm-cortex-m) | Ask about firmware for Cortex-M0 and M0+ | can start beside 3 |
 | [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and have it watch every change | parts can start now |
@@ -28,13 +28,21 @@ and nobody has to believe it.
 
 This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`. So all
 [examples](../examples/README.md) that do the same on both sides and that the model covers are
-`equivalent`, including claims that limit an input. Identical code with 200 sums and shifts can now be proved by reusing rows. Long code with different
-calculations can still take the solver too much time, and longer identical code has not been measured.
+`equivalent`, including claims that limit an input. Long code with different calculations can still take
+the solver too much time.
 
-[Compiler pairs](../benchmarks/arithmetic/results.md) show how far this is: 95 of 104 pairs
-without branches got a verdict, and 93 did so within 120 seconds on the recorded run. This is below
-the aim of 95 in a hundred within two minutes; [settle-compiler-pairs](../tasks/settle-compiler-pairs.md)
-is the next task to find out why. Pairs with branches count for milestone 3.
+[Compiler pairs](../benchmarks/arithmetic/results.md) show how far this goes: of 104 pairs without a
+branch, 100 got a verdict within two minutes each on GitHub's machines. For the other four, the solver
+found no answer in time:
+
+- `div3__compare-vs-div3__multiply`
+- `div3__compare-vs-div3__other_scale`
+- `div3__multiply-vs-div3__other_scale`
+- `rem3__compare-vs-rem3__multiply`
+
+They divide by three with an estimate, and then correct it in different ways. These ways agree only for
+small numbers, and what the estimate leaves over is always small, but the solver does not find that out.
+[bounded-results](../tasks/bounded-results.md) is the task that would tell it.
 
 **Done when**
 
@@ -62,7 +70,8 @@ memory outside of what the claim names gets no verdict.
 - the same C function with a stack frame, compiled at two optimization levels,
 - a checksum (CRC-32) bit by bit and with a table,
 - a copy loop byte by byte and word by word, for every length,
-- 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch.
+- 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch
+  (done: all 16).
 
 ## 4. Arm Cortex-M
 

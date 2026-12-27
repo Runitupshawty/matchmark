@@ -36,5 +36,9 @@ million reproducible random inputs. It is a test, not a proof. `run` builds Matc
 records [results](results.md); each comparison has a 120-second search limit and a 150-second
 process limit. A timeout or process error makes the command fail. Times are elapsed wall-clock
 seconds, not portable performance guarantees. Pairs without branches count for milestone 2; pairs
-with branches or jumps count for milestone 3. The recorded run settled 95 of 104 branch-free pairs,
-93 within 120 seconds, and all 16 pairs with branches within 120 seconds.
+with branches or jumps count for milestone 3.
+
+The recorded run was made on GitHub's machines, with four comparisons at a time. It settled 100 of 104
+branch-free pairs and all 16 pairs with branches, each within 120 seconds. The other four, `div3` and
+`rem3`, are correct divisions by three, but the SAT solver does not find a proof in time.
+[The roadmap](../../docs/roadmap.md#2-settle-arithmetic) says why.
