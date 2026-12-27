@@ -1,7 +1,11 @@
 """Checks for the independent Arm example interpreter (requires z3-solver)."""
 import unittest
+import subprocess
+import sys
+from pathlib import Path
 import z3
 import evidence
+import exhaustive
 
 
 class ArmEvidenceTest(unittest.TestCase):
@@ -30,6 +34,43 @@ class ArmEvidenceTest(unittest.TestCase):
     def test_even_link_register_cannot_return(self):
         _, _, returned, _ = evidence.arm_execute(['4770'], [evidence.num(0)] * 15, [z3.BoolVal(False)] * 4)
         self.assertTrue(z3.is_false(z3.simplify(returned)))
+
+
+class RiscVEvidenceTest(unittest.TestCase):
+    def value(self, funct3, a, b):
+        word = (1 << 25) | (11 << 20) | (10 << 15) | (funct3 << 12) | (10 << 7) | 0x33
+        regs = [evidence.num(0)] * 32
+        regs[10], regs[11] = evidence.num(a), evidence.num(b)
+        exits = evidence.execute([f'{word:08x}', '00008067'], regs)
+        return z3.simplify(exits[0][1][10]).as_long()
+
+    def test_multiply_divide(self):
+        cases = [(0, 0xffffffff, 2, 0xfffffffe), (1, 0xffffffff, 2, 0xffffffff),
+                 (2, 0xffffffff, 0xffffffff, 0xffffffff), (3, 0xffffffff, 0xffffffff, 0xfffffffe),
+                 (4, 0xfffffff9, 2, 0xfffffffd), (5, 0xffffffff, 2, 0x7fffffff),
+                 (6, 0xfffffff9, 2, 0xffffffff), (7, 0xffffffff, 2, 1)]
+        for f, a, b, expected in cases:
+            with self.subTest(funct3=f):
+                self.assertEqual(self.value(f, a, b), expected)
+        for f in (4, 5): self.assertEqual(self.value(f, 0x80000000, 0), 0xffffffff)
+        for f in (6, 7): self.assertEqual(self.value(f, 0x80000000, 0), 0x80000000)
+        self.assertEqual(self.value(4, 0x80000000, 0xffffffff), 0x80000000)
+        self.assertEqual(self.value(6, 0x80000000, 0xffffffff), 0)
+
+    def test_unknown_example_names(self):
+        for script in ('evidence.py', 'exhaustive.py'):
+            result = subprocess.run([sys.executable, str(Path(__file__).with_name(script)), 'not-an-example'],
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('unknown example', result.stderr)
+
+    def test_unknown_bits_are_refused(self):
+        for word in ('02000033', '40001013', 'ffffffff'):
+            with self.subTest(word=word):
+                with self.assertRaisesRegex(ValueError, word):
+                    exhaustive.translate([word], 'f')
+        with self.assertRaisesRegex(ValueError, '40001013'):
+            evidence.execute(['40001013'], [evidence.num(0)] * 32)
 
 
 if __name__ == '__main__':

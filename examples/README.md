@@ -44,6 +44,8 @@ processor does.
 | [complement](complement/) | RV32I | equivalent | equivalent | Two ways to complement a word. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
 | [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
+| [divide-by-two](divide-by-two/) | RV32IM | equivalent | unknown | Signed division by two agrees with a corrected arithmetic shift. |
+| [divide-by-two-shift](divide-by-two-shift/) | RV32IM | different | different | Signed division and arithmetic shift differ on negative odd numbers. |
 | [double](double/) | RV32I | equivalent | equivalent | Double a word. |
 | [early-return](early-return/) | RV32I | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
 | [isolate-low-bit](isolate-low-bit/) | RV32I | equivalent | equivalent | Isolate the lowest set bit. |

@@ -119,7 +119,7 @@ def build(folder, side, processor):
             assembler = ['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', *side.get('flags', [])]
             objcopy, width = 'arm-none-eabi-objcopy', 2
         elif processor in ('rv32i', 'rv32im'):
-            assembler = ['riscv64-elf-gcc', '-march=rv32i', '-mabi=ilp32', *side.get('flags', []), '-c']
+            assembler = ['riscv64-elf-gcc', f'-march={processor}', '-mabi=ilp32', *side.get('flags', []), '-c']
             objcopy, width = 'riscv64-elf-objcopy', 4
         else:
             raise ValueError(f'unsupported processor: {processor}')
