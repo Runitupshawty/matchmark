@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Records what GNU objdump and QEMU make of RV32I instructions.
+"""Records what GNU objdump and QEMU make of RV32IM instructions.
 
 Tests/ModelCheck.lean compares the processor model with these records.
 
@@ -27,6 +27,10 @@ TOOLS = ["riscv64-elf-objdump", "riscv64-elf-as", "riscv64-elf-gcc", "qemu-syste
 
 # The numbers of the operations are their places here and in `ops` in Tests/ModelCheck.lean.
 OPERATIONS = ["add", "sub", "sll", "slt", "sltu", "xor", "srl", "sra", "or", "and"]
+# The M extension, in the order of `funct3`.
+MULTIPLY_AND_DIVIDE = ["mul", "mulh", "mulhsu", "mulhu", "div", "divu", "rem", "remu"]
+FIRST_M = len(OPERATIONS)
+OPERATIONS += MULTIPLY_AND_DIVIDE
 WITH_CONSTANT = {
     "addi": "add",
     "slli": "sll",
@@ -95,6 +99,16 @@ def words():
                 else:
                     word = opcode | (offset & 31) << 7 | funct3 << 12 | r1 << 15 | r2 << 20 | (offset >> 5) << 25
                 result.append(word)
+    return result + multiply_and_divide_words()
+
+
+def multiply_and_divide_words():
+    """200 words for each instruction of the M extension, and the words one bit away from two of them."""
+    rng = random.Random(SEED + 3)
+    result = [0x02000033 | funct3 << 12 | rng.getrandbits(5) << 7 | rng.getrandbits(10) << 15
+              for funct3 in range(8) for _ in range(200)]
+    for word in (0x02B50533, 0x02B54533):  # mul a0, a0, a1 and div a0, a0, a1
+        result += [word ^ (1 << bit) for bit in range(32)]
     return result
 
 
@@ -161,7 +175,7 @@ def cases(decoded):
     corners = [0, 1, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, 31, 32, 33]
     by_operation = {}
     for line in decoded:
-        if line[1] in (REGISTER, CONSTANT, LUI):
+        if line[1] in (REGISTER, CONSTANT, LUI) and line[2] < FIRST_M:
             by_operation.setdefault((line[1], line[2]), []).append(line)
     result = []
     for _, lines in sorted(by_operation.items()):
@@ -180,8 +194,33 @@ def cases(decoded):
             if i >= 64:
                 x, y = rng.getrandbits(32), rng.getrandbits(32)
             result.append((word, kind, rd, rs1, rs2, x, y))
-    return result + [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
+    result += [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
+    return result + multiply_and_divide_cases(decoded)
 
+
+def multiply_and_divide_cases(decoded):
+    """The same for the M extension. They have their own random numbers, so the cases above stay as they are."""
+    rng = random.Random(SEED + 4)
+    # every pair of these, which includes divisions by zero and the smallest number divided by -1
+    corners = [0, 1, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF, 2, 7, 0xFFFFFFF9]
+    result = []
+    for operation in range(FIRST_M, len(OPERATIONS)):
+        lines = [line for line in decoded if line[1:3] == [REGISTER, operation]]
+        for i in range(RUNS_PER_OPERATION):
+            rd, rs1, rs2 = rng.sample(range(1, 32), 3)
+            if i < 64:
+                x, y = corners[i // 8], corners[i % 8]
+                rd = [rd, rs1, rs2][i % 3]
+            else:
+                # big and small numbers of both signs, because big ones alone have hardly any quotients
+                x, y = ((rng.getrandbits(32) >> rng.randrange(32)) * rng.choice([1, -1]) % 2**32 for _ in range(2))
+                rd, rs1, rs2 = [(rd, rs1, rs2), (rs1, rs1, rs2), (rs2, rs1, rs2), (rd, rs1, rs1),
+                                (0, rs1, rs2), (rd, 0, rs2), (rd, rs1, 0), (rs1, rs1, rs1)][i % 8]
+                if rs1 == rs2:
+                    x = y
+            word = lines[i % len(lines)][0] & 0xFE00707F | rd << 7 | rs1 << 15 | rs2 << 20
+            result.append((word, REGISTER, rd, rs1, rs2, x, y))
+    return result
 
 
 def branch_cases():
@@ -425,7 +464,7 @@ def record():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32I.")
+    parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32IM.")
     parser.add_argument("command", choices=["record", "verify", "record-sail", "verify-sail"])
     command = parser.parse_args().command
     if command in ("record-sail", "verify-sail"):

@@ -108,7 +108,8 @@ def write (dir : FilePath) (c : Certificate) (checkers : List String) (exported 
 def read (dir : FilePath) : IO Certificate := do
   unless ← (proof dir).pathExists do throw <| IO.userError s!"there is no {proof dir}"
   let file := dir / "claim.json"
-  let claim ← ClaimFile.loadAny file
+  let ⟨claim, refused⟩ ← ClaimFile.loadAny file
+  if let some reason := refused then throw <| IO.userError s!"{file}: {reason}"
   -- a claim that names other files would not be the same claim everywhere
   unless (← IO.FS.readFile file) == ClaimFile.renderAny claim do
     throw <| IO.userError s!"{file} is not written the way Matchmark writes it"

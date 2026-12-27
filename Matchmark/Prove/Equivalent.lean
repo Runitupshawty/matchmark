@@ -152,6 +152,9 @@ private def withTactics (w : Workshop) (left right : List Instr) (start : Input)
 /-- Looks for a proof for about this long at most. -/
 def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let some start := Input.meeting w.claim.assume | return .failed "No input meets the conditions."
+  -- some would be proved, for example with the same numbers in every run, but none of it on purpose
+  if (w.claim.left ++ w.claim.right).any needsM then
+    return .failed "Matchmark cannot prove yet that code with multiplications or divisions does the same."
   let began ← IO.monoMsNow
   let first ← withBits w start (max 1 (2 * seconds / 3))
   if first matches .proved _ | .refuted _ then return first

@@ -20,6 +20,8 @@ open RV32
 def opName : Op → String
   | .add => "add" | .sub => "sub" | .sll => "sll" | .slt => "slt" | .sltu => "sltu"
   | .xor => "xor" | .srl => "srl" | .sra => "sra" | .or => "or" | .and => "and"
+  | .mul => "mul" | .mulh => "mulh" | .mulhsu => "mulhsu" | .mulhu => "mulhu"
+  | .div => "div" | .divu => "divu" | .rem => "rem" | .remu => "remu"
 
 /-- An instruction as assembly text. -/
 def word (w : Word) : String :=
@@ -131,5 +133,9 @@ def armScope (c : Armv6M.Claim) : String :=
 def claimAny : Challenge.AnyClaim → String
   | .rv32 c => claim c
   | .armv6m c => s!"{armCode c}\n{armScope c}\n"
+
+/-- A claim as its file gives it, and why it gets no verdict if that is already clear. -/
+def loaded (l : ClaimFile.Loaded) : String :=
+  claimAny l.claim ++ l.refused.elim "" fun reason => s!"No verdict: {reason}\n"
 
 end Matchmark.Show

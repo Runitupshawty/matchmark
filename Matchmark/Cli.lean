@@ -195,8 +195,9 @@ def needJudge : IO Unit := do
 
 def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (search : Search) :
     IO Answer := do
-  let claimAny ← ClaimFile.loadAny path
+  let ⟨claimAny, refused⟩ ← ClaimFile.loadAny path
   certificate.forM Certificate.checkFree
+  if let some reason := refused then return .without "unknown" 2 reason
   needJudge
   IO.FS.withTempDir fun dir => do
     let (verdict, input, armInput, exported) ← match ← search claimAny dir seconds with
@@ -232,7 +233,8 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
   match ← (Certificate.read dir).toBaseIO with
   | .error e => return rejected e.toString
   | .ok c =>
-    if let some (path, claim) := wanted then
+    if let some (path, ⟨claim, refused⟩) := wanted then
+      if let some reason := refused then return rejected s!"{path}: {reason}"
       if ClaimFile.renderAny claim != ClaimFile.renderAny c.claim then return rejected s!"The certificate is not for the claim in {path}."
     match ← Judge.judgeFor c.claim c.verdict (Certificate.proof dir) with
     | .notJudged reason => throw <| IO.userError reason
@@ -265,7 +267,7 @@ def respond (args : List String) (search : Search := Prove.propose) : IO (String
     | .ok (.claim left right name) =>
       if json then return write (.without "error" 3 "claim does not accept --json")
       return (← Elf.claim left right name, 0)
-    | .ok (.show path) => return (Show.claimAny (← ClaimFile.loadAny path), 0)
+    | .ok (.show path) => return (Show.loaded (← ClaimFile.loadAny path), 0)
     | .ok (.compare path certificate seconds) =>
       return write (← compare path certificate seconds search)
     | .ok (.recheck dir claim) => return write (← recheck dir claim)

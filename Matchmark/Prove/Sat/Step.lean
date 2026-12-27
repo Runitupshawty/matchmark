@@ -87,7 +87,7 @@ def keepsFirst (op : Op) (b : Word) : Bool :=
   -- only the lowest five bits count
   | .sll | .srl | .sra => b &&& 31#32 == 0#32
   | .and => b == 0xffffffff#32
-  | .slt | .sltu => false
+  | .slt | .sltu | .mul | .mulh | .mulhsu | .mulhu | .div | .divu | .rem | .remu => false
 
 theorem eval_of_keepsFirst {op : Op} {b : Word} (h : keepsFirst op b = true) (a : Word) :
     op.eval a b = a := by

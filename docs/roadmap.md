@@ -15,7 +15,8 @@ small tasks in [`tasks/`](../tasks/README.md); `python3 tools/tasks.py list` sho
 
 A question goes in as a [claim file](claim-file.md). The answer is `equivalent`, `different` or
 `unknown`, and the first two come with a [certificate](certificate.md). The processor model covers
-the arithmetic of RV32I, the smallest RISC-V instruction set. GitHub checks every change on Linux,
+the arithmetic of RV32I, the smallest RISC-V instruction set, and the instructions of RV32IM that multiply
+and divide. GitHub checks every change on Linux,
 and once a week on macOS too.
 
 ## 2. Settle arithmetic
@@ -80,6 +81,8 @@ model has been compared with QEMU and objdump the way the RISC-V model was.
 - Take a function straight out of a compiled program (an ELF file) by its name.
 - Compare two builds of a whole program: which functions changed, and what is the answer for each?
 - Cover what RISC-V firmware is really made of: the compressed and the multiply instructions.
+  The model has the multiply and divide instructions, and Matchmark finds differences in code with them.
+  Proofs that such code does the same, and the compressed instructions, are still to come.
 - Do not ask the same question twice: keep proofs, but let the judge look at them each time.
 - A ready-made GitHub check that other projects can add in a few lines.
 - Releases that install with one command.

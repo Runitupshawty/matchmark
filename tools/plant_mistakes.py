@@ -73,6 +73,25 @@ MISTAKES = [
     ('arithmetic right shift is logical', "a.sshiftRight' (b &&& 31#32)", 'a >>> (b &&& 31#32)'),
     ('or uses and', 'a ||| b', 'a &&& b'),
     ('and uses or', '| .and, a, b => a &&& b', '| .and, a, b => a ||| b'),
+    ('mul gives the upper half', '| .mul, a, b => a * b', "| .mul, a, b => (a.setWidth 64 * b.setWidth 64).extractLsb' 32 32"),
+    ('mulh ignores the first sign', '(a.signExtend 64 * b.signExtend 64)', '(a.setWidth 64 * b.signExtend 64)'),
+    ('mulh ignores the second sign', '(a.signExtend 64 * b.signExtend 64)', '(a.signExtend 64 * b.setWidth 64)'),
+    ('mulhsu takes both as signed', '(a.signExtend 64 * b.setWidth 64)', '(a.signExtend 64 * b.signExtend 64)'),
+    ('mulhsu mixes up its numbers', '(a.signExtend 64 * b.setWidth 64)', '(a.setWidth 64 * b.signExtend 64)'),
+    ('mulhu takes the first as signed', '(a.setWidth 64 * b.setWidth 64)', '(a.signExtend 64 * b.setWidth 64)'),
+    ('div by zero gives zero', '0xffffffff#32 else a.sdiv b', '0#32 else a.sdiv b'),
+    ('div by zero depends on the sign', 'if b = 0#32 then 0xffffffff#32 else a.sdiv b', 'a.smtSDiv b'),
+    ('div is unsigned', 'else a.sdiv b', 'else a.udiv b'),
+    ('div overflow gives the largest number', 'else a.sdiv b',
+     'else if a = 0x80000000#32 ∧ b = 0xffffffff#32 then 0x7fffffff#32 else a.sdiv b'),
+    ('divu by zero gives zero', '0xffffffff#32 else a.udiv b', '0#32 else a.udiv b'),
+    ('divu is signed', 'else a.udiv b', 'else a.sdiv b'),
+    ('rem by zero gives zero', 'then a else a.srem b', 'then 0#32 else a.srem b'),
+    ('rem has the sign of the divisor', 'else a.srem b', 'else a.smod b'),
+    ('rem overflow gives the dividend', 'else a.srem b',
+     'else if a = 0x80000000#32 ∧ b = 0xffffffff#32 then a else a.srem b'),
+    ('remu by zero gives zero', 'then a else a.umod b', 'then 0#32 else a.umod b'),
+    ('remu is signed', 'else a.umod b', 'else a.srem b'),
     ('zero register reads stored value', 'if i = 0#5 then 0#32 else r i', 'r i'),
     ('write wrong register', 'if j = i then v else r j', 'if j = i + 1 then v else r j'),
     ('opcode field shifted', "let opcode := w.extractLsb' 0 7", "let opcode := w.extractLsb' 1 7"),
@@ -105,6 +124,18 @@ MISTAKES = [
     ('decode and as or', 'else some .and', 'else some .or'),
     ('decode sub as add', 'funct3 = 0#3 then some .sub', 'funct3 = 0#3 then some .add'),
     ('decode sra as srl', 'funct3 = 5#3 then some .sra', 'funct3 = 5#3 then some .srl'),
+    ('multiply funct7 changed', 'funct7 = 1#7', 'funct7 = 3#7'),
+    ('decode mul as mulhu', 'funct3 = 0#3 then .mul', 'funct3 = 0#3 then .mulhu'),
+    ('decode mulh as mulhu', 'funct3 = 1#3 then .mulh', 'funct3 = 1#3 then .mulhu'),
+    ('decode mulhsu as mulh', 'funct3 = 2#3 then .mulhsu', 'funct3 = 2#3 then .mulh'),
+    ('decode mulhu as mulhsu', 'funct3 = 3#3 then .mulhu', 'funct3 = 3#3 then .mulhsu'),
+    ('decode div as divu', 'funct3 = 4#3 then .div', 'funct3 = 4#3 then .divu'),
+    ('decode divu as div', 'funct3 = 5#3 then .divu', 'funct3 = 5#3 then .div'),
+    ('decode rem as remu', 'funct3 = 6#3 then .rem', 'funct3 = 6#3 then .remu'),
+    ('decode remu as rem', 'else .remu', 'else .rem'),
+    ('shift by 32 decodes as a multiplication', 'let op := if funct7 = 1#7',
+     'let op := if funct7 = 1#7 ∨ funct7 = 0x21#7'),
+    ('mulhsu does not need the M extension', 'some (.reg .mulhsu ..) | ', ''),
     ('shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 2#3 ∨ funct3 = 5#3'),
     ('right shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 1#3 ∨ funct3 = 4#3'),
     ('immediate decode uses alternate funct7', '(decodeOp funct3 0#7)', '(decodeOp funct3 0x20#7)'),
@@ -146,6 +177,9 @@ FILE_MISTAKES = [
      'assume := .bit ⟨14, by decide⟩ ⟨0, by decide⟩ true :: assume, mayDiffer := mayDiffer.flatten, compareFlags'),
     ('arm ignores compareFlags', 'assume, mayDiffer := mayDiffer.flatten, compareFlags',
      'assume, mayDiffer := mayDiffer.flatten, compareFlags := false'),
+    ('rv32i may multiply', 'if processor == .str "rv32im" then none', 'if true then none'),
+    ('rv32i may multiply on the right', ' <|> on "right" c.right', ''),
+    ('rv32im is written as rv32i', 'then "rv32im" else "rv32i"', 'then "rv32i" else "rv32i"'),
 ]
 
 
@@ -162,15 +196,15 @@ def prepare(folder):
 import Tests.Memory
 open Tests Tests.ModelCheck
 def main : IO UInt32 := do
-  let decode ← file "Tests/data/decode.txt" 26824 checkDecode
-  let execute ← file "Tests/data/execute.txt" 4200 checkExecute
-  let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
+  let decode ← file "Tests/data/decode.txt" 28488 checkDecode
+  let execute ← file "Tests/data/execute.txt" 5800 checkExecute
+  let sail ← file "Tests/data/execute-sail.txt" 5800 checkExecute
   let branch ← branchFile
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"
-  if !direct.failures.isEmpty then IO.println "NOTICED: direct model test"
+  if !direct.failures.isEmpty || !multiplyAndDivide.failures.isEmpty then IO.println "NOTICED: direct model test"
   if !Tests.Memory.checks.failures.isEmpty then IO.println "NOTICED: direct memory test"
   IO.println "CHECK COMPLETED"
   return 0

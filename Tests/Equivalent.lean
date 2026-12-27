@@ -210,6 +210,14 @@ def suite : Suite where
         | _ => false) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
         (fun _ outcome => outcome matches .failed _) ++
+      -- also where the results are the same numbers in every run: `li a0, 6; li a1, 7; mul a0, a0, a1`
+      group ((List.range 8).map (fun funct3 =>
+          let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
+          (s!"{w.toHex} against itself", claim [w] [w])) ++
+        [("a product of two constants", claim [0x00600513#32, 0x00700593#32, 0x02b50533#32]
+          [0x02a00513#32, 0x00700593#32])]) (fun _ outcome => match outcome with
+        | .failed reason => reason.contains "multiplications or divisions"
+        | _ => false) ++
       group [("a loop", loop)] (fun _ outcome => match outcome with
         | .failed reason => reason.contains "loops"
         | _ => false) ++

@@ -18,7 +18,8 @@ namespace Tests.ModelCheck
 open Matchmark.RV32
 
 /-- The operations by their number in the files. -/
-def ops : Array Op := #[.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and]
+def ops : Array Op := #[.add, .sub, .sll, .slt, .sltu, .xor, .srl, .sra, .or, .and,
+  .mul, .mulh, .mulhsu, .mulhu, .div, .divu, .rem, .remu]
 
 def branches : Array Branch := #[.eq, .ne, .lt, .ge, .ltu, .geu]
 def loads : Array Load := #[.byte, .byteUnsigned, .half, .halfUnsigned, .word]
@@ -145,7 +146,7 @@ def decodeFile : IO Result := do
         | _ => false
       if cases.length < 200 then
         failures := failures ++ [s!"opcode {opcode}, funct3 {funct3}: only {cases.length} refused words"]
-  let checked ← file "Tests/data/decode.txt" 26824 checkDecode
+  let checked ← file "Tests/data/decode.txt" 28488 checkDecode
   return { checked with failures := failures ++ checked.failures }
 
 /-- Count each instruction and each observed outcome as well as checking every run. -/
@@ -234,12 +235,80 @@ def direct : Result :=
      checkTarget [0x00b50163#32, 0x13#32] 0 none,
      checkTarget [0x13#32, 0xfeb50ee3#32] 1 (some 0)])
 
+/-- `op a0, a0, a1` for the operation of the M extension with this `funct3`. -/
+def wordM (funct3 : Nat) : Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
+
+/--
+What the RISC-V manual says about the M extension, in numbers worked out by hand: `funct3`, both inputs and
+the result. See https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html.
+-/
+def manualM : List (Nat × Word × Word × Word) := [
+  -- the lower half of a product is the same with and without signs
+  (0, 0x00010001#32, 0x00010001#32, 0x00020001#32), (0, 0xffffffff#32, 7#32, 0xfffffff9#32),
+  -- -1 times -1, and as unsigned numbers (2^32 - 1)^2 = 2^64 - 2^33 + 1
+  (1, 0xffffffff#32, 0xffffffff#32, 0#32), (3, 0xffffffff#32, 0xffffffff#32, 0xfffffffe#32),
+  -- only the first number has a sign: -1 times 2^32 - 1, and then 1 times the same
+  (2, 0xffffffff#32, 0xffffffff#32, 0xffffffff#32), (2, 1#32, 0xffffffff#32, 0#32),
+  (1, 0x80000000#32, 0x80000000#32, 0x40000000#32), (2, 0x80000000#32, 0x80000000#32, 0xc0000000#32),
+  -- division rounds towards zero, and the remainder has the sign of the first number
+  (4, 0xfffffff9#32, 2#32, 0xfffffffd#32), (6, 0xfffffff9#32, 2#32, 0xffffffff#32),
+  (4, 7#32, 0xfffffffe#32, 0xfffffffd#32), (6, 7#32, 0xfffffffe#32, 1#32),
+  (4, 0xfffffff9#32, 0xfffffffe#32, 3#32), (6, 0xfffffff9#32, 0xfffffffe#32, 0xffffffff#32),
+  (5, 0xfffffff9#32, 2#32, 0x7ffffffc#32), (7, 0xfffffff9#32, 2#32, 1#32),
+  -- by zero: all bits set, and the first number
+  (4, 7#32, 0#32, 0xffffffff#32), (4, 0xfffffff9#32, 0#32, 0xffffffff#32), (4, 0#32, 0#32, 0xffffffff#32),
+  (5, 7#32, 0#32, 0xffffffff#32), (6, 0xfffffff9#32, 0#32, 0xfffffff9#32), (7, 7#32, 0#32, 7#32),
+  -- the smallest number divided by -1, which is an ordinary division without signs
+  (4, 0x80000000#32, 0xffffffff#32, 0x80000000#32), (6, 0x80000000#32, 0xffffffff#32, 0#32),
+  (5, 0x80000000#32, 0xffffffff#32, 0#32), (7, 0x80000000#32, 0xffffffff#32, 0x80000000#32)]
+
+/-- The M extension without the recordings, and which words belong to it. -/
+def multiplyAndDivide : Result :=
+  .all <| manualM.map (fun (funct3, x, y, expected) =>
+    let r := write (write (fun _ => 0) 10 x) 11 y
+    let result := match step [wordM funct3] [] 0 ⟨r, fun _ => 0#8⟩ with
+      | some (.at 1 after) => some (read after.regs 10)
+      | _ => none
+    check s!"{(wordM funct3).toHex} with {x} and {y}: {result}" (result == some expected)) ++
+  (List.range 8).map (fun funct3 =>
+    check s!"{(wordM funct3).toHex} needs the M extension" (needsM (wordM funct3))) ++
+  -- the same fields with a constant, or in the instructions for 64-bit processors, are something else
+  (List.range 8).map (fun funct3 =>
+    let others := [wordM funct3 ^^^ 0x20#32, wordM funct3 ^^^ 0x08#32]
+    check s!"neighbors of {(wordM funct3).toHex}" <| others.all fun w =>
+      !needsM w && !(decode w matches some (.reg ..)) && (funct3 % 4 != 1 || decode w == none)) ++
+  [check "ordinary instructions do not need the M extension" <|
+    [0x00b50533#32, 0x40b50533#32, 0x00b55533#32, 0x00008067#32, 0#32].all (!needsM ·)]
+
+/-- Whether the recordings have enough of each instruction of the M extension, and its special cases. -/
+def multiplyAndDivideSample : IO Result := do
+  let numbers (path : System.FilePath) := return (← IO.FS.lines path).toList.filterMap fun l =>
+    ((l.splitOn " ").mapM fun (s : String) => s.toNat? : Option (List Nat))
+  let words ← numbers "Tests/data/decode.txt"
+  let runs ← numbers "Tests/data/execute.txt"
+  let sail ← numbers "Tests/data/execute-sail.txt"
+  return .all <| (List.range 8).map fun funct3 =>
+    let mine (w : Nat) := w % 128 == 0x33 && w / 2 ^ 25 == 1 && w / 4096 % 8 == funct3
+    let count := words.countP fun
+      | w :: 1 :: op :: _ => mine w && op == 10 + funct3
+      | _ => false
+    let enough (runs : List (List Nat)) := runs.countP (fun row => mine (row.headD 0)) ≥ 200 &&
+      -- two registers other than x0, so that the inputs are what the line says
+      [(7, 0), (0x80000000, 0), (0x80000000, 0xffffffff)].all fun (x, y) => runs.any fun
+        | [w, a, b, _] => mine w && a == x && b == y && w / 128 % 32 != 0 && w / 2 ^ 15 % 32 != 0 &&
+            w / 2 ^ 20 % 32 != 0 && w / 2 ^ 15 % 32 != w / 2 ^ 20 % 32
+        | _ => false
+    check s!"funct3 {funct3} of the M extension: {count} words, and enough runs"
+      (count ≥ 200 && enough runs && enough sail)
+
 def suite : Suite where
   name := "model against objdump, QEMU and Sail"
   run := return .all [
     ← decodeFile,
-    ← file "Tests/data/execute.txt" 4200 checkExecute,
-    ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
+    ← file "Tests/data/execute.txt" 5800 checkExecute,
+    ← file "Tests/data/execute-sail.txt" 5800 checkExecute,
+    ← multiplyAndDivideSample,
+    multiplyAndDivide,
     ← branchFile,
     direct]
 

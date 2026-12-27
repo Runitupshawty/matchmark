@@ -34,7 +34,7 @@ Compared: the return address and all registers except t0-t6
 | Key | Needed | Meaning |
 |---|---|---|
 | `format` | yes | Always `1` |
-| `processor` | yes | `"rv32i"` for 32-bit RISC-V, or `"armv6-m"` for Arm Cortex-M0 and M0+ |
+| `processor` | yes | `"rv32i"` for 32-bit RISC-V, `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), or `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `assume` | no | Conditions on the registers when the code is entered. Without them every input counts |
 | `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
@@ -57,6 +57,17 @@ for that input.
 `equivalent` is possible for code with branches, but not yet for code with loops: there the answer can be
 `unknown` even when both sides always do the same. The same goes for code in which some branch leads out of
 the code or to an unsupported instruction, even if no input takes it.
+
+### Processors that multiply and divide
+
+`mul`, `mulh`, `mulhsu`, `mulhu`, `div`, `divu`, `rem` and `remu` belong to the
+[M extension](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html) of RISC-V, which not every
+processor has. With `"processor": "rv32im"` the code may use them. With `"rv32i"` the answer is `unknown` as
+soon as one of them is anywhere in the code, even where no input gets to it.
+
+Matchmark finds and proves differences in code with these instructions. It cannot prove yet that two such
+pieces of code do the same, not even for identical code, so the answer is `unknown` when it finds no
+difference.
 
 **Conditions** say what a register holds at the start. All of them have to hold at the same time.
 
@@ -132,5 +143,7 @@ Compile with `-mno-relax` or use a linked program to resolve them. It does not r
 fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
 and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. For a 64-bit return, remove `a1` from `mayDiffer`; for a function returning nothing, you may
 add `a0` to it. Edit the claim for a different calling convention or assumptions.
+The generated claim always says `"rv32i"`. If the code multiplies or divides, and was compiled for a
+processor that can, change it to `"rv32im"`.
 The code may contain instructions that Matchmark cannot yet prove anything about; those yield
 `unknown` during comparison. Inspect the claim with `show` before relying on the answer.

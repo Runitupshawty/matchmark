@@ -5,8 +5,8 @@ input that shows the difference, or with an honest "unknown".
 
 **Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that calculate and
 branch: no memory access and no calls yet. In code with loops it finds differences, but it cannot
-prove yet that there are none. [The examples](examples/README.md) show what it settles today and what
-it does not.
+prove yet that there are none. The same goes for code that multiplies or divides
+(RV32IM). [The examples](examples/README.md) show what it settles today and what it does not.
 
 For Armv6-M, Matchmark can find and prove differences in straight-line code using the five
 modeled arithmetic instructions and `bx lr`. It does not yet prove Arm code equivalent.

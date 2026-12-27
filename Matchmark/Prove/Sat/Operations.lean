@@ -63,6 +63,7 @@ def opFamilies (op : Op) (x y z : Nat) : Option (List Family × List Known) :=
   | .xor => some (xorFamilies x y z, [])
   | .and => some (bothFamilies true x y z, [])
   | .or => some (bothFamilies false x y z, [])
+  | .mul | .mulh | .mulhsu | .mulhu | .div | .divu | .rem | .remu => none
 
 theorem opFamilies_hold {op : Op} {x y z : Nat} {fs : List Family} {ks : List Known}
     {rows : Nat → Word} (h : opFamilies op x y z = some (fs, ks))

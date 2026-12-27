@@ -124,14 +124,14 @@ def code (dir : FilePath) : Json → IO (Except String (List Word))
     return within s!"'{path}'" (bytes.mapError toString >>= words)
   | j => return list (text word) j
 
-/-- The parts of an RV32I claim. The code is still as written, because it may be in other files. -/
+/-- The parts of a RISC-V claim. The code is still as written, because it may be in other files. -/
 structure Parts where
   left : Json
   right : Json
   assume : List Cond
   mayDiffer : List Reg
 
-/-- Reads everything but the code of an RV32I claim. -/
+/-- Reads everything but the code of a RISC-V claim. -/
 def parts (j : Json) : Except String Parts := do
   let get ← object ["format", "processor", "left", "right", "assume", "mayDiffer"] j
   let need (key : String) : Except String Json :=
@@ -144,7 +144,16 @@ def parts (j : Json) : Except String Parts := do
     assume := ← optional "assume" (list condition)
     mayDiffer := (← optional "mayDiffer" (list (text registers))).flatten }
 
-/-- The text of a claim file for this claim, with every instruction and register written out. -/
+/-- The first instruction that only processors with the M extension have, and the side it is on. -/
+def firstM (c : Claim) : Option String :=
+  let on (side : String) (code : List Word) : Option String :=
+    (code.zipIdx.find? (needsM ·.1)).map fun (w, i) => s!"instruction {i + 1} of the {side} code, {w.toHex}"
+  on "left" c.left <|> on "right" c.right
+
+/--
+The text of a claim file for this claim, with every instruction and register written out. It names the
+smallest processor that has all of the instructions.
+-/
 def render (c : Claim) : String :=
   let quote (s : String) := s!"\"{s}\""
   let list (items : List String) := "[" ++ ", ".intercalate items ++ "]"
@@ -155,7 +164,7 @@ def render (c : Claim) : String :=
     | .below reg value => cond reg "below" value
   "{\n" ++
   "  \"format\": 1,\n" ++
-  "  \"processor\": \"rv32i\",\n" ++
+  s!"  \"processor\": {quote (if (firstM c).isSome then "rv32im" else "rv32i")},\n" ++
   s!"  \"left\": {list (c.left.map (quote ·.toHex))},\n" ++
   s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
   s!"  \"assume\": {list conds},\n" ++
@@ -222,11 +231,20 @@ def armCondition (j : Json) : Except String Armv6M.Cond := do
   | none, some f, none, some v, none => return .flag (← text armFlag f) (← bitValue v)
   | _, _, _, _, _ => throw "a condition needs register and exactly one of equals or below, register with bit and equals, or flag and equals"
 
+/-- A claim as a file gives it. -/
+structure Loaded where
+  claim : Challenge.AnyClaim
+  /--
+  Why there must not be a verdict: the processor that the file names does not have all of the instructions.
+  The model has them, so a proof of the claim says nothing about that processor.
+  -/
+  refused : Option String := none
+
 /--
 Reads either kind of claim, checking the format and processor before processor-specific keys. The
 file is read only once, because a pipe gives its text only once.
 -/
-def loadAny (path : FilePath) : IO Challenge.AnyClaim := do
+def loadAny (path : FilePath) : IO Loaded := do
   let source ← IO.FS.readFile path
   let get {α : Type} (x : Except String α) : IO α := IO.ofExcept (within path.toString x)
   let j ← get (within "this is not valid JSON" (Json.parse source))
@@ -237,13 +255,16 @@ def loadAny (path : FilePath) : IO Challenge.AnyClaim := do
   let processor ← get (j.getObjVal? "processor" |>.mapError fun _ => "the key 'processor' is missing")
   let dir := path.parent.getD "."
   match processor with
-  | .str "rv32i" =>
+  | .str "rv32i" | .str "rv32im" =>
     let p ← get (parts j)
-    return .rv32 {
+    let claim : Claim := {
       left := ← get (within "left" (← code dir p.left))
       right := ← get (within "right" (← code dir p.right))
       assume := p.assume
       mayDiffer := p.mayDiffer }
+    let refused := if processor == .str "rv32im" then none else (firstM claim).map fun place =>
+      s!"rv32i processors do not have {place}; for a processor that has it, the claim has to say \"rv32im\""
+    return { claim := .rv32 claim, refused }
   | .str "armv6-m" =>
     let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags"] j)
     let need (key : String) : Except String Json :=
@@ -256,11 +277,11 @@ def loadAny (path : FilePath) : IO Challenge.AnyClaim := do
     let mayDiffer ← get (optional "mayDiffer" (list (text armRegisters)))
     let compareFlags ← get <| (fields "compareFlags").elim (.ok false) fun x =>
       within "compareFlags" (x.getBool?.mapError fun _ => "true or false is needed")
-    return .armv6m {
+    return { claim := .armv6m {
       left := ← get (within "left" (← armCode dir left))
       right := ← get (within "right" (← armCode dir right))
-      assume, mayDiffer := mayDiffer.flatten, compareFlags }
-  | other => throw <| IO.userError s!"{path}: processor {other.compress} is not supported, only \"rv32i\" or \"armv6-m\""
+      assume, mayDiffer := mayDiffer.flatten, compareFlags } }
+  | other => throw <| IO.userError s!"{path}: processor {other.compress} is not supported, only \"rv32i\", \"rv32im\" or \"armv6-m\""
 
 
 def armRegName (r : Armv6M.Reg) : String :=
