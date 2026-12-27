@@ -55,9 +55,11 @@ The search follows conditional branches and jumps as well as RV32I arithmetic an
 that leaves the code, does not return in time, or reaches an unsupported instruction gives no result
 for that input.
 
-`equivalent` is possible for code with branches, but not yet for code with loops: there the answer can be
-`unknown` even when both sides always do the same. The same goes for code in which some branch leads out of
-the code or to an unsupported instruction, even if no input takes it.
+`equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
+for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
+is `unknown` even when both sides always do the same. A condition such as `below` can give the limit.
+[How it works](how-it-works.md#loops) says how far a loop is followed. A branch that leads out of the code or
+to an unsupported instruction does no harm as long as no input takes it.
 
 **Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
 at the same time.

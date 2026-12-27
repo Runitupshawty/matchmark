@@ -22,6 +22,7 @@ processor does.
 | [assumed-nonnegative](assumed-nonnegative/) | equivalent | equivalent | Shifts agree when the input is nonnegative. |
 | [average](average/) | equivalent | equivalent | Unsigned average without overflow. |
 | [bit-count](bit-count/) | equivalent | equivalent | Count set bits using parallel masks. |
+| [bit-count-loop](bit-count-loop/) | equivalent | equivalent | Count set bits one by one in a loop against parallel masks. |
 | [branch-boundary](branch-boundary/) | different | different | A strict comparison against one that includes equality. |
 | [byte-swap](byte-swap/) | equivalent | equivalent | Reverse the four bytes of a word. |
 | [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | Counting one bits in C at two optimization levels. |
@@ -29,11 +30,13 @@ processor does.
 | [clear-low-bit](clear-low-bit/) | equivalent | equivalent | Clear the lowest set bit. |
 | [compare-sign](compare-sign/) | different | different | Signed and unsigned comparisons differ. |
 | [complement](complement/) | equivalent | equivalent | Two ways to complement a word. |
+| [crc32-loop](crc32-loop/) | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
 | [distance](distance/) | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
 | [double](double/) | equivalent | equivalent | Double a word. |
 | [early-return](early-return/) | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
 | [isolate-low-bit](isolate-low-bit/) | equivalent | equivalent | Isolate the lowest set bit. |
 | [last-round](last-round/) | different | different | Count set bits with 32 rounds against 31 rounds. |
+| [leading-zeros](leading-zeros/) | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
 | [max-unsigned](max-unsigned/) | equivalent | equivalent | Unsigned maximum using masks. |
 | [min-signed](min-signed/) | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | unknown | unknown | Neither instruction sequence returns in the model. |

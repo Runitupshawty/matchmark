@@ -26,9 +26,9 @@ search starts only if the judge refuses it.
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
       a difference. For branches and jumps, it follows the actual path with a step limit; inputs on
       which either side does not return within the limit cannot show a difference.
-   2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`); this part does
-      not yet handle loops. It asks a *SAT solver*, a program that searches for a solution to a huge
-      puzzle of true and false. The puzzle is made so that a solution is an input that shows a
+   2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`), and
+      [unrolls loops](#loops) for that. It asks a *SAT solver*, a program that searches for a solution to a
+      huge puzzle of true and false. The puzzle is made so that a solution is an input that shows a
       difference, and such an input is then proved as in the first step. If there is no solution, the
       solver writes down why, and Lean can [check that](#proofs-from-a-sat-solver).
    3. If that takes too long and neither side has a branch, the proof runs both sides on unknown
@@ -118,6 +118,30 @@ have met before the code behind it is looked at. In the end they have all met be
 A way that has not is part of the clause about the results: they differ somewhere, or the run is still on
 this way.
 
+### Loops
+
+A loop goes back to an earlier instruction. So its start gets its turn again and again, and the loop is
+unrolled round by round. If the number of rounds is the same for every input, the search calculates with the
+counter, follows the branch at the end of the loop one way only, and gets out of the loop by itself.
+
+If the number depends on the input, there is always a way that stays in the loop, and the code behind the
+loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
+further, and goes on with the others. The way remains part of the clause about the results, so the solver has
+to show that no input needs another round. If one does, there is no proof, whatever number of rounds was
+chosen. That is why a loop that never ends for some input cannot get `equivalent`.
+
+How many rounds are enough, the search learns from test runs. They start with the inputs that took the most
+steps in the first search, and a loop is followed as long as one of them is in it. If another input needs more
+rounds, the solver names it. It becomes a test run too, and the search starts again.
+
+The same goes for a way that leads out of the code or to an instruction that the model does not cover. If no
+test run takes it, it is given up, and the solver has to show that no input takes it.
+
+There are two limits. For every input, each side has to return within 4,096 steps, or the answer is `unknown`
+and names an input that needs more. All ways through one side together may take four times as many steps.
+
+### Using decisions again
+
 Decisions are used again as well. The search remembers by which condition it chose between which two rows,
 and it recognizes the same choice turned around: `if (a < b) x = c; else x = d;` and
 `if (a >= b) x = d; else x = c;` leave `x` in the same row. Two ways that parted at one branch get back the
@@ -168,10 +192,11 @@ clause is empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
-| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and two that meet become one |
+| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
+| `Plan.lean` | Decides from test runs how far to follow a loop. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |
 
@@ -196,6 +221,9 @@ extend the proof of `translate_like`, which says that they do the same as the mo
 Between 5 and 20 seconds on a fast computer, longer on a small one and for code with several branches. A
 recheck takes about 4 seconds. For the hardest of the [compiler pairs](../benchmarks/arithmetic/README.md)
 the solver needs 60,000 steps. They take about 40 seconds, and most of that is for the checkers.
+An unrolled loop is long code. The examples [`crc32-loop`](../examples/crc32-loop/),
+[`leading-zeros`](../examples/leading-zeros/) and [`bit-count-loop`](../examples/bit-count-loop/), with up to 32
+rounds each, take between half a minute and a minute and a half.
 The search stops after a minute, or after the time you give with `--seconds`.
 
 If the proof was [kept](#kept-proofs), the answer takes about as long as a recheck.
