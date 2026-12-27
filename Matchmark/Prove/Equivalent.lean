@@ -47,9 +47,9 @@ s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim ({start.source})
     (by decide +kernel) {limit} {room} last (by decide +kernel)" }
 
 /-- Whether some branch or jump goes back to an earlier instruction, or to itself. -/
-private def goesBack (code : List Word) : Bool :=
+private def goesBack (code : List Encoded) : Bool :=
   code.zipIdx.any fun (word, index) =>
-    match decode word with
+    match word.decode with
     | some (.branch _ _ _ offset) | some (.jump offset) =>
       (RV32.target code index offset).any (· ≤ index)
     | _ => false

@@ -34,7 +34,7 @@ Compared: the return address and all registers except t0-t6
 | Key | Needed | Meaning |
 |---|---|---|
 | `format` | yes | Always `1` |
-| `processor` | yes | `"rv32i"` for 32-bit RISC-V, or `"armv6-m"` for Arm Cortex-M0 and M0+ |
+| `processor` | yes | `"rv32i"` for 32-bit RISC-V, `"rv32ic"` if the code may have 16-bit instructions too, or `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `assume` | no | Conditions on the registers when the code is entered. Without them every input counts |
 | `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
@@ -48,6 +48,21 @@ object file:
 ```sh
 riscv64-elf-objcopy -O binary -j .text code.o code.bin
 ```
+
+**16-bit instructions** are part of nearly all RISC-V firmware. They belong to the C extension of the
+processor, and only `"processor": "rv32ic"` accepts them. Each is written as four hexadecimal digits, again
+the way `objdump` prints them, and may stand next to 32-bit ones:
+
+```json
+"processor": "rv32ic",
+"left": ["952e", "8082"],
+"right": ["00b50533", "00008067"]
+```
+
+The lowest two bits of an instruction say how long it is. An entry whose length does not fit them is an
+error, and so is a binary file that ends in the middle of an instruction. A binary file is read from its
+start, so there must be no data between the instructions. A branch into the middle of a 32-bit instruction
+is not covered: code that gets there has no verdict.
 
 For a difference, both sides must reach a `ret` for the same input within the search's step limit.
 The search follows conditional branches and jumps as well as RV32I arithmetic and `lui`. A path
@@ -132,5 +147,7 @@ Compile with `-mno-relax` or use a linked program to resolve them. It does not r
 fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
 and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. For a 64-bit return, remove `a1` from `mayDiffer`; for a function returning nothing, you may
 add `a0` to it. Edit the claim for a different calling convention or assumptions.
+The command does not take files with 16-bit instructions yet. Compile with `-march=rv32i`, or
+write the claim yourself with `objcopy` as above.
 The code may contain instructions that Matchmark cannot yet prove anything about; those yield
 `unknown` during comparison. Inspect the claim with `show` before relying on the answer.

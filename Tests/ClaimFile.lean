@@ -45,13 +45,16 @@ def assuming (conditions : String) : String := file (more := s!", 'assume': [{co
 
 def ignoring (registers : String) : String := file (more := s!", 'mayDiffer': [{registers}]")
 
+/-- A claim file that may have 16-bit instructions. -/
+def compressed (left : String) : String := file (processor := "'rv32ic'") (left := left)
+
 /-- Claim files that are refused, and what the message says. -/
 def refused : List (String × String) := [
   ("", "this is not valid JSON"),
   ("[]", "the key 'format' is missing"),
   (file (format := "2") (more := ", 'new': 1"), "format 2 is not supported, only format 1"),
   (file (format := "'1'"), "format \"1\" is not supported, only format 1"),
-  (file (processor := "'other'"), "processor \"other\" is not supported, only \"rv32i\""),
+  (file (processor := "'other'"), "processor \"other\" is not supported, only \"rv32i\", \"rv32ic\" or \"armv6-m\""),
   (file (more := ", 'surprise': 1"), "unknown key 'surprise'"),
   (file (more := ", 'compareFlags': true"), "unknown key 'compareFlags'"),
   (assuming "{'flag': 'C', 'equals': 1}", "unknown key 'flag'"),
@@ -69,6 +72,16 @@ def refused : List (String × String) := [
   (file (left := "'missing.bin'"), "missing.bin"),
   (file (left := "'empty.bin'"), "'empty.bin': 0 bytes are not a whole number of instruction words"),
   (file (left := "'odd.bin'"), "'odd.bin': 3 bytes are not a whole number of instruction words"),
+  -- 16-bit instructions only under the name that says so, and never of an unclear size
+  (file (left := "['8082']"), "'8082' is not an instruction word of eight hexadecimal digits"),
+  (file (left := "'short.bin'"), "'short.bin': 2 bytes are not a whole number of instruction words"),
+  (compressed "['0x8082']", "'0x8082' is not an instruction of four or eight hexadecimal digits"),
+  (compressed "['808']", "'808' is not an instruction of four or eight hexadecimal digits"),
+  (compressed "['80828082']", "'80828082' is not a 32-bit instruction, because its lowest two bits are not 11"),
+  (compressed "['8082', '8067']", "left: entry 2: '8067' is not a 16-bit instruction"),
+  (compressed "'empty.bin'", "'empty.bin': 0 bytes are not a whole number of halfwords"),
+  (compressed "'odd.bin'", "'odd.bin': 3 bytes are not a whole number of halfwords"),
+  (compressed "'cut.bin'", "'cut.bin': the code ends in the middle of a 32-bit instruction"),
   (file (more := ", 'assume': {}"), "assume: a list is needed here"),
   (assuming "7", "assume: entry 1: an object is needed here"),
   (assuming "{'register': 'a0', 'equals': '4294967296'}", "'4294967296' does not fit in 32 bits"),
@@ -100,18 +113,56 @@ def refused : List (String × String) := [
   (ignoring "'a0-'", "is not a range of registers"),
   (ignoring "'a0-a1-a2'", "is not a range of registers")]
 
-/-- A claim that looks random. Each number gives another one. -/
+/-- A claim that looks random. Each number gives another one. Every second one has instructions of both sizes. -/
 def anyClaim (n : Nat) : Claim :=
   let any (i : Nat) : Nat := (hash (n, i)).toNat
   let list {α : Type} (part longest : Nat) (item : Nat → α) : List α :=
     (List.range (any part % (longest + 1))).map fun i => item (100 * part + 2 * i)
   let word (i : Nat) : Word := .ofNat 32 (any i)
   let reg (i : Nat) : Reg := .ofNat 5 (any i)
-  { left := list 1 4 word
-    right := list 2 4 word
+  let encoded (i : Nat) : Encoded :=
+    if n % 2 = 0 then word i
+    else if any (i + 1) % 2 = 0 then word i ||| 3#32
+    else
+      let h : BitVec 16 := .ofNat 16 (any i)
+      if h &&& 3#16 = 3#16 then h - 1#16 else h
+  { left := list 1 4 encoded
+    right := list 2 4 encoded
     assume := list 3 3 fun i =>
       if any i % 3 = 0 then .eq (reg i) (word (i + 1)) else .below (reg i) (word (i + 1))
     mayDiffer := list 4 6 reg }
+
+/-- The bytes of this code in memory. The lowest byte of an instruction comes first. -/
+def bytes (code : List Encoded) : ByteArray :=
+  .mk <| Array.flatten <| .mk <| code.map fun
+    | .word w => (Array.range 4).map fun i => UInt8.ofBitVec (w.extractLsb' (8 * i) 8)
+    | .half h => (Array.range 2).map fun i => UInt8.ofBitVec (h.extractLsb' (8 * i) 8)
+
+/-- Whether claims with 16-bit instructions mean what they say, in a list and in a binary file. -/
+def sizes (dir : System.FilePath) : IO Result := do
+  -- `c.beqz a0, .+6; addi a0, a0, 1; c.add a0, a1; ret`
+  let code : List Encoded := [0xc119#16, 0x00150513#32, 0x952e#16, 0x00008067#32]
+  IO.FS.writeBinFile (dir / "mixed.bin")
+    (.mk #[0x19, 0xc1, 0x13, 0x05, 0x15, 0x00, 0x2e, 0x95, 0x67, 0x80, 0x00, 0x00])
+  let listed ← read dir (compressed "['c119', '00150513', '952e', '00008067']")
+  let binary ← read dir (compressed "'mixed.bin'")
+  -- a word whose upper half looks like a `ret` is still one instruction
+  let hidden ← read dir (compressed "['80828513']")
+  let words ← read dir (compressed "['00008067']")
+  let files ← (List.range 200).mapM fun n => do
+    let c := anyClaim (2 * n + 1)
+    if c.left.isEmpty then return check "" true
+    IO.FS.writeBinFile (dir / "any.bin") (bytes c.left)
+    let again ← read dir (compressed "'any.bin'")
+    return check s!"the binary file of {repr c.left} is read as {repr again}"
+      (again.toOption.map (·.left) == some c.left)
+  return .all <| files ++ [
+    check s!"a list of both sizes: {repr listed}" (listed.toOption.map (·.left) == some code),
+    check s!"a binary file of both sizes: {repr binary}" (binary.toOption.map (·.left) == some code),
+    check s!"a word with a `ret` in it: {repr hidden}"
+      (hidden.toOption.map (·.left) == some [.word 0x80828513#32]),
+    check s!"only 32-bit instructions: {repr words}"
+      (words.toOption.map (·.left) == some [.word 0x00008067#32])]
 
 /--
 Whether a claim can come through a pipe, as in `matchmark show <(cat claim.json)`. Whoever opens this pipe a
@@ -138,6 +189,9 @@ def suite : Suite where
     IO.FS.writeBinFile (dir / "ret.bin") (.mk #[0x67, 0x80, 0x00, 0x00])
     IO.FS.writeBinFile (dir / "empty.bin") .empty
     IO.FS.writeBinFile (dir / "odd.bin") (.mk #[0x67, 0x80, 0x00])
+    IO.FS.writeBinFile (dir / "short.bin") (.mk #[0x82, 0x80])
+    -- `c.nop` and the lower half of a word
+    IO.FS.writeBinFile (dir / "cut.bin") (.mk #[0x01, 0x00, 0x13, 0x05])
     let understood ← read dir example₁
     let refusals ← refused.mapM fun (text, message) => do
       match ← read dir text with
@@ -228,6 +282,7 @@ def suite : Suite where
         (understood.toOption == some meaning₁),
       check "an error names the file" namesFile,
       ← fromPipe dir,
+      ← sizes dir,
       check "no register name is given twice" (names.eraseDups.length == 32)] ++
       registers ++ refusals ++ roundTrips ++ armRefusals ++ generated
 

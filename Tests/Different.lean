@@ -64,6 +64,12 @@ def different : List (String × Claim) := [
   -- `lui t0, 0x80000; xor t0, a0, t0; sltiu a0, t0, 1` against `li a0, 0`
   ("a single input", claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32] [0x00000513#32] []
     [5, 6, 7, 28, 29, 30, 31]),
+  -- `beqz a0, 1f; addi a0, a0, 1; 1: add a0, a0, a1` in both sizes, and then with `bnez`
+  ("a 16-bit branch the other way", claim [0xc111#16, 0x0505#16, 0x952e#16]
+    [0x00051463#32, 0x00150513#32, 0x00b50533#32]),
+  -- the return leads to an address that is a multiple of two, but the difference is also elsewhere
+  ("16-bit code with another result", { left := [0x0505#16, 0x8082#16], right := [0x8082#16],
+                                        assume := [], mayDiffer := [] }),
   -- 60 times `add a0, a0, a1; add a1, a1, a0`, and then `xor a0, a0, a1` against `or a0, a0, a1`
   ("a long chain of results", claim (chain ++ [0x00b54533#32]) (chain ++ [0x00b56533#32]))]
 
@@ -148,7 +154,7 @@ def madeUp : Result := Id.run do
   for _ in [:800] do
     let ((c, input), next) := pickCase.run seed
     seed := next
-    let ends (code : List RV32.Word) := (runFor code searchStepLimit 0 ⟨input.regs, fun _ => 0#8⟩).isSome
+    let ends (code : List RV32.Encoded) := (runFor code searchStepLimit 0 ⟨input.regs, fun _ => 0#8⟩).isSome
     let real := shows c input.regs searchStepLimit
     if ends c.left && ends c.right then returned := returned + 1
     if real then differed := differed + 1

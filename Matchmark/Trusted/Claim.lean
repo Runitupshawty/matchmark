@@ -37,10 +37,10 @@ instance (r : Regs) (c : Cond) : Decidable (c.Holds r) := by
 
 /-- The question put to Matchmark. -/
 structure Claim where
-  /-- the first piece of code, as 32-bit instruction words -/
-  left : List Word
+  /-- the first piece of code, as a list of instructions of 32 or 16 bits -/
+  left : List Encoded
   /-- the second piece of code -/
-  right : List Word
+  right : List Encoded
   /-- only inputs that meet all of these conditions count -/
   assume : List Cond
   /-- registers whose final values are not compared -/

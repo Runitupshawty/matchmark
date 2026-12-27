@@ -26,7 +26,7 @@ judge's checkers, on a busy computer.
 def searchStepLimit : Nat := 4096
 
 /-- With no regions, a successful step cannot change memory. -/
-theorem step_empty_memory {code : List Word} {index : Nat} {r : Regs} {mem : Mem}
+theorem step_empty_memory {code : List Encoded} {index : Nat} {r : Regs} {mem : Mem}
     {next : Nat} {s : State} (h : RV32.step code [] index ⟨r, mem⟩ = some (.at next s)) :
     s.mem = mem := by
   simp only [RV32.step] at h
@@ -37,7 +37,7 @@ theorem step_empty_memory {code : List Word} {index : Nat} {r : Regs} {mem : Mem
   all_goals first | (rcases h with ⟨_, rfl⟩; rfl) | (rcases h with ⟨_, _, _, rfl⟩; rfl)
 
 /-- Runs with no memory regions, carrying the unchanged memory separately. -/
-private def runForRegs (code : List Word) : Nat → Nat → Regs → Mem → Option Exit
+private def runForRegs (code : List Encoded) : Nat → Nat → Regs → Mem → Option Exit
   | 0, _, _, _ => none
   | n + 1, index, r, mem =>
     match step code [] index ⟨r, mem⟩ with
@@ -46,7 +46,7 @@ private def runForRegs (code : List Word) : Nat → Nat → Regs → Mem → Opt
     | some (.at index s) => runForRegs code n index s.regs mem
 
 /-- Takes at most `n` steps. `none` means that the code did not return within them. -/
-def runFor (code : List Word) (n index : Nat) (s : State) : Option Exit :=
+def runFor (code : List Encoded) (n index : Nat) (s : State) : Option Exit :=
   runForRegs code n index s.regs s.mem
 
 /-- The value of each register. -/
@@ -60,7 +60,7 @@ private theorem Table.regs_of (r : Regs) : (Table.of r).regs = r := by
   funext i
   simp [Table.regs, Table.of]
 
-private def runInTable (code : List Word) : Nat → Nat → Table → Mem → Option Exit
+private def runInTable (code : List Encoded) : Nat → Nat → Table → Mem → Option Exit
   | 0, _, _, _ => none
   | n + 1, index, t, mem =>
     match step code [] index ⟨t.regs, mem⟩ with
@@ -73,7 +73,7 @@ What compiled code runs in place of `runFor`. Registers are a function, and the 
 returns works a value out again each time it is asked. Where each value depends on two earlier ones,
 that would take twice as long with every step.
 -/
-private def runFast (code : List Word) (n index : Nat) (s : State) : Option Exit :=
+private def runFast (code : List Encoded) (n index : Nat) (s : State) : Option Exit :=
   runInTable code n index (.of s.regs) s.mem
 
 @[csimp] private theorem runFor_eq_runFast : @runFor = @runFast := by
@@ -85,7 +85,7 @@ private def runFast (code : List Word) (n index : Nat) (s : State) : Option Exit
     | zero => rfl
     | succ n ih => simp only [runForRegs, runInTable, Table.regs_of, ih]
 
-private theorem returns_of_runForRegs {code : List Word} {e : Exit} {n index : Nat}
+private theorem returns_of_runForRegs {code : List Encoded} {e : Exit} {n index : Nat}
     {r : Regs} {mem : Mem} (h : runForRegs code n index r mem = some e) :
     Returns code [] e index ⟨r, mem⟩ := by
   induction n generalizing index r with
@@ -105,7 +105,7 @@ private theorem returns_of_runForRegs {code : List Word} {e : Exit} {n index : N
         subst memory
         exact .step hs (ih h)
 
-theorem returns_of_runFor {code : List Word} {e : Exit} {n index : Nat} {s : State}
+theorem returns_of_runFor {code : List Encoded} {e : Exit} {n index : Nat} {s : State}
     (h : runFor code n index s = some e) : Returns code [] e index s := by
   cases s with
   | mk r mem => exact returns_of_runForRegs h
@@ -141,23 +141,23 @@ theorem different_of_shows {c : Claim} {r : Regs} {n : Nat} (h : shows c r n = t
   · cases h
 
 /-- The instructions before the first `ret`. `none` means that the code does not get to one. -/
-def instructions : List Word → Option (List Instr)
+def instructions : List Encoded → Option (List Instr)
   | [] => none
   | w :: rest =>
-    match decode w with
+    match w.decode with
     | none => none
     | some .ret => some []
     | some (.branch ..) | some (.jump ..) | some (.load ..) | some (.store ..) => none
     | some i => (instructions rest).map (i :: ·)
 
 /-- The most steps that this code gets for one input. Without branches and jumps it needs no limit. -/
-def stepLimit (code : List Word) : Nat :=
+def stepLimit (code : List Encoded) : Nat :=
   (instructions code).elim searchStepLimit (·.length + 1)
 
 /-- The registers after these instructions. -/
 def after (code : List Instr) (r : Regs) : Regs := code.foldl exec r
 
-private theorem returns_behind {before code : List Word} {is : List Instr}
+private theorem returns_behind {before code : List Encoded} {is : List Instr}
     (h : instructions code = some is) (r : Regs) (mem : Mem) :
     Returns (before ++ code) [] ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r, mem⟩
       before.length ⟨r, mem⟩ := by
@@ -184,7 +184,7 @@ private theorem returns_behind {before code : List Word} {is : List Instr}
       all_goals first | exact False.elim (hb _ _ _ _ rfl rfl rfl rfl) | exact False.elim (hl _ _ _ _ rfl rfl rfl rfl) | exact False.elim (hs _ _ _ _ rfl rfl rfl rfl)
 
 /-- Code that gets to a `ret` returns for every input. -/
-theorem returns_of_instructions {code : List Word} {is : List Instr}
+theorem returns_of_instructions {code : List Encoded} {is : List Instr}
     (h : instructions code = some is) (r : Regs) (mem : Mem) :
     Returns code [] ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r, mem⟩ 0 ⟨r, mem⟩ :=
   returns_behind (before := []) h r mem

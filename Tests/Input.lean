@@ -17,7 +17,7 @@ def ret : Word := 0x00008067#32
 /-- `lw a0, 0(a0)`, which a claim cannot use yet -/
 def load : Word := 0x00052503#32
 
-def claim (left right : List Word) (assume : List Cond := []) : Claim :=
+def claim (left right : List Encoded) (assume : List Cond := []) : Claim :=
   { left, right, assume, mayDiffer := [] }
 
 def meets (conditions : List Cond) : Bool :=

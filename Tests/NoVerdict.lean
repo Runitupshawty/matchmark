@@ -27,7 +27,7 @@ structure Case where
   proof : ¬ claim.Equivalent ∧ ¬ claim.Different
 
 /-- Code does not return from an instruction that it cannot run. -/
-theorem stuck {code : List Word} {index : Nat} (h : ∀ r, step code [] index r = none) (e : Exit)
+theorem stuck {code : List Encoded} {index : Nat} (h : ∀ r, step code [] index r = none) (e : Exit)
     (r : State) : ¬ Returns code [] e index r := by
   intro returns
   cases returns with
@@ -35,7 +35,7 @@ theorem stuck {code : List Word} {index : Nat} (h : ∀ r, step code [] index r 
   | step h' _ => rw [h] at h'; cases h'
 
 /-- Code does not return if it does not return after the next step. -/
-theorem goesOn {code : List Word} {index index' : Nat} {next : State → State}
+theorem goesOn {code : List Encoded} {index index' : Nat} {next : State → State}
     (h : ∀ r, step code [] index r = some (.at index' (next r)))
     (stuck : ∀ e r, ¬ Returns code [] e index' r) (e : Exit) (r : State) :
     ¬ Returns code [] e index r := by
@@ -94,6 +94,25 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
       congrArg (write r 10#5) bit
     exact disagree (by simp [Claim.Agree, after, same])
 
+/-- `beqz a0, .+4; addi a0, a0, 1; ret` with a 16-bit branch. If it is taken, it leads into the `addi`. -/
+def intoMiddle : Claim where
+  left := [0xc111#16, 0x00150513#32, ret]
+  right := [0xc111#16, 0x00150513#32, ret]
+  assume := []
+  mayDiffer := []
+
+theorem sometimesStuck : ¬ intoMiddle.Equivalent ∧ ¬ intoMiddle.Different := by
+  constructor
+  · intro same
+    obtain ⟨a, _, ha, _⟩ := same.sameResult ⟨fun _ => 0#32, fun _ => 0#8⟩ (by intro _ h; cases h)
+    have never : step intoMiddle.left [] 0 ⟨fun _ => 0#32, fun _ => 0#8⟩ = none := rfl
+    cases ha with
+    | ret h => rw [never] at h; cases h
+    | step h _ => rw [never] at h; cases h
+  · rintro ⟨_, a, b, _, ha, hb, _, _, disagree⟩
+    cases ha.unique hb
+    exact disagree ⟨rfl, fun _ _ => rfl⟩
+
 def cases : List Case := [
   { label := "no code"
     claim := { left := [], right := [], assume := [], mayDiffer := [] }
@@ -121,7 +140,30 @@ def cases : List Case := [
     proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) },
   { label := "a difference only where the return address is not a multiple of four"
     claim := Samples.misaligned
-    proof := misaligned }]
+    proof := misaligned },
+  { label := "a 16-bit jump into the middle of a 32-bit instruction, against itself"
+    claim := { left := [0xa011#16, 0x00150513#32, ret], right := [0xa011#16, 0x00150513#32, ret],
+               assume := [], mayDiffer := [] }
+    proof := leftStuck (stuck fun _ => rfl) },
+  { -- the upper half of this word is `c.jr ra`, and a processor would run it
+    label := "a jump to a `ret` inside a 32-bit instruction, against a `ret`"
+    claim := { left := [0xa011#16, 0x80828513#32], right := [0x8082#16], assume := [], mayDiffer := [] }
+    proof := leftStuck (stuck fun _ => rfl) },
+  { -- `j .+6` in code without 16-bit instructions
+    label := "a 32-bit jump into the middle of a 32-bit instruction"
+    claim := { left := [ret], right := [0x0060006f#32, add, ret], assume := [], mayDiffer := [] }
+    proof := rightStuck (stuck fun _ => rfl) },
+  { label := "a jump to the end of code with 16-bit instructions"
+    claim := { left := [0x8082#16], right := [0xa011#16, 0x0505#16], assume := [], mayDiffer := [] }
+    proof := rightStuck (stuck fun _ => rfl) },
+  { -- `c.ebreak`, and the halfword of zeros, which no processor runs
+    label := "16-bit instructions that the model does not cover, against themselves"
+    claim := { left := [0x9002#16, 0x0000#16, 0x8082#16], right := [0x9002#16, 0x0000#16, 0x8082#16],
+               assume := [], mayDiffer := [] }
+    proof := leftStuck (stuck fun _ => rfl) },
+  { label := "a 16-bit branch that leads into the middle only for one input"
+    claim := intoMiddle
+    proof := sometimesStuck }]
 
 def suite : Suite where
   name := "claims without a verdict"

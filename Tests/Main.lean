@@ -10,6 +10,7 @@ import Tests.ArmStep
 import Tests.Choice
 import Tests.ClaimFile
 import Tests.Cli
+import Tests.Compressed
 import Tests.Decode
 import Tests.Different
 import Tests.Elf

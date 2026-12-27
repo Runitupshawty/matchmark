@@ -7,10 +7,11 @@ compares the model with three tools that were written by other people for other 
 | Question | Compared with | Cases |
 |---|---|---|
 | Which instruction does this word stand for? | GNU objdump | 26,824 words |
+| Which instruction does this 16-bit halfword stand for? | GNU objdump | all 65,536 halfwords |
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 4,200 runs each, 200 for each operation |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 
-This is testing, not proof. It covers a sample of the possible words and inputs, and a mistake that
+This is testing, not proof. Apart from the halfwords, it covers a sample of the possible words and inputs, and a mistake that
 all models share would stay unseen.
 
 ## What is in the sample
@@ -42,6 +43,36 @@ Such shifts exist only on 64-bit processors
 ([RISC-V manual, RV32I](https://docs.riscv.org/reference/isa/unpriv/rv32.html)). The record says
 "not covered" for them.
 
+## 16-bit instructions
+
+The [C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) has 16-bit forms of frequent
+instructions. `Tests/data/halves.txt` holds the 26,713 halfwords that the model has to cover, each with the
+instruction that it stands for. The model has to refuse the other 38,823. A quarter of all halfwords, 16,384,
+are among those because their lowest two bits are `11`: they are the lower halves of longer instructions.
+`lake test` goes through all 65,536.
+
+The record is made from what objdump prints for each halfword. A second tool, the GNU assembler, checks it:
+it gets the 32-bit instruction in each line and has to shorten it to the same halfword, or to one that
+stands for the same instruction. Left out of this second check are the lines that change no register.
+
+Objdump and the manual differ in two places, and the record says "not covered" for both:
+
+- Objdump prints shifts by 32 or more, as it does for 32-bit words. The manual keeps them for other uses on
+  32-bit processors.
+- Objdump prints `6101` as adding 0 to the stack pointer. The manual reserves it.
+
+It also prints some halfwords under the names that they have on 64-bit processors, for example `c.ld`. On
+32-bit processors these are floating-point instructions, calls or reserved, and the model covers none of
+those.
+
+Some covered halfwords are hints, such as an addition to `x0`. The manual lets a processor use them to run
+faster, but not to change a register. The model says that they change nothing.
+
+Not checked: no 16-bit instruction was run on QEMU or Sail. That the instruction it stands for does the right
+thing is checked for the 32-bit form only. Where branches lead in code of both sizes was not compared with
+another tool either. Direct tests go through every offset in a piece of code of both sizes, and
+[proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
+
 ## Recording again
 
 The tests read the files in `Tests/data/` and need none of the tools. To make the files again,
@@ -51,6 +82,9 @@ install the RISC-V versions of GNU binutils and GCC, and QEMU:
 python3 tools/model_check.py verify    # record again and compare
 python3 tools/model_check.py record    # replace the files
 ```
+
+`verify-halves` and `record-halves` do the same for the 16-bit instructions only, and need nothing but
+binutils.
 
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.
@@ -77,7 +111,7 @@ objdump, QEMU or Sail comparison, or a direct test of the model noticed it. A bu
 crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. GitHub runs
 all of them every week. `--only NAME` selects one mistake and can be repeated.
 
-The list covers all ten operations, memory access rules, instruction fields, decoding constants, sign extension,
+The list covers all ten operations, 16-bit instructions, where branches lead, memory access rules, instruction fields, decoding constants, sign extension,
 registers, stepping, and the return address. Swapping the operands of a commutative operation such as
 addition does not change its meaning and is not a mistake. Nothing is planted in `Returns`, which puts
 the steps of a run together: it cannot be run, so it has to be read. Finding these deliberate mistakes

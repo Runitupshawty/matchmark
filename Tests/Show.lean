@@ -13,7 +13,13 @@ namespace Tests.Show
 open Matchmark RV32
 
 /-- Instruction words, as the assembler makes them, and their text. -/
-def instructions : List (Word × String) := [
+def instructions : List (Encoded × String) := [
+  (0x952e#16, "add a0, a0, a1"),
+  (0x4148#16, "lw a0, 4(a0)"),
+  (0xc42a#16, "sw a0, 8(sp)"),
+  (0x7139#16, "addi sp, sp, -64"),
+  (0x8082#16, "ret"),
+  (0x9002#16, "(not covered by the model)"),
   (0x00b50533#32, "add a0, a0, a1"),
   (0x40b50533#32, "sub a0, a0, a1"),
   (0x00b51533#32, "sll a0, a0, a1"),
@@ -132,6 +138,8 @@ def suite : Suite where
     check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
     check "a claim without conditions" (Show.claim ⟨[], [], [], []⟩ == plain),
+    check "code of both sizes" (Show.code ⟨[0x952e#16, 0x00b50533#32, 0x8082#16], [], [], []⟩ ==
+      "Left:\n  952e      add a0, a0, a1\n  00b50533  add a0, a0, a1\n  8082      ret\nRight:"),
     check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==
       "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),
     check "the input of zeros" (Show.input [] == "all registers 0")] ++

@@ -20,10 +20,10 @@ theorem selfJumpNeverReturns (e : Exit) (r : State) : ¬ Returns [0x0000006f#32]
   induction h with
   | ret h =>
     rw [← hi] at h
-    simp [step, decode, target] at h
+    simp [step, Encoded.decode, decode, target, startingAt] at h
   | step h rest ih =>
     rw [← hi] at h
-    simp [step, decode, target] at h
+    simp [step, Encoded.decode, decode, target, startingAt] at h
     exact ih (by simp_all)
 
 def cases : List (String × Word × Option Instr) := [

@@ -191,6 +191,10 @@ def suite : Suite where
     let endless := claim [0x00050463#32, 0x0000006f#32] []
     let claims := [("loop.json", loop), ("endless.json", endless), ("swapped.json", swapped),
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
+      -- `c.add a0, a1; c.jr ra` against `add a0, a1, a0; ret`
+      ("compressed.json", { swapped with left := [0x952e#16, 0x8082#16] }),
+      -- `c.j` into the middle of a 32-bit instruction whose upper half is `c.jr ra`, against `c.jr ra`
+      ("middle.json", ⟨[0xa011#16, 0x80828513#32], [0x8082#16], [], []⟩),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let armPath := dir / "arm.json"
@@ -259,6 +263,20 @@ def suite : Suite where
     let real (claim word : String) (code : UInt32) (mentions : String) : IO Result := do
       return expect s!"a real search for {claim}" (← respond ["compare", (dir / claim).toString])
         word code mentions
+    let compressed := do
+      let folder := dir / "compressed-certificate"
+      let made ← respond ["compare", (dir / "compressed.json").toString, "--certificate", folder.toString]
+      -- `c.addi a0, 1` for `c.add a0, a1`, and the claim about the 32-bit instructions with the same meaning
+      let changed ← [("952e", "0505"), ("\"952e\", \"8082\"", "\"00b50533\", \"8082\"")].zipIdx.mapM
+        fun ((old, new), n) => do
+          let copy := dir / s!"compressed-changed-{n}"
+          tamper folder copy "claim.json" (swap old new)
+          return expect s!"a certificate with {new} for {old}" (← respond ["recheck", copy.toString])
+            "rejected" 2 "does not prove this claim"
+      return .all <| changed ++ [
+        expect "16-bit instructions" made "equivalent" 0 "Certificate:",
+        expect "a certificate for 16-bit instructions" (← respond ["recheck", folder.toString])
+          "equivalent" 0 "8082      ret"]
     let json := do
       let (text, code) ← respond ["compare", (dir / "orAdd.json").toString, "--json"]
         fun _ _ _ => return .different orAddInput differs
@@ -306,6 +324,7 @@ def suite : Suite where
       real "orAdd.json" "different" 1 " after the left code and ",
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
+      real "middle.json" "unknown" 2 "",
       real "unsupported.json" "unknown" 2 "02b50533",
       real "endless.json" "unknown" 2 "a side did not return within 4096 steps",
       do
@@ -323,7 +342,7 @@ def suite : Suite where
           check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) [] == shown),
           check "an input that never does" <|
             differences (claim (sometimes 1) (sometimes 2)) [(10#5, 1#32)] == []],
-      json, full, loopCertificate, armChecks, armSearch dir,
+      json, full, compressed, loopCertificate, armChecks, armSearch dir,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",

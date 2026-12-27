@@ -36,7 +36,7 @@ def Input.meeting (conditions : List Cond) : Option Input :=
   if ∀ cond ∈ conditions, cond.Holds input.regs then some input else none
 
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/
-def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
+def codeObstacle (side : String) (code : List Encoded) : Option String := Id.run do
   let words := code.toArray
   let mut pending : List Nat := [0]
   let mut seen : List Nat := []
@@ -50,7 +50,7 @@ def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
       match words[index]? with
       | none => pure ()
       | some word =>
-        match decode word with
+        match word.decode with
         | none | some (.load ..) | some (.store ..) => unsupported := index :: unsupported
         | some .ret => return none
         | some (.branch _ _ _ offset) =>
@@ -62,7 +62,7 @@ def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
         | some _ => pending := (index + 1) :: pending
   match unsupported.mergeSort (· ≤ ·) with
   | index :: _ =>
-    return some s!"the model does not cover instruction {index + 1} of the {side} code, {(words[index]!).toHex}"
+    return some s!"the model does not cover instruction {index + 1} of the {side} code, {(words[index]?).elim "" (·.toHex)}"
   | [] =>
     if hasBranch then return some s!"the {side} code does not get to a `ret`"
     else return some s!"the {side} code does not end with `ret`"

@@ -23,7 +23,7 @@ namespace Matchmark.Prove.Sat
 open RV32
 
 /-- The instructions of the code, each by its index. -/
-def lines (code : List Word) : Index (Word × Nat) := .ofList 8 code
+def lines (code : List Encoded) : Index (Encoded × Nat) := .ofList 8 code
 
 /-- What `step` needs to do an instruction, with the registers in these rows. -/
 def Paths.state (s : Paths) (row : Rows) : State where
@@ -105,12 +105,12 @@ Does one instruction, at the first of the open places. A `ret` leads to a place 
 instruction. `none` means that the model does not cover the instruction, or that it leads out of the code.
 `at'` are the `lines` of the code.
 -/
-def Paths.step (code : List Word) (at' : Index (Word × Nat)) (s : Paths) : Option Paths :=
+def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (s : Paths) : Option Paths :=
   match s.places with
   | [] => none
   | p :: rest =>
     let s := { s with places := rest }
-    match (at'.find p.index).bind decode with
+    match (at'.find p.index).bind Encoded.decode with
     | none => none
     | some .ret => some (s.arrive { p with index := code.length })
     | some (.jump offset) =>
@@ -131,7 +131,7 @@ def Paths.step (code : List Word) (at' : Index (Word × Nat)) (s : Paths) : Opti
       else none
 
 /-- Goes on until nothing but the place behind the last instruction is open, for at most `limit` steps. -/
-def Paths.follow (code : List Word) (at' : Index (Word × Nat)) : Nat → Paths → Option Paths
+def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) : Nat → Paths → Option Paths
   | 0, s => some s
   | limit + 1, s =>
     match s.places with
@@ -147,7 +147,7 @@ def Paths.follow (code : List Word) (at' : Index (Word × Nat)) : Nat → Paths 
 The start: one place, at the first instruction, with the registers in the rows of `t`. Its guard is always
 true, because `x0` is zero. The `facts` are about rows that are there already.
 -/
-def Paths.start (code : List Word) (t : State) (facts : Index Fact) : Option Paths :=
+def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option Paths :=
   if code.isEmpty then none else some {
     places := [{ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row }]
     next := t.next
@@ -163,12 +163,12 @@ def Paths.start (code : List Word) (t : State) (facts : Index Fact) : Option Pat
 The run of the code that starts with the registers `start` gets to instruction `index` with the registers
 `r`: what it ends with from there, it ends with from the start. Behind the last instruction it has returned.
 -/
-def Gets (code : List Word) (start : Regs) (index : Nat) (r : Regs) : Prop :=
+def Gets (code : List Encoded) (start : Regs) (index : Nat) (r : Regs) : Prop :=
   ∀ mem : Mem, if index = code.length then Returns code [] ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩ 0 ⟨start, mem⟩
   else ∀ e, Returns code [] e index ⟨r, mem⟩ → Returns code [] e 0 ⟨start, mem⟩
 
 /-- One step further. -/
-theorem Gets.at {code : List Word} {start r r' : Regs} {index index' : Nat} (h : Gets code start index r)
+theorem Gets.at {code : List Encoded} {start r r' : Regs} {index index' : Nat} (h : Gets code start index r)
     (hi : index < code.length) (hi' : index' < code.length)
     (hs : ∀ mem, RV32.step code [] index ⟨r, mem⟩ = some (.at index' ⟨r', mem⟩)) : Gets code start index' r' := by
   intro mem
@@ -177,7 +177,7 @@ theorem Gets.at {code : List Word} {start r r' : Regs} {index index' : Nat} (h :
   exact fun e he => h e (.step (hs mem) he)
 
 /-- A return leads behind the last instruction. -/
-theorem Gets.exit {code : List Word} {start r : Regs} {index : Nat} (h : Gets code start index r)
+theorem Gets.exit {code : List Encoded} {start r : Regs} {index : Nat} (h : Gets code start index r)
     (hi : index < code.length)
     (hs : ∀ mem, RV32.step code [] index ⟨r, mem⟩ = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩)) :
     Gets code start code.length r := by
@@ -427,16 +427,34 @@ theorem Paths.fork_holds {c : Lit} {taken next : Nat} {chosen : Bool} (sound : s
     | false => exact .inr (open3 (.inl rfl))
   · exact .inr (open3 (.inr (h.mono (le1.trans le2) (places2.trans places1))))
 
-theorem target_lt {code : List Word} {index j : Nat} {offset : Word}
+theorem startingAt_lt {code : List Encoded} {byte j : Nat} (h : startingAt code byte = some j) :
+    j < code.length := by
+  induction code generalizing byte j with
+  | nil => simp [startingAt] at h
+  | cons i rest ih =>
+    unfold startingAt at h
+    split at h
+    · cases ‹_ :: _ = []›
+    · cases h
+      simp
+    · rename_i heq _
+      cases heq
+      split at h
+      · cases h
+      · obtain ⟨k, hk, rfl⟩ := Option.map_eq_some_iff.1 h
+        have := ih hk
+        simp only [List.length_cons]
+        omega
+
+theorem target_lt {code : List Encoded} {index j : Nat} {offset : Word}
     (h : target code index offset = some j) : j < code.length := by
   unfold target at h
   simp only at h
   split at h
-  · cases h
-    omega
+  · exact startingAt_lt h
   · cases h
 
-theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
+theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
     (sound : s.Sound vs (Gets code start)) (h : s.step code (lines code) = some s') :
     ∃ vs', vs <+: vs' ∧ s'.Sound vs' (Gets code start) ∧
       (s.Open vs (Gets code start) → s'.Open vs' (Gets code start)) := by
@@ -457,7 +475,7 @@ theorem Paths.step_holds {code : List Word} {start : Regs} {s' : Paths}
       rcases List.mem_cons.1 hq with rfl | hq
       · exact .inl (hp.guard.unique there.guard)
       · exact .inr ⟨q, hq, r', there⟩
-    have inside {i : Instr} (hd : code[p.index]?.bind decode = some i) : p.index < code.length := by
+    have inside {i : Instr} (hd : code[p.index]?.bind Encoded.decode = some i) : p.index < code.length := by
       apply Classical.byContradiction
       intro hn
       simp [List.getElem?_eq_none (Nat.le_of_not_lt hn)] at hd
@@ -552,7 +570,7 @@ structure Paths.Fits (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop)
   sound : s.Sound vs Here
   one : s.Open vs Here
 
-theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s' : Paths}
+theorem Paths.follow_fits {code : List Encoded} {start : Regs} {limit : Nat} {s' : Paths}
     (fits : s.Fits vs (Gets code start)) (h : Paths.follow code (lines code) limit s = some s') :
     ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code start) := by
   induction limit generalizing s vs with
@@ -573,7 +591,7 @@ theorem Paths.follow_fits {code : List Word} {start : Regs} {limit : Nat} {s' : 
           obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
           exact ⟨vs2, le1.trans le2, fits'⟩
 
-theorem Paths.start_fits {code : List Word} {t : State} {facts : Index Fact}
+theorem Paths.start_fits {code : List Encoded} {t : State} {facts : Index Fact}
     (h : Paths.start code t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     s.Fits vs (Gets code r) := by
