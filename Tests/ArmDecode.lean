@@ -22,6 +22,11 @@ def recorded : List Nat → Option (Nat × Instr)
   | [w, 8, d, m] => some (w, .orrs (.ofNat 3 d) (.ofNat 3 m))
   | [w, 9, d, m] => some (w, .bics (.ofNat 3 d) (.ofNat 3 m))
   | [w, 10, d, m] => some (w, .mvns (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 11, d, n, i] => some (w, .addsConst (.ofNat 3 d) (.ofNat 3 n) (.ofNat 8 i))
+  | [w, 12, d, n, i] => some (w, .subsConst (.ofNat 3 d) (.ofNat 3 n) (.ofNat 8 i))
+  | [w, 13, d, i] => some (w, .addsConst (.ofNat 3 d) (.ofNat 3 d) (.ofNat 8 i))
+  | [w, 14, d, i] => some (w, .subsConst (.ofNat 3 d) (.ofNat 3 d) (.ofNat 8 i))
+  | [w, 15, d, n] => some (w, .rsbs (.ofNat 3 d) (.ofNat 3 n))
   | _ => none
 
 /-- Objdump prints BX LR for these encodings, but their low bits are not zero. -/
@@ -35,8 +40,8 @@ def suite : Suite where
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []
-    if lines.size != 3463 then
-      failures := [s!"record has {lines.size} lines, expected 3463"]
+    if lines.size != 8647 then
+      failures := [s!"record has {lines.size} lines, expected 8647"]
     for line in lines do
       match (line.splitOn " ").mapM String.toNat? >>= recorded with
       | none => failures := s!"unreadable line {line}" :: failures

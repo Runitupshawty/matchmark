@@ -39,6 +39,9 @@ inductive Instr
   | bics (rd rm : LowReg)
   | mvns (rd rm : LowReg)
   | lsrs (rd rm : LowReg)
+  | addsConst (rd rn : LowReg) (value : BitVec 8)
+  | subsConst (rd rn : LowReg) (value : BitVec 8)
+  | rsbs (rd rn : LowReg)
   | bxLr
   deriving DecidableEq, Repr
 
@@ -51,6 +54,16 @@ def decode (w : BitVec 16) : Option Instr :=
   if w.extractLsb' 9 7 = 0x0c#7 then some (.adds rd rn rm)
   -- SUBS Rd, Rn, Rm: A5.2 and A6.7 SUB (register), encoding T1.
   else if w.extractLsb' 9 7 = 0x0d#7 then some (.subs rd rn rm)
+  -- ADDS and SUBS Rd, Rn, #imm3: A5.2 and A6.7, encoding T1.
+  else if w.extractLsb' 9 7 = 0x0e#7 then some (.addsConst rd rn (rm.setWidth 8))
+  else if w.extractLsb' 9 7 = 0x0f#7 then some (.subsConst rd rn (rm.setWidth 8))
+  -- ADDS and SUBS Rdn, #imm8: A5.2 and A6.7, encoding T2.
+  else if w.extractLsb' 11 5 = 0x06#5 then
+    some (.addsConst (w.extractLsb' 8 3) (w.extractLsb' 8 3) (w.extractLsb' 0 8))
+  else if w.extractLsb' 11 5 = 0x07#5 then
+    some (.subsConst (w.extractLsb' 8 3) (w.extractLsb' 8 3) (w.extractLsb' 0 8))
+  -- RSBS Rd, Rn, #0: A5.2 and A6.7 RSB (immediate), encoding T1.
+  else if w.extractLsb' 6 10 = 0x109#10 then some (.rsbs rd rn)
   -- MOVS Rd, #imm8: A5.2 and A6.7 MOV (immediate), encoding T1.
   else if w.extractLsb' 11 5 = 0x04#5 then
     some (.movs (w.extractLsb' 8 3) (w.extractLsb' 0 8))
@@ -129,6 +142,15 @@ def exec (s : State) : Instr → State
     ⟨write s.regs (low d) v, nz s.flags v⟩
   | .lsrs d m =>
     let (v, f) := shift s.flags (s.regs (low d)) (s.regs (low m))
+    ⟨write s.regs (low d) v, f⟩
+  | .addsConst d n i =>
+    let (v, f) := arithmetic s.flags (s.regs (low n)) (i.setWidth 32) false
+    ⟨write s.regs (low d) v, f⟩
+  | .subsConst d n i =>
+    let (v, f) := arithmetic s.flags (s.regs (low n)) (i.setWidth 32) true
+    ⟨write s.regs (low d) v, f⟩
+  | .rsbs d n =>
+    let (v, f) := arithmetic s.flags 0#32 (s.regs (low n)) true
     ⟨write s.regs (low d) v, f⟩
   | .bxLr => s
 
