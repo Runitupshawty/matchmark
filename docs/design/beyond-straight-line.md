@@ -74,7 +74,8 @@ will look like this:
   part, and in no part of another kind, may be different.
 - An access has to lie in one part with all its bytes. An access outside of all parts, a write to a `read`
   part and an address that is not a multiple of the size are not covered. So a claim cannot get a verdict
-  by leaving out memory that the code uses.
+  by leaving out memory that the code uses. In a part of 2^32 bytes or more, an access crossing the part's
+  first address can also be refused; this gives `unknown`, not a wrong verdict.
 - Parts may overlap. If the code relies on two parts being separate, the claim has to say so with a
   condition: `{"apart": ["text", "sum"]}`. The statement does not have this condition yet.
 - A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`. The statement
