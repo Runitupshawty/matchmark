@@ -122,7 +122,7 @@ just as if they had replaced Matchmark itself. A certificate helps here: check i
 - **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
   a proposed proof that the judge refuses.
 - **SAT solvers and tactics.** They only make suggestions.
-- **The compiled lemmas in `~/.cache/matchmark`.** Only the search uses them. The judge gets the
+- **The compiled lemmas in the [cache folder](how-it-works.md#how-long-it-takes).** Only the search uses them. The judge gets the
   lemmas as part of the proof and checks them again.
 - **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
   judges them again.

@@ -16,7 +16,7 @@ small tasks in [`tasks/`](../tasks/README.md); `python3 tools/tasks.py list` sho
 A question goes in as a [claim file](claim-file.md). The answer is `equivalent`, `different` or
 `unknown`, and the first two come with a [certificate](certificate.md). The processor model covers
 the arithmetic of RV32I, the smallest RISC-V instruction set. GitHub checks every change on Linux,
-and once a week on macOS too.
+and once a week on macOS and Windows too.
 
 ## 2. Settle arithmetic
 

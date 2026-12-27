@@ -160,7 +160,9 @@ the solver needs 60,000 steps. They take about 40 seconds, and most of that is f
 The search stops after a minute, or after the time you give with `--seconds`.
 
 The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use
-and keeps them in `~/.cache/matchmark`, or in `$XDG_CACHE_HOME/matchmark` if that is set.
+and keeps them in `$XDG_CACHE_HOME/matchmark` if that setting is present. Otherwise it uses
+`~/.cache/matchmark` on Linux and macOS, or `%LOCALAPPDATA%\\matchmark` on Windows. If no cache
+folder is available, the lemmas are compiled for that run alone.
 
 ## For programs
 
