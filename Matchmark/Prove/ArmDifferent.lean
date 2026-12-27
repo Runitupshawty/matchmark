@@ -111,6 +111,10 @@ def find (c : Armv6M.Claim) (milliseconds : Nat) : IO Search.Trials := do
   let some right := prepare c.right | return {}
   (question c left right start).find start milliseconds
 
+/-- Smaller values that show a difference as well, or `none` if this input does not show one. -/
+def simplify (c : Armv6M.Claim) (v : Values) : Option Values := do
+  (question c (← prepare c.left) (← prepare c.right) v).simplify v
+
 /-- Why this code never returns, as far as the model goes, if that is so. -/
 private def codeObstacle (side : String) (code : List (BitVec 16)) : Option String :=
   match code.zipIdx.find? fun (w, _) => decode w matches none | some .bxLr with

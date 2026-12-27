@@ -9,8 +9,8 @@ prove yet that there are none. [The examples](examples/README.md) show what it s
 it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned into
 such code, it settles 116 within two minutes each.
 
-For Armv6-M, Matchmark can find and prove differences in straight-line code using the five
-modeled arithmetic instructions and `bx lr`. It does not yet prove Arm code equivalent.
+For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
+arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
 ## The three answers
 
@@ -23,9 +23,32 @@ modeled arithmetic instructions and `bx lr`. It does not yet prove Arm code equi
 `equivalent` is never a guess and never "all our tests passed". Lean's proof checker has to accept
 a proof of the exact statement, or the answer is `unknown`.
 
+## Install a release
+
+**There is no release yet**, so the command below does not work before the
+[first one](tasks/first-release.md) is made. Until then, [build it from the source](#try-it).
+
+```sh
+curl -sSfL https://raw.githubusercontent.com/Runitupshawty/matchmark/main/tools/install.sh | bash
+```
+
+[The script](tools/install.sh) is for x86-64 or Arm Linux and for macOS on Apple silicon. It puts the
+`matchmark` command in `~/.local/bin` and installs the Lean version that the release was built with,
+which takes about 3 GB. It uses [elan](https://github.com/leanprover/elan), the Lean version manager,
+and installs that too if you do not have it. It does not change your shell settings, and it says so if
+`~/.local/bin` is not on your `PATH`, the list of folders where your shell looks for commands. To remove
+Matchmark, delete `~/.local/bin/matchmark` and `~/.local/lib/matchmark`.
+
+A *checksum* is a short number computed from a file. The script installs nothing unless the download has
+the checksum that the release lists. That catches a broken download, but not a release in which somebody
+replaced both. A released program is also one that GitHub built: if you would rather not rely on that,
+build it yourself.
+
+The script's first lines say how to choose another folder or an older release.
+
 ## Try it
 
-You need macOS or Linux and [elan](https://github.com/leanprover/elan), the Lean version manager.
+To build from the source, you need macOS or Linux and [elan](https://github.com/leanprover/elan), the Lean version manager.
 It fetches the right Lean version by itself.
 
 ```sh

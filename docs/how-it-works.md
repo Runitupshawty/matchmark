@@ -33,9 +33,10 @@ flowchart LR
       them. A SAT solver is asked about those that stay open, but this time without steps that Lean's
       kernel can check. So if it finds nothing, this is worth telling, but it is not a proof, and the
       answer is `unknown`.
-   Arm claims use `Prove/ArmDifferent.lean` and the shared input loop in `Prove/Search.lean`.
-   The Arm runner checks conditions, registers and any flags the claim compares. If it finds no
-   difference, the answer is `unknown`: equivalence search for Arm is not yet implemented.
+
+   Arm claims go the same way, with `Prove/ArmDifferent.lean` for the first step and
+   `Prove/ArmEquivalent.lean` for the second. Both check conditions, registers and any flags the claim
+   compares. There is no third step for Arm. If no proof is found, the answer is `unknown`.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
@@ -52,6 +53,8 @@ The search files divide the work this way:
 | `Prove/Search.lean` | Tries and simplifies inputs for either processor |
 | `Prove/Different.lean` | Runs and proves RISC-V differences |
 | `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
+| `Prove/Equivalent.lean` | Looks for a proof that two pieces of RISC-V code do the same |
+| `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
 | `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
 | `Prove/Workshop.lean` | Compiles and exports a proposed proof |
 
@@ -119,7 +122,35 @@ guard from before the branch when they meet, so the code behind an `if` is no ha
 Two builds of a function that make the same decisions in the same order therefore end in the same rows, no
 matter how many branches they have.
 
-If all of this cannot be true together, the solver proves it by *resolution*: from "A or B" and "not
+### Arm code
+
+Arm code gets no clauses of its own. Each Arm instruction is written down as a few of the calculations that
+RISC-V has, one for its result and some for the flags, and from then on everything is the same: the rows,
+the clauses, the reuse of earlier results and the comparison at the end. A theorem says that these
+calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
+`r0` to `lr`, one for each flag, and some for numbers on the way.
+
+A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
+last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
+they can be compared like any other register. If the claim does not compare flags, nothing is calculated for
+them. Two details differ from what one may expect:
+
+- C after `subs` says that nothing was borrowed. The clauses take `a - b` as `a + ~b + 1`, whose carry says
+  just that.
+- `lsrs` uses the lowest eight bits of the amount, and RISC-V only five. So another comparison finds amounts
+  from 32 on, for which the result is zero. C is the last bit that was shifted out. It stays as it was if the
+  amount is 0, and it is zero from 33 on.
+
+`bx lr` returns only if the lowest bit of `lr` is one. So the last clause also says that this bit could be
+zero, and the clauses contradict each other only if the conditions of the claim rule that out. If that is all
+that is missing, the answer is `unknown` and says so.
+
+Covered are the instructions of the [Arm model](../Matchmark/Trusted/Armv6M.lean), up to the first `bx lr`.
+There are no branches among them.
+
+### From the solver's answer to a proof
+
+If the clauses cannot all be true together, the solver proves it by *resolution*: from "A or B" and "not
 A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. Each
 step becomes a clause together with the proof that it follows from the puzzle. So the proof for a claim
 is one long term of Lean, made from the solver's steps, and a theorem that says what it means if the last
@@ -136,6 +167,8 @@ clause is empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and two that meet become one |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
+| `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
+| `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |
 
@@ -147,10 +180,13 @@ checkers as much time as several resolutions. The comments in `Resolution.lean` 
 this is done. The solver is told to look for a short proof, because checking one takes much longer than
 finding it.
 
-To cover another instruction, put its clauses and their proof in a file of its own, next to
+To cover another RISC-V instruction, put its clauses and their proof in a file of its own, next to
 `Sum.lean`, and add that file to `files` in `Matchmark/Prove/Library.lean`. Then add the instruction to
 `opRows`, `opSize` and `opFamilies` in `Operations.lean` and extend the two proofs about them. Nothing
 else has to change.
+
+To cover another Arm instruction that only calculates, add its calculations to `translate` in `Arm.lean` and
+extend the proof of `translate_like`, which says that they do the same as the model.
 
 ## How long it takes
 

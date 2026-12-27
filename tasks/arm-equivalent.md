@@ -2,7 +2,7 @@
 title: Prove Arm code equivalent
 milestone: 4
 order: 70
-status: open
+status: done
 needs: arm-claim-file, prove-comparisons, prove-shifts
 size: medium
 touches: Matchmark/Prove/Sat, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Tests/Equivalent.lean, docs/how-it-works.md

@@ -78,8 +78,8 @@ memory outside of what the claim names gets no verdict.
 A second processor model, for Armv6-M: the instruction set of the Cortex-M0 and M0+. [The
 plan](design/cortex-m.md) starts with five arithmetic instructions and `bx lr`. Whatever milestones
 2 and 3 build for RISC-V should then work here too, and what does not is moved to a common place.
-The search now finds and proves differences in the modeled straight-line Arm code; proving Arm
-equivalence and covering more instructions remain open.
+The search can now settle claims about the modeled straight-line Arm code both ways, with a proof that both
+sides do the same or that they differ. Covering more instructions remains open.
 
 **Done when** the arithmetic examples exist for Armv6-M as well and get the same answers, and the
 model has been compared with QEMU and objdump the way the RISC-V model was.
@@ -91,7 +91,8 @@ model has been compared with QEMU and objdump the way the RISC-V model was.
 - Cover what RISC-V firmware is really made of: the compressed and the multiply instructions.
 - Do not ask the same question twice: keep proofs, but let the judge look at them each time.
 - A ready-made GitHub check that other projects can add in a few lines.
-- Releases that install with one command.
+- Releases that install with one command. The release workflow and the install script are there;
+  the [first release](../tasks/first-release.md) is still to be made.
 
 **Done when** another open-source firmware project uses it on its own changes.
 

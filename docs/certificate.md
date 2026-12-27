@@ -39,8 +39,7 @@ records that memory is plain memory without devices, other threads, interrupts o
 The certificate format remains 1.
 
 Arm certificates name the Arm processor model and assume entry in Thumb state. Exception return is
-not modeled; see [State and results](design/cortex-m.md#state-and-results). Arm proof search is not
-implemented yet, but `recheck` can judge an independently made Arm certificate.
+not modeled; see [State and results](design/cortex-m.md#state-and-results).
 
 ## Check by hand with Lean
 
