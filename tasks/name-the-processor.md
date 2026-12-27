@@ -29,3 +29,6 @@ their processor is not there yet, and [how it could come](../docs/roadmap.md#6-a
 The number is the field `e_machine` in the [header](https://www.sco.com/developers/gabi/latest/ch4.eheader.html).
 There is a [public list](https://gabi.xinuos.com/elf/a-emachine.html) of the numbers. No verdict rests on
 `Matchmark/Elf.lean`, so this needs no second reading.
+
+People find this task through [issue 71](https://github.com/Runitupshawty/matchmark/issues/71). Write `Closes #71`
+in the pull request.

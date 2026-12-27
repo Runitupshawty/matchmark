@@ -30,3 +30,6 @@ has one can repeat them with one command.
 `tools/arm_model_check.py` makes the program for today's record. The first BBC micro:bit has a Cortex-M0. If you
 have another board with a Cortex-M0 or M0+, take that one. Keep apart what is the same for every board and what
 is not, because RISC-V boards come next.
+
+People find this task through [issue 74](https://github.com/Runitupshawty/matchmark/issues/74). Write `Closes #74`
+in the pull request.

@@ -29,3 +29,6 @@ bits](https://github.com/qemu/qemu/blob/v11.2.0/target/ppc/translate.c#L5061). S
 buy, and for a way to get results out of it. Ghidra has
 [a description](https://github.com/NationalSecurityAgency/ghidra/blob/master/Ghidra/Processors/PowerPC/data/languages/ppc_vle.sinc)
 that could give a second opinion.
+
+People find this task through [issue 80](https://github.com/Runitupshawty/matchmark/issues/80). Write `Closes #80`
+in the pull request.
