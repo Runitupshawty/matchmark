@@ -11,9 +11,9 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'byte-swap', 'clear-low-bit',
-         'complement', 'double', 'early-return', 'isolate-low-bit', 'negate', 'nonzero', 'round-power-two',
-         'same-branch', 'sign', 'zero']
+CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit-count-loop', 'byte-swap',
+         'clear-low-bit', 'complement', 'crc32-loop', 'double', 'early-return', 'isolate-low-bit',
+         'leading-zeros', 'negate', 'nonzero', 'round-power-two', 'same-branch', 'sign', 'zero']
 
 
 def branch_offset(w):
