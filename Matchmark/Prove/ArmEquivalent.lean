@@ -66,7 +66,11 @@ def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : I
     -- With an even `lr` nothing returns, so this input shows nothing. Is there one with an odd `lr`?
     let odd := Sat.Arm.knownBit (Sat.Arm.place ⟨14, by decide⟩).toNat 0 true
     match ← solve { problem with known := odd :: problem.known } with
-    | .input rows => return .refuted (fromRows rows)
+    | .input rows =>
+      let input := fromRows rows
+      -- the conditions may say themselves that `lr` is even
+      if input[14]!.getLsbD 0 then return .refuted input
+      return .failed "The conditions rule out that the lowest bit of `lr` is one, so nothing returns."
     | .failed reason => return .failed reason
     | .contradiction _ => return .failed <| "Code returns with `bx lr` only if the lowest bit of `lr` " ++
       "is one, and no condition says so. A SAT solver found no other reason against the claim."
