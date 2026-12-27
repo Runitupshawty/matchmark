@@ -218,6 +218,15 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
+      [do
+        let some problem := Sat.problem swapped swapped.left.length
+          | return check "solver input has a problem" false
+        let cnf := problem.cnf
+        let some i := cnf.bits.findIdx? (· < 1024)
+          | return check "solver input has an input bit" false
+        let unix := problem.input cnf s!"v {i + 1}\n"
+        let windows := problem.input cnf s!"v {i + 1}\r\n"
+        return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf "")] ++
       group (nothingNew ++ proved ++ withBranches) (fun _ outcome => outcome matches .proved _) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
