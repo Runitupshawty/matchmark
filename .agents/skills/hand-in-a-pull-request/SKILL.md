@@ -1,6 +1,6 @@
 ---
 name: hand-in-a-pull-request
-description: Use when you are done with a change and want it merged: checks, the pull request, a failed check, a conflict with main.
+description: "Use when you are done with a change and want it merged: checks, the pull request, a failed check, a conflict with main."
 ---
 
 # Hand in a pull request
