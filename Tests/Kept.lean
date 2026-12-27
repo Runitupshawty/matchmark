@@ -72,9 +72,11 @@ def replaced (dir : FilePath) (label name : String) (claim : Claim) (replace : F
   IO.FS.createDirAll answers
   replace entry
   let (answer, searches) ← compare answers (dir / name) (.none "nothing found")
+  let stillThere ← entry.pathExists
   return .all [
     expect s!"{label}: no verdict from it" answer "unknown" 2 "nothing found",
-    check s!"{label}: it searched" (searches == 1)]
+    check s!"{label}: it searched" (searches == 1),
+    check s!"{label}: refused entry is discarded even when search finds nothing" (!stillThere)]
 
 /-- After a kept certificate was refused, what the search finds takes its place. -/
 def repaired (dir same differs : FilePath) : IO Result := do
@@ -205,6 +207,44 @@ def together (dir same : FilePath) : IO Result := do
     check s!"the same claim at the same time is kept once: {kept}" (kept.length == 1)] ++
     answered.map fun (answer, _) => expect "the same claim at the same time" answer "equivalent" 0
 
+/-- A link in the cache must not let a run overwrite a file outside it. -/
+def links (dir : FilePath) : IO Result := do
+  let outside := dir / "outside"
+  let target := dir / "link-test"
+  let proof := dir / "link-proof"
+  IO.FS.writeFile outside "keep me"
+  IO.FS.writeFile proof "proof"
+  IO.FS.createDirAll target
+  let link (source destination : FilePath) := IO.Process.output {
+    cmd := "python3", args := #["-c", "import os,sys; os.symlink(sys.argv[1],sys.argv[2])",
+      source.toString, destination.toString] }
+  let created ← link outside (target / "lock")
+  if created.exitCode != 0 then
+    -- Some Windows installations do not permit creating symbolic links.
+    return check "symbolic links unavailable" true
+  Prove.Kept.keep target (small 1) [] proof
+  let lockSafe := (← IO.FS.readFile outside) == "keep me"
+  IO.FS.removeFile (target / "lock")
+  Prove.Kept.keep target (small 1) [] proof
+  let entry := target / Prove.Kept.name (small 1).claim
+  IO.FS.removeFile (entry / "used")
+  let _ ← link outside (entry / "used")
+  let _ ← found target (small 1)
+  let markerSafe := (← IO.FS.readFile outside) == "keep me"
+  return .all [check "a lock link cannot truncate another file" lockSafe,
+    check "a used-marker link cannot overwrite another file" markerSafe]
+
+/-- The key includes the whole claim and distinguishes processor models. -/
+def names : Result :=
+  let original := Prove.Kept.name (.rv32 swapped)
+  .all [
+    check "conditions are part of the key"
+      (original != Prove.Kept.name (.rv32 { swapped with assume := [.eq 10#5 1#32] })),
+    check "excluded registers are part of the key"
+      (original != Prove.Kept.name (.rv32 { swapped with mayDiffer := [10#5] })),
+    check "the processor is part of the key"
+      (original != Prove.Kept.name (.armv6m Tests.Judge.armDifference))]
+
 /-- A folder that cannot be used costs a search and nothing else. -/
 def unusable (dir same : FilePath) : IO Result := do
   let file := dir / "not-a-folder"
@@ -238,6 +278,6 @@ def suite : Suite where
       reuse dir "orAdd.json" "different" 1 (.different orAddInput differs)
         "a0 is 0x00000003 after the left code and 0x00000004 after the right code",
       attacks dir same differs, repaired dir same differs,
-      limited dir, together dir same, unusable dir same, program dir same]
+      limited dir, together dir same, links dir, pure names, unusable dir same, program dir same]
 
 end Tests.Kept

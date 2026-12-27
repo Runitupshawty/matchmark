@@ -42,8 +42,21 @@ does not work must not stop anybody.
 -/
 private def locked {α : Type} (folder : FilePath) (act : IO α) : IO (Option α) := do
   try
+    -- Do not follow an answers folder replaced by a symbolic link.
+    if let .ok metadata ← folder.symlinkMetadata.toBaseIO then
+      unless metadata.type == .dir do throw <| IO.userError "cache is not a folder"
     IO.FS.createDirAll folder
-    let lock ← IO.FS.Handle.mk (folder / "lock") .write
+    unless (← folder.symlinkMetadata).type == .dir do
+      throw <| IO.userError "cache is not a folder"
+    let lockPath := folder / "lock"
+    -- Exclusive creation never follows an existing link. Opening an existing lock for
+    -- reading avoids truncating it, even if somebody replaced it with a link.
+    let lock ← try IO.FS.Handle.mk lockPath .writeNew catch _ => do
+      unless (← lockPath.symlinkMetadata).type == .file do
+        throw <| IO.userError "cache lock is not a file"
+      IO.FS.Handle.mk lockPath .read
+    unless (← lockPath.symlinkMetadata).type == .file do
+      throw <| IO.userError "cache lock is not a file"
     lock.lock
     try some <$> act finally lock.unlock
   catch _ => return none
@@ -79,10 +92,20 @@ replace or delete the kept one meanwhile.
 def find (folder : FilePath) (claim : Challenge.AnyClaim) (dir : FilePath) : IO Proposal := do
   let proposal ← locked folder do
     let entry := folder / name claim
+    unless (← entry.symlinkMetadata).type == .dir do
+      throw <| IO.userError "cache entry is not a folder"
+    -- Refuse special files and unusually large input before reading any untrusted bytes.
+    for (file, maximum) in [("claim.json", 4000000), ("certificate.json", 4000000),
+        ("proof.export", 64000000)] do
+      let data ← (entry / file).symlinkMetadata
+      unless data.type == .file && data.byteSize.toNat ≤ maximum do
+        throw <| IO.userError "cache file is not a regular file of a usable size"
     let c ← Certificate.read entry
     let copy := dir / "kept.export"
     IO.FS.writeBinFile copy (← IO.FS.readBinFile (Certificate.proof entry))
-    IO.FS.writeFile (used entry) "\n"
+    remove (used entry)
+    let marker ← IO.FS.Handle.mk (used entry) .writeNew
+    marker.putStr "\n"
     return match c.verdict, c.input, c.armInput with
       | .equivalent, _, _ => .equivalent copy
       | .different, some input, _ => .different input copy
@@ -90,9 +113,15 @@ def find (folder : FilePath) (claim : Challenge.AnyClaim) (dir : FilePath) : IO 
       | .different, none, none => .none "The kept certificate names no input."
   return proposal.getD (.none "No proof was kept.")
 
+/-- Discard a refused entry so a failed search will not leave it to be retried forever. -/
+def forget (folder : FilePath) (claim : Challenge.AnyClaim) : IO Unit :=
+  discard <| locked folder do remove (folder / name claim)
+
 /-- Keeps a certificate in place of an earlier one for the same claim. -/
 def keep (folder : FilePath) (c : Certificate) (checkers : List String) (exported : FilePath)
-    (limit : Nat := limit) : IO Unit :=
+    (limit : Nat := limit) : IO Unit := do
+  let .ok metadata ← exported.metadata.toBaseIO | return
+  unless metadata.type == .file && metadata.byteSize.toNat ≤ 64000000 do return
   discard <| locked folder do
     -- under another name until it is complete, in case this run is stopped
     let new := folder / "new"

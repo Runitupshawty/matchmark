@@ -233,7 +233,9 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
       judged claimAny (← Prove.Kept.find answers claimAny keptDir)).toBaseIO
     let (c, checkers, exported, isKept) ← match kept with
       | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true)
-      | _ => match ← judged claimAny (← search claimAny dir seconds) with
+      | _ =>
+        answers.forM (Prove.Kept.forget · claimAny)
+        match ← judged claimAny (← search claimAny dir seconds) with
         | .error reason => return .without "unknown" 2 reason
         | .ok (c, checkers, exported) =>
           answers.forM (Prove.Kept.keep · c checkers exported)
