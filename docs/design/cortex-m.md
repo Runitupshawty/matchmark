@@ -2,7 +2,7 @@
 
 How Matchmark gets its second processor ([milestone 4](../roadmap.md#4-arm-cortex-m)): Armv6-M, the
 instruction set of the Cortex-M0 and M0+. Matchmark
-proves that modeled straight-line Arm code does the same, or that it differs. A small model was [tried
+can prove that modeled straight-line Arm code does the same, or that it differs. A small model was [tried
 out](#what-has-been-tried) in Lean and compared with QEMU.
 
 The start is the same as for RISC-V: code that only calculates and then returns. Memory, branches,

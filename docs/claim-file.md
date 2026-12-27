@@ -92,8 +92,8 @@ include or exclude registers according to the function and its calling conventio
 address is always compared separately. Flags normally do not count after a call. See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
 For Arm claims `compare` finds and proves differences, and it proves that two pieces of code do the
-same. If the claim has no condition that makes bit 0 of `lr` one, the answer is `unknown` in place of
-`equivalent`, and it names the missing condition.
+same. If the conditions do not require bit 0 of `lr` to be one, the answer cannot be `equivalent`.
+When the search identifies this as the only obstacle, it reports the missing condition.
 
 ## What to put under `mayDiffer`
 

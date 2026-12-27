@@ -9,7 +9,7 @@ prove yet that there are none. [The examples](examples/README.md) show what it s
 it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned into
 such code, it settles 116 within two minutes each.
 
-For Armv6-M, Matchmark gives both answers for straight-line code that uses the five modeled
+For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
 arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
 ## The three answers
