@@ -1,6 +1,6 @@
 {
   "truth": "equivalent",
   "today": "unknown",
-  "evidence": "The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.",
-  "description": "Identical loads, outside the current model."
+  "evidence": "The instruction sequences are identical; the claim cannot name a memory region for this instruction. This is equality of the code, not a verdict under the current model.",
+  "description": "Identical loads, with no memory region in the claim."
 }

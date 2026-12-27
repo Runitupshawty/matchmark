@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Input
+import Matchmark.Prove.Search
 import Matchmark.Prove.Run
 import Matchmark.Prove.Workshop
 
@@ -31,7 +32,7 @@ private def step (values : Values) : Instr → Values
   | .reg op rd rs1 rs2 => values.set! rd.toNat (op.eval (get values rs1) (get values rs2))
   | .imm op rd rs1 value => values.set! rd.toNat (op.eval (get values rs1) value)
   | .lui rd value => values.set! rd.toNat value
-  | .branch .. | .jump .. | .ret => values
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => values
 
 /-- What a word of the code does. Decoded once, with the index that a branch or a jump leads to. -/
 private inductive PreparedInstr where
@@ -44,7 +45,7 @@ private inductive PreparedInstr where
 private def prepare (code : List Word) : Array PreparedInstr :=
   (code.zipIdx.map fun (word, index) => (show PreparedInstr from
     match decode word with
-    | none => .unsupported
+    | none | some (.load ..) | some (.store ..) => .unsupported
     | some (.branch c a b offset) => .branch c a b (RV32.target code index offset)
     | some (.jump offset) => .jump (RV32.target code index offset)
     | some .ret => .ret
@@ -80,13 +81,13 @@ private def runPrepared (code : Array PreparedInstr) (limit : Nat) (input : Valu
 /-- The register an instruction writes. Writing `x0` does nothing. -/
 private def written : Instr → Reg
   | .reg _ rd .. | .imm _ rd .. | .lui rd _ => rd
-  | .branch .. | .jump .. | .ret => 0#5
+  | .branch .. | .jump .. | .load .. | .store .. | .ret => 0#5
 
 private def reads : Instr → List Reg
   | .reg _ _ rs1 rs2 => [rs1, rs2]
   | .imm _ _ rs1 _ => [rs1]
   | .branch _ a b _ => [a, b]
-  | .lui .. | .jump .. | .ret => []
+  | .lui .. | .jump .. | .load .. | .store .. | .ret => []
 
 /-- The registers whose values before the code can matter for the `wanted` ones after it. -/
 private def neededFor (wanted : List Reg) (code : List Instr) : List Reg :=
@@ -160,16 +161,7 @@ and those that never end would use up the time.
 -/
 private def quickSteps : Nat := 256
 
-/-- What the two sides do for one input. -/
-private inductive Outcome where
-  /-- Both return to a multiple of four, but not to the same place or not with the same results. -/
-  | difference
-  /-- Both return to the same place with the same results, after so many steps. -/
-  | same (left right : Nat)
-  /-- A side does not return within the limit on steps. -/
-  | late
-  /-- A condition does not hold, or there is a difference but a return address is not a multiple of four. -/
-  | nothing
+private abbrev Outcome := Search.Outcome
 
 /-- Compares the registers after the two sides, which took so many steps. -/
 private def Question.compare (q : Question) (a b : Values) (left right : Nat) : Outcome :=
@@ -242,46 +234,17 @@ private def Question.candidates (q : Question) (start : Values) : List Word :=
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++
     computed q.left ++ computed q.right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 
-/-- Goes through inputs until `shows` holds for one, nothing new is left to try or the time is up. -/
-private def Question.search (q : Question) (start : Values) (deadline : Nat)
-    (shows : Values → IO Bool) : IO (Option Values) := do
-  if ← shows start then return start
-  let candidates := q.candidates start
-  -- one register at a time
-  for v in candidates do
-    if deadline < (← IO.monoMsNow) then return none
-    for i in q.sources do
-      if deadline < (← IO.monoMsNow) then return none
-      let input := start.set! i.toNat v
-      if ← shows input then return input
-  -- two registers with related values
-  for v in candidates do
-    if deadline < (← IO.monoMsNow) then return none
-    for i in q.sources do
-      for j in q.sources do
-        if i ≠ j then
-          for w in [v, v + 1, v - 1, ~~~v, -v] do
-            let input := (start.set! i.toNat v).set! j.toNat w
-            if ← shows input then return input
-  -- random values in all registers, below the limits that the conditions set
+private def Question.searchQuestion (q : Question) (start : Values) : Search.Question :=
   let limit (reg : Reg) : Nat := q.claim.assume.foldl (init := 2 ^ 32) fun
     | n, .below r value => if r = reg then min n value.toNat else n
     | n, .eq .. => n
   let fixed := q.claim.assume.filterMap fun | .eq reg _ => some reg | .below .. => none
-  let ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limit reg)
-  if ranges.isEmpty then return none
-  let mut seed : UInt64 := 0x123456789abcdef
-  while (← IO.monoMsNow) < deadline do
-    let mut input := start
-    for (i, limit) in ranges do
-      seed := seed ^^^ (seed <<< 13)
-      seed := seed ^^^ (seed >>> 7)
-      seed := seed ^^^ (seed <<< 17)
-      let bits := if seed &&& 1 == 0 then ((seed >>> 1).toNat % 33) else 32
-      let bound := min limit (2 ^ bits)
-      input := input.set! i (BitVec.ofNat 32 ((seed >>> 32).toNat % bound))
-    if ← shows input then return input
-  return none
+  { candidates := q.candidates start
+    sources := q.sources.map (·.toNat)
+    ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limit reg)
+    outcome := q.outcome
+    steps := q.steps
+    straight := q.left.straight.isSome && q.right.straight.isSome }
 
 /--
 An input that shows a difference and is easier to read than this one, or the same one. `none` if
@@ -292,16 +255,7 @@ def simplify (c : Claim) (input : Input) : Option Input := do
   let given := valuesOf input
   let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32)].find? fun v =>
     q.outcome searchStepLimit v matches .difference
-  -- a smaller number is not easier if the code then runs much longer
-  let limit := max quickSteps (← q.steps searchStepLimit values)
-  let simpler := inputOf values |>.foldl (init := values) fun values (reg, value) =>
-    -- small numbers first, then those with only a few leading bits
-    let options := [0#32, 1#32, 2#32] ++ (List.range 32).reverse.map fun n => value >>> n <<< n
-    match options.find? fun v => v.toNat < value.toNat &&
-        q.outcome limit (values.set! reg.toNat v) matches .difference with
-    | some v => values.set! reg.toNat v
-    | none => values
-  return inputOf simpler
+  return inputOf (← (q.searchQuestion values).simplify values)
 
 /-- What came out of trying inputs. -/
 structure Trials where
@@ -334,35 +288,13 @@ def Trials.text (t : Trials) : String :=
 def find (c : Claim) (milliseconds : Nat) : IO Trials := do
   let some start := Input.meeting c.assume | return {}
   let q := Question.of c
-  let began ← IO.monoMsNow
-  let go (limit deadline : Nat) : IO Trials := do
-    let same ← IO.mkRef 0
-    let late ← IO.mkRef 0
-    -- the most steps of each side, and the input that takes them
-    let left ← IO.mkRef (0, #[])
-    let right ← IO.mkRef (0, #[])
-    let found ← q.search (valuesOf start) deadline fun values => do
-      match q.outcome limit values with
-      | .difference => return true
-      | .same m n =>
-        same.modify (· + 1)
-        if (← left.get).1 < m then left.set (m, values)
-        if (← right.get).1 < n then right.set (n, values)
-      | .late => late.modify (· + 1)
-      | .nothing => pure ()
-      return false
-    return {
-      input := found.bind fun values => simplify c (inputOf values)
-      same := ← same.get
-      late := ← late.get
-      longest := ([← left.get, ← right.get].filterMap fun (steps, values) =>
-        if steps = 0 then none else some (inputOf values)).eraseDups }
-  let deadline := began + milliseconds
-  if q.left.straight.isSome && q.right.straight.isSome then return ← go searchStepLimit deadline
-  let first ← go quickSteps (began + milliseconds / 2)
-  if first.input.isSome then return first
-  -- a run that is too long for the first time may return in the second one
-  return { first with late := 0 }.or (← go searchStepLimit deadline)
+  let values := valuesOf start
+  let t ← (q.searchQuestion values).find values milliseconds
+  return {
+    input := t.input.map inputOf
+    same := t.same
+    late := t.late
+    longest := (t.longest.map inputOf).eraseDups }
 
 /-- Proves that this input shows a difference. -/
 def prove (w : Workshop) (input : Input) (seconds : Nat) : IO (Except String FilePath) := do

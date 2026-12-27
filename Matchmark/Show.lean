@@ -32,6 +32,14 @@ def word (w : Word) : String :=
       | .eq => "beq" | .ne => "bne" | .lt => "blt" | .ge => "bge" | .ltu => "bltu" | .geu => "bgeu"
     s!"{name} {reg a}, {reg b}, {offset.toInt}"
   | some (.jump offset) => s!"j {offset.toInt}"
+  | some (.load op rd rs offset) =>
+    let name := match op with
+      | .byte => "lb" | .byteUnsigned => "lbu" | .half => "lh" | .halfUnsigned => "lhu" | .word => "lw"
+    s!"{name} {reg rd}, {offset.toInt}({reg rs})"
+  | some (.store op rs value offset) =>
+    let name := match op with
+      | .byte => "sb" | .half => "sh" | .word => "sw"
+    s!"{name} {reg value}, {offset.toInt}({reg rs})"
   | some (.reg op rd rs1 rs2) => s!"{opName op} {reg rd}, {reg rs1}, {reg rs2}"
   | some (.imm op rd rs1 value) =>
     let name := if op = .sltu then "sltiu" else opName op ++ "i"

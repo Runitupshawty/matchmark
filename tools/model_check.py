@@ -40,7 +40,9 @@ WITH_CONSTANT = {
 }
 
 # The kinds of instruction in decode.txt.
-UNCOVERED, REGISTER, CONSTANT, LUI, RET, BRANCH, JUMP = range(7)
+UNCOVERED, REGISTER, CONSTANT, LUI, RET, BRANCH, JUMP, LOAD, STORE = range(9)
+LOADS = ["lb", "lbu", "lh", "lhu", "lw"]
+STORES = ["sb", "sh", "sw"]
 BRANCHES = ["beq", "bne", "blt", "bge", "bltu", "bgeu"]
 
 RET_WORD = 0x00008067
@@ -82,6 +84,17 @@ def words():
     sample = [0x6f | rng.getrandbits(20) << 12 for _ in range(200)]
     result += sample
     result += [sample[0] ^ (1 << bit) for bit in range(32)]
+    # All funct3 values, including RV64 and reserved neighbors. Vary every offset bit.
+    for opcode in (0x03, 0x23):
+        for funct3 in range(8):
+            for i in range(200):
+                offset = (1 << (i - 1)) if 1 <= i <= 12 else rng.randrange(4096)
+                r1, r2 = rng.randrange(32), rng.randrange(32)
+                if opcode == 0x03:
+                    word = opcode | r2 << 7 | funct3 << 12 | r1 << 15 | offset << 20
+                else:
+                    word = opcode | (offset & 31) << 7 | funct3 << 12 | r1 << 15 | r2 << 20 | (offset >> 5) << 25
+                result.append(word)
     return result
 
 
@@ -117,6 +130,14 @@ def decode(all_words, folder):
             if name not in ("slli", "srli", "srai") or constant < 32:
                 operation = OPERATIONS.index(WITH_CONSTANT[name])
                 line = [word, CONSTANT, operation, rd, rs1, constant % 2**32]
+        elif name in LOADS or name in STORES:
+            match = re.fullmatch(r"x(\d+),\s*(-?(?:0x[0-9a-f]+|\d+))\(x(\d+)\)", operands)
+            if not match:
+                sys.exit(f"unreadable memory operand: {name} {operands}")
+            reg, offset, base = int(match[1]), int(match[2], 0), int(match[3])
+            kind = LOAD if name in LOADS else STORE
+            op = (LOADS if kind == LOAD else STORES).index(name)
+            line = [word, kind, op, reg, base, offset % 2**32]
         elif name == "lui":
             rd, constant = map(number, operands.split(","))
             line = [word, LUI, 0, rd, 0, constant << 12]

@@ -23,7 +23,7 @@ flowchart LR
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
       a difference. For branches and jumps, it follows the actual path with a step limit; inputs on
       which either side does not return within the limit cannot show a difference.
-   2. Otherwise it looks for a proof that both do the same (`Prove/Equivalent.lean`); this part does
+   2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`); this part does
       not yet handle loops. It asks a *SAT solver*, a program that searches for a solution to a huge
       puzzle of true and false. The puzzle is made so that a solution is an input that shows a
       difference, and such an input is then proved as in the first step. If there is no solution, the
@@ -33,6 +33,9 @@ flowchart LR
       them. A SAT solver is asked about those that stay open, but this time without steps that Lean's
       kernel can check. So if it finds nothing, this is worth telling, but it is not a proof, and the
       answer is `unknown`.
+   Arm claims use `Prove/ArmDifferent.lean` and the shared input loop in `Prove/Search.lean`.
+   The Arm runner checks conditions, registers and any flags the claim compares. If it finds no
+   difference, the answer is `unknown`: equivalence search for Arm is not yet implemented.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
@@ -41,6 +44,16 @@ flowchart LR
    it use only the permitted axioms, and do all proof checkers accept it?
 6. **The answer is printed** (`Cli.lean`) and, if you asked for one, a [certificate](certificate.md)
    is written (`Certificate.lean`). `matchmark recheck` starts from it at step 4.
+
+The search files divide the work this way:
+
+| File | What it does |
+|---|---|
+| `Prove/Search.lean` | Tries and simplifies inputs for either processor |
+| `Prove/Different.lean` | Runs and proves RISC-V differences |
+| `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
+| `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
+| `Prove/Workshop.lean` | Compiles and exports a proposed proof |
 
 ## The statement
 
@@ -105,12 +118,14 @@ Two builds of a function that make the same decisions in the same order therefor
 matter how many branches they have.
 
 If all of this cannot be true together, the solver proves it by *resolution*: from "A or B" and "not
-A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. The
-files in `Matchmark/Prove/Sat/` do this:
+A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. Each
+step becomes a clause together with the proof that it follows from the puzzle. So the proof for a claim
+is one long term of Lean, made from the solver's steps, and a theorem that says what it means if the last
+clause is empty. The files in `Matchmark/Prove/Sat/` do this:
 
 | File | What it has |
 |---|---|
-| `Resolution.lean` | The checker for the steps, and the proof that it is right |
+| `Resolution.lean` | Clauses as numbers, and derived clauses, which come with the proof that they follow |
 | `Rows.lean` | How bits of rows are numbered, and clauses that repeat for each bit |
 | `Bitwise.lean`, `Sum.lean`, `Shift.lean`, `Compare.lean`, `Choice.lean` | The clauses for bitwise operations, sums, shifts, comparisons and for one of two rows, and the proofs that they are true |
 | `Operations.lean` | Which rows and clauses each operation gets |
@@ -118,12 +133,14 @@ files in `Matchmark/Prove/Sat/` do this:
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and two that meet become one |
-| `Check.lean` | The clauses of a whole claim, and the theorem: if the check says yes, both sides do the same |
+| `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
-| `Load.lean` | Reads the steps into Lean |
+| `Load.lean` | Makes one term of Lean from the steps |
 
-The proof for a claim is then short: it applies the theorem, and Lean's kernel calculates that the
-check says yes.
+How fast Lean's kernel and the other checkers get through such a term depends on its form. They keep
+everything they have calculated, and look it up again. So a clause gets a name as soon as it is
+calculated, no name is inside many others, and no two clauses may look alike to the tables that the
+checkers keep. The comments in `Resolution.lean` and `Load.lean` say how this is done.
 
 To cover another instruction, put its clauses and their proof in a file of its own, next to
 `Sum.lean`, and add that file to `files` in `Matchmark/Prove/Library.lean`. Then add the instruction to
@@ -133,7 +150,9 @@ else has to change.
 ## How long it takes
 
 Between 5 and 20 seconds on a fast computer, longer on a small one and for code with several branches. A
-recheck takes about 4 seconds.
+recheck takes about 4 seconds. If the solver needs 30,000 steps, which is about the most among the
+[compiler pairs](../benchmarks/arithmetic/README.md), it takes about a minute, and most of that is for the
+checkers.
 The search stops after a minute, or after the time you give with `--seconds`.
 
 The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use

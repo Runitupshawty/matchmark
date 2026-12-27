@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Different
+import Matchmark.Prove.ArmDifferent
 import Matchmark.Prove.Equivalent
 
 /-!
@@ -23,6 +24,7 @@ inductive Proposal
   | equivalent (exported : FilePath)
   /-- with an input on which the two pieces of code disagree -/
   | different (input : Input) (exported : FilePath)
+  | armDifferent (input : ArmDifferent.Input) (exported : FilePath)
   /-- no proof, and why -/
   | none (reason : String)
 
@@ -30,7 +32,7 @@ inductive Proposal
 Looks for a proof of either verdict for about `seconds` at most, using the empty folder `dir` for
 its work.
 -/
-def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   if let some reason := obstacle claim then return .none reason
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
@@ -59,5 +61,22 @@ def propose (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   let trials := first.or (← Different.find claim (min 10000 (← left)))
   if let some input := trials.input then return ← different input
   return .none s!"{trials.text} There is no proof that the results are always the same.\n{reason}"
+
+/-- Search Arm inputs and compile a proof when one shows a difference. -/
+def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+  if let some reason := ArmDifferent.obstacle claim then return .none reason
+  let trials ← ArmDifferent.find claim (seconds * 1000)
+  let some v := trials.input | return .none <|
+    s!"In {trials.same} trial runs both sides gave the same results. " ++
+    "Matchmark cannot yet prove that Arm code does the same."
+  let w ← Workshop.setUpArm dir claim
+  match ← ArmDifferent.prove w claim v (max 10 seconds) with
+  | .ok exported => return .armDifferent (ArmDifferent.input v) exported
+  | .error reason => return .none s!"An input showed a difference, but the proof failed: {reason}"
+
+def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO Proposal :=
+  match claim with
+  | .rv32 c => proposeRv c dir seconds
+  | .armv6m c => proposeArm c dir seconds
 
 end Matchmark.Prove

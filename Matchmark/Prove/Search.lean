@@ -1,0 +1,123 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Run
+
+/-! Processor-independent search over arrays of 32-bit values. -/
+set_option autoImplicit false
+namespace Matchmark.Prove.Search
+abbrev Values := Array (BitVec 32)
+/-- What the two sides do for one input. -/
+inductive Outcome where
+  /-- Both return to a multiple of four, but not to the same place or not with the same results. -/
+  | difference
+  /-- Both return to the same place with the same results, after so many steps. -/
+  | same (left right : Nat)
+  /-- A side does not return within the limit on steps. -/
+  | late
+  /-- A condition does not hold, or there is a difference but a return address is not a multiple of four. -/
+  | nothing
+
+
+/-- What the search needs from a processor. -/
+structure Question where
+  candidates : List (BitVec 32)
+  sources : List Nat
+  ranges : List (Nat × Nat)
+  outcome : Nat → Values → Outcome
+  steps : Nat → Values → Option Nat
+  straight : Bool
+
+/-- Goes through inputs until `shows` holds for one, nothing new is left to try or the time is up. -/
+def Question.search (q : Question) (start : Values) (deadline : Nat)
+    (shows : Values → IO Bool) : IO (Option Values) := do
+  if ← shows start then return start
+  let candidates := q.candidates
+  -- one register at a time
+  for v in candidates do
+    if deadline < (← IO.monoMsNow) then return none
+    for i in q.sources do
+      if deadline < (← IO.monoMsNow) then return none
+      let input := start.set! i v
+      if ← shows input then return input
+  -- two registers with related values
+  for v in candidates do
+    if deadline < (← IO.monoMsNow) then return none
+    for i in q.sources do
+      for j in q.sources do
+        if i ≠ j then
+          for w in [v, v + 1, v - 1, ~~~v, -v] do
+            let input := (start.set! i v).set! j w
+            if ← shows input then return input
+  -- random values in all registers, below the limits that the conditions set
+  let ranges := q.ranges
+  if ranges.isEmpty then return none
+  let mut seed : UInt64 := 0x123456789abcdef
+  while (← IO.monoMsNow) < deadline do
+    let mut input := start
+    for (i, limit) in ranges do
+      seed := seed ^^^ (seed <<< 13)
+      seed := seed ^^^ (seed >>> 7)
+      seed := seed ^^^ (seed <<< 17)
+      let bits := if seed &&& 1 == 0 then ((seed >>> 1).toNat % 33) else 32
+      let bound := min limit (2 ^ bits)
+      input := input.set! i (BitVec.ofNat 32 ((seed >>> 32).toNat % bound))
+    if ← shows input then return input
+  return none
+
+
+/-- Make a showing input smaller, without making its runs much longer. -/
+def Question.simplify (q : Question) (input : Values) : Option Values := do
+  unless q.outcome searchStepLimit input matches .difference do none
+  let limit := max 256 (← q.steps searchStepLimit input)
+  return (List.range input.size).foldl (init := input) fun values i =>
+    let value := values[i]!
+    let options := [0#32, 1#32, 2#32] ++ (List.range 32).reverse.map fun n => value >>> n <<< n
+    match options.find? fun v => v.toNat < value.toNat &&
+        q.outcome limit (values.set! i v) matches .difference with
+    | some v => values.set! i v
+    | none => values
+
+structure Trials where
+  input : Option Values := none
+  same : Nat := 0
+  late : Nat := 0
+  longest : List Values := []
+
+def Trials.or (a b : Trials) : Trials where
+  input := a.input <|> b.input
+  same := max a.same b.same
+  late := max a.late b.late
+  longest := (a.longest ++ b.longest).eraseDups
+
+def Question.find (q : Question) (start : Values) (milliseconds : Nat) : IO Trials := do
+  let began ← IO.monoMsNow
+  let go (limit deadline : Nat) : IO Trials := do
+    let same ← IO.mkRef 0
+    let late ← IO.mkRef 0
+    let left ← IO.mkRef (0, #[])
+    let right ← IO.mkRef (0, #[])
+    let found ← q.search start deadline fun values => do
+      match q.outcome limit values with
+      | .difference => return true
+      | .same m n =>
+        same.modify (· + 1)
+        if (← left.get).1 < m then left.set (m, values)
+        if (← right.get).1 < n then right.set (n, values)
+      | .late => late.modify (· + 1)
+      | .nothing => pure ()
+      return false
+    return {
+      input := found.bind q.simplify
+      same := ← same.get
+      late := ← late.get
+      longest := ([← left.get, ← right.get].filterMap fun (steps, values) =>
+        if steps = 0 then none else some values).eraseDups }
+  let deadline := began + milliseconds
+  if q.straight then return ← go searchStepLimit deadline
+  let first ← go 256 (began + milliseconds / 2)
+  if first.input.isSome then return first
+  return { first with late := 0 }.or (← go searchStepLimit deadline)
+
+end Matchmark.Prove.Search

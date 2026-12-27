@@ -39,9 +39,9 @@ private def Run.start (input : Input) : Run :=
 private def Run.next (code : List Word) (run : Run) : Option Run :=
   let at' (index : Nat) (r : Regs) : Run :=
     { run with index, values := .ofFn fun i : Fin 32 => r (.ofFin i), steps := run.steps + 1 }
-  match RV32.step code run.index fun i => run.values.getD i.toNat 0#32 with
+  match RV32.step code [] run.index ⟨fun i => run.values.getD i.toNat 0#32, fun _ => 0#8⟩ with
   | none => none
-  | some (.at index r) => some (at' index r)
+  | some (.at index s) => some (at' index s.regs)
   | some (.exit e) => some (at' code.length e.regs)
 
 /-- The instructions to which a branch or a jump goes back. Every loop has one. -/

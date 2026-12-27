@@ -9,6 +9,8 @@ import Matchmark.Trusted.RV32
 
 A `Claim` names two pieces of code, the inputs that count and the registers that may end up
 different. `Claim.Equivalent` and `Claim.Different` are the two statements Matchmark proves.
+Both sides start from the same registers and memory. Memory is not compared: claims provide no
+regions yet, so any memory access is outside the model for these claims.
 -/
 
 set_option autoImplicit false
@@ -59,15 +61,15 @@ input must count, so impossible conditions prove nothing.
 -/
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
-  sameResult : ∀ r, c.Allows r →
-    ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
+  sameResult : ∀ s, c.Allows s.regs →
+    ∃ a b, Returns c.left [] a 0 s ∧ Returns c.right [] b 0 s ∧ c.Agree a b
 
 /--
 There is an input that counts, on which both pieces return and disagree. Both return to a multiple of
 four, so that processors without compressed instructions can do this too.
 -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧
+  ∃ s a b, c.Allows s.regs ∧ Returns c.left [] a 0 s ∧ Returns c.right [] b 0 s ∧
     a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
 
 /-- No claim can get both verdicts. -/

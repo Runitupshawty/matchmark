@@ -23,6 +23,7 @@ open System (FilePath)
 structure Workshop where
   dir : FilePath
   claim : Claim
+  armClaim : Option Armv6M.Claim := none
   /-- the folder with Lean's programs -/
   programs : FilePath
   /-- the folder with the compiled modules that drafts can import -/
@@ -70,9 +71,19 @@ def Workshop.setUp (dir : FilePath) (claim : Claim) (modules : Option FilePath :
   let programs := FilePath.mk prefix?.out.trimAscii.toString / "bin"
   return { dir, claim, programs, modules := ← modules.getDM (Library.compiled dir) }
 
+/-- Sets up a workshop for an Arm claim. -/
+def Workshop.setUpArm (dir : FilePath) (claim : Armv6M.Claim) (modules : Option FilePath := none) :
+    IO Workshop := do
+  let w ← Workshop.setUp dir ⟨[], [], [], []⟩ modules
+  return { w with armClaim := some claim }
+
 /-- Compiles a draft and exports it. The error says why that did not work. -/
 def Workshop.try (w : Workshop) (d : Draft) (seconds : Nat) : IO (Except String FilePath) := do
-  Project.writeFile w.dir "Solution.lean" (d.source w.claim)
+  let source := match w.armClaim with
+    | none => d.source w.claim
+    | some c => String.join (d.imports.map fun m => s!"import {m}\n") ++
+        Challenge.armHeader c ++ d.lemmas ++ "\n" ++ Challenge.statement d.verdict ++ d.proof ++ "\n"
+  Project.writeFile w.dir "Solution.lean" source
   let run (program : String) (args : Array String) (seconds : Nat) :=
     Project.run w.dir "env"
       (#[s!"LEAN_PATH={w.modules}:.", (w.programs / program).toString] ++ args) seconds

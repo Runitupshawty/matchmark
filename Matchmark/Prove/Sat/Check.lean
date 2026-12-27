@@ -16,8 +16,8 @@ of code do the same.
 How far to follow each side, and when to give a loop up, is said by a plan for each of them. With a plan that
 gives up too early the clauses do not contradict each other, because a run may still be in the loop.
 
-`equivalent_of_check` is the theorem behind this. A proof about a claim is then nothing but this
-theorem and the list of resolution steps, and Lean's kernel computes that the steps are right.
+`equivalent_of_derived` is the theorem behind this. A proof about a claim is then nothing but this
+theorem and the resolution steps that end with an empty clause.
 -/
 
 set_option autoImplicit false
@@ -116,13 +116,31 @@ def problem (c : Claim) (left right : List Nat) : Option Problem :=
 def depthFor (count : Nat) : Nat := if count ≤ 1 then 0 else (count - 1).log2 + 1
 
 /--
-Whether these steps show that the clauses for the claim contradict each other. There has to be room
-for the clause families and for the derived clauses: `2 ^ room` and `2 ^ depth`.
+The clauses of a problem, by family and number. There is room for `2 ^ room` families. Without a
+problem, every clause is one that always holds.
 -/
-noncomputable def check (c : Claim) (left right : List Nat) (room depth : Nat) (proof : Proof) : Bool :=
-  (problem c left right).rec false fun p =>
-    (Families.ofList room 0 p.families).force fun fs =>
-      Sat.force (Known.allFalseLits p.known) fun known => proof.check fs.clause known depth
+noncomputable def clauses (p : Option Problem) (room : Nat) : Nat → Nat → Nat :=
+  (p.rec (.leaf 0 0 0) fun p => Families.ofList room 0 p.families : Families).clause
+
+/-- The literals of a problem that are known to be false. -/
+noncomputable def knownFalse (p : Option Problem) : Nat :=
+  p.rec 0 fun p => Known.allFalseLits p.known
+
+/-- If the empty clause follows from a problem, then no rows are as it says. -/
+theorem contradiction_of_derived {p : Option Problem} {room : Nat}
+    (last : Derived (clauses p room) (knownFalse p)) (h : Nat.beq last.clause 0 = true) :
+    ∃ q, p = some q ∧
+      ∀ rows, (∀ f ∈ q.families, f.Holds rows) → (∀ k ∈ q.known, k.Holds rows) → False := by
+  obtain ⟨clause, follows⟩ := last
+  have empty : clause = 0 := Nat.eq_of_beq_eq_true h
+  subst empty
+  cases p with
+  | none =>
+    exact absurd (follows (bits fun _ => 0#32) (fun _ _ => holds_always _)
+      fun k hk => by simp [knownFalse] at hk) not_holds_zero
+  | some q =>
+    exact ⟨q, rfl, fun rows families known => not_holds_zero <|
+      follows (bits rows) (Families.holds_ofList room 0 families) (Known.allFalse known)⟩
 
 theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {r : Regs}
     (fits : s.Fits rows r) (hr : ∀ cond ∈ assume, cond.Holds r)
@@ -223,7 +241,7 @@ the run is still at one of the other places.
 theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : List Place}
     {vs : List Word} {r : Regs} (h : s.ended code = some (p, others)) (fits : s.Fits vs (Gets code r)) :
     ∃ r', (∀ i : Reg, Puts vs (p.row i.toNat) (read r' i)) ∧
-      (Returns code ⟨read r' 1#5 &&& 0xfffffffe#32, r'⟩ 0 r ∨
+      ((∀ mem, Returns code [] ⟨read r' 1#5 &&& 0xfffffffe#32, r', mem⟩ 0 ⟨r, mem⟩) ∨
         ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
@@ -287,25 +305,15 @@ theorem goal_holds_of_ne {rows : Nat → Word} {others : List Place} {next count
   exact ⟨k, hk, bit, hbit, rfl⟩
 
 /--
-The theorem behind every proof made here: if resolution shows that the clauses for the claim
-contradict each other, and some input counts, then both pieces of code do the same.
+The theorem behind every proof made here: if the empty clause follows from the clauses for the
+claim, and some input counts, then both pieces of code do the same.
 -/
-theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input)
-    (left right : List Nat) (room depth : Nat) (proof : Proof)
-    (h : check c left right room depth proof = true) :
-    c.Equivalent := by
-  refine ⟨⟨input, allowed⟩, fun r hr => ?_⟩
-  unfold check at h
-  cases hp : problem c left right with
-  | none =>
-    rw [hp] at h
-    cases h
-  | some p =>
-  rw [hp] at h
-  replace h : ((Families.ofList room 0 p.families).force fun fs =>
-    Sat.force (Known.allFalseLits p.known) fun known =>
-      proof.check fs.clause known depth) = true := h
-  rw [Families.force_eq, Sat.force_eq] at h
+theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input)
+    (left right : List Nat) (room : Nat)
+    (last : Derived (clauses (problem c left right) room) (knownFalse (problem c left right)))
+    (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
+  refine ⟨⟨input, allowed⟩, fun ⟨r, mem⟩ hr => ?_⟩
+  obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   unfold problem at hp
   simp only at hp
   split at hp
@@ -318,7 +326,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
   case h_2 => cases hp
   rename_i p lefts q rights hleft hright
   cases hp
-  generalize hregs : toCompare c p.row q.row = regs at h
+  generalize hregs : toCompare c p.row q.row = regs at contradiction
   -- the numbers in the rows: first the registers at the start, and the conditions
   let first := (List.range 32).map (fun i => read r (.ofNat 5 i)) ++ conditionRows c.assume r
   have began (rows : Nat → Word) (hrows : Starts first rows) :
@@ -355,9 +363,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
     simp only [toCompare, List.mem_filter, List.mem_range] at hi
     exact hi.1
   have impossible : ¬ (goal (lefts ++ rights) b.next regs.length).Holds rows := fun hgoal => by
-    refine Proof.sound (truth := bits rows) (Families.holds_ofList room 0 ?_)
-      (Known.allFalse (fb.sound.known rows allb)) h
-    intro f hf
+    refine contradiction rows (fun f hf => ?_) (fb.sound.known rows allb)
     rcases List.mem_cons.1 hf with rfl | hf
     · exact hgoal
     · rcases List.mem_append.1 hf with hf | hf
@@ -393,7 +399,7 @@ theorem equivalent_of_check (c : Claim) (input : Regs) (allowed : c.Allows input
         right
         intro reg hreg he
         exact hi (BitVec.eq_of_toNat_eq he ▸ hreg)
-  refine ⟨_, _, enda, endb, ?_, fun i hi => equal i (.inr hi)⟩
+  refine ⟨_, _, enda mem, endb mem, ?_, fun i hi => equal i (.inr hi)⟩
   rw [equal 1#5 (.inl rfl)]
 
 end Matchmark.Prove.Sat
