@@ -49,8 +49,8 @@ def ignoring (registers : String) : String := file (more := s!", 'mayDiffer': [{
 def refused : List (String × String) := [
   ("", "this is not valid JSON"),
   ("[]", "the key 'format' is missing"),
-  (file (format := "2") (more := ", 'new': 1"), "format 2 is not supported, only format 1"),
-  (file (format := "'1'"), "format \"1\" is not supported, only format 1"),
+  (file (format := "2") (more := ", 'new': 1"), "unknown key 'new'"),
+  (file (format := "'1'"), "format \"1\" is not supported"),
   (file (processor := "'other'"), "processor \"other\" is not supported, only \"rv32i\""),
   (file (more := ", 'surprise': 1"), "unknown key 'surprise'"),
   (file (more := ", 'compareFlags': true"), "unknown key 'compareFlags'"),
@@ -150,6 +150,35 @@ def suite : Suite where
       let c := anyClaim n
       let again ← read dir (render c)
       return check s!"claim {n} is the same after writing and reading it" (again.toOption == some c)
+    let memoryFile (more : String) := file (format := "2") (more := more)
+    let memoryText := ", 'memory': [{'name':'a', 'at':'a0', 'bytes':4, 'access':'write', 'offset':-4}, {'name':'b', 'at':'a1', 'bytes':4, 'access':'read', 'offset':'0x20000000'}], 'assume': [{'register':'a0', 'multipleOf':4}, {'apart':['a','b']}]"
+    let memoryClaim ← read dir (memoryFile memoryText)
+    let expectedMemory : Claim := ⟨[0x00008067#32], [0x00008067#32],
+      [.multipleOf 10#5 4, .apart ⟨10#5, 0xfffffffc#32, 4, .write⟩ ⟨11#5, 0x20000000#32, 4, .read⟩],
+      [], [⟨10#5, 0xfffffffc#32, 4, .write⟩, ⟨11#5, 0x20000000#32, 4, .read⟩]⟩
+    let memoryErrors : List (String × String) := [
+      (", 'memory':[{'name':'x','at':'a0','bytes':0,'access':'read'}]", "bytes"),
+      (", 'memory':[{'name':'','at':'a0','bytes':1,'access':'read'}]", "name"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'bad'}]", "access"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'x','at':'a1','bytes':1,'access':'read'}]", "unique"),
+      (", 'assume':[{'apart':['missing','other']}]", "unknown part"),
+      (", 'assume':[{'register':'a0','multipleOf':3}]", "power of two"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','x']}]", "apart from itself"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read','offset':-2147483649}]", "offset"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read','offset':4294967296}]", "offset")]
+    let memoryRefusals ← memoryErrors.mapM fun (extra, message) => do
+      let result ← read dir (memoryFile extra)
+      return check s!"memory error {extra} mentions {message}" <| match result with
+        | .error e => e.contains message
+        | .ok _ => false
+    let memoryRoundTrips ← (List.range 400).mapM fun n => do
+      let a : Part := ⟨.ofNat 5 n, .ofNat 32 (hash n).toNat, n % 100 + 1, .write⟩
+      let b : Part := ⟨.ofNat 5 (n + 1), .ofNat 32 (hash (n+1)).toNat, n % 31 + 1, .scratch⟩
+      let c := { anyClaim n with memory := [a, b], assume := [.multipleOf a.reg (2 ^ (n % 32)), .apart a b] }
+      let again ← read dir (render c)
+      return check s!"memory claim {n} round trips" (again.toOption == some c)
+    let oldMemory ← read dir (file (more := ", 'memory': []"))
+    let oldMemoryRejected := match oldMemory with | .error e => e.contains "unknown key 'memory'" | .ok _ => false
     let registers := (List.range 32).map fun i =>
       let r : Reg := .ofNat 5 i
       check s!"register {i} has two names" <|
@@ -218,6 +247,8 @@ def suite : Suite where
         | .armv6m d => c == d
         | _ => false
     return .all <| [
+      check "format 1 rejects memory" oldMemoryRejected,
+      check "format 2 understands memory and conditions" (memoryClaim.toOption == some expectedMemory),
       check "Arm flag N is N" (flagN.toOption == some (.flag .n true)),
       check "Arm flag V is V" (flagV.toOption == some (.flag .v true)),
       check "Arm optional fields add no assumptions" minimalCorrect,
@@ -229,6 +260,6 @@ def suite : Suite where
       check "an error names the file" namesFile,
       ← fromPipe dir,
       check "no register name is given twice" (names.eraseDups.length == 32)] ++
-      registers ++ refusals ++ roundTrips ++ armRefusals ++ generated
+      registers ++ refusals ++ roundTrips ++ memoryRefusals ++ memoryRoundTrips ++ armRefusals ++ generated
 
 end Tests.ClaimFile
