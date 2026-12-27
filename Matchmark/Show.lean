@@ -62,17 +62,33 @@ def registers (regs : List Reg) : String :=
   ", ".intercalate <| runs.reverse.map fun (first, last) =>
     if first = last then first else s!"{first}-{last}"
 
+/-- A part, described using the register values at entry. -/
+def part (p : Part) : String :=
+  let amount := if p.size == 1 then "1 byte" else s!"{p.size} bytes"
+  if p.reg == 0#5 then s!"{amount} from address 0x{p.offset.toHex}"
+  else
+    let offset := p.offset.toInt
+    let suffix := if offset == 0 then "" else if offset < 0 then s!" - {-offset}" else s!" + {offset}"
+    s!"{amount} from {ClaimFile.regName p.reg}{suffix}"
+
 /-- Which inputs count. -/
 def inputs (c : Claim) : String :=
   let conds := c.assume.map fun
     | .eq reg value => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
     | .below reg value => s!"{ClaimFile.regName reg} below 0x{value.toHex} (unsigned)"
+    | .multipleOf reg n => s!"{ClaimFile.regName reg} a multiple of {n}"
+    | .apart a b => s!"no byte in both the {part a} and the {part b}"
   if conds.isEmpty then "every input" else "every input with " ++ " and ".intercalate conds
 
 /-- What has to be the same at the end. -/
 def compared (c : Claim) : String :=
-  "the return address and all registers" ++
-    if c.mayDiffer.isEmpty then "" else s!" except {registers c.mayDiffer}"
+  if c.memory.isEmpty then
+    "the return address and all registers" ++
+      if c.mayDiffer.isEmpty then "" else s!" except {registers c.mayDiffer}"
+  else
+    "the return address, all registers" ++
+      (if c.mayDiffer.isEmpty then "" else s!" except {registers c.mayDiffer}") ++
+      ", and every byte of memory that is not only in parts marked \"not compared\""
 
 /-- What the registers hold when the code is entered. Registers that are not listed hold zero. -/
 def input (values : List (Reg × Word)) : String :=
@@ -88,7 +104,15 @@ def code (c : Claim) : String :=
 
 /-- What a verdict on this claim is about. -/
 def scope (c : Claim) : String :=
-  s!"Inputs: {inputs c}\nCompared: {compared c}"
+  let memory := if c.memory.isEmpty then "" else
+    "\nMemory: the code may use these parts, with the registers as they are at the start:\n" ++
+      "\n".intercalate (c.memory.map fun p =>
+        let access := match p.access with
+          | .read => "read" | .write => "read and write" | .scratch => "read and write, not compared"
+        s!"  {part p}: {access}")
+  let plain := if c.memory.isEmpty then "" else
+    "\nThis is plain memory: no devices, no other threads and no interrupts, and the code does not change itself."
+  s!"Inputs: {inputs c}{memory}\nCompared: {compared c}{plain}"
 
 /-- The whole claim. -/
 def claim (c : Claim) : String :=

@@ -249,6 +249,14 @@ def suite : Suite where
       (← Workshop.setUp (dir / "memory-different") memoryWrite).try memoryDifferentProof 120
     let orderGood ← proofOf do
       (← Workshop.setUp (dir / "memory-order") orderClaim).try orderProof 120
+    let first : Part := ⟨0#5, 1024#32, 4, .write⟩
+    let second : Part := ⟨0#5, 1028#32, 4, .write⟩
+    let conditional := { orderClaim with assume := [.multipleOf 10#5 4, .apart first second] }
+    let proofText := orderProof.proof.replace "by simp [claim, Claim.Allows]"
+      "by simp [claim, Claim.Allows, Cond.Holds, Part.region, Region.Has, RV32.read]; intro address; bv_omega"
+    let conditionalProof := { orderProof with proof := proofText, imports := ["Matchmark.Prove.Memory"] }
+    let conditionalGood ← proofOf do
+      (← Workshop.setUp (dir / "memory-conditions") conditional).try conditionalProof 120
     let armGood ← exportArm (dir / "arm") armClaim .equivalent armProof
     let armDifferent ← exportArm (dir / "arm-different") armDifference .different armDifferentProof
     -- Compile the emitted Lean and compare it with the independently derived representation.
@@ -278,6 +286,9 @@ def suite : Suite where
       let answer := describe (.ok (← Judge.judgeFor (.armv6m c) .different armDifferent))
       return check s!"Arm different: {answer}" (answer.startsWith expected)
     let judged ← sideBySide <| forged ++ [
+      judge "memory conditions" conditional .equivalent conditionalGood "accepted: [Lean default, ",
+      judge "memory proof without apart" { conditional with assume := [.multipleOf 10#5 4] } .equivalent conditionalGood other,
+      judge "memory proof without multipleOf" { conditional with assume := [.apart first second] } .equivalent conditionalGood other,
       judge "stores in either order" orderClaim .equivalent orderGood "accepted: [Lean default, ",
       judge "scratch memory proof" memoryClaim .equivalent memoryGood "accepted: [Lean default, ",
       judge "memory-only difference" memoryWrite .different memoryDifferent "accepted: [Lean default, ",

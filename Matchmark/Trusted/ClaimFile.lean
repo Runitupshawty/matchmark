@@ -117,6 +117,51 @@ def condition (j : Json) : Except String Cond := do
   | none, some value => return .below reg (← text number value)
   | _, _ => throw "exactly one of the keys 'equals' and 'below' is needed"
 
+/-- A named part, before names are resolved in conditions. -/
+def memoryPart (j : Json) : Except String (String × Part) := do
+  let get ← object ["name", "at", "bytes", "access", "offset"] j
+  let need (key : String) : Except String Json :=
+    (get key).elim (.error s!"the key '{key}' is missing") .ok
+  let name ← (← need "name").getStr?
+  if name.isEmpty then throw "name must not be empty"
+  let reg ← text register (← need "at")
+  let size ← (← need "bytes").getNat?.mapError fun _ => "bytes must be a whole number from 1 to 4294967296"
+  unless size > 0 && size ≤ 2 ^ 32 do throw "bytes must be a whole number from 1 to 4294967296"
+  let access ← match ← (← need "access").getStr? with
+    | "read" => pure Access.read
+    | "write" => pure Access.write
+    | "scratch" => pure Access.scratch
+    | _ => throw "access must be read, write or scratch"
+  let offset ← match get "offset" with
+    | none => pure 0#32
+    | some (.str s) => number s
+    | some j => do
+      let i ← j.getInt?.mapError fun _ => "offset must be a whole number from -2147483648 to 4294967295"
+      unless i ≥ -2147483648 && i ≤ 4294967295 do
+        throw "offset must be a whole number from -2147483648 to 4294967295"
+      pure (BitVec.ofInt 32 i)
+  return (name, ⟨reg, offset, size, access⟩)
+
+def conditionV2 (parts : List (String × Part)) (j : Json) : Except String Cond := do
+  let get ← object ["register", "equals", "below", "multipleOf", "apart"] j
+  match get "apart", get "register", get "equals", get "below", get "multipleOf" with
+  | some names, none, none, none, none =>
+    let names ← list (text pure) names
+    let [a, b] := names | throw "apart needs exactly two part names"
+    let some a := parts.lookup a | throw s!"unknown part '{a}'"
+    let some b := parts.lookup b | throw s!"unknown part '{b}'"
+    if a = b then throw "a part cannot be apart from itself"
+    return .apart a b
+  | none, some r, none, none, some n =>
+    let reg ← text register r
+    let n ← n.getNat?.mapError fun _ => "multipleOf must be a power of two from 1 to 2147483648"
+    unless (List.range 32).any (fun i => n == 2 ^ i) do
+      throw "multipleOf must be a power of two from 1 to 2147483648"
+    return .multipleOf reg n
+  | none, none, none, none, some _ => throw "the key 'register' is missing"
+  | none, _, _, _, none => condition j
+  | _, _, _, _, _ => throw "a condition needs exactly one of equals, below, multipleOf or apart"
+
 /-- Code: a list of instruction words, or the path of a binary file, seen from `dir`. -/
 def code (dir : FilePath) : Json → IO (Except String (List Word))
   | .str path => do
@@ -130,19 +175,26 @@ structure Parts where
   right : Json
   assume : List Cond
   mayDiffer : List Reg
+  memory : List Part := []
 
 /-- Reads everything but the code of an RV32I claim. -/
-def parts (j : Json) : Except String Parts := do
-  let get ← object ["format", "processor", "left", "right", "assume", "mayDiffer"] j
+def parts (j : Json) (format : Nat := 1) : Except String Parts := do
+  let keys := ["format", "processor", "left", "right", "assume", "mayDiffer"] ++ if format == 2 then ["memory"] else []
+  let get ← object keys j
   let need (key : String) : Except String Json :=
     (get key).elim (.error s!"the key '{key}' is missing") .ok
   let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
     (get key).elim (.ok []) fun j => within key (read j)
+  let memory ← optional "memory" (list memoryPart)
+  for ((name, _), i) in memory.zipIdx do
+    if (memory.take i).any (fun p => p.1 == name) then
+      throw s!"memory: entry {i + 1}: part name '{name}' is used twice"
   return {
     left := ← need "left"
     right := ← need "right"
-    assume := ← optional "assume" (list condition)
-    mayDiffer := (← optional "mayDiffer" (list (text registers))).flatten }
+    assume := ← optional "assume" (list (if format == 2 then conditionV2 memory else condition))
+    mayDiffer := (← optional "mayDiffer" (list (text registers))).flatten
+    memory := memory.map Prod.snd }
 
 /-- The text of a claim file for this claim, with every instruction and register written out. -/
 def render (c : Claim) : String :=
@@ -150,14 +202,24 @@ def render (c : Claim) : String :=
   let list (items : List String) := "[" ++ ", ".intercalate items ++ "]"
   let cond (reg : Reg) (key : String) (value : Word) :=
     s!"\{\"register\": {quote (regName reg)}, {quote key}: {quote ("0x" ++ value.toHex)}}"
+  let partName (p : Part) := match c.memory.idxOf? p with
+    | some i => s!"part{i + 1}"
+    | none => "missing-part"
   let conds := c.assume.map fun
     | .eq reg value => cond reg "equals" value
     | .below reg value => cond reg "below" value
+    | .multipleOf reg n => s!"\{\"register\": {quote (regName reg)}, \"multipleOf\": {n}}"
+    | .apart a b => s!"\{\"apart\": [{quote (partName a)}, {quote (partName b)}]}"
+  let memory := c.memory.zipIdx.map fun (p, i) =>
+    let access := match p.access with | .read => "read" | .write => "write" | .scratch => "scratch"
+    s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {quote (regName p.reg)}, \"bytes\": {p.size}, \"access\": {quote access}, \"offset\": {p.offset.toInt}}"
+  let format2 := !c.memory.isEmpty || c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false)
   "{\n" ++
-  "  \"format\": 1,\n" ++
+  s!"  \"format\": {if format2 then 2 else 1},\n" ++
   "  \"processor\": \"rv32i\",\n" ++
   s!"  \"left\": {list (c.left.map (quote ·.toHex))},\n" ++
   s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
+  (if format2 then s!"  \"memory\": {list memory},\n" else "") ++
   s!"  \"assume\": {list conds},\n" ++
   s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| regName ·))}\n" ++
   "}\n"
@@ -230,21 +292,24 @@ def loadAny (path : FilePath) : IO Challenge.AnyClaim := do
   let source ← IO.FS.readFile path
   let get {α : Type} (x : Except String α) : IO α := IO.ofExcept (within path.toString x)
   let j ← get (within "this is not valid JSON" (Json.parse source))
-  match j.getObjVal? "format" with
-  | .ok 1 => pure ()
-  | .ok other => throw <| IO.userError s!"{path}: format {other.compress} is not supported, only format 1"
+  let format ← match j.getObjVal? "format" with
+  | .ok 1 => pure 1
+  | .ok 2 => pure 2
+  | .ok other => throw <| IO.userError s!"{path}: format {other.compress} is not supported, only formats 1 and 2"
   | .error _ => throw <| IO.userError s!"{path}: the key 'format' is missing"
   let processor ← get (j.getObjVal? "processor" |>.mapError fun _ => "the key 'processor' is missing")
   let dir := path.parent.getD "."
   match processor with
   | .str "rv32i" =>
-    let p ← get (parts j)
+    let p ← get (parts j format)
     return .rv32 {
       left := ← get (within "left" (← code dir p.left))
       right := ← get (within "right" (← code dir p.right))
       assume := p.assume
-      mayDiffer := p.mayDiffer }
+      mayDiffer := p.mayDiffer
+      memory := p.memory }
   | .str "armv6-m" =>
+    if format == 2 then throw <| IO.userError s!"{path}: format 2 is only supported for rv32i"
     let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags"] j)
     let need (key : String) : Except String Json :=
       (fields key).elim (.error s!"the key '{key}' is missing") .ok

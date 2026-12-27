@@ -216,15 +216,31 @@ def suite : Suite where
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
+    let memA : Part := ⟨10#5, 0#32, 4, .write⟩
+    let memB : Part := ⟨11#5, 0#32, 4, .write⟩
+    let memoryClaim := { swapped with memory := [memA, memB], assume := [.multipleOf 10#5 4, .apart memA memB] }
+    let memoryPath := dir / "memory.json"
+    IO.FS.writeFile memoryPath (ClaimFile.render memoryClaim)
+    let memoryShown ← respond ["show", memoryPath.toString]
+    let memoryUnknown ← respond ["compare", memoryPath.toString]
     let armPath := dir / "arm.json"
     IO.FS.writeFile armPath (ClaimFile.renderArm Tests.Judge.armClaim)
     let armProof ← Tests.Judge.exportArm (dir / "arm-proof") Tests.Judge.armClaim .equivalent Tests.Judge.armProof
+    let memoryCert : Certificate := ⟨.rv32 memoryClaim, .equivalent, none, none, Certificate.thisProgram⟩
+    Certificate.write (dir / "memory-cert") memoryCert [] armProof
+    let memoryRead ← Certificate.read (dir / "memory-cert")
+    let memoryJson ← IO.FS.readFile (dir / "memory-cert" / "certificate.json")
     let armCert : Certificate := ⟨.armv6m Tests.Judge.armClaim, .equivalent, none, none, Certificate.thisProgram⟩
     Certificate.write (dir / "arm-cert") armCert [] armProof
     let armDiffProof ← Tests.Judge.exportArm (dir / "arm-diff-proof") Tests.Judge.armDifference .different Tests.Judge.armDifferentProof
     let armDiff : Certificate := ⟨.armv6m Tests.Judge.armDifference, .different, none,
       some ([(⟨14, by decide⟩, 1#32)], ⟨false, true, false, true⟩), Certificate.thisProgram⟩
     Certificate.write (dir / "arm-diff-cert") armDiff [] armDiffProof
+    let memoryChecks := .all [
+      check "show describes memory" (memoryShown.2 == 0 && memoryShown.1.contains "4 bytes from a0"),
+      expect "memory search is not available" memoryUnknown "unknown" 2 "memory claims are not searched yet",
+      check "memory certificate preserves its claim" (match memoryRead.claim with | .rv32 c => c == memoryClaim | _ => false),
+      check "memory certificate names the assumptions" (memoryJson.contains "no devices, no other threads")]
     let armChecks := do
       let rechecked ← respond ["recheck", (dir / "arm-cert").toString]
       let different ← respond ["recheck", (dir / "arm-diff-cert").toString]
@@ -250,7 +266,7 @@ def suite : Suite where
           tamper (dir / "arm-diff-cert") copy "certificate.json" change
           return expect s!"Arm certificate with {name}" (← respond ["recheck", copy.toString])
             "rejected" 2 message
-      return .all <| inputs ++ [armShown,
+      return .all <| inputs ++ [memoryChecks, armShown,
         expect "Arm certificate for this claim" (← respond ["recheck", (dir / "arm-cert").toString,
           "--claim", armPath.toString]) "equivalent" 0 "",
         expect "Arm certificate for another claim" (← respond ["recheck", (dir / "arm-diff-cert").toString,

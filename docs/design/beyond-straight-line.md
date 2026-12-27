@@ -56,8 +56,7 @@ Memory gives a byte for each address. Numbers of two and four bytes are stored w
 first. Addresses go around at 2^32, as the RISC-V manual says.
 
 The claim names the parts of memory that the code may use. The [statement](../../Matchmark/Trusted/Claim.lean)
-has them already. Claim files cannot name them yet, and the searches do not handle them. In a claim file it
-will look like this:
+and format 2 claim files name them; the searches do not handle them yet. In a claim file:
 
 ```json
 "memory": [
@@ -77,9 +76,8 @@ will look like this:
   by leaving out memory that the code uses. In a part of 2^32 bytes or more, an access crossing the part's
   first address can also be refused; this gives `unknown`, not a wrong verdict.
 - Parts may overlap. If the code relies on two parts being separate, the claim has to say so with a
-  condition: `{"apart": ["text", "sum"]}`. The statement does not have this condition yet.
-- A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`. The statement
-  does not have this one yet either.
+  condition: `{"apart": ["text", "sum"]}`.
+- A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`.
 
 What this leaves out has to stand next to every verdict: memory is plain memory (no devices, no other
 threads, no interrupts), and the code does not change itself.
