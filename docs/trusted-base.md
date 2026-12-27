@@ -30,7 +30,7 @@ The proof is handed over as data. Nothing from the search is ever built or run b
 
 ## The processor model
 
-[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 350 lines what each
+[`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 450 lines what each
 instruction does and when code returns. It was written from the RISC-V manual and is
 [compared with objdump, QEMU and the official Sail model](model-check.md) in every test run. That is
 testing, not proof. What loads and stores do is compared with QEMU, not yet with Sail. That a number that is
@@ -39,11 +39,15 @@ stored comes back when it is read is proved in [`Memory.lean`](../Matchmark/Prov
 The model leaves things out. Anything that would need them gets no verdict:
 
 - calls and system instructions,
-- compressed (16-bit) instructions and floating point.
+- floating point,
+- code that jumps into the middle of a 32-bit instruction.
 
-The model always has the instructions that multiply and divide, but not every RISC-V processor does. So a
-proof about them says nothing about a processor without them. `Trusted/ClaimFile.lean` looks for them when it
-reads a claim, and there is no verdict if the claim says `rv32i` and not `rv32im`.
+The model always has the instructions that multiply and divide, and the 16-bit instructions of the C
+extension that stand for an instruction it has anyway. Not every RISC-V processor has them, and a proof
+about them says nothing about a processor without them. `Trusted/ClaimFile.lean` looks for them when it reads
+a claim. For code that multiplies or divides there is no verdict if the name of the processor in the claim
+has no `m`, as in `rv32i`. A 16-bit instruction is an error if the name has no `c`. All 65,536 possible
+16-bit instructions are compared with objdump, but none was run on another model.
 
 The model has loads and stores, with the lowest byte first. It covers them only in parts of memory that the
 code may use, and only at an address that is a multiple of the access size. Each part starts at the

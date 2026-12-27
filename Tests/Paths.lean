@@ -18,6 +18,9 @@ namespace Tests.Paths
 
 open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Place
 
+/-- A number without a size stands for a 32-bit instruction. -/
+private instance (n : Nat) : OfNat Encoded n := ⟨.word (.ofNat 32 n)⟩
+
 /-- Made-up registers. Often one of them is a number at which something changes, or two are the same. -/
 private def input (seed : Nat) : Array Word := Id.run do
   let special : Array Nat := #[0, 1, 2, 0x7fffffff, 0x80000000, 0xffffffff]
@@ -30,10 +33,10 @@ private def input (seed : Nat) : Array Word := Id.run do
     r := r.push (.ofNat 32 (special.getD kind any))
   return if seed % 3 == 0 then r.set! 11 (r.getD 10 0#32) else r
 
-private def begun (code : List Word) : Option Paths := Paths.start code (Sat.start []) .empty
+private def begun (code : List Encoded) : Option Paths := Paths.start code (Sat.start []) .empty
 
 /-- Follows code from its start, for at most `limit` steps. -/
-private def followed (code : List Word) (limit : Nat := 100) : Option Paths :=
+private def followed (code : List Encoded) (limit : Nat := 100) : Option Paths :=
   (begun code).bind (·.follow code (lines code) limit)
 
 /-- Follows code by a plan, as a proof does. -/
@@ -45,7 +48,7 @@ What is wrong with the code followed for some steps, with the registers `r` at t
 be true, and exactly one guard. From that place on the model has to end like from the start, unless the place
 was given up.
 -/
-private def wrong (code : List Word) (after : Paths) (r : Array Word) : Option String :=
+private def wrong (code : List Encoded) (after : Paths) (r : Array Word) : Option String :=
   let all := numbers after r
   let rows (q : Nat) : Word := all.getD q 0#32
   let regs (row : Nat → Nat) : Regs := fun i => rows (row i.toNat)
@@ -61,7 +64,7 @@ private def wrong (code : List Word) (after : Paths) (r : Array Word) : Option S
     | here, _ => some s!"{here.length} guards are one"
 
 /-- Follows code to its end, for `count` inputs. -/
-private def toTheEnd (name : String) (code : List Word) (count : Nat) : Result :=
+private def toTheEnd (name : String) (code : List Encoded) (count : Nat) : Result :=
   match followed code with
   | none => check s!"{name}: gives up" false
   | some after => Result.all <|
@@ -71,7 +74,7 @@ private def toTheEnd (name : String) (code : List Word) (count : Nat) : Result :
       check s!"{name}, input {seed}: {found.getD ""}" found.isNone
 
 /-- Stops on the way, after every number of steps up to `limit`. -/
-private def onTheWay (name : String) (code : List Word) (limit count : Nat) : Result :=
+private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) : Result :=
   Result.all <| (List.range (limit + 1)).flatMap fun steps =>
     match followed code steps with
     | none => [check s!"{name}: gives up in {steps} steps" false]
@@ -80,7 +83,7 @@ private def onTheWay (name : String) (code : List Word) (limit count : Nat) : Re
       check s!"{name}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
 /-- Guards and choices are certain: with another number in one of their rows, some clause is false. -/
-private def certain (name : String) (code : List Word) (count : Nat) : Result :=
+private def certain (name : String) (code : List Encoded) (count : Nat) : Result :=
   match followed code with
   | none => check s!"{name}: gives up" false
   | some after => Result.all <|
@@ -90,7 +93,7 @@ private def certain (name : String) (code : List Word) (count : Nat) : Result :=
       check s!"{name}, input {seed}: rows {found} can hold another number" found.isEmpty
 
 /-- After `code`, this other code needs no new clauses, and it gets to the same rows with the same guards. -/
-private def shares (name : String) (code other : List Word) (limit : Nat := 100) : Result :=
+private def shares (name : String) (code other : List Encoded) (limit : Nat := 100) : Result :=
   let places (s : Paths) := s.places.map fun p => (p.guard, (List.range 32).map p.row)
   let found := do
     let a ← followed code limit
@@ -99,7 +102,7 @@ private def shares (name : String) (code other : List Word) (limit : Nat := 100)
   check s!"{name}: new clauses, and whether the places are the same: {found}" (found == some (0, true))
 
 /-- Without a branch there have to be the same rows and clauses as from one instruction after the other. -/
-private def straight (name : String) (code : List Word) : Result :=
+private def straight (name : String) (code : List Encoded) : Result :=
   let lits (ls : List Lit) := ls.map fun l => (l.row, l.bit, l.value)
   let families (fs : List Family) := fs.map fun f => (f.count, lits f.fixed, lits f.moving)
   let known (ks : List Known) := ks.map fun k => (k.row, k.zeros, k.ones)
@@ -109,7 +112,7 @@ private def straight (name : String) (code : List Word) : Result :=
       a.next == b.next && b.places.map (fun p => (List.range 32).map p.row) == [(List.range 32).map a.row]
     | _, _ => false
 
-private def givesUp (name : String) (code : List Word) : Result :=
+private def givesUp (name : String) (code : List Encoded) : Result :=
   check s!"{name}: does not give up" (followed code).isNone
 
 /-- `bgez a0, 1f; neg a0, a0; 1: ret` -/
@@ -198,8 +201,18 @@ private def decided : List (String × List Word) :=
     conditions.map fun (name, code) => (s!"{name} with {v} and {w}",
       (0x00000513#32 ||| BitVec.ofNat 32 v <<< 20) :: (0x00000593#32 ||| BitVec.ofNat 32 w <<< 20) :: code)
 
+/-- `choose` with instructions of both sizes: `bne`, `add` and `sub` have 32 bits, and `c.j` and others 16. -/
+private def chooseMixed : List Encoded :=
+  -- `bne a0, a1, 1f; add a0, a0, a2; c.addi a0, 5; c.j 2f; 1: sub a0, a1, a2; c.addi a0, 5; 2: c.addi a0, 7; c.jr ra`
+  [.word 0x00b51663#32, .word 0x00c50533#32, .half 0x0515#16, .half 0xa021#16, .word 0x40c58533#32,
+    .half 0x0515#16, .half 0x051d#16, .half 0x8082#16]
+
+/-- The same with 32-bit instructions only -/
+private def chooseLong : List Word :=
+  [0x00b51863, 0x00c50533, 0x00550513, 0x00c0006f, 0x40c58533, 0x00550513, 0x00750513, 0x00008067]
+
 /-- There is one way through the code, so nothing has a guard and there is nothing to choose. -/
-private def oneWay (name : String) (code : List Word) : Result :=
+private def oneWay (name : String) (code : List Encoded) : Result :=
   check s!"{name}: more than one way" ((followed code).any (·.facts.all.isEmpty))
 
 def suite : Suite where
@@ -223,6 +236,10 @@ def suite : Suite where
     shares "nested turned around" nested nestedTurned,
     shares "loop twice" loop loop 30,
     shares "three rounds and no loop" threeRounds noLoop,
+    toTheEnd "both sizes" chooseMixed 500,
+    certain "both sizes" chooseMixed 50,
+    shares "both sizes and one" chooseMixed chooseLong,
+    onTheWay "both sizes" chooseMixed 9 20,
     onTheWay "choose" choose 9 20,
     onTheWay "nested" nested 9 20,
     onTheWay "loop" loop 30 10,
@@ -253,6 +270,8 @@ def suite : Suite where
     -- beq a0, a1, .-4; ret
     givesUp "a branch before the code" [0xfeb50ee3, 0x00008067],
     -- j .+16; ret
-    givesUp "a jump behind the code" [0x0100006f, 0x00008067]]
+    givesUp "a jump behind the code" [0x0100006f, 0x00008067],
+    -- c.j .+4; addi a0, a0, 1; ret
+    givesUp "a jump into the middle of an instruction" [.half 0xa011#16, 0x00150513, 0x00008067]]
 
 end Tests.Paths

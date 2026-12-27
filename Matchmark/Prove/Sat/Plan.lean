@@ -36,7 +36,7 @@ private def Run.start (input : Input) : Run :=
   { input, index := 0, values := .ofFn fun i : Fin 32 => input.regs (.ofFin i), steps := 0 }
 
 /-- One instruction further. A run that has returned is behind the last instruction, like a place. -/
-private def Run.next (code : List Word) (run : Run) : Option Run :=
+private def Run.next (code : List Encoded) (run : Run) : Option Run :=
   let at' (index : Nat) (r : Regs) : Run :=
     { run with index, values := .ofFn fun i : Fin 32 => r (.ofFin i), steps := run.steps + 1 }
   match RV32.step code [] run.index ⟨fun i => run.values.getD i.toNat 0#32, fun _ => 0#8⟩ with
@@ -45,22 +45,22 @@ private def Run.next (code : List Word) (run : Run) : Option Run :=
   | some (.exit e) => some (at' code.length e.regs)
 
 /-- The instructions to which a branch or a jump goes back. Every loop has one. -/
-private def heads (code : List Word) : List Nat :=
+private def heads (code : List Encoded) : List Nat :=
   List.eraseDups <| code.zipIdx.filterMap fun (word, index) =>
-    match decode word with
+    match word.decode with
     | some (.branch _ _ _ offset) | some (.jump offset) =>
       (target code index offset).filter (· ≤ index)
     | _ => none
 
 /-- Why the places cannot go on at the instruction that this run has got to. -/
-private def Run.stuck (side : String) (code : List Word) (run : Run) : String :=
-  let word := code.getD run.index 0#32
-  let why := match decode word with
+private def Run.stuck (side : String) (code : List Encoded) (run : Run) : String :=
+  let word := code.getD run.index (.word 0#32)
+  let why := match word.decode with
     | none => "which the model does not cover"
     | some (.load ..) | some (.store ..) => "which uses memory, and the claim names none"
     | some _ =>
       -- inside the code all other calculations go on, and so do these if both numbers are the same in every run
-      if needsM word && run.index + 1 < code.length then
+      if word.needsM && run.index + 1 < code.length then
         "which multiplies or divides numbers that depend on the input. " ++
           "Matchmark cannot prove yet that such code does the same"
       -- perhaps this run stays in the code, but a branch has two ways
@@ -71,7 +71,7 @@ private def Run.stuck (side : String) (code : List Word) (run : Run) : String :=
 The plan for one side, and what comes out of following it. A place where no test run is any more is given up
 if it has come back to the start of a loop, or if the model does not cover what it does next.
 -/
-private def planFrom (side : String) (code : List Word) (began : Paths) (inputs : List Input) :
+private def planFrom (side : String) (code : List Encoded) (began : Paths) (inputs : List Input) :
     Except String (List Nat × Paths) := do
   let at' := lines code
   let heads := heads code

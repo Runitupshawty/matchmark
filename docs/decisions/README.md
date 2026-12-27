@@ -10,3 +10,4 @@ and link the two. Do not rewrite the old one: the reasons in it still explain th
 5. [One language, and no dependencies](0005-one-language.md)
 6. [The work queue lives in the repository](0006-queue-in-the-repository.md)
 7. [A frame first, then the common processors](0007-order-of-processors.md)
+8. [Places count instructions, not halfwords](0008-places-count-instructions.md)

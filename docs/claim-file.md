@@ -34,7 +34,7 @@ Compared: the return address and all registers except t0-t6
 | Key | Needed | Meaning |
 |---|---|---|
 | `format` | yes | `1`, or `2` for RISC-V memory and its conditions |
-| `processor` | yes | `"rv32i"` for 32-bit RISC-V, `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), or `"armv6-m"` for Arm Cortex-M0 and M0+ |
+| `processor` | yes | `"rv32i"` for 32-bit RISC-V. `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), `"rv32ic"` if the code may have [16-bit instructions](#16-bit-instructions) too, `"rv32imc"` for both. `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `memory` | no | Format 2: named parts of memory the code may use |
 | `assume` | no | Conditions on the input when the code is entered. Without them every input counts |
@@ -62,18 +62,6 @@ is `unknown` even when both sides always do the same. A condition such as `below
 harm as long as no input gets there. A conditional branch that could lead out of the code is another matter:
 if any input gets to it, the answer is `unknown`, even when no input takes it that way.
 
-### Processors that multiply and divide
-
-`mul`, `mulh`, `mulhsu`, `mulhu`, `div`, `divu`, `rem` and `remu` belong to the
-[M extension](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html) of RISC-V, which not every
-processor has. With `"processor": "rv32im"` the code may use them. With `"rv32i"` the answer is `unknown` as
-soon as one of them is anywhere in the code, even where no input gets to it.
-
-Matchmark finds and proves differences in code with these instructions. It cannot prove yet that a
-multiplication or division gives the same on both sides, not even for identical code. So when it finds no
-difference, the answer is `unknown`, unless no input gets to such an instruction or both of its numbers are
-the same in every run.
-
 **Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
 at the same time.
 
@@ -90,14 +78,45 @@ long.
 **Registers** go by their usual names (`zero`, `ra`, `sp`, `a0`, `t0`, ...), by `fp`, or by number
 (`x0` to `x31`). `mayDiffer` also takes ranges such as `a1-a7`.
 
+### 16-bit instructions
+
+Nearly all RISC-V firmware has 16-bit instructions. They belong to the
+[C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) of the processor, and only
+`"processor": "rv32ic"` and `"rv32imc"` accept them. Each is written as four hexadecimal digits, again the
+way `objdump` prints them, and may stand next to 32-bit ones:
+
+```json
+"processor": "rv32ic",
+"left": ["952e", "8082"],
+"right": ["00b50533", "00008067"]
+```
+
+The lowest two bits of an instruction say how long it is. An entry whose length does not fit them is an
+error, and so is a binary file that ends in the middle of an instruction. A binary file is read from its
+start, so there must be no data between the instructions. A branch into the middle of a 32-bit instruction
+is not covered: code that gets there has no verdict.
+
+### Processors that multiply and divide
+
+`mul`, `mulh`, `mulhsu`, `mulhu`, `div`, `divu`, `rem` and `remu` belong to the
+[M extension](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html) of RISC-V, which not every
+processor has. With `"processor": "rv32im"` or `"rv32imc"` the code may use them. With `"rv32i"` or
+`"rv32ic"` the answer is `unknown` as soon as one of them is anywhere in the code, even where no input gets
+to it.
+
+Matchmark finds and proves differences in code with these instructions. It cannot prove yet that a
+multiplication or division gives the same on both sides, not even for identical code. So when it finds no
+difference, the answer is `unknown`, unless no input gets to such an instruction or both of its numbers are
+the same in every run.
+
 ## Memory
 
-Format 2 is for `rv32i` and `rv32im`. Each part has a unique nonempty `name`, one register in `at`,
-`bytes` from 1 through 4294967296, and `access` of `read`, `write` or `scratch`. `offset`
-is optional and defaults to zero. It can be a whole JSON number from -2147483648 through
-4294967295, or a decimal or hexadecimal string like other condition values. The address is
-computed using the register at entry and wraps around at 2^32. `multipleOf` takes a whole JSON
-number that is a power of two from 1 through 2147483648. `apart` names two distinct parts.
+Format 2 is for RISC-V. Each part has a unique nonempty `name`, one register in `at`, `bytes`
+from 1 through 4294967296, and `access` of `read`, `write` or `scratch`. `offset` is optional and
+defaults to zero. It can be a whole JSON number from -2147483648 through 4294967295, or a decimal
+or hexadecimal string like other condition values. The address is computed using the register at
+entry and wraps around at 2^32. `multipleOf` takes a whole JSON number that is a power of two from 1
+through 2147483648. `apart` names two distinct parts.
 
 ```json
 {
@@ -192,6 +211,7 @@ fetch code from other files. The generated claim accepts every register input an
 and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. For a 64-bit return, remove `a1` from `mayDiffer`; for a function returning nothing, you may
 add `a0` to it. Edit the claim for a different calling convention or assumptions.
 The generated claim always says `"rv32i"`. If the code multiplies or divides, and was compiled for a
-processor that can, change it to `"rv32im"`.
+processor that can, change it to `"rv32im"`. The command does not take files with 16-bit instructions
+yet. Compile with `-march=rv32i` or `-march=rv32im`, or write the claim yourself with `objcopy` as above.
 The code may contain instructions that Matchmark cannot yet prove anything about; those yield
 `unknown` during comparison. Inspect the claim with `show` before relying on the answer.

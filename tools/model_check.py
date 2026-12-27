@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Records what GNU objdump and QEMU make of RV32IM instructions.
+"""Records what GNU objdump and QEMU make of RV32IM instructions and their 16-bit forms.
 
 Tests/ModelCheck.lean compares the processor model with these records.
 
     python3 tools/model_check.py record    write Tests/data/ anew
     python3 tools/model_check.py verify    record again and compare with Tests/data/
 
-record-memory and verify-memory do the same for the loads and stores alone.
+record-memory and verify-memory do the same for the loads and stores alone, record-halves and
+verify-halves for the 16-bit instructions alone. Those need nothing but binutils.
 
 Needs the RISC-V versions of GNU binutils and GCC, and QEMU. docs/model-check.md has the details.
 """
@@ -175,6 +176,99 @@ def decode(all_words, folder):
             line = [word, RET, 0, 0, 0, 0]
         lines.append(line)
     return lines
+
+
+def expansion(name, operands, address):
+    """The instruction of decode.txt that a 16-bit one stands for, in the words of the manual."""
+    registers = {"c.sub": "sub", "c.xor": "xor", "c.or": "or", "c.and": "and", "c.add": "add"}
+    constants = {"c.addi": "add", "c.addi16sp": "add", "c.andi": "and",
+                 "c.slli": "sll", "c.srli": "srl", "c.srai": "sra"}
+    if name in ("c.lw", "c.lwsp", "c.sw", "c.swsp"):
+        reg, offset, base = map(number, re.fullmatch(r"(x\d+),(\d+)\((x\d+)\)", operands).groups())
+        kind, names = (LOAD, LOADS) if name.startswith("c.l") else (STORE, STORES)
+        return [kind, names.index(name[2:4]), reg, base, offset]
+    if name not in (*registers, *constants, "c.mv", "c.li", "c.addi4spn", "c.lui", "c.beqz", "c.bnez", "c.j", "c.jr"):
+        return None
+    values = [number(operand) for operand in operands.split(",")]
+    if name in registers:
+        rd, rs2 = values
+        return [REGISTER, OPERATIONS.index(registers[name]), rd, rd, rs2]
+    if name == "c.mv":
+        return [REGISTER, OPERATIONS.index("add"), values[0], 0, values[1]]
+    if name in constants:
+        rd, constant = values
+        # objdump also prints what is only for 64-bit processors, and an addition of 0 that is reserved
+        if name in ("c.slli", "c.srli", "c.srai") and constant >= 32 or (name, constant) == ("c.addi16sp", 0):
+            return None
+        return [CONSTANT, OPERATIONS.index(constants[name]), rd, rd, constant % 2**32]
+    if name == "c.li":
+        return [CONSTANT, OPERATIONS.index("add"), values[0], 0, values[1] % 2**32]
+    if name == "c.addi4spn":
+        return [CONSTANT, OPERATIONS.index("add"), *values]
+    if name == "c.lui":
+        return [LUI, 0, values[0], 0, (values[1] << 12) % 2**32]
+    if name in ("c.beqz", "c.bnez"):
+        offset = (values[1] - address) % 2**32
+        return [BRANCH, BRANCHES.index(name[2:5]), 0, values[0], offset << 5]
+    if name == "c.j":
+        return [JUMP, 0, 0, 0, (values[0] - address) % 2**32]
+    if (name, values) == ("c.jr", [1]):
+        return [RET, 0, 0, 0, 0]
+    return None
+
+
+def halves(folder):
+    """The lines of halves.txt: every halfword that is covered. All others have to be refused."""
+    lines = []
+    for half, (name, operands) in enumerate(disassemble(range(2**16), folder)):
+        if not name:
+            sys.exit(f"objdump says nothing about {half:04x}")
+        # the others are the lower halves of longer instructions
+        if half % 4 != 3:
+            meaning = expansion(name, operands, half * 68)
+            if meaning:
+                lines.append([half, *meaning])
+    check_expansion(lines, folder)
+    return lines
+
+
+def check_expansion(lines, folder):
+    """Has the assembler shorten the 32-bit instruction in each line. It has to give the same halfword,
+    or one that is read as the same instruction: `addi x2,x2,16` fits into two forms.
+
+    Left out is what changes no register, because the assembler has other ways to write that."""
+    names = {REGISTER: OPERATIONS, LOAD: LOADS, STORE: STORES, BRANCH: BRANCHES}
+    meanings = {half: meaning for half, *meaning in lines}
+    text, expected = [], []
+    for half, kind, op, rd, rs1, last in lines:
+        nothing = kind in (REGISTER, CONSTANT, LUI) and rd == 0
+        if nothing or kind == CONSTANT and last == 0 and rd == rs1 and OPERATIONS[op] != "and":
+            continue
+        expected.append(half)
+        name = names[kind][op] if kind in names else OPERATIONS[op] + "i"
+        signed = (last ^ 2**31) - 2**31
+        text.append({
+            REGISTER: f"{name} x{rd}, x{rs1}, x{last}",
+            CONSTANT: f"{name} x{rd}, x{rs1}, {signed}",
+            LUI: f"lui x{rd}, {last >> 12}",
+            RET: "ret",
+            BRANCH: f"{name} x{rs1}, x{last % 32}, .+{((last >> 5) ^ 2**31) - 2**31}",
+            JUMP: f"j .+{signed}",
+            LOAD: f"{name} x{rd}, {last}(x{rs1})",
+            STORE: f"{name} x{rd}, {last}(x{rs1})",
+        }[kind])
+    source, code, binary = folder / "halves.S", folder / "halves.o", folder / "halves.bin"
+    # far enough apart that every branch stays within the file
+    source.write_text(".org 4096\n" + "\n.balign 4\n".join(text) + "\n.balign 4\n.space 4096\n")
+    output(["riscv64-elf-as", "-march=rv32ic", "-mno-relax", str(source), "-o", str(code)])
+    output(["riscv64-elf-objcopy", "-O", "binary", "-j", ".text", str(code), str(binary)])
+    content = binary.read_bytes()[4096:]
+    for i, half in enumerate(expected):
+        result = int.from_bytes(content[4 * i:4 * i + 2], "little")
+        if meanings.get(result) != meanings[half]:
+            sys.exit(f"{half:04x} was read as '{text[i]}', and the assembler makes {result:04x} of that")
+    if len(content) != 4 * len(expected) + 4096:
+        sys.exit("the assembler made code of an unexpected size")
 
 
 def cases(decoded):
@@ -570,11 +664,23 @@ def record_memory():
     return {"memory.txt": text(executed), "memory-versions.txt": "\n".join([*tool_versions(), ""])}
 
 
+def record_halves():
+    """The content of halves.txt. It has to come from the tools that versions.txt names."""
+    versions = (DATA / "versions.txt").read_text(encoding="utf-8").splitlines()
+    for tool in ("riscv64-elf-objdump", "riscv64-elf-as"):
+        version = output([tool, "--version"]).splitlines()[0]
+        if version not in versions:
+            sys.exit(f"versions.txt does not name {version}; `record` makes all files anew")
+    with tempfile.TemporaryDirectory() as name:
+        return {"halves.txt": text(halves(Path(name)))}
+
+
 def record():
     """The content of each file in Tests/data/."""
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         decoded = decode(words(), folder)
+        halfwords = halves(folder)
         executed = execute(cases(decoded), folder)
         branch_results = execute_branches(branch_cases(), folder)
     versions = tool_versions()
@@ -584,6 +690,7 @@ def record():
 
     return {
         "decode.txt": text(decoded),
+        "halves.txt": text(halfwords),
         "execute.txt": text(executed),
         "branches.txt": text(branch_results),
         "versions.txt": "\n".join([*versions, ""]),
@@ -592,13 +699,18 @@ def record():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32IM.")
+    parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32IM and its 16-bit forms.")
     parser.add_argument("command", choices=["record", "verify", "record-memory", "verify-memory",
-                                            "record-sail", "verify-sail"])
+                                            "record-halves", "verify-halves", "record-sail", "verify-sail"])
     command = parser.parse_args().command
     if command in ("record-sail", "verify-sail"):
         return verify_sail(write=command == "record-sail")
-    files = record_memory() if command.endswith("-memory") else record()
+    if command.endswith("-memory"):
+        files = record_memory()
+    elif command.endswith("-halves"):
+        files = record_halves()
+    else:
+        files = record()
     if command.startswith("record"):
         DATA.mkdir(parents=True, exist_ok=True)
         for name, content in files.items():

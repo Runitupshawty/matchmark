@@ -2,7 +2,7 @@
 title: Add the compressed instructions of RISC-V
 milestone: 5
 order: 80
-status: open
+status: done
 needs: branches-in-the-model, memory-in-the-model
 size: medium
 touches: Matchmark/Trusted/RV32.lean, Matchmark/Trusted/ClaimFile.lean, Matchmark/Trusted/Challenge.lean, Matchmark/Prove, Tests, tools/model_check.py, docs/model-check.md, docs/claim-file.md
