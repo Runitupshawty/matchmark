@@ -46,7 +46,7 @@ def productProof : Draft where
   verdict := .equivalent
   proof :=
 "  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun ⟨r, mem⟩ _ => ?_⟩
-  exact ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), rfl, fun i _ => rfl⟩"
+  exact ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), rfl, fun _ _ => rfl, fun _ _ => rfl⟩"
 
 /-- `div a0, a0, a1` against `divu a0, a0, a1`. They differ for numbers with a sign. -/
 def quotients : Claim := claim [0x02b54533#32] [0x02b55533#32]
