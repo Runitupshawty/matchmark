@@ -117,6 +117,11 @@ as with any program. So is the program `lake`, which runs the judge: Matchmark s
 command line would start. Whoever can put another program in its place can make Matchmark say anything,
 just as if they had replaced Matchmark itself. A certificate helps here: check it on another computer.
 
+The project runner limits how long a program can run. On Linux and macOS it stops the process group;
+on Windows it uses [taskkill](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/taskkill)
+with `/T` to stop the process and its children. If Windows cannot stop a program that is still running,
+the runner reports an error instead of a verdict.
+
 ## What you do not have to trust
 
 - **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
