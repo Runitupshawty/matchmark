@@ -7,10 +7,10 @@ import Matchmark.Trusted.RV32
 /-!
 # What the verdicts mean
 
-A `Claim` names two pieces of code, the inputs that count and the registers that may end up
-different. `Claim.Equivalent` and `Claim.Different` are the two statements Matchmark proves.
-Both sides start from the same registers and memory. Memory is not compared: claims provide no
-regions yet, so any memory access is outside the model for these claims.
+A `Claim` names two pieces of code, the inputs that count, the memory that the code may use, and the
+registers that may end up different. `Claim.Equivalent` and `Claim.Different` are the two statements
+Matchmark proves. Both sides start with the same registers and the same memory. In the end every byte of
+memory is compared, except those that only `scratch` parts have.
 -/
 
 set_option autoImplicit false
@@ -35,6 +35,31 @@ def Cond.Holds (r : Regs) : Cond → Prop
 instance (r : Regs) (c : Cond) : Decidable (c.Holds r) := by
   cases c <;> unfold Cond.Holds <;> infer_instance
 
+/-- What the code may do with a part of memory. -/
+inductive Access
+  /-- read it -/
+  | read
+  /-- read it and write to it -/
+  | write
+  /-- the same, but what the part holds in the end is not compared -/
+  | scratch
+  deriving DecidableEq, Repr
+
+/-- A part of memory that the code may use. -/
+structure Part where
+  /-- the part begins at the address in this register when the code is entered, -/
+  reg : Reg
+  /-- plus this number -/
+  offset : Word
+  /-- how many bytes it has -/
+  size : Nat
+  access : Access
+  deriving DecidableEq, Repr
+
+/-- The addresses of the part for the registers when the code is entered. -/
+def Part.region (p : Part) (r : Regs) : Region :=
+  ⟨read r p.reg + p.offset, p.size, p.access != .read⟩
+
 /-- The question put to Matchmark. -/
 structure Claim where
   /-- the first piece of code, as 32-bit instruction words -/
@@ -45,15 +70,27 @@ structure Claim where
   assume : List Cond
   /-- registers whose final values are not compared -/
   mayDiffer : List Reg
+  /-- the parts of memory that the code may use. Parts may overlap. -/
+  memory : List Part := []
   deriving DecidableEq, Repr
+
+/-- All parts of memory that the code may use, for the registers when the code is entered. -/
+def Claim.parts (c : Claim) (r : Regs) : List Region :=
+  c.memory.map (·.region r)
 
 /-- Whether this input counts. -/
 def Claim.Allows (c : Claim) (r : Regs) : Prop :=
   ∀ cond ∈ c.assume, cond.Holds r
 
-/-- Both return to the same place, and every compared register holds the same value. -/
-def Claim.Agree (c : Claim) (a b : Exit) : Prop :=
-  a.target = b.target ∧ ∀ i : Reg, i ∉ c.mayDiffer → read a.regs i = read b.regs i
+/-- Whether a byte may be different in the end: some part has it, and all that have it are `scratch`. -/
+def Claim.mayDifferAt (c : Claim) (r : Regs) (address : Word) : Prop :=
+  (∃ p ∈ c.memory, (p.region r).Has address 1) ∧
+  ∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch
+
+/-- Both returned to the same place, with the same values in the registers and bytes that are compared. -/
+def Claim.Agree (c : Claim) (r : Regs) (a b : Exit) : Prop :=
+  a.target = b.target ∧ (∀ i : Reg, i ∉ c.mayDiffer → read a.regs i = read b.regs i) ∧
+    ∀ address, ¬ c.mayDifferAt r address → a.mem address = b.mem address
 
 /--
 The code behaves the same: for every input that counts, both pieces return and agree. At least one
@@ -62,15 +99,16 @@ input must count, so impossible conditions prove nothing.
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
   sameResult : ∀ s, c.Allows s.regs →
-    ∃ a b, Returns c.left [] a 0 s ∧ Returns c.right [] b 0 s ∧ c.Agree a b
+    ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧
+      c.Agree s.regs a b
 
 /--
 There is an input that counts, on which both pieces return and disagree. Both return to a multiple of
 four, so that processors without compressed instructions can do this too.
 -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ s a b, c.Allows s.regs ∧ Returns c.left [] a 0 s ∧ Returns c.right [] b 0 s ∧
-    a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
+  ∃ s a b, c.Allows s.regs ∧ Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧
+    a.Aligned ∧ b.Aligned ∧ ¬ c.Agree s.regs a b
 
 /-- No claim can get both verdicts. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by

@@ -27,8 +27,8 @@ structure Case where
   proof : ¬ claim.Equivalent ∧ ¬ claim.Different
 
 /-- Code does not return from an instruction that it cannot run. -/
-theorem stuck {code : List Word} {index : Nat} (h : ∀ r, step code [] index r = none) (e : Exit)
-    (r : State) : ¬ Returns code [] e index r := by
+theorem stuck {code : List Word} {parts : List Region} {index : Nat} (h : ∀ r, step code parts index r = none) (e : Exit)
+    (r : State) : ¬ Returns code parts e index r := by
   intro returns
   cases returns with
   | ret h' => rw [h] at h'; cases h'
@@ -54,11 +54,11 @@ theorem endless (e : Exit) (r : State) : ¬ Returns [0x0000006f#32] [] e 0 r := 
   exact fun h => never h rfl
 
 /-- Both verdicts need both sides to return. -/
-theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left [] e 0 r) :
+theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left (c.parts r.regs) e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
   ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
 
-theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right [] e 0 r) :
+theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right (c.parts r.regs) e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
   ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ hb,
     fun ⟨_, _, _, _, _, hb, _⟩ => h _ _ hb⟩
@@ -79,7 +79,7 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
     obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult ⟨fun _ => 2#32, fun _ => 0#8⟩ (by intro _ h; cases h)
     cases ha.unique (left _ _)
     cases hb.unique (right _ _)
-    exact absurd (agree 10#5 (by intro h; cases h)) (by decide +kernel)
+    exact absurd (agree.1 10#5 (by intro h; cases h)) (by decide +kernel)
   · rintro ⟨⟨r, mem⟩, a, b, _, ha, hb, aligned, _, disagree⟩
     cases ha.unique (left r mem)
     cases hb.unique (right r mem)
@@ -94,7 +94,31 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
       congrArg (write r 10#5) bit
     exact disagree (by simp [Claim.Agree, after, same])
 
+/-- A word store to address 1024. -/
+def store : Word := 0x40b02023#32
+
+private def unnamed : Claim := ⟨[store, ret], [ret], [], [], []⟩
+private def halfNamed : Claim := ⟨[store, ret], [ret], [], [], [⟨0#5, 1024#32, 2, .write⟩]⟩
+private def selfStore : Claim := { unnamed with right := [store, ret] }
+private def halfSelf : Claim := { halfNamed with right := [store, ret] }
+
+set_option maxRecDepth 4096 in
+private theorem storeStuck (c : Claim) (h : c = unnamed ∨ c = halfNamed ∨ c = selfStore ∨ c = halfSelf) :
+    ¬ c.Equivalent ∧ ¬ c.Different := by
+  rcases h with rfl | rfl | rfl | rfl <;>
+    apply leftStuck <;> intro e state <;> apply stuck (fun _ => ?_) <;>
+    simp [unnamed, halfNamed, selfStore, halfSelf, Claim.parts, Part.region, store, ret,
+      step, decode, allowed, Region.Has, RV32.read, Store.size]
+
 def cases : List Case := [
+  { label := "store outside named memory against itself", claim := selfStore
+    proof := storeStuck _ (Or.inr (Or.inr (Or.inl rfl))) },
+  { label := "partly named store against itself", claim := halfSelf
+    proof := storeStuck _ (Or.inr (Or.inr (Or.inr rfl))) },
+  { label := "store outside named memory against return", claim := unnamed
+    proof := storeStuck _ (Or.inl rfl) },
+  { label := "store with only half its bytes named", claim := halfNamed
+    proof := storeStuck _ (Or.inr (Or.inl rfl)) },
   { label := "no code"
     claim := { left := [], right := [], assume := [], mayDiffer := [] }
     proof := leftStuck (stuck fun _ => rfl) },

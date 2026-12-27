@@ -15,7 +15,7 @@ open Matchmark Matchmark.Prove Samples
 open System (FilePath)
 
 -- Preserve the exact RISC-V challenge text as other processors are added.
-#guard Challenge.source ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5]⟩ .equivalent ==
+#guard Challenge.source ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5], []⟩ .equivalent ==
   "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n  left := [0x00000013#32]\n  right := [0x00000013#32]\n  assume := [.eq 1#5 0x00000002#32]\n  mayDiffer := [3#5]\n\ntheorem verdict : claim.Equivalent := by\n  sorry\n"
 
 /--
@@ -140,6 +140,90 @@ def reports : List (String × UInt32 × String) := [
   ("{}", 0, "unreadable: "),
   ("{\"judgement\": \"accepted\"}", 0, "unreadable: ")]
 
+/-- `sw a1, 1024(x0)` against nothing. They do the same if what these four bytes hold does not count. -/
+def memoryClaim : Claim := ⟨[0x40b02023#32, 0x00008067#32], [0x00008067#32], [], [],
+  [⟨0#5, 1024#32, 4, .scratch⟩]⟩
+
+def memoryProof : Draft where
+  verdict := .equivalent
+  proof :=
+"  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩
+  intro ⟨r, mem⟩ _
+  let mem' := writeMem mem 1024#32 (read r 11#5) 4
+  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mem'⟩,
+    ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩, ?_, ?_, ?_⟩
+  · apply Returns.step (index' := 1) (s' := ⟨r, mem'⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, mem']
+    · exact .ret rfl
+  · exact .ret rfl
+  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
+    intro address outside
+    have no (a : Word) (h : a = 1024#32 ∨ a = 1025#32 ∨ a = 1026#32 ∨ a = 1027#32) : address ≠ a := by
+      intro eq
+      apply outside
+      subst address
+      rcases h with rfl | rfl | rfl | rfl <;>
+        simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read]
+    simp [mem', writeMem, no 1024#32 (by simp), no 1025#32 (by simp),
+      no 1026#32 (by simp), no 1027#32 (by simp)]"
+
+/-- The same code is different if the bytes count: here `a1` is one, and all of memory is zero. -/
+def memoryDifferentProof : Draft where
+  verdict := .different
+  proof :=
+"  let r : Regs := fun i => if i = 11#5 then 1#32 else 0#32
+  let m : Mem := fun _ => 0#8
+  let m' := writeMem m 1024#32 (read r 11#5) 4
+  refine ⟨⟨r, m⟩, ⟨0#32, r, m'⟩, ⟨0#32, r, m⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [Claim.Allows, claim]
+  · apply Returns.step (index' := 1) (s' := ⟨r, m'⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, m', r]
+    · apply Returns.ret
+      simp [step, claim, decode, RV32.read, r]
+  · apply Returns.ret
+    simp [step, claim, decode, RV32.read, r]
+  · simp [Exit.Aligned]
+  · simp [Exit.Aligned]
+  · intro h
+    have same := h.2.2 1024#32 (by simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read])
+    simp [m', m, r, writeMem, RV32.read] at same"
+
+/-- `sw a1, 1024(x0); sw a1, 1028(x0)` against the same stores in the other order. -/
+def orderClaim : Claim := ⟨[0x40b02023#32, 0x40b02223#32, 0x00008067#32],
+  [0x40b02223#32, 0x40b02023#32, 0x00008067#32], [], [], [⟨0#5, 1024#32, 8, .write⟩]⟩
+def orderProof : Draft where
+  verdict := .equivalent
+  proof :=
+"  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩
+  intro ⟨r, m⟩ _
+  let v := read r 11#5
+  let a := writeMem m 1024#32 v 4
+  let b := writeMem m 1028#32 v 4
+  let ab := writeMem a 1028#32 v 4
+  let ba := writeMem b 1024#32 v 4
+  have same : ab = ba := by
+    funext i
+    simp only [ab, ba, a, b, writeMem]
+    by_cases h0 : i = 1024#32 <;> by_cases h1 : i = 1025#32 <;>
+      by_cases h2 : i = 1026#32 <;> by_cases h3 : i = 1027#32 <;>
+      by_cases h4 : i = 1028#32 <;> by_cases h5 : i = 1029#32 <;>
+      by_cases h6 : i = 1030#32 <;> by_cases h7 : i = 1031#32 <;> simp_all
+  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, ab⟩,
+    ⟨read r 1#5 &&& 0xfffffffe#32, r, ba⟩, ?_, ?_, ?_⟩
+  · apply Returns.step (index' := 1) (s' := ⟨r, a⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, a, v]
+    · apply Returns.step (index' := 2) (s' := ⟨r, ab⟩)
+      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ab, a, v]
+      · exact .ret rfl
+  · apply Returns.step (index' := 1) (s' := ⟨r, b⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, b, v]
+    · apply Returns.step (index' := 2) (s' := ⟨r, ba⟩)
+      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ba, b, v]
+      · exact .ret rfl
+  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
+    intro i _
+    exact congrFun same i"
+
 def suite : Suite where
   name := "judge"
   run := IO.FS.withTempDir fun dir => do
@@ -158,6 +242,13 @@ def suite : Suite where
       Different.prove (← Workshop.setUp (dir / "different") orAdd) orAddInput 120
     let good ← IO.ofExcept good.get
     let difference ← IO.ofExcept difference.get
+    let memoryGood ← proofOf do
+      (← Workshop.setUp (dir / "memory") memoryClaim).try memoryProof 120
+    let memoryWrite := { memoryClaim with memory := [⟨0#5, 1024#32, 4, .write⟩] }
+    let memoryDifferent ← proofOf do
+      (← Workshop.setUp (dir / "memory-different") memoryWrite).try memoryDifferentProof 120
+    let orderGood ← proofOf do
+      (← Workshop.setUp (dir / "memory-order") orderClaim).try orderProof 120
     let armGood ← exportArm (dir / "arm") armClaim .equivalent armProof
     let armDifferent ← exportArm (dir / "arm-different") armDifference .different armDifferentProof
     -- Compile the emitted Lean and compare it with the independently derived representation.
@@ -187,6 +278,14 @@ def suite : Suite where
       let answer := describe (.ok (← Judge.judgeFor (.armv6m c) .different armDifferent))
       return check s!"Arm different: {answer}" (answer.startsWith expected)
     let judged ← sideBySide <| forged ++ [
+      judge "stores in either order" orderClaim .equivalent orderGood "accepted: [Lean default, ",
+      judge "scratch memory proof" memoryClaim .equivalent memoryGood "accepted: [Lean default, ",
+      judge "memory-only difference" memoryWrite .different memoryDifferent "accepted: [Lean default, ",
+      judge "scratch proof with write" memoryWrite .equivalent memoryGood other,
+      judge "scratch proof without a part" { memoryClaim with memory := [] } .equivalent memoryGood other,
+      judge "scratch proof with another register" { memoryClaim with memory := [⟨2#5, 1024#32, 4, .scratch⟩] } .equivalent memoryGood other,
+      judge "scratch proof with another offset" { memoryClaim with memory := [⟨0#5, 1028#32, 4, .scratch⟩] } .equivalent memoryGood other,
+      judge "scratch proof with another size" { memoryClaim with memory := [⟨0#5, 1024#32, 8, .scratch⟩] } .equivalent memoryGood other,
       judgeArmDifference armDifference "accepted: [Lean default, ",
       judgeArmDifference { armDifference with mayDiffer := [⟨0, by decide⟩] } other,
       judgeArm "Arm proof" armClaim armGood "accepted: [Lean default, ",
