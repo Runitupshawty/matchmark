@@ -27,6 +27,7 @@ class SkillsTest(unittest.TestCase):
         good = self.file.read_text()
         for bad in ['name: Bad', 'name: wrong-name', 'name: ' + 'a' * 65,
                     'description: [one, two]', 'description: "unfinished', 'description: >',
+                    'description: # comment', 'description: true', 'description: - item',
                     'description: ' + 'x' * 1025]:
             field = bad.split(':')[0]
             lines = good.splitlines()

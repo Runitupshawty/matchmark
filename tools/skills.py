@@ -25,7 +25,9 @@ def frontmatter(file):
             if len(value) < 2 or value[-1] != value[0] or value[0] in value[1:-1]:
                 raise ValueError('unsupported quoted value')
             value = value[1:-1]
-        elif value[0] in '[{|>!&*' or re.search(r'\s#|:\s', value):
+        elif (value[0] in '[{|>!&*#@`' or value.startswith('- ') or
+              re.search(r'\s#|:\s', value) or
+              re.fullmatch(r'(?i:null|true|false|~|[-+]?[0-9][0-9_.]*)', value)):
             raise ValueError('unsupported value')
         fields[key] = value
     if set(fields) != {'name', 'description'}:
