@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "equivalent",
+  "evidence": "",
+  "description": "Count leading zeros in a loop that ends early against five steps of a binary search."
+}

@@ -164,6 +164,20 @@ private def givenUp (count : Nat) : Result :=
       let found := wrong loop after r <|> if ended == enough then none else some s!"at the end: {ended}"
       check s!"{name}, input {seed}: {found.getD ""}" found.isNone
 
+/--
+Gives up the first place after every number of steps up to `limit`, and follows the others to the end. If it was
+the only one, nothing is left to go on with.
+-/
+private def oneGivenUp (name : String) (code : List Word) (limit count : Nat) : Result :=
+  Result.all <| (List.range (limit + 1)).flatMap fun steps =>
+    match planned code [steps, 100] with
+    | none =>
+      let only := (followed code steps).any fun s => s.places.length = 1 && s.places.all (·.index < code.length)
+      [check s!"{name}: gives up everything after {steps} steps" only]
+    | some after => (List.range count).map fun seed =>
+      let found := wrong code after (input seed)
+      check s!"{name}, one place given up after {steps} steps, input {seed}: {found.getD ""}" found.isNone
+
 /-- `li a1, 3; li a2, 0`, and then three rounds -/
 private def threeRounds : List Word := [0x00300593, 0x00000613] ++ rounds
 
@@ -216,6 +230,9 @@ def suite : Suite where
     check "loop: still open after 100 steps"
       ((followed loop).any fun s => s.places.any (·.index < loop.length)),
     givenUp 1, givenUp 2, givenUp 3, givenUp 4, givenUp 5,
+    oneGivenUp "choose" choose 9 20,
+    oneGivenUp "nested" nested 9 20,
+    oneGivenUp "loop" loop 20 20,
     check "choose: nothing to give up at the end"
       ((planned choose [100, 100, 100]).any fun s => s.places.map (·.index) == [choose.length]),
     -- srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0; ret
