@@ -136,6 +136,34 @@ ARM_MISTAKES = [
     ('arm writes flag as eq', CHALLENGE, 's!".flag {armFlag f} {v}"', 's!".eq ⟨0, by decide⟩ 0x00000000#32"'),
 ]
 
+CLAIM = Path('Matchmark/Trusted/Claim.lean')
+MEMORY_CLAIM_MISTAKES = [
+    ('claim uses end registers', CLAIM, 'Returns c.left (c.parts s.regs) a 0 s', 'Returns c.left (c.parts a.regs) a 0 s'),
+    ('claim ignores offset', CLAIM, 'read r p.reg + p.offset', 'read r p.reg'),
+    ('claim permits writes to read parts', CLAIM, 'p.access != .read', 'true'),
+    ('claim increases size', CLAIM, 'p.size, p.access', 'p.size + 1, p.access'),
+    ('claim ignores memory', CLAIM,
+     '∀ address, ¬ c.mayDifferAt r address → a.mem address = b.mem address',
+     '∀ _address : Word, True'),
+    ('claim any scratch excludes byte', CLAIM,
+     '(∃ p ∈ c.memory, (p.region r).Has address 1) ∧\n  ∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch',
+     '∃ p ∈ c.memory, (p.region r).Has address 1 ∧ p.access = .scratch'),
+    ('claim ignores outside bytes', CLAIM,
+     '(∃ p ∈ c.memory, (p.region r).Has address 1) ∧\n  ∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch',
+     '∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch'),
+    ('claim writer omits memory', CHALLENGE,
+     's!"  memory := {list part c.memory}\\n"', '""'),
+    ('claim writer swaps write and scratch', CHALLENGE,
+     '| .write => ".write" | .scratch => ".scratch"',
+     '| .write => ".scratch" | .scratch => ".write"'),
+    ('claim excludes by parts with four bytes', CLAIM,
+     '∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch',
+     '∀ p ∈ c.memory, (p.region r).Has address 4 → p.access = .scratch'),
+    ('claim reads x0 as any register', CLAIM, 'read r p.reg + p.offset', 'r p.reg + p.offset'),
+    ('claim writer drops later parts', CHALLENGE, '{list part c.memory}', '{list part (c.memory.take 2)}'),
+    ('claim writer forgets the register', CHALLENGE, 's!"⟨{reg p.reg}, ', 's!"⟨{reg 0#5}, '),
+]
+
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
 FILE_MISTAKES = [
     ('arm halfword byte order', 'bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec',
@@ -236,6 +264,46 @@ def main : IO Unit := do
         print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
         return 1 if missed else 0
 
+def run_memory_claim(selected):
+    """Build trusted definitions first; only an independent check can notice a mistake."""
+    with tempfile.TemporaryDirectory(prefix='matchmark-memory-claim-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        originals = {path: (ROOT / path).read_text() for path in (CLAIM, CHALLENGE)}
+        baseline = run(['lake', 'build', 'Tests.NoVerdict', 'Matchmark.Trusted.Challenge'], folder)
+        if baseline.returncode:
+            print('baseline build failed:\n' + baseline.stdout, file=sys.stderr)
+            return 2
+        baseline = run(['lake', 'env', 'lean', 'Tests/Claim.lean'], folder)
+        if baseline.returncode:
+            print('baseline checks failed:\n' + baseline.stdout, file=sys.stderr)
+            return 2
+        missed = []
+        for name, path, old, new in selected:
+            for original_path, original in originals.items():
+                (folder / original_path).write_text(original)
+            source = originals[path]
+            count = 2 if name == 'claim uses end registers' else 1
+            if source.count(old) != count:
+                raise RuntimeError(f'{name}: expected {count} matching places')
+            source = source.replace(old, new, count)
+            if name == 'claim uses end registers':
+                # The uniqueness proof itself relies on both runs using the same regions.
+                source = source[:source.index('/-- No claim can get both verdicts. -/')] + 'end Matchmark\n'
+            (folder / path).write_text(source)
+            compiled = run(['lake', 'build', 'Matchmark.Trusted.Challenge'], folder)
+            if compiled.returncode:
+                print(f'{name}: trusted build failed, not counted as noticed\n{compiled.stdout}', file=sys.stderr)
+                return 2
+            check = run(['lake', 'env', 'lean', 'Tests/Claim.lean'], folder)
+            if check.returncode:
+                print(f'{name}: noticed by Tests/Claim.lean', flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
+        return 1 if missed else 0
+
 def run_file(selected):
     with tempfile.TemporaryDirectory(prefix='matchmark-claim-mistakes-') as tmp:
         folder = Path(tmp)
@@ -273,16 +341,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES}
+    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
     selected = [m for m in MISTAKES if not args.only or m[0] in args.only]
     file_selected = [m for m in FILE_MISTAKES if not args.only or m[0] in args.only]
+    memory_selected = [m for m in MEMORY_CLAIM_MISTAKES if not args.only or m[0] in args.only]
+    memory_result = run_memory_claim(memory_selected) if memory_selected else 0
     file_result = run_file(file_selected) if file_selected else 0
     arm_result = run_arm(arm_selected) if arm_selected else 0
     if arm_result == 2 or not selected:
-        return arm_result or file_result
+        return memory_result or arm_result or file_result
     source = (ROOT / MODEL).read_text()
     with tempfile.TemporaryDirectory(prefix='matchmark-mistakes-') as tmp:
         folder = Path(tmp)
@@ -317,7 +387,7 @@ def main():
                 print(f'{name}: nobody noticed', flush=True)
                 missed.append(name)
         print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
-        return 1 if missed or arm_result or file_result else 0
+        return 1 if missed or memory_result or arm_result or file_result else 0
 
 if __name__ == '__main__':
     sys.exit(main())

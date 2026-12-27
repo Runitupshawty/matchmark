@@ -62,20 +62,22 @@ This is what a verdict means, from [`Trusted/Claim.lean`](../Matchmark/Trusted/C
 ```lean
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
-  sameResult : ∀ r, c.Allows r →
-    ∃ a b, Returns c.left a 0 r ∧ Returns c.right b 0 r ∧ c.Agree a b
+  sameResult : ∀ s, c.Allows s.regs →
+    ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧
+      Returns c.right (c.parts s.regs) b 0 s ∧ c.Agree s.regs a b
 
 def Claim.Different (c : Claim) : Prop :=
-  ∃ r a b, c.Allows r ∧ Returns c.left a 0 r ∧ Returns c.right b 0 r ∧
-    a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
+  ∃ s a b, c.Allows s.regs ∧ Returns c.left (c.parts s.regs) a 0 s ∧
+    Returns c.right (c.parts s.regs) b 0 s ∧ a.Aligned ∧ b.Aligned ∧ ¬ c.Agree s.regs a b
 ```
 
-`r` stands for the registers when the code is entered, and `Allows` for the conditions of the claim.
-`Returns c.left a 0 r` says that the left code, started at its instruction 0 with these registers,
-gets to a `ret` and ends with the result `a`. It gets there in single steps, and
-[the processor model](../Matchmark/Trusted/RV32.lean) says what each one does. Code that runs past its
-end, or gets to an instruction that the model does not cover, does not return in this sense, so
-nothing is ever proved about it. `Agree` compares the return address and the registers.
+`s` holds the registers and memory when the code is entered, and `Allows` checks the register
+conditions. `c.parts s.regs` fixes the allowed memory parts from those starting registers.
+`Returns` says that a side starts at instruction 0, follows covered steps and gets to a `ret`.
+Code that runs past its end or reaches an unsupported instruction does not return in this sense.
+`Agree` compares the return address, selected registers, and all memory bytes except those covered
+only by scratch parts. Both sides start with the same memory. Claim files cannot name parts of memory
+yet, and the searches do not handle them. The judge can check a proof for such a claim.
 
 `a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
 those without compressed instructions can jump to no other address. So a difference that Matchmark

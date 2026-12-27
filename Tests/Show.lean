@@ -131,7 +131,7 @@ def suite : Suite where
       ((Show.armScope ⟨[], [], [cond], [], false⟩).contains "even lr" != odd)),
     check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
-    check "a claim without conditions" (Show.claim ⟨[], [], [], []⟩ == plain),
+    check "a claim without conditions" (Show.claim ⟨[], [], [], [], []⟩ == plain),
     check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==
       "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),
     check "the input of zeros" (Show.input [] == "all registers 0")] ++

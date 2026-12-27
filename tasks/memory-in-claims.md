@@ -2,7 +2,7 @@
 title: Let a claim say which memory the code may use
 milestone: 3
 order: 85
-status: open
+status: done
 needs: memory-in-the-model
 size: medium
 touches: Matchmark/Trusted/Claim.lean, Matchmark/Trusted/Challenge.lean, Matchmark/Prove, Tests/Judge.lean, docs/how-it-works.md, docs/trusted-base.md

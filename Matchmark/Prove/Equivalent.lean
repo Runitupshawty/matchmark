@@ -44,7 +44,7 @@ private def draftFromSteps (start : Input) (limit families : Nat) : Draft :=
     lemmas := s!"load_steps last (Matchmark.Prove.Sat.problem claim {limit}) {room} \"steps.txt\"\n"
     proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim ({start.source})
-    (by decide +kernel) {limit} {room} last (by decide +kernel)" }
+    (by decide +kernel) (by rfl) {limit} {room} last (by decide +kernel)" }
 
 /-- Whether some branch or jump goes back to an earlier instruction, or to itself. -/
 private def goesBack (code : List Word) : Bool :=
@@ -101,12 +101,14 @@ s!"  refine ⟨⟨{start.source}, by simp [Claim.Allows, claim, Cond.Holds, RV32
   simp [Claim.Allows, claim, Symbolic.holds_below, Symbolic.holds_eq, RV32.read] at conditions
   refine ⟨{exit left}, {exit right},
     {returns left},
-    {returns right}, ?_, ?_⟩
+    {returns right}, ?_, ?_, ?_⟩
   · simp [RV32.read, write, exec, Op.eval, conditions]
     all_goals {finish}
   · intro i compared
 {cases}    all_goals try simp_all [RV32.read, write, exec, Op.eval]
-    all_goals {finish}" }
+    all_goals {finish}
+  · intro address _
+    rfl" }
 
 /-- The first equation that Lean could not prove, in one line and with the usual register names. -/
 private def leftToProve (messages : String) : Option String := do
