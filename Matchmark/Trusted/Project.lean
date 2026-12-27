@@ -78,7 +78,17 @@ def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat)
   | some code =>
     return some { code, out := ← IO.ofExcept out.get, err := ← IO.ofExcept err.get }
   | none =>
-    child.kill
+    if System.Platform.isWindows then
+      let stopped ← try
+        let some root ← IO.getEnv "SYSTEMROOT" | throw <| IO.userError "SYSTEMROOT is not set"
+        let taskkill := (FilePath.mk root / "System32" / "taskkill.exe").toString
+        let result ← IO.Process.output { cmd := taskkill, args := #["/T", "/F", "/PID", toString child.pid] }
+        pure (result.exitCode == 0)
+      catch _ => pure false
+      if !stopped && (← child.tryWait).isNone then
+        throw <| IO.userError s!"{cmd} could not be stopped"
+    else
+      child.kill
     discard child.wait
     return none
 
