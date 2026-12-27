@@ -104,9 +104,27 @@ def armSearch (dir : FilePath) : IO Result := do
   let changedClaim := dir / "arm-search-claim-changed"
   tamper certificate changedClaim "claim.json" (swap "2001" "2002")
   let badClaim ← respond ["recheck", changedClaim.toString]
+  -- `adds r0, r0, r1` and `adds r0, r1, r0`, with the flags
+  let swapped : Armv6M.Claim := ⟨[0x1840, 0x4770], [0x1808, 0x4770], [.bit 14 0 true], [], true⟩
   let same := dir / "arm-search-same.json"
-  IO.FS.writeFile same (ClaimFile.renderAny (.armv6m { c with right := c.left }))
-  let unknown ← respond ["compare", same.toString, "--seconds", "1"]
+  let sameCertificate := dir / "arm-search-same-certificate"
+  IO.FS.writeFile same (ClaimFile.renderAny (.armv6m swapped))
+  let equivalent ← respond ["compare", same.toString, "--certificate", sameCertificate.toString]
+  let equivalentAgain ← respond ["recheck", sameCertificate.toString]
+  -- `subs r0, r1, r0` in place of the sum
+  let changedSame := dir / "arm-search-same-changed"
+  tamper sameCertificate changedSame "claim.json" (swap "1808" "1a08")
+  let badSame ← respond ["recheck", changedSame.toString]
+  let changedFlags := dir / "arm-search-flags-changed"
+  tamper sameCertificate changedFlags "claim.json" (swap "\"compareFlags\": true" "\"compareFlags\": false")
+  let badFlags ← respond ["recheck", changedFlags.toString]
+  let changedVerdict := dir / "arm-search-verdict-changed"
+  tamper sameCertificate changedVerdict "certificate.json" (swap "\"equivalent\"" "\"different\"")
+  let badVerdict ← respond ["recheck", changedVerdict.toString]
+  -- without the condition on `lr` nothing has to return
+  let even := dir / "arm-search-even.json"
+  IO.FS.writeFile even (ClaimFile.renderAny (.armv6m { swapped with assume := [] }))
+  let unknown ← respond ["compare", even.toString, "--seconds", "5"]
   -- proofs that are good, but not for what the search says about them
   let proof := certificate / "proof.export"
   let flags : Armv6M.Flags := ⟨false, false, false, false⟩
@@ -128,7 +146,12 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "Arm recheck" rechecked "different" 1 "Proof accepted",
     expect "changed Arm input" badInput "rejected" 2,
     expect "changed Arm claim" badClaim "rejected" 2,
-    expect "same Arm code" unknown "unknown" 2 "cannot yet prove"]
+    expect "a swapped Arm sum" equivalent "equivalent" 0 "Proof accepted",
+    expect "a swapped Arm sum again" equivalentAgain "equivalent" 0 "Proof accepted",
+    expect "a changed claim about a swapped Arm sum" badSame "rejected" 2,
+    expect "changed flags in a searched Arm certificate" badFlags "rejected" 2,
+    expect "changed verdict in a searched Arm certificate" badVerdict "rejected" 2,
+    expect "no condition on `lr`" unknown "unknown" 2 "lowest bit of `lr`"]
 
 /-- What the command prints where. `claim` keeps errors out of the file that its output goes to. -/
 def outputs (dir : FilePath) : IO Result := do
@@ -189,24 +212,41 @@ def suite : Suite where
       0x00150513#32] [] [] [5]
     -- `beqz a0, 8; j .`
     let endless := claim [0x00050463#32, 0x0000006f#32] []
-    let claims := [("loop.json", loop), ("endless.json", endless), ("swapped.json", swapped),
+    -- `beqz a0, 8; mul a0, a0, a1`
+    let stuck := claim [] [0x00050463#32, 0x02b50533#32]
+    let claims := [("loop.json", loop), ("endless.json", endless), ("stuck.json", stuck), ("swapped.json", swapped),
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
+    let memA : Part := ⟨10#5, 0#32, 4, .write⟩
+    let memB : Part := ⟨11#5, 0#32, 4, .write⟩
+    let memoryClaim := { swapped with memory := [memA, memB], assume := [.multipleOf 10#5 4, .apart memA memB] }
+    let memoryPath := dir / "memory.json"
+    IO.FS.writeFile memoryPath (ClaimFile.render memoryClaim)
+    let memoryShown ← respond ["show", memoryPath.toString]
+    let memoryUnknown ← respond ["compare", memoryPath.toString]
     let armPath := dir / "arm.json"
     IO.FS.writeFile armPath (ClaimFile.renderArm Tests.Judge.armClaim)
     let armProof ← Tests.Judge.exportArm (dir / "arm-proof") Tests.Judge.armClaim .equivalent Tests.Judge.armProof
+    let memoryCert : Certificate := ⟨.rv32 memoryClaim, .equivalent, none, none, Certificate.thisProgram⟩
+    Certificate.write (dir / "memory-cert") memoryCert [] armProof
+    let memoryRead ← Certificate.read (dir / "memory-cert")
+    let memoryJson ← IO.FS.readFile (dir / "memory-cert" / "certificate.json")
     let armCert : Certificate := ⟨.armv6m Tests.Judge.armClaim, .equivalent, none, none, Certificate.thisProgram⟩
     Certificate.write (dir / "arm-cert") armCert [] armProof
     let armDiffProof ← Tests.Judge.exportArm (dir / "arm-diff-proof") Tests.Judge.armDifference .different Tests.Judge.armDifferentProof
     let armDiff : Certificate := ⟨.armv6m Tests.Judge.armDifference, .different, none,
       some ([(⟨14, by decide⟩, 1#32)], ⟨false, true, false, true⟩), Certificate.thisProgram⟩
     Certificate.write (dir / "arm-diff-cert") armDiff [] armDiffProof
+    let memoryChecks := .all [
+      check "show describes memory" (memoryShown.2 == 0 && memoryShown.1.contains "4 bytes from a0"),
+      expect "memory search is not available" memoryUnknown "unknown" 2 "memory claims are not searched yet",
+      check "memory certificate preserves its claim" (match memoryRead.claim with | .rv32 c => c == memoryClaim | _ => false),
+      check "memory certificate names the assumptions" (memoryJson.contains "no devices, no other threads")]
     let armChecks := do
       let rechecked ← respond ["recheck", (dir / "arm-cert").toString]
       let different ← respond ["recheck", (dir / "arm-diff-cert").toString]
       let readBack ← Certificate.read (dir / "arm-diff-cert")
-      let unknown ← respond ["compare", armPath.toString, "--seconds", "1"]
       let shown ← respond ["show", armPath.toString]
       let tests ← ([
         ("halfword", ClaimFile.renderArm { Tests.Judge.armClaim with left := [0x4009#16, 0x4770#16] }),
@@ -228,7 +268,7 @@ def suite : Suite where
           tamper (dir / "arm-diff-cert") copy "certificate.json" change
           return expect s!"Arm certificate with {name}" (← respond ["recheck", copy.toString])
             "rejected" 2 message
-      return .all <| inputs ++ [armShown,
+      return .all <| inputs ++ [memoryChecks, armShown,
         expect "Arm certificate for this claim" (← respond ["recheck", (dir / "arm-cert").toString,
           "--claim", armPath.toString]) "equivalent" 0 "",
         expect "Arm certificate for another claim" (← respond ["recheck", (dir / "arm-diff-cert").toString,
@@ -238,7 +278,6 @@ def suite : Suite where
         expect "Arm different certificate rechecks" different "different" 1 "r0 is 0x00000000",
         check "Arm certificate input flags round trip" (readBack.armInput == armDiff.armInput),
         expect "Arm certificate rechecks" rechecked "equivalent" 0 "bx lr",
-        expect "Arm equivalence search is not available" unknown "unknown" 2 "cannot yet prove",
         check "Arm show decodes" (shown.2 == 0 && shown.1.contains "ands r0, r1")] ++ tests
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
@@ -307,7 +346,10 @@ def suite : Suite where
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
-      real "endless.json" "unknown" 2 "a side did not return within 4096 steps",
+      real "endless.json" "unknown" 2
+        "With a0 = 0x00000001, all other registers 0, the left code does not return within 4096 steps",
+      real "stuck.json" "unknown" 2
+        "With a0 = 0x00000001, all other registers 0, the right code leads out of the code, or to an instruction",
       do
         -- `addi a0, a0, 1` many times, and a last instruction that differs
         let long (last : RV32.Word) : List RV32.Word := .replicate 5000 0x00150513#32 ++ [last]

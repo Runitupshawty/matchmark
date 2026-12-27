@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.ArmDifferent
+import Tests.ArmEquivalent
 import Tests.ArmClaim
 import Tests.ArmModelCheck
 import Tests.ArmDecode
@@ -16,12 +17,14 @@ import Tests.Elf
 import Tests.Equivalent
 import Tests.Input
 import Tests.Judge
+import Tests.Kept
 import Tests.Load
 import Tests.Memory
 import Tests.ModelCheck
 import Tests.NoVerdict
 import Tests.Paths
 import Tests.Place
+import Tests.Plan
 import Tests.Project
 import Tests.Show
 import Tests.Step
@@ -31,6 +34,7 @@ namespace Tests
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
 def suites : List Suite := [
   ArmDifferent.suite,
+  ArmEquivalent.suite,
   ArmModelCheck.suite,
   ArmDecode.suite,
   ArmStep.suite,
@@ -42,12 +46,14 @@ def suites : List Suite := [
   Equivalent.suite,
   Input.suite,
   Judge.suite,
+  Kept.suite,
   Load.suite,
   Memory.suite,
   ModelCheck.suite,
   NoVerdict.suite,
   Paths.suite,
   Place.suite,
+  Plan.suite,
   Project.suite,
   Show.suite,
   Step.suite]

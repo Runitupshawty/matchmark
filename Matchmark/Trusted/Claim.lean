@@ -19,22 +19,6 @@ namespace Matchmark
 
 open RV32
 
-/-- One condition on a register when the code is entered. -/
-inductive Cond
-  /-- the register holds exactly this value -/
-  | eq (reg : Reg) (value : Word)
-  /-- the register is below this value, both read as unsigned numbers -/
-  | below (reg : Reg) (value : Word)
-  deriving DecidableEq, Repr
-
-/-- Whether the condition holds for these registers. -/
-def Cond.Holds (r : Regs) : Cond → Prop
-  | .eq reg value => read r reg = value
-  | .below reg value => (read r reg).toNat < value.toNat
-
-instance (r : Regs) (c : Cond) : Decidable (c.Holds r) := by
-  cases c <;> unfold Cond.Holds <;> infer_instance
-
 /-- What the code may do with a part of memory. -/
 inductive Access
   /-- read it -/
@@ -59,6 +43,25 @@ structure Part where
 /-- The addresses of the part for the registers when the code is entered. -/
 def Part.region (p : Part) (r : Regs) : Region :=
   ⟨read r p.reg + p.offset, p.size, p.access != .read⟩
+
+/-- One condition on a register when the code is entered. -/
+inductive Cond
+  /-- the register holds exactly this value -/
+  | eq (reg : Reg) (value : Word)
+  /-- the register is below this value, both read as unsigned numbers -/
+  | below (reg : Reg) (value : Word)
+  /-- the register is a multiple of this number, read as an unsigned number -/
+  | multipleOf (reg : Reg) (n : Nat)
+  /-- the two parts share no byte -/
+  | apart (a b : Part)
+  deriving DecidableEq, Repr
+
+/-- Whether the condition holds for these registers. -/
+def Cond.Holds (r : Regs) : Cond → Prop
+  | .eq reg value => read r reg = value
+  | .below reg value => (read r reg).toNat < value.toNat
+  | .multipleOf reg n => (read r reg).toNat % n = 0
+  | .apart a b => ∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)
 
 /-- The question put to Matchmark. -/
 structure Claim where

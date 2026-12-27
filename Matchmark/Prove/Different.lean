@@ -176,6 +176,8 @@ private def Question.outcome (q : Question) (limit : Nat) (input : Values) : Out
   let counts := q.claim.assume.all fun
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
+    | .multipleOf reg n => (get input reg).toNat % n = 0
+    | .apart a b => decide ((Cond.apart a b).Holds (fun r => get input r))
   if !counts then .nothing
   else match q.left.straight, q.right.straight with
     -- all runs are equally long, so nobody needs the number of steps
@@ -230,15 +232,15 @@ private def Question.candidates (q : Question) (start : Values) : List Word :=
       | some (.jump (some next)) => index := next
       | _ => break
     return seen
-  let limits := q.claim.assume.map fun | .eq _ value | .below _ value => value
+  let limits := q.claim.assume.filterMap fun | .eq _ value | .below _ value => some value | _ => none
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++
     computed q.left ++ computed q.right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 
 private def Question.searchQuestion (q : Question) (start : Values) : Search.Question :=
   let limit (reg : Reg) : Nat := q.claim.assume.foldl (init := 2 ^ 32) fun
     | n, .below r value => if r = reg then min n value.toNat else n
-    | n, .eq .. => n
-  let fixed := q.claim.assume.filterMap fun | .eq reg _ => some reg | .below .. => none
+    | n, .eq .. | n, .multipleOf .. | n, .apart .. => n
+  let fixed := q.claim.assume.filterMap fun | .eq reg _ => some reg | .below .. | .multipleOf .. | .apart .. => none
   { candidates := q.candidates start
     sources := q.sources.map (·.toNat)
     ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limit reg)
@@ -265,6 +267,8 @@ structure Trials where
   same : Nat := 0
   /-- the number of runs in which a side did not return within the limit on steps -/
   late : Nat := 0
+  /-- the input of one of these runs -/
+  lateInput : Option Input := none
   /--
   Of the inputs with the same results, one for which the left side takes the most steps, and one for the
   right side. There are none if neither side has a branch or a jump.
@@ -276,6 +280,7 @@ def Trials.or (a b : Trials) : Trials where
   input := a.input <|> b.input
   same := max a.same b.same
   late := max a.late b.late
+  lateInput := a.lateInput <|> b.lateInput
   longest := (a.longest ++ b.longest).eraseDups
 
 /-- What the runs without a difference came to, for people. -/
@@ -294,6 +299,7 @@ def find (c : Claim) (milliseconds : Nat) : IO Trials := do
     input := t.input.map inputOf
     same := t.same
     late := t.late
+    lateInput := t.lateInput.map inputOf
     longest := (t.longest.map inputOf).eraseDups }
 
 /-- Proves that this input shows a difference. -/

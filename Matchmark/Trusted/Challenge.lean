@@ -36,10 +36,6 @@ def reg (r : Reg) : String := s!"{r.toNat}#5"
 def list {α : Type} (item : α → String) (xs : List α) : String :=
   "[" ++ ", ".intercalate (xs.map item) ++ "]"
 
-def cond : Cond → String
-  | .eq r v => s!".eq {reg r} {word v}"
-  | .below r v => s!".below {reg r} {word v}"
-
 /-- `.read` -/
 def access : Access → String
   | .read => ".read" | .write => ".write" | .scratch => ".scratch"
@@ -47,6 +43,12 @@ def access : Access → String
 /-- `⟨2#5, 0xffffffe0#32, 32, .scratch⟩` -/
 def part (p : Part) : String :=
   s!"⟨{reg p.reg}, {word p.offset}, {p.size}, {access p.access}⟩"
+
+def cond : Cond → String
+  | .eq r v => s!".eq {reg r} {word v}"
+  | .below r v => s!".below {reg r} {word v}"
+  | .multipleOf r n => s!".multipleOf {reg r} {n}"
+  | .apart a b => s!".apart {part a} {part b}"
 
 /-- The start of the statement file: the imports and the claim itself. -/
 def header (c : Claim) : String :=

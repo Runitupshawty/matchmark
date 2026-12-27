@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.Challenge
+import Matchmark.Prove.Memory
 
 open Matchmark Matchmark.RV32
 
@@ -120,3 +121,203 @@ example : step movingCode (movingClaim.parts initial.regs) 1 changed ≠ none :=
     decode, allowed, Region.Has, Store.size]
 example : movingClaim.parts initial.regs = [⟨1024#32, 4, true⟩] := by rfl
 example : read changed.regs 2#5 = 0#32 := by rfl
+
+-- Parts can touch, overlap at one byte, wrap around, or contain each other.
+private def partAt (base size : Nat) : Part := ⟨0#5, .ofNat 32 base, size, .write⟩
+private def apartAt (a b : Part) : Prop := (Cond.apart a b).Holds regs
+
+example : apartAt (partAt 4 4) (partAt 8 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : apartAt (partAt 8 4) (partAt 4 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 4 4) (partAt 7 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 7 4) (partAt 4 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 4294967294 4) (partAt 1 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 1 4) (partAt 4294967294 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 4 8) (partAt 6 1) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 6 1) (partAt 4 8) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+
+#guard Challenge.cond (.multipleOf 10#5 4) == ".multipleOf 10#5 4"
+#guard Challenge.cond (.apart (partAt 4 4) (partAt 8 4)) ==
+  ".apart ⟨0#5, 0x00000004#32, 4, .write⟩ ⟨0#5, 0x00000008#32, 4, .write⟩"
+
+example : (Cond.multipleOf 2#5 4).Holds regs := by
+  simp [Cond.Holds, RV32.read, regs]
+example : ¬ (Cond.multipleOf 2#5 8).Holds regs := by
+  simp [Cond.Holds, RV32.read, regs]
+-- `x0` is zero, whatever a state says about it.
+example : (Cond.multipleOf 0#5 4).Holds (fun _ => 1#32) := by
+  simp [Cond.Holds, RV32.read]
+
+#guard (Challenge.header ⟨[], [], [.multipleOf 10#5 4], [], []⟩).contains ".multipleOf 10#5 4"
+
+-- Swapping two stores is observable when their addresses can coincide.
+private def storeA : Word := 0x00c52023#32
+private def storeB : Word := 0x00d5a023#32
+private def pa : Part := ⟨10#5, 0#32, 4, .write⟩
+private def pb : Part := ⟨11#5, 0#32, 4, .write⟩
+private def ordered (conditions : List Cond) : Claim :=
+  ⟨[storeA, storeB, ret], [storeB, storeA, ret], conditions, [], [pa, pb]⟩
+
+example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4]).Different := by
+  let r : Regs := fun i => if i = 12#5 then 1#32 else if i = 13#5 then 2#32 else 0#32
+  let m : Mem := fun _ => 0#8
+  let mA := writeMem m 0#32 1#32 4
+  let mB := writeMem m 0#32 2#32 4
+  let mAB := writeMem mA 0#32 2#32 4
+  let mBA := writeMem mB 0#32 1#32 4
+  refine ⟨⟨r, m⟩, ⟨0#32, r, mAB⟩, ⟨0#32, r, mBA⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [Claim.Allows, ordered, Cond.Holds, RV32.read, r]
+  · apply Returns.step (index' := 1) (s' := ⟨r, mA⟩)
+    · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+        allowed, Region.Has, decode, RV32.read, Store.size, r, mA]
+    · apply Returns.step (index' := 2) (s' := ⟨r, mAB⟩)
+      · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+          allowed, Region.Has, decode, RV32.read, Store.size, r, mAB]
+      · simp [Returns.ret, step, ordered, storeA, storeB, ret, decode, RV32.read, r]
+  · apply Returns.step (index' := 1) (s' := ⟨r, mB⟩)
+    · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+        allowed, Region.Has, decode, RV32.read, Store.size, r, mB]
+    · apply Returns.step (index' := 2) (s' := ⟨r, mBA⟩)
+      · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+          allowed, Region.Has, decode, RV32.read, Store.size, r, mBA]
+      · simp [Returns.ret, step, ordered, storeA, storeB, ret, decode, RV32.read, r]
+  · simp [Exit.Aligned]
+  · simp [Exit.Aligned]
+  · intro agree
+    have bad := agree.2.2 0#32 (by simp [Claim.mayDifferAt, ordered, pa, pb, Part.region, RV32.read, r])
+    simp [mAB, mBA, mA, mB, m, writeMem] at bad
+
+-- Without an alignment condition, an allowed input can make the first store get stuck.
+private def misalignedRegs : Regs := fun i =>
+  if i = 10#5 then 1#32 else if i = 11#5 then 8#32 else 0#32
+private def misaligned : State := ⟨misalignedRegs, fun _ => 0#8⟩
+
+example : ¬ (ordered [.multipleOf 11#5 4, .apart pa pb]).Equivalent := by
+  intro equivalent
+  have permitted : (ordered [.multipleOf 11#5 4, .apart pa pb]).Allows misaligned.regs := by
+    simp only [Claim.Allows, ordered, List.mem_cons, List.not_mem_nil, or_false]
+    intro cond member
+    rcases member with rfl | rfl
+    · simp [Cond.Holds, RV32.read, misaligned, misalignedRegs]
+    · rw [Cond.Holds, Matchmark.Prove.apart_iff]
+      decide
+  obtain ⟨a, _, ha, _⟩ := equivalent.sameResult misaligned permitted
+  have impossible : step (ordered [.multipleOf 11#5 4, .apart pa pb]).left
+      ((ordered [.multipleOf 11#5 4, .apart pa pb]).parts misaligned.regs) 0 misaligned = none := by
+    simp [step, ordered, storeA, storeB, ret, decode, RV32.read, misaligned, misalignedRegs, allowed, Store.size]
+  cases ha with
+  | ret h => rw [impossible] at h; cases h
+  | step h _ => rw [impossible] at h; cases h
+
+private theorem distinctBytes (r : Regs) (h : (Cond.apart pa pb).Holds r)
+    (i j : Nat) (hi : i < 4) (hj : j < 4) :
+    read r 10#5 + BitVec.ofNat 32 i ≠ read r 11#5 + BitVec.ofNat 32 j := by
+  intro equal
+  apply h (read r 10#5 + BitVec.ofNat 32 i)
+  constructor
+  · have sub : read r 10#5 + BitVec.ofNat 32 i - read r 10#5 = BitVec.ofNat 32 i := by bv_omega
+    simp only [Part.region, pa, Region.Has, BitVec.add_zero, sub, BitVec.toNat_ofNat]
+    omega
+  · rw [equal]
+    have sub : read r 11#5 + BitVec.ofNat 32 j - read r 11#5 = BitVec.ofNat 32 j := by bv_omega
+    simp only [Part.region, pb, Region.Has, BitVec.add_zero, sub, BitVec.toNat_ofNat]
+    omega
+
+set_option maxHeartbeats 3000000 in
+private theorem storesCommute (r : Regs) (m : Mem) (h : (Cond.apart pa pb).Holds r) :
+    writeMem (writeMem m (read r 10#5) (read r 12#5) 4) (read r 11#5) (read r 13#5) 4 =
+    writeMem (writeMem m (read r 11#5) (read r 13#5) 4) (read r 10#5) (read r 12#5) 4 := by
+  have sep : ∀ i < 4, ∀ j < 4,
+      read r 10#5 + BitVec.ofNat 32 i ≠ read r 11#5 + BitVec.ofNat 32 j :=
+    fun i hi j hj => distinctBytes r h i j hi hj
+  have h00 := sep 0 (by decide) 0 (by decide)
+  have h01 := sep 0 (by decide) 1 (by decide)
+  have h02 := sep 0 (by decide) 2 (by decide)
+  have h03 := sep 0 (by decide) 3 (by decide)
+  have h10 := sep 1 (by decide) 0 (by decide)
+  have h11 := sep 1 (by decide) 1 (by decide)
+  have h12 := sep 1 (by decide) 2 (by decide)
+  have h13 := sep 1 (by decide) 3 (by decide)
+  have h20 := sep 2 (by decide) 0 (by decide)
+  have h21 := sep 2 (by decide) 1 (by decide)
+  have h22 := sep 2 (by decide) 2 (by decide)
+  have h23 := sep 2 (by decide) 3 (by decide)
+  have h30 := sep 3 (by decide) 0 (by decide)
+  have h31 := sep 3 (by decide) 1 (by decide)
+  have h32 := sep 3 (by decide) 2 (by decide)
+  have h33 := sep 3 (by decide) 3 (by decide)
+  simp only [BitVec.add_zero] at *
+  funext address
+  simp only [writeMem, BitVec.add_assoc]
+  by_cases a0 : address = read r 10#5 <;> by_cases a1 : address = read r 10#5 + 1#32 <;>
+    by_cases a2 : address = read r 10#5 + 2#32 <;> by_cases a3 : address = read r 10#5 + 3#32 <;>
+    by_cases b0 : address = read r 11#5 <;> by_cases b1 : address = read r 11#5 + 1#32 <;>
+    by_cases b2 : address = read r 11#5 + 2#32 <;> by_cases b3 : address = read r 11#5 + 3#32 <;>
+    simp_all <;> bv_omega
+
+example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equivalent := by
+  constructor
+  · let r : Regs := fun i => if i = 11#5 then 4#32 else 0#32
+    refine ⟨r, ?_⟩
+    simp only [Claim.Allows, ordered, List.mem_cons, List.not_mem_nil, or_false]
+    intro c member
+    rcases member with rfl | rfl | rfl
+    · decide
+    · decide
+    · rw [Cond.Holds, Matchmark.Prove.apart_iff]
+      decide
+  · intro ⟨r, m⟩ allows
+    have ha : (read r 10#5).toNat % 4 = 0 := by
+      simpa [Cond.Holds] using allows (.multipleOf 10#5 4) (by simp [ordered])
+    have hb : (read r 11#5).toNat % 4 = 0 := by
+      simpa [Cond.Holds] using allows (.multipleOf 11#5 4) (by simp [ordered])
+    have apart : (Cond.apart pa pb).Holds r := allows _ (by simp [ordered])
+    have selfA : (4294967296 - (read r 10#5).toNat + (read r 10#5).toNat) % 4294967296 = 0 := by
+      have bound := (read r 10#5).isLt
+      omega
+    have selfB : (4294967296 - (read r 11#5).toNat + (read r 11#5).toNat) % 4294967296 = 0 := by
+      have bound := (read r 11#5).isLt
+      omega
+    let a := read r 10#5
+    let b := read r 11#5
+    let va := read r 12#5
+    let vb := read r 13#5
+    let ma := writeMem m a va 4
+    let mb := writeMem m b vb 4
+    let mab := writeMem ma b vb 4
+    let mba := writeMem mb a va 4
+    have same : mab = mba := storesCommute r m apart
+    refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mab⟩,
+      ⟨read r 1#5 &&& 0xfffffffe#32, r, mba⟩, ?_, ?_, ?_⟩
+    · apply Returns.step (index' := 1) (s' := ⟨r, ma⟩)
+      · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+          allowed, Region.Has, decode, Store.size, a, va, ma, ha, selfA]
+      · apply Returns.step (index' := 2) (s' := ⟨r, mab⟩)
+        · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+            allowed, Region.Has, decode, Store.size, b, vb, mab, hb, selfB]
+        · exact .ret rfl
+    · apply Returns.step (index' := 1) (s' := ⟨r, mb⟩)
+      · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+          allowed, Region.Has, decode, Store.size, b, vb, mb, hb, selfB]
+      · apply Returns.step (index' := 2) (s' := ⟨r, mba⟩)
+        · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
+            allowed, Region.Has, decode, Store.size, a, va, mba, ha, selfA]
+        · exact .ret rfl
+    · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
+      intro address _
+      exact congrFun same address

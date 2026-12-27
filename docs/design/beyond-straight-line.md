@@ -4,8 +4,8 @@ How Matchmark gets from code that only calculates to whole functions
 ([milestone 3](../roadmap.md#3-whole-functions)). This is a plan. The definitions in it have been
 tried out in Lean: they compile, a run has at most one result, an absolute value with a branch
 returns what it should, and a number stored in memory comes back when it is loaded. All of that uses
-only Lean's three standard axioms. The search for proofs works for code with branches. For memory and for
-loops it has not been tried yet.
+only Lean's three standard axioms. The search for proofs works for code with branches and for loops with a
+known limit. For memory and for other loops it has not been tried yet.
 
 ## What does not change
 
@@ -48,7 +48,7 @@ There is no limit on the number of steps in these definitions. The limit is a ma
   list, the step is not covered.
 - **Several `ret`s** are fine, and so is code that is never reached.
 - **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to
-  know at which address the code is. This is a later step.
+  know at which address the code is. [What a call means](../../tasks/meaning-of-calls.md) comes first.
 
 ## Memory
 
@@ -56,8 +56,7 @@ Memory gives a byte for each address. Numbers of two and four bytes are stored w
 first. Addresses go around at 2^32, as the RISC-V manual says.
 
 The claim names the parts of memory that the code may use. The [statement](../../Matchmark/Trusted/Claim.lean)
-has them already. Claim files cannot name them yet, and the searches do not handle them. In a claim file it
-will look like this:
+and format 2 claim files name them; the searches do not handle them yet. In a claim file:
 
 ```json
 "memory": [
@@ -77,9 +76,8 @@ will look like this:
   by leaving out memory that the code uses. In a part of 2^32 bytes or more, an access crossing the part's
   first address can also be refused; this gives `unknown`, not a wrong verdict.
 - Parts may overlap. If the code relies on two parts being separate, the claim has to say so with a
-  condition: `{"apart": ["text", "sum"]}`. The statement does not have this condition yet.
-- A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`. The statement
-  does not have this one yet either.
+  condition: `{"apart": ["text", "sum"]}`.
+- A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`.
 
 What this leaves out has to stand next to every verdict: memory is plain memory (no devices, no other
 threads, no interrupts), and the code does not change itself.
@@ -119,11 +117,11 @@ end the clauses say "a place is still open, or the results differ", and the solv
 impossible.
 
 Taking the smallest index first joins the two ways of an `if` before going on. It also unrolls a
-loop, round by round. So a loop with a known largest number of rounds needs nothing new except a
-limit on the number of steps: after the last round, the solver shows that the way back to the start
-of the loop is impossible. If the number of rounds is the same for every input, the solver is not
-even asked. The search knows the counter in each round, so it follows the branch at the end of the
-loop one way only, and the loop gets the rows that the same code has without a loop.
+loop, round by round. But as long as the loop may go on, its start has the smallest index, and the code
+behind the loop never gets its turn. So after the last round this place is *given up*: it stays open, but
+nothing is done there any more. The solver shows that no run is there. If the number of rounds is the same
+for every input, the solver is not even asked. The search knows the counter in each round, so it follows the
+branch at the end of the loop one way only, and the loop gets the rows that the same code has without a loop.
 
 ## Proofs for code with memory
 
@@ -149,8 +147,8 @@ test runs, later perhaps with an AI. A wrong guess only costs time.
 ## Order
 
 1. A run as a chain of steps, still without new instructions. This is done.
-2. Branches and jumps in the model, then in the search for proofs. This is done for code that only goes
-   forward. Loops with a known limit come next.
+2. Branches and jumps in the model, then in the search for proofs. This is done, also for loops with a
+   known limit.
 3. Memory in the model, in claim files and in the search.
 4. Loops without a known limit.
 

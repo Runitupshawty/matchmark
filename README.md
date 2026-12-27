@@ -3,14 +3,18 @@
 Do these two pieces of machine code do the same thing? Matchmark answers with a proof, with an
 input that shows the difference, or with an honest "unknown".
 
-**Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that calculate and
-branch: no memory access and no calls yet. In code with loops it finds differences, but it cannot
-prove yet that there are none. [The examples](examples/README.md) show what it settles today and what
-it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned into
-such code, it settles 116 within two minutes each.
+**Where this is going:** any function, of any program, for any processor. You point Matchmark at the old
+build and the new one, and it tells you about every function that changed. [The roadmap](docs/roadmap.md) is
+the way there, in steps that are each of use by themselves. [You can help](CONTRIBUTING.md) with all of them.
 
-For Armv6-M, Matchmark can find and prove differences in straight-line code using the five
-modeled arithmetic instructions and `bx lr`. It does not yet prove Arm code equivalent.
+**Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that calculate and
+branch: no memory access and no calls yet. Loops are unrolled round by round, so a proof needs a largest
+number of rounds, and not a big one. [The examples](examples/README.md) show what Matchmark settles today
+and what it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned
+into code without loops, it settles 116 within two minutes each.
+
+For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
+arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
 ## The three answers
 

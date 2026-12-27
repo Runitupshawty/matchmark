@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.Claim
+import Matchmark.Prove.Memory
 
 /-!
 # Inputs, and claims that no search can settle
@@ -32,7 +32,7 @@ zero, which is below everything that anything is below.
 def Input.meeting (conditions : List Cond) : Option Input :=
   let input : Input := conditions.filterMap fun
     | .eq reg value => some (reg, value)
-    | .below .. => none
+    | .below .. | .multipleOf .. | .apart .. => none
   if ∀ cond ∈ conditions, cond.Holds input.regs then some input else none
 
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/
@@ -70,6 +70,8 @@ def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=
   if !c.memory.isEmpty then some "memory claims are not searched yet" else
+  if c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false) then
+    some "multiple-of and apart conditions are not searched yet" else
   codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
     if (Input.meeting c.assume).isNone then some "no input meets the conditions" else none
 

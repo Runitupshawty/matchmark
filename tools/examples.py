@@ -140,7 +140,7 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('action', choices=['check', 'record', 'rebuild'])
     parser.add_argument('--command', default=f'{shlex.quote(str(ROOT / ".lake/build/bin/matchmark"))} '
-                        'compare --seconds 120', help='what to run, the claim file is added at the end')
+                        'compare --fresh --seconds 120', help='what to run, the claim file is added at the end')
     parser.add_argument('--limit', type=float, default=600, help='seconds until an answer is given up')
     parser.add_argument('--jobs', type=int, default=max(2, (os.cpu_count() or 1) // 2),
                         help='how many examples run at the same time')

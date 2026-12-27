@@ -13,8 +13,14 @@ clauses about their bits. One more clause says that some compared register ends 
 side has not returned yet. If resolution shows that these clauses contradict each other, the two pieces
 of code do the same.
 
+How far to follow each side, and when to give a loop up, is said by a plan for each of them. With a plan that
+gives up too early the clauses do not contradict each other, because a run may still be in the loop.
+
 `equivalent_of_derived` is the theorem behind this. A proof about a claim is then nothing but this
 theorem and the resolution steps that end with an empty clause.
+
+How the results are compared at the end does not depend on the processor: `compare` adds the clauses for
+it, and `compare_same` says what a contradiction means. `ArmCheck` uses both as well.
 -/
 
 set_option autoImplicit false
@@ -32,12 +38,14 @@ structure Problem where
 def conditionRows : List Cond → Regs → List Word
   | [], _ => []
   | .eq _ _ :: rest, r => conditionRows rest r
+  | .multipleOf .. :: rest, r | .apart .. :: rest, r => conditionRows rest r
   | .below reg value :: rest, r =>
     value :: opRows .sltu (read r reg) value ++ conditionRows rest r
 
 /-- Add the clauses for the conditions to the initial state. -/
 def conditions : List Cond → State → State
   | [], s => s
+  | .multipleOf .. :: rest, s | .apart .. :: rest, s => conditions rest s
   | .eq reg value :: rest, s =>
     conditions rest { s with
       known := .value (s.row reg.toNat) value :: s.known
@@ -56,57 +64,63 @@ def start (assume : List Cond) : State :=
     { row := .of (List.range 32), next := 32, families := [], known := [.value 0 0#32], results := .empty,
       constants := learn .empty ⟨0#32, 0⟩ }
 
-/-- Follows one side for at most `limit` steps, from the registers in the rows of `t`. -/
-def side (code : List Word) (limit : Nat) (t : State) (facts : Index Fact) : Option Paths :=
+/-- Follows one side by a plan, from the registers in the rows of `t`. -/
+def side (code : List Word) (plan : List Nat) (t : State) (facts : Index Fact) : Option Paths :=
   match Paths.start code t facts with
   | none => none
-  | some s => Paths.follow code (lines code) limit s
+  | some s => s.along code (lines code) plan
 
-/-- The place behind the last instruction, and those from which the code still has to go on. -/
+/-- The place behind the last instruction, and all others, from which the code still has to go on. -/
 def Paths.ended (code : List Word) (s : Paths) : Option (Place × List Place) :=
-  match s.places.reverse with
-  | [] => none
-  | p :: others => if p.index = code.length then some (p, others) else none
+  match s.places.filter (·.index == code.length) with
+  | [p] => some (p, s.places.filter (·.index != code.length))
+  | _ => none
 
 /--
-The registers that have to be compared bit by bit, because they end up in different rows. The
-return address `x1` is always compared, as it is the place to which the code returns.
+The registers that have to be compared bit by bit, because they count and end up in different rows, `a` on
+one side and `b` on the other.
 -/
-def toCompare (c : Claim) (a b : Nat → Nat) : List Nat :=
-  (List.range 32).filter fun i =>
-    a i != b i && (i == 1 || !c.mayDiffer.any fun reg => reg.toNat == i)
+def toCompare (counts : Nat → Bool) (a b : Nat → Nat) : List Nat :=
+  (List.range 32).filter fun i => a i != b i && counts i
 
 /-- Rows from `next` on hold the bits in which the compared registers differ. -/
 def diffFamilies (a b : Nat → Nat) (next : Nat) : List Nat → List Family
   | [] => []
   | i :: rest => xorFamilies (a i) (b i) next ++ diffFamilies a b (next + 1) rest
 
-/--
-The clause that says the run is at one of the places `others`, or some bit is set in the `count` rows
-from `next` on.
--/
-def goal (others : List Place) (next count : Nat) : Family where
+/-- One of the literals `others` is true, or some bit is set in the `count` rows from `next` on. -/
+def goal (others : List Lit) (next count : Nat) : Family where
   count := 1
-  fixed := others.map (·.guard) ++
+  fixed := others ++
     (List.range count).flatMap fun k => (List.range 32).map fun bit => ⟨next + k, bit, true⟩
 
-/-- The clauses for a claim, with both sides followed for at most `limit` steps. -/
-def problem (c : Claim) (limit : Nat) : Option Problem :=
+/--
+What contradicts itself if both sides end with the same. The registers that count are in the rows `a` on one
+side and `b` on the other, and `others` are literals that are true if a side has not returned. The rest are the
+number of rows so far, the clauses about them, and what is known.
+-/
+def compare (counts : Nat → Bool) (others : List Lit) (a b : Nat → Nat) (next : Nat)
+    (families : List Family) (known : List Known) : Problem :=
+  let regs := toCompare counts a b
+  { families := goal others next regs.length :: diffFamilies a b next regs ++ families
+    known }
+
+/-- The registers that count. The return address `x1` always does, as it is the place to which the code returns. -/
+def counts (c : Claim) (i : Nat) : Bool := i == 1 || !c.mayDiffer.any fun reg => reg.toNat == i
+
+/-- The clauses for a claim, with each side followed by its plan. -/
+def problem (c : Claim) (left right : List Nat) : Option Problem :=
   let s := start c.assume
-  match side c.left limit s .empty with
+  match side c.left left s .empty with
   | none => none
   | some a =>
     -- the right side starts with the same registers, and may use what the left side calculated
-    match side c.right limit (a.state s.row) a.facts with
+    match side c.right right (a.state s.row) a.facts with
     | none => none
     | some b =>
       match a.ended c.left, b.ended c.right with
-      | some (p, left), some (q, right) =>
-        let regs := toCompare c p.row q.row
-        some {
-          families := goal (left ++ right) b.next regs.length ::
-            diffFamilies p.row q.row b.next regs ++ b.families
-          known := b.known }
+      | some (p, lefts), some (q, rights) =>
+        some (compare (counts c) ((lefts ++ rights).map (·.guard)) p.row q.row b.next b.families b.known)
       | _, _ => none
 
 /-- The smallest `depth` with `count ≤ 2 ^ depth`. -/
@@ -159,6 +173,12 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
         · exact fits.known k hk
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
+    | multipleOf _ _ =>
+      simp only [conditions, conditionRows]
+      exact ih fits (fun c hc => hr c (.tail _ hc)) new
+    | apart _ _ =>
+      simp only [conditions, conditionRows]
+      exact ih fits (fun c hc => hr c (.tail _ hc)) new
     | below reg value =>
       have hv : rows s.next = value := new 0 (by simp [conditionRows])
       have hn : ∀ j < opSize .sltu,
@@ -221,15 +241,30 @@ theorem start_fits {assume : List Cond} {rows : Nat → Word} {r : Regs}
     subst k
     exact Known.value_holds (hrows 0#5), by simp, learn_holds (hrows 0#5) (by simp)⟩ hr new
 
-theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : Index Fact} {s : Paths}
-    {vs : List Word} {r : Regs} (h : side code limit t facts = some s) (next : t.next = vs.length)
+/-- The numbers in the rows at the start: the registers, and what the conditions need. -/
+theorem start_rows {assume : List Cond} {r : Regs} (hr : ∀ cond ∈ assume, cond.Holds r) :
+    ∃ vs, (start assume).next = vs.length ∧ ∀ rows, Starts vs rows → (start assume).Fits rows r := by
+  let first := (List.range 32).map (fun i => read r (.ofNat 5 i)) ++ conditionRows assume r
+  have began (rows : Nat → Word) (hrows : Starts first rows) :
+      (start assume).Fits rows r ∧ (start assume).next = 32 + (conditionRows assume r).length := by
+    refine start_fits hr (fun i => ?_) fun j hj => ?_
+    · have := i.isLt
+      rw [hrows.of_prefix (List.prefix_append ..) i.toNat (by simpa using this)]
+      simp [List.getD, this]
+    · simpa using hrows.behind hj
+  refine ⟨first, ?_, fun rows hrows => (began rows hrows).1⟩
+  rw [(began _ (starts_getD first)).2]
+  simp [first]
+
+theorem side_fits {code : List Word} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths}
+    {vs : List Word} {r : Regs} (h : side code plan t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
   unfold side at h
   split at h
   · cases h
   · rename_i hs
-    exact Paths.follow_fits (Paths.start_fits hs next fits holds) h
+    exact Paths.along_fits (Paths.start_fits hs next fits holds) h
 
 /--
 The place behind the last instruction has some registers in its rows. The code returns with them, or
@@ -242,20 +277,20 @@ theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : Li
         ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
-  · cases h
   · rename_i hs
-    split at h
-    · rename_i hi
-      cases h
-      have mem (q : Place) : q ∈ s.places ↔ q = p ∨ q ∈ others := by
-        rw [← List.mem_reverse, hs, List.mem_cons]
-      obtain ⟨q, hq, r', holds⟩ := fits.one
-      rcases (mem q).1 hq with rfl | hq
-      · refine ⟨r', holds.row, .inl ?_⟩
-        simpa [Gets, hi] using holds.run rfl
-      · obtain ⟨_, r', there⟩ := fits.sound.places p ((mem p).2 (.inl rfl))
-        exact ⟨r', there.row, .inr ⟨q, hq, holds.guard⟩⟩
-    · cases h
+    cases h
+    obtain ⟨q, hq, r', holds⟩ := fits.one
+    by_cases hi : q.index = code.length
+    · have mem : q ∈ s.places.filter (·.index == code.length) :=
+        List.mem_filter.2 ⟨hq, by simpa using hi⟩
+      rw [hs] at mem
+      cases List.mem_singleton.1 mem
+      refine ⟨r', holds.row, .inl ?_⟩
+      simpa [Gets, hi] using holds.run rfl
+    · have mem : p ∈ s.places.filter (·.index == code.length) := hs ▸ .head _
+      obtain ⟨_, r', there⟩ := fits.sound.places p (List.mem_filter.1 mem).1
+      exact ⟨r', there.row, .inr ⟨q, List.mem_filter.2 ⟨hq, by simpa using hi⟩, holds.guard⟩⟩
+  · cases h
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
     (h : ∀ k (hk : k < regs.length), rows (next + k) = rows (a regs[k]) ^^^ rows (b regs[k])) :
@@ -273,7 +308,7 @@ theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat}
       simpa [Nat.add_assoc, Nat.add_comm 1 k] using this
 
 /-- The clause is true if one of its literals is. -/
-theorem goal_holds {rows : Nat → Word} {others : List Place} {next count : Nat} {l : Lit}
+theorem goal_holds {rows : Nat → Word} {others : List Lit} {next count : Nat} {l : Lit}
     (hl : l ∈ (goal others next count).fixed) (bit : l.bit < 32) (h : l.eval rows = true) :
     (goal others next count).Holds rows := by
   intro i hi
@@ -283,12 +318,7 @@ theorem goal_holds {rows : Nat → Word} {others : List Place} {next count : Nat
   subst this
   exact .inl ⟨l, hl, bit, by simpa [Lit.eval] using h⟩
 
-theorem goal_holds_of_open {rows : Nat → Word} {others : List Place} {next count : Nat} {q : Place}
-    (hq : q ∈ others) (bit : q.guard.bit < 32) (h : q.guard.eval rows = true) :
-    (goal others next count).Holds rows :=
-  goal_holds (List.mem_append_left _ (List.mem_map_of_mem hq)) bit h
-
-theorem goal_holds_of_ne {rows : Nat → Word} {others : List Place} {next count k : Nat}
+theorem goal_holds_of_ne {rows : Nat → Word} {others : List Lit} {next count k : Nat}
     (hk : k < count) (h : rows (next + k) ≠ 0#32) : (goal others next count).Holds rows := by
   have ⟨bit, hbit, one⟩ : ∃ bit < 32, (rows (next + k)).getLsbD bit = true := by
     apply Classical.byContradiction
@@ -302,11 +332,68 @@ theorem goal_holds_of_ne {rows : Nat → Word} {others : List Place} {next count
   exact ⟨k, hk, bit, hbit, rfl⟩
 
 /--
+What a contradiction means at the end. One side ends with the registers `ra` and the other one with `rb`, with
+the numbers `vs` in the rows. Then none of the literals `others` is true, and the registers that count are
+the same.
+-/
+theorem compare_same {counts : Nat → Bool} {others : List Lit} {a b : Nat → Nat} {next : Nat}
+    {families : List Family} {known : List Known} {vs : List Word} {ra rb : Regs}
+    (contradiction : ∀ rows, (∀ f ∈ (compare counts others a b next families known).families, f.Holds rows) →
+      (∀ k ∈ (compare counts others a b next families known).known, k.Holds rows) → False)
+    (hnext : next = vs.length) (hfamilies : ∀ rows, Starts vs rows → ∀ f ∈ families, f.Holds rows)
+    (hknown : ∀ rows, Starts vs rows → ∀ k ∈ known, k.Holds rows)
+    (rowa : ∀ i : Reg, Puts vs (a i.toNat) (read ra i)) (rowb : ∀ i : Reg, Puts vs (b i.toNat) (read rb i)) :
+    (∀ l ∈ others, ¬ Settles vs l true) ∧ ∀ i : Reg, counts i.toNat = true → read ra i = read rb i := by
+  unfold compare at contradiction
+  simp only at contradiction
+  generalize hregs : toCompare counts a b = regs at contradiction
+  -- the differences are in the rows behind the others
+  let last := regs.map fun i => read ra (.ofNat 5 i) ^^^ read rb (.ofNat 5 i)
+  let rows : Nat → Word := fun q => (vs ++ last).getD q 0#32
+  have all : Starts (vs ++ last) rows := starts_getD _
+  have first : Starts vs rows := all.of_prefix (List.prefix_append ..)
+  have differences (k : Nat) (hk : k < regs.length) : rows (next + k) =
+      read ra (.ofNat 5 regs[k]) ^^^ read rb (.ofNat 5 regs[k]) := by
+    rw [hnext, all.behind (by simpa [last] using hk)]
+    simp [last, List.getD, hk]
+  have small (i : Nat) (hi : i ∈ regs) : i < 32 := by
+    subst hregs
+    simp only [toCompare, List.mem_filter, List.mem_range] at hi
+    exact hi.1
+  have impossible : ¬ (goal others next regs.length).Holds rows := fun hgoal => by
+    refine contradiction rows (fun f hf => ?_) (hknown rows first)
+    rcases List.mem_cons.1 hf with rfl | hf
+    · exact hgoal
+    · rcases List.mem_append.1 hf with hf | hf
+      · refine diffFamilies_hold (fun k hk => ?_) f hf
+        have hs := small _ (List.getElem_mem hk)
+        have ea := rowa (.ofNat 5 regs[k]) rows first
+        have eb := rowb (.ofNat 5 regs[k]) rows first
+        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hs] at ea eb
+        rw [differences k hk, ea, eb]
+      · exact hfamilies rows first f hf
+  refine ⟨fun l hl settles => impossible <|
+    goal_holds (List.mem_append_left _ hl) settles.bit (settles.eval rows first), fun i hi => ?_⟩
+  by_cases hrow : a i.toNat = b i.toNat
+  · rw [← rowa i rows first, ← rowb i rows first, hrow]
+  · apply Classical.byContradiction
+    intro differ
+    have hi : i.toNat ∈ regs := by
+      subst hregs
+      simp only [toCompare, List.mem_filter, List.mem_range]
+      exact ⟨i.isLt, by simp [hrow, hi]⟩
+    obtain ⟨k, hk, hik⟩ := List.getElem_of_mem hi
+    refine impossible (goal_holds_of_ne hk ?_)
+    rw [differences k hk, hik]
+    simpa using differ
+
+/--
 The theorem behind every proof made here: if the empty clause follows from the clauses for the
 claim, and some input counts, then both pieces of code do the same.
 -/
-theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (empty : c.memory = []) (limit room : Nat)
-    (last : Derived (clauses (problem c limit) room) (knownFalse (problem c limit)))
+theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (empty : c.memory = [])
+    (left right : List Nat) (room : Nat)
+    (last : Derived (clauses (problem c left right) room) (knownFalse (problem c left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
   refine ⟨⟨input, allowed⟩, fun ⟨r, mem⟩ hr => ?_⟩
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
@@ -320,81 +407,30 @@ theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows inp
   rename_i b hb
   split at hp
   case h_2 => cases hp
-  rename_i p left q right hleft hright
+  rename_i p lefts q rights hleft hright
   cases hp
-  generalize hregs : toCompare c p.row q.row = regs at contradiction
   -- the numbers in the rows: first the registers at the start, and the conditions
-  let first := (List.range 32).map (fun i => read r (.ofNat 5 i)) ++ conditionRows c.assume r
-  have began (rows : Nat → Word) (hrows : Starts first rows) :
-      (start c.assume).Fits rows r ∧ (start c.assume).next = 32 + (conditionRows c.assume r).length := by
-    refine start_fits hr (fun i => ?_) fun j hj => ?_
-    · have := i.isLt
-      rw [hrows.of_prefix (List.prefix_append ..) i.toNat (by simpa using this)]
-      simp [List.getD, this]
-    · simpa using hrows.behind hj
-  have next : (start c.assume).next = first.length := by
-    rw [(began _ (starts_getD first)).2]
-    simp [first]
+  obtain ⟨first, next, began⟩ := start_rows hr
   -- then what each side puts there
-  obtain ⟨va, lea, fa⟩ := side_fits ha next (fun rows hrows => (began rows hrows).1) (by simp)
+  obtain ⟨va, lea, fa⟩ := side_fits ha next began (by simp)
   obtain ⟨vb, leb, fb⟩ := side_fits hb fa.sound.next (fun rows hrows =>
-    ⟨(began rows (hrows.of_prefix lea)).1.row, fa.sound.families rows hrows, fa.sound.known rows hrows,
+    ⟨(began rows (hrows.of_prefix lea)).row, fa.sound.families rows hrows, fa.sound.known rows hrows,
       fa.sound.results rows hrows, fa.sound.constants rows hrows⟩) fa.sound.facts
   obtain ⟨ra, rowa, enda⟩ := Paths.ended_fits hleft fa
   obtain ⟨rb, rowb, endb⟩ := Paths.ended_fits hright fb
-  -- and the differences at the end
-  let last := regs.map fun i => read ra (.ofNat 5 i) ^^^ read rb (.ofNat 5 i)
-  let rows : Nat → Word := fun q => (vb ++ last).getD q 0#32
-  have all : Starts (vb ++ last) rows := starts_getD _
-  have allb : Starts vb rows := all.of_prefix (List.prefix_append ..)
-  have alla : Starts va rows := allb.of_prefix leb
-  replace rowa := fun i => rowa i rows alla
-  replace rowb := fun i => rowb i rows allb
-  have differences (k : Nat) (hk : k < regs.length) : rows (b.next + k) =
-      read ra (.ofNat 5 regs[k]) ^^^ read rb (.ofNat 5 regs[k]) := by
-    rw [fb.sound.next, all.behind (by simpa [last] using hk)]
-    simp [last, List.getD, hk]
-  have small (i : Nat) (hi : i ∈ regs) : i < 32 := by
-    subst hregs
-    simp only [toCompare, List.mem_filter, List.mem_range] at hi
-    exact hi.1
-  have impossible : ¬ (goal (left ++ right) b.next regs.length).Holds rows := fun hgoal => by
-    refine contradiction rows (fun f hf => ?_) (fb.sound.known rows allb)
-    rcases List.mem_cons.1 hf with rfl | hf
-    · exact hgoal
-    · rcases List.mem_append.1 hf with hf | hf
-      · refine diffFamilies_hold (fun k hk => ?_) f hf
-        have hs := small _ (List.getElem_mem hk)
-        have ea := rowa (.ofNat 5 regs[k])
-        have eb := rowb (.ofNat 5 regs[k])
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hs] at ea eb
-        rw [differences k hk, ea, eb]
-      · exact fb.sound.families rows allb f hf
-  -- so both sides return, and no compared register can differ
-  replace enda := enda.resolve_right fun ⟨q, hq, guard⟩ => impossible <|
-    goal_holds_of_open (List.mem_append_left _ hq) guard.bit (guard.eval rows alla)
-  replace endb := endb.resolve_right fun ⟨q, hq, guard⟩ => impossible <|
-    goal_holds_of_open (List.mem_append_right _ hq) guard.bit (guard.eval rows allb)
-  have same (i : Reg) (hi : i.toNat ∈ regs) : read ra i = read rb i := by
-    apply Classical.byContradiction
-    intro differ
-    obtain ⟨k, hk, hik⟩ := List.getElem_of_mem hi
-    refine impossible (goal_holds_of_ne hk ?_)
-    rw [differences k hk, hik]
-    simpa using differ
+  -- so both sides return, and no register that counts can differ
+  obtain ⟨returned, same⟩ := compare_same contradiction fb.sound.next fb.sound.families fb.sound.known
+    (fun i => (rowa i).mono leb) rowb
+  replace enda := enda.resolve_right fun ⟨q, hq, guard⟩ =>
+    returned _ (List.mem_map_of_mem (List.mem_append_left _ hq)) (guard.mono leb)
+  replace endb := endb.resolve_right fun ⟨q, hq, guard⟩ =>
+    returned _ (List.mem_map_of_mem (List.mem_append_right _ hq)) guard
   have equal (i : Reg) (hi : i = 1#5 ∨ i ∉ c.mayDiffer) : read ra i = read rb i := by
-    by_cases hrow : p.row i.toNat = q.row i.toNat
-    · rw [← rowa i, ← rowb i, hrow]
-    · refine same i ?_
-      subst hregs
-      simp only [toCompare, List.mem_filter, List.mem_range]
-      refine ⟨i.isLt, ?_⟩
-      rcases hi with rfl | hi
-      · simpa using hrow
-      · simp [hrow]
-        right
-        intro reg hreg he
-        exact hi (BitVec.eq_of_toNat_eq he ▸ hreg)
+    refine same i ?_
+    rcases hi with rfl | hi
+    · rfl
+    · simp only [counts, Bool.or_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
+      exact .inr fun reg hreg he => hi (BitVec.eq_of_toNat_eq he ▸ hreg)
   have parts : c.parts r = [] := by simp [Claim.parts, empty]
   refine ⟨_, _, parts ▸ enda mem, parts ▸ endb mem, ?_, (fun i hi => equal i (.inr hi)), ?_⟩
   · rw [equal 1#5 (.inl rfl)]

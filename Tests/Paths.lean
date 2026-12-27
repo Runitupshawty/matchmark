@@ -36,9 +36,14 @@ private def begun (code : List Word) : Option Paths := Paths.start code (Sat.sta
 private def followed (code : List Word) (limit : Nat := 100) : Option Paths :=
   (begun code).bind (·.follow code (lines code) limit)
 
+/-- Follows code by a plan, as a proof does. -/
+private def planned (code : List Word) (plan : List Nat) : Option Paths :=
+  (begun code).bind (·.along code (lines code) plan)
+
 /--
 What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
-be true, and exactly one guard. From that place on the model has to end like from the start.
+be true, and exactly one guard. From that place on the model has to end like from the start, unless the place
+was given up.
 -/
 private def wrong (code : List Word) (after : Paths) (r : Array Word) : Option String :=
   let all := numbers after r
@@ -48,6 +53,7 @@ private def wrong (code : List Word) (after : Paths) (r : Array Word) : Option S
   if !satisfied after all then some "a clause is false"
   else match after.places.filter (·.guard.eval rows), runFor code 1000 0 ⟨regs id, fun _ => 0#8⟩ with
     | [p], some e =>
+      if code.length < p.index then none else
       let last := if p.index = code.length then some (regs p.row)
         else (runFor code 1000 p.index ⟨regs p.row, fun _ => 0#8⟩).map (·.regs)
       if last.any (same · e.regs) then none else some "the place holds wrong registers"
@@ -139,6 +145,39 @@ private def rounds : List Word := [0x00a60633, 0xfff58593, 0xfe059ce3, 0x0006051
 /-- `andi a1, a1, 3; addi a1, a1, 1; li a2, 0`, and then one to four rounds -/
 private def loop : List Word := [0x0035f593, 0x00158593, 0x00000613] ++ rounds
 
+/--
+Gives up `loop` after some of its rounds. There are three steps before it and three in each round. Exactly the
+inputs that need no more rounds have to be at the end.
+-/
+private def givenUp (count : Nat) : Result :=
+  let name := s!"loop, given up after {count} rounds"
+  match planned loop [3 + 3 * count, 100] with
+  | none => check s!"{name}: gives up everything" false
+  | some after => Result.all <|
+    check s!"{name}: not one place at the end and one behind it"
+      (after.places.map (·.index) == [loop.length, loop.length + 1]) ::
+    (List.range 50).map fun seed =>
+      let r := input seed
+      let all := numbers after r
+      let ended := after.places.any fun p => p.index == loop.length && p.guard.eval (all.getD · 0#32)
+      let enough := (r.getD 11 0#32 &&& 3#32).toNat < count
+      let found := wrong loop after r <|> if ended == enough then none else some s!"at the end: {ended}"
+      check s!"{name}, input {seed}: {found.getD ""}" found.isNone
+
+/--
+Gives up the first place after every number of steps up to `limit`, and follows the others to the end. If it was
+the only one, nothing is left to go on with.
+-/
+private def oneGivenUp (name : String) (code : List Word) (limit count : Nat) : Result :=
+  Result.all <| (List.range (limit + 1)).flatMap fun steps =>
+    match planned code [steps, 100] with
+    | none =>
+      let only := (followed code steps).any fun s => s.places.length = 1 && s.places.all (·.index < code.length)
+      [check s!"{name}: gives up everything after {steps} steps" only]
+    | some after => (List.range count).map fun seed =>
+      let found := wrong code after (input seed)
+      check s!"{name}, one place given up after {steps} steps, input {seed}: {found.getD ""}" found.isNone
+
 /-- `li a1, 3; li a2, 0`, and then three rounds -/
 private def threeRounds : List Word := [0x00300593, 0x00000613] ++ rounds
 
@@ -190,6 +229,12 @@ def suite : Suite where
     onTheWay "three rounds" threeRounds 14 10,
     check "loop: still open after 100 steps"
       ((followed loop).any fun s => s.places.any (·.index < loop.length)),
+    givenUp 1, givenUp 2, givenUp 3, givenUp 4, givenUp 5,
+    oneGivenUp "choose" choose 9 20,
+    oneGivenUp "nested" nested 9 20,
+    oneGivenUp "loop" loop 20 20,
+    check "choose: nothing to give up at the end"
+      ((planned choose [100, 100, 100]).any fun s => s.places.map (·.index) == [choose.length]),
     -- srai t0, a0, 31; xor a0, a0, t0; sub a0, a0, t0; ret
     straight "short code" [0x41f55293, 0x00554533, 0x40550533, 0x00008067],
     -- lui a5, 0x12345; addi a5, a5, 0x678; add a0, a0, a5; sltu a1, a0, a1; slli a2, a0, 3; and a0, a0, a2;

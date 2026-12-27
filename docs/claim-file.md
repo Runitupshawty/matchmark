@@ -33,10 +33,11 @@ Compared: the return address and all registers except t0-t6
 
 | Key | Needed | Meaning |
 |---|---|---|
-| `format` | yes | Always `1` |
+| `format` | yes | `1`, or `2` for RV32I memory and its conditions |
 | `processor` | yes | `"rv32i"` for 32-bit RISC-V, or `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
-| `assume` | no | Conditions on the registers when the code is entered. Without them every input counts |
+| `memory` | no | Format 2: named parts of memory the code may use |
+| `assume` | no | Conditions on the input when the code is entered. Without them every input counts |
 | `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
 | `compareFlags` | no | Arm only: whether final flags must match; defaults to `false` |
 
@@ -54,21 +55,65 @@ The search follows conditional branches and jumps as well as RV32I arithmetic an
 that leaves the code, does not return in time, or reaches an unsupported instruction gives no result
 for that input.
 
-`equivalent` is possible for code with branches, but not yet for code with loops: there the answer can be
-`unknown` even when both sides always do the same. The same goes for code in which some branch leads out of
-the code or to an unsupported instruction, even if no input takes it.
+`equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
+for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
+is `unknown` even when both sides always do the same. A condition such as `below` can give the limit.
+[How it works](how-it-works.md#loops) says how far a loop is followed. A branch that leads out of the code or
+to an unsupported instruction does no harm as long as no input takes it.
 
-**Conditions** say what a register holds at the start. All of them have to hold at the same time.
+**Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
+at the same time.
 
 | Condition | Meaning |
 |---|---|
 | `{"register": "a1", "equals": "7"}` | The register holds exactly this value |
 | `{"register": "a0", "below": "0x80000000"}` | The register is below this value, as an unsigned number |
+| `{"register": "a0", "multipleOf": 4}` | Format 2: the register is a multiple of this power of two |
+| `{"apart": ["text", "sum"]}` | Format 2: the named parts share no byte |
 
-Numbers are strings, decimal or hexadecimal with `0x`, and at most 32 bits long.
+The numbers after `equals` and `below` are strings, decimal or hexadecimal with `0x`, and at most 32 bits
+long.
 
 **Registers** go by their usual names (`zero`, `ra`, `sp`, `a0`, `t0`, ...), by `fp`, or by number
 (`x0` to `x31`). `mayDiffer` also takes ranges such as `a1-a7`.
+
+## Memory
+
+Format 2 is for RV32I only. Each part has a unique nonempty `name`, one register in `at`,
+`bytes` from 1 through 4294967296, and `access` of `read`, `write` or `scratch`. `offset`
+is optional and defaults to zero. It can be a whole JSON number from -2147483648 through
+4294967295, or a decimal or hexadecimal string like other condition values. The address is
+computed using the register at entry and wraps around at 2^32. `multipleOf` takes a whole JSON
+number that is a power of two from 1 through 2147483648. `apart` names two distinct parts.
+
+```json
+{
+  "format": 2, "processor": "rv32i",
+  "left": ["00008067"], "right": ["00008067"],
+  "memory": [
+    {"name": "text", "at": "a0", "bytes": 64, "access": "read"},
+    {"name": "sum", "at": "a1", "bytes": 4, "access": "write"},
+    {"name": "stack", "at": "sp", "offset": -32, "bytes": 32, "access": "scratch"}
+  ],
+  "assume": [{"register": "a0", "multipleOf": 4}, {"apart": ["text", "sum"]}],
+  "mayDiffer": ["t0-t6"]
+}
+```
+
+`matchmark show` describes the code followed by:
+
+```text
+Inputs: every input with a0 a multiple of 4 and no byte in both the 64 bytes from a0 and the 4 bytes from a1
+Memory: the code may use these parts, with the registers as they are at the start:
+  64 bytes from a0: read
+  4 bytes from a1: read and write
+  32 bytes from sp - 32: read and write, not compared
+Compared: the return address, all registers except t0-t6, and every byte of memory that is not only in parts marked "not compared"
+This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
+```
+
+The searches do not handle memory or these two conditions yet, so `compare` answers `unknown`.
+The judge can check a separately supplied proof of such a claim.
 
 ## Armv6-M claims
 
@@ -91,8 +136,9 @@ For an ordinary Arm function, `"mayDiffer": ["r2", "r3", "r12", "lr"]` is a star
 include or exclude registers according to the function and its calling convention. The return
 address is always compared separately. Flags normally do not count after a call. See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
-For Arm claims `compare` finds and proves differences. It cannot prove yet that two pieces of Arm
-code do the same, so the answer is `unknown` when it finds no difference.
+For Arm claims `compare` finds and proves differences, and it proves that two pieces of code do the
+same. If the conditions do not require bit 0 of `lr` to be one, the answer cannot be `equivalent`.
+When the search identifies this as the only obstacle, it reports the missing condition.
 
 ## What to put under `mayDiffer`
 

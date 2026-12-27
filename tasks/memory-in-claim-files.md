@@ -2,7 +2,7 @@
 title: Let claim files name memory
 milestone: 3
 order: 90
-status: open
+status: done
 needs: memory-in-claims
 size: medium
 touches: Matchmark/Trusted/ClaimFile.lean, Matchmark/Trusted/Claim.lean, Matchmark/Trusted/Challenge.lean, Matchmark/Show.lean, Matchmark/Certificate.lean, Tests/ClaimFile.lean, Tests/Show.lean, docs/claim-file.md, docs/certificate.md

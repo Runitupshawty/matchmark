@@ -24,6 +24,8 @@ design](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory) says
 - Whether two addresses with the same register and different constants are equal is decided without the
   solver.
 
+- Clauses use `multipleOf` and `apart`, and claims with them get past `obstacle`.
+
 ## Notes
 
 Start with claims in which every address is a register at the start plus a constant. Addresses that are
