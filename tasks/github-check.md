@@ -3,7 +3,7 @@ title: Offer a ready-made GitHub check
 milestone: 5
 order: 50
 status: open
-needs: releases, keep-answers, markdown-report
+needs: first-release, keep-answers, markdown-report
 size: medium
 touches: action.yml, .github/workflows/check.yml, docs/github-check.md, README.md
 check: tools/check.sh
