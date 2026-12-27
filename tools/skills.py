@@ -80,7 +80,17 @@ def check(root, write=False):
     agents = root / 'AGENTS.md'
     text = agents.read_text(encoding='utf-8') if agents.is_file() else ''
     match = re.search(r'^## Skills\s*$([\s\S]*?)(?=^## |\Z)', text, re.M)
-    rows = [line for line in match[1].splitlines() if line.lstrip().startswith('|')] if match else []
+    lines = match[1].splitlines() if match else []
+    positions = [i for i, line in enumerate(lines) if line.startswith('|')]
+    rows = []
+    if positions:
+        start = positions[0]
+        end = start
+        while end < len(lines) and lines[end].startswith('|'):
+            rows.append(lines[end])
+            end += 1
+        if any(i >= end for i in positions):
+            problems.append('AGENTS.md: a row stands outside the skills table')
     for row in rows[2:]:
         if len(LINK.findall(row)) != 1:
             problems.append('AGENTS.md: each skills table row must have one link')

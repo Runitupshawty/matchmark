@@ -184,6 +184,10 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 4, d, m] => some (w, s!"ands r{d}, r{m}")
   | [w, 5, d, m] => some (w, s!"lsrs r{d}, r{m}")
   | [w, 6] => some (w, "bx lr")
+  | [w, 7, d, m] => some (w, s!"eors r{d}, r{m}")
+  | [w, 8, d, m] => some (w, s!"orrs r{d}, r{m}")
+  | [w, 9, d, m] => some (w, s!"bics r{d}, r{m}")
+  | [w, 10, d, m] => some (w, s!"mvns r{d}, r{m}")
   | _ => none
 
 def suite : Suite where

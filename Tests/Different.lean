@@ -77,6 +77,8 @@ def different : List (String × Claim) := [
   ("`mulh` against `mulhu`", claim [0x02b51533#32] [0x02b53533#32]),
   ("`mulh` against `mulhsu`", claim [0x02b51533#32] [0x02b52533#32]),
   ("`mulhsu` with its numbers in the other order", claim [0x02b52533#32] [0x02a5a533#32]),
+  -- `xor a0, a0, a1` against `li a0, 0`
+  ("xor different rows is not zero", claim [0x00b54533#32] [0x00000513#32]),
   -- `mul a0, a0, a1` against `add a0, a0, a1`
   ("a product against a sum", claim [0x02b50533#32] [0x00b50533#32]),
   -- `div a0, a0, a1` against `divu a0, a0, a1` for the smallest number, which only -1 and others below 0 show

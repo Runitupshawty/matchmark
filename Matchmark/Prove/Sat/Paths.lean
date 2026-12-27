@@ -75,6 +75,7 @@ def Paths.arrive (s : Paths) (p : Place) : Paths :=
 /-- Whether the branch is taken, if that is the same in every run. -/
 def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool :=
   let t := s.state p.row
+  if p.row a.toNat = p.row b.toNat then some (c.eval 0#32 0#32) else
   match t.number (p.row a.toNat), t.number (p.row b.toNat) with
   | some v, some w => some (c.eval v w)
   | _, _ => none
@@ -372,12 +373,21 @@ theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.S
     taken = c.eval (read r a) (read r b) := by
   have fits := sound.state hp (starts_getD vs)
   unfold Paths.decided at h
-  simp only at h
   split at h
-  · rename_i v w hv hw
+  · rename_i same
     cases h
-    rw [(fits.number hv).symm.trans (fits.row a), (fits.number hw).symm.trans (fits.row b)]
-  · cases h
+    have eq : read r a = read r b := by
+      rw [← fits.row a, ← fits.row b]
+      change vs.getD (p.row a.toNat) 0#32 = vs.getD (p.row b.toNat) 0#32
+      rw [same]
+    rw [eq]
+    cases c <;> simp [Branch.eval, BitVec.slt, BitVec.ult]
+  · simp only at h
+    split at h
+    · rename_i v w hv hw
+      cases h
+      rw [(fits.number hv).symm.trans (fits.row a), (fits.number hw).symm.trans (fits.row b)]
+    · cases h
 
 theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
     (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)

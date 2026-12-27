@@ -10,7 +10,7 @@ description: "Use when you want to know whether the tests notice a mistake: afte
 | Changed file | How to plant a mistake |
 |---|---|
 | Model, claims, statement writer or claim files | Use `tools/plant_mistakes.py`; it works in copies. |
-| `Cli.lean`, `Show.lean`, `Certificate.lean`, `Judge.lean`, `Matchmark/Prove/` or Python tools | Plant one by hand in a clean committed checkout. |
+| `Cli.lean`, `Show.lean`, `Certificate.lean`, `Judge.lean`, `Project.lean`, `Matchmark/Prove/` or Python tools | Plant one by hand in a clean committed checkout. |
 
 Choose one mistake for each decision: reverse a comparison, shift a limit, omit a case, swap sides or read a signed number as unsigned. Avoid many variants of the same decision.
 
@@ -40,9 +40,18 @@ Run the new entry and inspect which check noticed it.
 ## 4. Plant one by hand
 
 - Commit the work first and confirm the checkout is clean.
+- If another check is still running in the checkout, use a second copy.
 - Change one place and build; a failed build is not a noticed mistake.
 - Run the relevant test group and record the failing check.
 - Restore the change, rerun the group, and confirm `git diff` is empty.
+
+| File | Group |
+|---|---|
+| `Show.lean` | `text for people` |
+| `Cli.lean`, `Certificate.lean` | `command` |
+| `Judge.lean` | `judge` |
+| `Project.lean` | `project folder` |
+| `Matchmark/Prove/Kept.lean` | `kept proofs` |
 
 ## 5. Interpret the result
 
@@ -52,6 +61,10 @@ Run the new entry and inspect which check noticed it.
 | Not noticed | Add a test, or explain why the change has no observable effect. |
 | Build fails | This says nothing about the tests; choose a compiling mutation. |
 | Search returns `unknown` | A test expecting a proof can notice a lost proof in `Matchmark/Prove/`. |
+
+## If the code does not run on this operating system
+
+Tests here cannot notice that mistake. Say so, or run the tests on the other system.
 
 ## If a changed line was used by an entry
 

@@ -15,7 +15,7 @@ multiplies or divides (RV32IM) it finds differences, but it can hardly ever prov
 C functions](benchmarks/arithmetic/README.md) that a compiler turned into code without loops, it settles 116
 within two minutes each.
 
-For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
+For Armv6-M, Matchmark can give both answers for straight-line code that uses the modeled
 arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
 Is your processor missing? [These steps](docs/adding-a-processor.md) lead to it, and an AI agent can do most of
@@ -53,12 +53,14 @@ the checksum that the release lists. That catches a broken download, but not a r
 replaced both. A released program is also one that GitHub built: if you would rather not rely on that,
 build it yourself.
 
-The script's first lines say how to choose another folder or an older release.
+The script's first lines say how to choose another folder or an older release. There is no Windows
+installer yet; on Windows, build from source.
 
 ## Try it
 
-To build from the source, you need macOS or Linux and [elan](https://github.com/leanprover/elan), the Lean version manager.
-It fetches the right Lean version by itself.
+To build from source, you need Linux, macOS or Windows and [elan](https://github.com/leanprover/elan),
+the Lean version manager. It fetches the right Lean version by itself. On Windows, run the commands below
+in Git Bash. The test suite also needs Python 3.
 
 ```sh
 git clone https://github.com/Runitupshawty/matchmark

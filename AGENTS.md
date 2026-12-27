@@ -55,6 +55,8 @@ Read the skill before starting its job. If it is wrong or misses something that 
 | Read trusted code | [read-trusted-code](Matchmark/.agents/skills/read-trusted-code/SKILL.md) |
 | Write and run tests | [write-and-run-test-groups](Tests/.agents/skills/write-and-run-test-groups/SKILL.md) |
 | Find why an answer is unknown | [find-out-why-an-answer-is-unknown](Matchmark/Prove/.agents/skills/find-out-why-an-answer-is-unknown/SKILL.md) |
+| Extend proof search | [extend-the-proof-search](Matchmark/Prove/.agents/skills/extend-the-proof-search/SKILL.md) |
+| Add or change an example | [add-an-example](examples/.agents/skills/add-an-example/SKILL.md) |
 
 For a processor that is missing, [adding a processor](docs/adding-a-processor.md) has the steps.
 

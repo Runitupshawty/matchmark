@@ -71,6 +71,19 @@ def translate (flags : Bool) : Instr → List RV32.Instr
   | .ands d m =>
     .reg .and (place (low d)) (place (low d)) (place (low m)) ::
       if flags then signAndZero (place (low d)) else []
+  | .eors d m =>
+    .reg .xor (place (low d)) (place (low d)) (place (low m)) ::
+      if flags then signAndZero (place (low d)) else []
+  | .orrs d m =>
+    .reg .or (place (low d)) (place (low d)) (place (low m)) ::
+      if flags then signAndZero (place (low d)) else []
+  | .bics d m =>
+    [.imm .xor 20#5 (place (low m)) 0xffffffff#32,
+     .reg .and (place (low d)) (place (low d)) 20#5] ++
+      if flags then signAndZero (place (low d)) else []
+  | .mvns d m =>
+    .imm .xor (place (low d)) (place (low m)) 0xffffffff#32 ::
+      if flags then signAndZero (place (low d)) else []
   | .lsrs d m =>
     let (d, m) := (place (low d), place (low m))
     [ .imm .and 21#5 m 255#32,
@@ -230,11 +243,14 @@ theorem shift_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
 theorem getLsbD_ones (i : Nat) : (0xffffffff#32).getLsbD i = decide (i < 32) :=
   BitVec.getLsbD_allOnes (v := 32)
 
+theorem invert_word (v : Word) : v ^^^ 0xffffffff#32 = ~~~v := by
+  rw [show (0xffffffff#32) = BitVec.allOnes 32 by decide, BitVec.xor_allOnes]
+
 /-- What the registers hold after some calculations. -/
 macro "calculate" : tactic => `(tactic| simp only [translate, signAndZero, carryAndOverflow, List.foldl_cons,
   List.foldl_nil, List.cons_append, List.nil_append, RV32.exec, read_write, place_eq, place_low, low_place,
   place_ne_zero, RV32.Op.eval, ↓reduceIte, reduceCtorEq, Bool.false_eq_true, BitVec.reduceToNat, BitVec.reduceEq,
-  Nat.reduceLeDiff, BitVec.or_zero])
+  Nat.reduceLeDiff, BitVec.or_zero, BitVec.xor_allOnes])
 
 /-- An instruction does what its calculations do. -/
 theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (i : Instr) :
@@ -242,7 +258,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
   have regs := h.regs
   refine ⟨fun j => ?_, fun hf f => ?_⟩
   · cases flags <;> cases i <;> calculate <;>
-      simp only [regs, exec, write, arithmetic, shift, shift_result, Bool.false_eq_true, ↓reduceIte]
+      simp only [regs, exec, write, arithmetic, shift, shift_result, invert_word, Bool.false_eq_true, ↓reduceIte]
   · subst hf
     have flag := h.flag rfl
     have carry := flag .c
@@ -266,6 +282,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       generalize BitVec.getLsbD (_ - _) _ = c
       cases (s.regs (low a)).getLsbD 31 <;> cases (s.regs (low b)).getLsbD 31 <;> cases c <;> rfl
     case lsrs.c => exact shift_carry _ _ _ _ carry
+    all_goals try simp only [invert_word]
     all_goals first | exact flag .n | exact flag .z | exact flag .c | exact flag .v
 
 /-- At the end the registers hold what the Arm registers hold, and each flag that counts is a whole number. -/

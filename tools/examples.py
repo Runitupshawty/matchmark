@@ -31,13 +31,13 @@ Pairs of small programs for which the right answer is known. **Truth** is that a
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
 that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
-from the sources again.
+from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
 
 Some examples use instructions that the model does not cover yet. Their truth is what a real
 processor does.
 
-| Example | Truth | Today | What it is |
-|---|---|---|---|
+| Example | Processor | Truth | Today | What it is |
+|---|---|---|---|---|
 '''
 
 
@@ -57,7 +57,8 @@ def table():
     rows = []
     for path in examples():
         expected = read(path / 'expected.json')
-        rows.append(f'| [{path.name}]({path.name}/) | {expected["truth"]} | {expected["today"]} | '
+        processor = {'rv32i': 'RV32I', 'rv32im': 'RV32IM', 'armv6-m': 'Armv6-M'}[read(path / 'claim.json')['processor']]
+        rows.append(f'| [{path.name}]({path.name}/) | {processor} | {expected["truth"]} | {expected["today"]} | '
                     f'{expected["description"]} |\n')
     return INTRODUCTION + ''.join(rows)
 
@@ -110,16 +111,24 @@ def compare(command, limit, jobs, record):
     return 1 if changed else 0
 
 
-def build(folder, side):
+def build(folder, side, processor):
     """The machine code of one side, as the claim file writes it."""
     with tempfile.TemporaryDirectory() as work:
         compiled, code = Path(work) / 'code.o', Path(work) / 'code.bin'
-        subprocess.run(['riscv64-elf-gcc', '-march=rv32i', '-mabi=ilp32', *side.get('flags', []),
-                        '-c', str(folder / side['source']), '-o', str(compiled)], check=True)
-        subprocess.run(['riscv64-elf-objcopy', '-O', 'binary', '-j', '.text', str(compiled), str(code)],
-                       check=True)
+        if processor == 'armv6-m':
+            assembler = ['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', *side.get('flags', [])]
+            objcopy, width = 'arm-none-eabi-objcopy', 2
+        elif processor in ('rv32i', 'rv32im'):
+            assembler = ['riscv64-elf-gcc', f'-march={processor}', '-mabi=ilp32', *side.get('flags', []), '-c']
+            objcopy, width = 'riscv64-elf-objcopy', 4
+        else:
+            raise ValueError(f'unsupported processor: {processor}')
+        subprocess.run([*assembler, str(folder / side['source']), '-o', str(compiled)], check=True)
+        subprocess.run([objcopy, '-O', 'binary', '-j', '.text', str(compiled), str(code)], check=True)
         data = code.read_bytes()
-    return [data[i:i + 4][::-1].hex() for i in range(0, len(data), 4)]
+    if len(data) % width:
+        raise ValueError('incomplete instruction in assembled code')
+    return [data[i:i + width][::-1].hex() for i in range(0, len(data), width)]
 
 
 def rebuild():
@@ -127,7 +136,7 @@ def rebuild():
     for path in examples():
         claim, sides = read(path / 'claim.json'), read(path / 'build.json')
         for side in ('left', 'right'):
-            code = build(path, sides[side])
+            code = build(path, sides[side], claim['processor'])
             if code != claim[side]:
                 print(f'{path.name}, {side}: the claim has {claim[side]}, the source gives {code}')
                 differing += 1

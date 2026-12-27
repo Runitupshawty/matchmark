@@ -7,56 +7,70 @@ Pairs of small programs for which the right answer is known. **Truth** is that a
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
 that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
-from the sources again.
+from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
 
 Some examples use instructions that the model does not cover yet. Their truth is what a real
 processor does.
 
-| Example | Truth | Today | What it is |
-|---|---|---|---|
-| [absolute](absolute/) | equivalent | equivalent | Branch-free absolute value modulo 2^32. |
-| [absolute-branch](absolute-branch/) | equivalent | equivalent | Absolute value with a branch against one without. |
-| [add-commutes](add-commutes/) | equivalent | equivalent | Addition with swapped operands. |
-| [and-commutes](and-commutes/) | equivalent | equivalent | AND with swapped operands. |
-| [assumed-equal](assumed-equal/) | equivalent | equivalent | Addition with a fixed second input. |
-| [assumed-nonnegative](assumed-nonnegative/) | equivalent | equivalent | Shifts agree when the input is nonnegative. |
-| [average](average/) | equivalent | equivalent | Unsigned average without overflow. |
-| [bit-count](bit-count/) | equivalent | equivalent | Count set bits using parallel masks. |
-| [bit-count-loop](bit-count-loop/) | equivalent | equivalent | Count set bits one by one in a loop against parallel masks. |
-| [branch-boundary](branch-boundary/) | different | different | A strict comparison against one that includes equality. |
-| [byte-swap](byte-swap/) | equivalent | equivalent | Reverse the four bytes of a word. |
-| [c-optimization-levels](c-optimization-levels/) | equivalent | equivalent | Counting one bits in C at two optimization levels. |
-| [c-versus-assembly](c-versus-assembly/) | equivalent | equivalent | Hand-written assembly against compiled C. |
-| [clear-low-bit](clear-low-bit/) | equivalent | equivalent | Clear the lowest set bit. |
-| [compare-sign](compare-sign/) | different | different | Signed and unsigned comparisons differ. |
-| [complement](complement/) | equivalent | equivalent | Two ways to complement a word. |
-| [crc32-loop](crc32-loop/) | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
-| [distance](distance/) | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
-| [double](double/) | equivalent | equivalent | Double a word. |
-| [early-return](early-return/) | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
-| [isolate-low-bit](isolate-low-bit/) | equivalent | equivalent | Isolate the lowest set bit. |
-| [last-round](last-round/) | different | different | Count set bits with 32 rounds against 31 rounds. |
-| [leading-zeros](leading-zeros/) | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
-| [max-unsigned](max-unsigned/) | equivalent | equivalent | Unsigned maximum using masks. |
-| [min-signed](min-signed/) | equivalent | equivalent | Signed minimum using masks. |
-| [missing-ret](missing-ret/) | unknown | unknown | Neither instruction sequence returns in the model. |
-| [negate](negate/) | equivalent | equivalent | Two ways to negate a word. |
-| [nonzero](nonzero/) | equivalent | equivalent | Test whether a word is nonzero. |
-| [off-by-one](off-by-one/) | different | different | One added versus two. |
-| [or-commutes](or-commutes/) | equivalent | equivalent | OR with swapped operands. |
-| [overflow-average](overflow-average/) | different | different | Naive average loses a carry. |
-| [register-clobber](register-clobber/) | different | different | The second version also overwrites saved register s0. |
-| [round-power-two](round-power-two/) | equivalent | equivalent | Round up to a power of two with wraparound. |
-| [same-branch](same-branch/) | equivalent | equivalent | Add one unless the number is zero, with the same branch on both sides. |
-| [shift-amount](shift-amount/) | different | different | Different shift amounts. |
-| [shift-sign](shift-sign/) | different | different | Arithmetic and logical right shifts differ for negative words. |
-| [sign](sign/) | equivalent | equivalent | Sign as -1, 0 or 1. |
-| [signed-overflow](signed-overflow/) | different | different | An extra one only at the signed minimum. |
-| [single-input](single-input/) | different | different | Only the smallest signed value sets the result. |
-| [sub-order](sub-order/) | different | different | Subtraction is not commutative. |
-| [unconstrained-equal](unconstrained-equal/) | different | different | Without the fixed-input assumption the additions differ. |
-| [unsupported-load](unsupported-load/) | equivalent | unknown | Identical loads, with no memory region in the claim. |
-| [unsupported-multiply](unsupported-multiply/) | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |
-| [wrong-mask](wrong-mask/) | different | different | Clearing a bit is not isolating it. |
-| [xor-commutes](xor-commutes/) | equivalent | equivalent | XOR with swapped operands. |
-| [zero](zero/) | equivalent | equivalent | Test whether a word is zero. |
+| Example | Processor | Truth | Today | What it is |
+|---|---|---|---|---|
+| [absolute](absolute/) | RV32I | equivalent | equivalent | Branch-free absolute value modulo 2^32. |
+| [absolute-branch](absolute-branch/) | RV32I | equivalent | equivalent | Absolute value with a branch against one without. |
+| [add-commutes](add-commutes/) | RV32I | equivalent | equivalent | Addition with swapped operands. |
+| [and-commutes](and-commutes/) | RV32I | equivalent | equivalent | AND with swapped operands. |
+| [arm-add-commutes](arm-add-commutes/) | Armv6-M | equivalent | equivalent | Addition produces the same value and flags when its inputs are swapped. |
+| [arm-average](arm-average/) | Armv6-M | different | different | The direct sum can overflow before the shift, unlike the split calculation. |
+| [arm-average-in-range](arm-average-in-range/) | Armv6-M | equivalent | equivalent | When both inputs are below 2^31 their sum cannot overflow; the split calculation keeps the odd-bit carry. |
+| [arm-clear](arm-clear/) | Armv6-M | equivalent | equivalent | Subtracting a value from itself and loading zero both clear r0; flags are not compared. |
+| [arm-clear-flags](arm-clear-flags/) | Armv6-M | different | different | Both clear r0, but subtraction sets carry while the immediate move preserves it. |
+| [arm-lost-carry](arm-lost-carry/) | Armv6-M | different | different | Both add three, but the last addition can report a different carry or signed overflow. |
+| [arm-low-byte](arm-low-byte/) | Armv6-M | equivalent | equivalent | Masking to a byte matches moving it to the top and shifting it back. |
+| [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
+| [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Without the second mask, bits of the second number from outside the mask get into the result. |
+| [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
+| [arm-two-shifts](arm-two-shifts/) | Armv6-M | equivalent | equivalent | Two shifts by eight have the same result and carry as one shift by sixteen. |
+| [arm-xor-from-sums](arm-xor-from-sums/) | Armv6-M | equivalent | equivalent | Both arithmetic expressions calculate the exclusive-or of the inputs. |
+| [assumed-equal](assumed-equal/) | RV32I | equivalent | equivalent | Addition with a fixed second input. |
+| [assumed-nonnegative](assumed-nonnegative/) | RV32I | equivalent | equivalent | Shifts agree when the input is nonnegative. |
+| [average](average/) | RV32I | equivalent | equivalent | Unsigned average without overflow. |
+| [bit-count](bit-count/) | RV32I | equivalent | equivalent | Count set bits using parallel masks. |
+| [bit-count-loop](bit-count-loop/) | RV32I | equivalent | equivalent | Count set bits one by one in a loop against parallel masks. |
+| [branch-boundary](branch-boundary/) | RV32I | different | different | A strict comparison against one that includes equality. |
+| [byte-swap](byte-swap/) | RV32I | equivalent | equivalent | Reverse the four bytes of a word. |
+| [c-optimization-levels](c-optimization-levels/) | RV32I | equivalent | equivalent | Counting one bits in C at two optimization levels. |
+| [c-versus-assembly](c-versus-assembly/) | RV32I | equivalent | equivalent | Hand-written assembly against compiled C. |
+| [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
+| [compare-sign](compare-sign/) | RV32I | different | different | Signed and unsigned comparisons differ. |
+| [complement](complement/) | RV32I | equivalent | equivalent | Two ways to complement a word. |
+| [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
+| [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
+| [divide-by-two](divide-by-two/) | RV32IM | equivalent | unknown | Signed division by two agrees with a corrected arithmetic shift. |
+| [divide-by-two-shift](divide-by-two-shift/) | RV32IM | different | different | Signed division and arithmetic shift differ on negative odd numbers. |
+| [double](double/) | RV32I | equivalent | equivalent | Double a word. |
+| [early-return](early-return/) | RV32I | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
+| [isolate-low-bit](isolate-low-bit/) | RV32I | equivalent | equivalent | Isolate the lowest set bit. |
+| [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
+| [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
+| [max-unsigned](max-unsigned/) | RV32I | equivalent | equivalent | Unsigned maximum using masks. |
+| [min-signed](min-signed/) | RV32I | equivalent | equivalent | Signed minimum using masks. |
+| [missing-ret](missing-ret/) | RV32I | unknown | unknown | Neither instruction sequence returns in the model. |
+| [negate](negate/) | RV32I | equivalent | equivalent | Two ways to negate a word. |
+| [nonzero](nonzero/) | RV32I | equivalent | equivalent | Test whether a word is nonzero. |
+| [off-by-one](off-by-one/) | RV32I | different | different | One added versus two. |
+| [or-commutes](or-commutes/) | RV32I | equivalent | equivalent | OR with swapped operands. |
+| [overflow-average](overflow-average/) | RV32I | different | different | Naive average loses a carry. |
+| [register-clobber](register-clobber/) | RV32I | different | different | The second version also overwrites saved register s0. |
+| [round-power-two](round-power-two/) | RV32I | equivalent | equivalent | Round up to a power of two with wraparound. |
+| [same-branch](same-branch/) | RV32I | equivalent | equivalent | Add one unless the number is zero, with the same branch on both sides. |
+| [shift-amount](shift-amount/) | RV32I | different | different | Different shift amounts. |
+| [shift-sign](shift-sign/) | RV32I | different | different | Arithmetic and logical right shifts differ for negative words. |
+| [sign](sign/) | RV32I | equivalent | equivalent | Sign as -1, 0 or 1. |
+| [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
+| [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
+| [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |
+| [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |
+| [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |
+| [unsupported-multiply](unsupported-multiply/) | RV32I | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |
+| [wrong-mask](wrong-mask/) | RV32I | different | different | Clearing a bit is not isolating it. |
+| [xor-commutes](xor-commutes/) | RV32I | equivalent | equivalent | XOR with swapped operands. |
+| [zero](zero/) | RV32I | equivalent | equivalent | Test whether a word is zero. |

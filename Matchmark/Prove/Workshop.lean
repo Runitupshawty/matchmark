@@ -85,8 +85,8 @@ def Workshop.try (w : Workshop) (d : Draft) (seconds : Nat) : IO (Except String 
         Challenge.armHeader c ++ d.lemmas ++ "\n" ++ Challenge.statement d.verdict ++ d.proof ++ "\n"
   Project.writeFile w.dir "Solution.lean" source
   let run (program : String) (args : Array String) (seconds : Nat) :=
-    Project.run w.dir "env"
-      (#[s!"LEAN_PATH={w.modules}:.", (w.programs / program).toString] ++ args) seconds
+    Project.run w.dir (w.programs / program).toString args seconds
+      #[("LEAN_PATH", some s!"{w.modules}{System.SearchPath.separator}.")]
   let some built ← run "lean" #["-o", "Solution.olean", "Solution.lean"] seconds
     | return .error s!"the proof was not finished after {seconds} seconds"
   if built.code != 0 then

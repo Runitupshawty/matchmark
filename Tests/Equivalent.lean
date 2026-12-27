@@ -63,6 +63,7 @@ def fiveIfs (turned : Bool) : List RV32.Word := (List.range 5).flatMap fun k =>
 
 /-- Claims in which the right side calculates and decides only what the left side does too. -/
 def nothingNew : List (String × Claim) := [
+  ("xor a register with itself", claim [0x00a54533#32] [0x00000513#32]),
   ("200 identical sums and shifts", claim longCode longCode),
   ("five `if`s twice", claim (fiveIfs false) (fiveIfs false)),
   ("five `if`s turned around", claim (fiveIfs false) (fiveIfs true)),
@@ -396,6 +397,15 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
+      [do
+        let some problem := Sat.problem swapped [swapped.left.length] [swapped.right.length]
+          | return check "solver input has a problem" false
+        let cnf := problem.cnf
+        let some i := cnf.bits.findIdx? (· < 1024)
+          | return check "solver input has an input bit" false
+        let unix := problem.input cnf s!"v {i + 1}\n"
+        let windows := problem.input cnf s!"v {i + 1}\r\n"
+        return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf "")] ++
       group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
       group (refuted ++ mixedRefuted) (fun c outcome => match outcome with

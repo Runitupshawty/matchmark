@@ -216,7 +216,7 @@ def Problem.input (p : Problem) (cnf : Cnf) (out : String) : List Word := Id.run
   for line in out.splitOn "\n" do
     if line.startsWith "v " then
       for word in (line.drop 2).toString.splitOn " " do
-        if let some n := word.toNat? then
+        if let some n := word.trimAscii.toString.toNat? then
           if n > 0 then values := values.insert (cnf.bits.getD (n - 1) 0) true
   return (List.range 32).map fun row =>
     (List.range 32).foldl (init := 0#32) fun word bit =>

@@ -65,11 +65,19 @@ def compile (dir : FilePath) (files : List (String × String)) : IO FilePath := 
     throw <| IO.userError s!"Matchmark's lemmas do not compile:\n{built.out}{built.err}"
   return modules dir
 
+/-- The user's cache folder, chosen from environment settings. -/
+def cacheFolder (windows : Bool) (setting : String → Option String) : Option FilePath :=
+  let folder (name : String) := ((setting name).filter (· ≠ "")).map FilePath.mk
+  folder "XDG_CACHE_HOME" <|>
+    if windows then folder "LOCALAPPDATA" else (folder "HOME").map (· / ".cache")
+
 /-- The user's folder for things that a program can make again, if there is one. -/
 def cache : IO (Option FilePath) := do
-  let folder (name : String) : IO (Option FilePath) :=
-    return ((← IO.getEnv name).filter (· ≠ "")).map FilePath.mk
-  return (← folder "XDG_CACHE_HOME") <|> (← folder "HOME").map (· / ".cache")
+  let xdg ← IO.getEnv "XDG_CACHE_HOME"
+  let localApp ← IO.getEnv "LOCALAPPDATA"
+  let home ← IO.getEnv "HOME"
+  return cacheFolder System.Platform.isWindows fun name =>
+    if name == "XDG_CACHE_HOME" then xdg else if name == "LOCALAPPDATA" then localApp else home
 
 /--
 The compiled lemmas. The first run of a version compiles them, and others that come meanwhile wait

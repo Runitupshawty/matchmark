@@ -17,7 +17,7 @@ def cases():
     rng = random.Random(SEED)
     corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff, 31, 32, 33, 255, 256, 257]
     out = []
-    for kind in range(5):
+    for kind in range(9):
         for i in range(COUNT):
             d, n, m = rng.randrange(8), rng.randrange(8), rng.randrange(8)
             if i % 4 == 0: m = n
@@ -30,8 +30,8 @@ def cases():
             elif kind == 1: word = 0x1a00 | m << 6 | n << 3 | d
             elif kind == 2: word = 0x2000 | d << 8 | (i % 256)
             elif kind == 3: word = 0x4000 | m << 3 | d
-            else: word = 0x40c0 | m << 3 | d
-            if kind in (3, 4) and i < 121:
+            else: word = [0x40c0, 0x4040, 0x4300, 0x4380, 0x43c0][kind - 4] | m << 3 | d
+            if kind >= 3 and i < 121:
                 regs[d], regs[m] = corners[i % 11], corners[i // 11]
             out.append((word, i % 16, regs))
     return out

@@ -246,6 +246,10 @@ def links (dir : FilePath) : IO Result := do
   let _ ← link outsideDir (other / "new")
   Prove.Kept.keep other (small 1) [] proof
   let outsideSafe := (← IO.FS.readFile (outsideDir / "sentinel")) == "keep me"
+  let nested := other / Prove.Kept.name (small 1).claim / "nested-link"
+  let nestedLink ← link outsideDir nested
+  Prove.Kept.forget other (small 1).claim
+  let nestedSafe := nestedLink.exitCode == 0 && (← (outsideDir / "sentinel").pathExists)
   let linkedFolder := dir / "linked-folder"
   let _ ← link outsideDir linkedFolder
   Prove.Kept.keep linkedFolder (small 1) [] proof
@@ -253,6 +257,7 @@ def links (dir : FilePath) : IO Result := do
   return .all [check "a lock link cannot truncate another file" lockSafe,
     check "a used-marker link cannot overwrite another file" markerSafe,
     check "entry and temporary links cannot delete outside files" outsideSafe,
+    check "a nested directory link cannot delete outside files" nestedSafe,
     check "a linked answers folder is refused" folderSafe]
 
 /-- Oversized proofs are not read into memory or kept. -/

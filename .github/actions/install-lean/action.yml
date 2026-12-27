@@ -16,7 +16,10 @@ runs:
         }
         for pause in 10 30 90 0; do
           if install; then
-            echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+            programs="$HOME/.elan/bin"
+            # GitHub does not know the names that Git Bash on Windows gives to folders
+            if command -v cygpath > /dev/null; then programs=$(cygpath -w "$programs"); fi
+            echo "$programs" >> "$GITHUB_PATH"
             exit 0
           fi
           sleep "$pause"

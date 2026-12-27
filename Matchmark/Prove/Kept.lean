@@ -36,6 +36,13 @@ its meaning. If two claims ever get the same name, the judge refuses the proof o
 def name (claim : Challenge.AnyClaim) : String :=
   toString <| hash (Certificate.thisProgram, Project.files, ClaimFile.renderAny claim)
 
+/-- A directory whose last component is not a symbolic link. -/
+private def plainDirectory (path : FilePath) : IO Bool := do
+  let some parent := path.parent | return false
+  let some name := path.fileName | return false
+  return (← path.symlinkMetadata).type == .dir &&
+    (← IO.FS.realPath path) == (← IO.FS.realPath parent) / name
+
 /--
 Does something with the folder while no other run does. If it fails, there is no result: a cache that
 does not work must not stop anybody.
@@ -43,10 +50,10 @@ does not work must not stop anybody.
 private def locked {α : Type} (folder : FilePath) (act : IO α) : IO (Option α) := do
   try
     -- Do not follow an answers folder replaced by a symbolic link.
-    if let .ok metadata ← folder.symlinkMetadata.toBaseIO then
-      unless metadata.type == .dir do throw <| IO.userError "cache is not a folder"
+    if (← folder.symlinkMetadata.toBaseIO).isOk then
+      unless ← plainDirectory folder do throw <| IO.userError "cache is not a folder"
     IO.FS.createDirAll folder
-    unless (← folder.symlinkMetadata).type == .dir do
+    unless ← plainDirectory folder do
       throw <| IO.userError "cache is not a folder"
     let lockPath := folder / "lock"
     -- Exclusive creation never follows an existing link. Opening an existing lock for
@@ -62,10 +69,14 @@ private def locked {α : Type} (folder : FilePath) (act : IO α) : IO (Option α
   catch _ => return none
 
 /-- Deletes whatever is there, but nothing that a link leads to. -/
-private def remove (path : FilePath) : IO Unit := do
-  match ← path.symlinkMetadata.toBaseIO with
-  | .error _ => return
-  | .ok data => if data.type == .dir then IO.FS.removeDirAll path else IO.FS.removeFile path
+private partial def remove (path : FilePath) : IO Unit := do
+  -- Windows treats a directory link as a directory; remove the link before reading it.
+  if let .ok _ ← (IO.FS.removeDir path).toBaseIO then return
+  let .ok data ← path.symlinkMetadata.toBaseIO | return
+  if data.type == .dir then
+    for entry in ← path.readDir do remove entry.path
+    IO.FS.removeDir path
+  else IO.FS.removeFile path
 
 /-- The file whose time says when a certificate was last of use. -/
 private def used (entry : FilePath) : FilePath := entry / "used"
@@ -92,7 +103,7 @@ replace or delete the kept one meanwhile.
 def find (folder : FilePath) (claim : Challenge.AnyClaim) (dir : FilePath) : IO Proposal := do
   let proposal ← locked folder do
     let entry := folder / name claim
-    unless (← entry.symlinkMetadata).type == .dir do
+    unless ← plainDirectory entry do
       throw <| IO.userError "cache entry is not a folder"
     -- Refuse special files and unusually large input before reading any untrusted bytes.
     for (file, maximum) in [("claim.json", 4000000), ("certificate.json", 4000000),

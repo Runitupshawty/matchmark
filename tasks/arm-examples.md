@@ -2,7 +2,7 @@
 title: Add Arm examples
 milestone: 4
 order: 80
-status: open
+status: done
 needs: arm-different, arm-equivalent
 size: small
 touches: examples, tools/examples.py, examples/evidence.py, docs/roadmap.md
