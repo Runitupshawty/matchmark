@@ -32,6 +32,22 @@ def sample():
     return rows
 
 
+def note(seen, now, pids, rows):
+    """Write down which of these processes are there now: since when, how much they calculated, and their command."""
+    for pid in pids:
+        if pid in rows:
+            _, cpu, name = rows[pid]
+            first, _, _, known = seen.get(pid, (now, now, 0, name))
+            # A process that is just ending has only a short name left: "(sleep)" on macOS, "[sleep] <defunct>" on Linux
+            seen[pid] = (first, now, cpu, known if name[0] in '([' else name)
+
+
+def report(seen):
+    """One line for each process that was there for a while."""
+    return [f'{first:6.1f} ... {last:6.1f}  {last-first:6.1f} s  cpu {cpu:6.1f}  {name}'
+            for first, last, cpu, name in sorted(seen.values()) if last - first >= 0.8]
+
+
 def run(command, seconds):
     start = time.monotonic()
     seen = {}
@@ -41,12 +57,7 @@ def run(command, seconds):
             while process.poll() is None:
                 now = time.monotonic() - start
                 rows = sample()
-                descendants = set(time_limit.started_by(process.pid)) | {process.pid}
-                for pid in descendants:
-                    if pid in rows:
-                        _, cpu, name = rows[pid]
-                        first = seen.get(pid, (now, now, 0, name))[0]
-                        seen[pid] = (first, now, cpu, name)
+                note(seen, now, set(time_limit.started_by(process.pid)) | {process.pid}, rows)
                 if now >= seconds:
                     time_limit.stop(process)
                     print(f'whole: {now:.1f} s, timed out')
@@ -56,9 +67,8 @@ def run(command, seconds):
             else:
                 code = process.returncode
                 print(f'whole: {time.monotonic() - start:.1f} s, exit {code}')
-            for first, last, cpu, name in sorted(seen.values()):
-                if last - first >= 0.8:
-                    print(f'{first:6.1f} ... {last:6.1f}  {last-first:6.1f} s  cpu {cpu:6.1f}  {name}')
+            for line in report(seen):
+                print(line)
             output.seek(0)
             print(output.read(), end='')
             return code
