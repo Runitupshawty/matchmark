@@ -47,7 +47,7 @@ initial value of its register plus an offset, even if the code changes that regi
 cannot authorize a store; `write` and `scratch` parts can. A byte is excluded from the final comparison
 only if it belongs to at least one part and every part containing it is scratch. All other bytes are
 compared, including bytes outside every part and bytes shared by scratch and read or write parts.
-The command cannot read claims with memory parts yet, and search does not handle them. A manually
+Claim files can name memory parts, but search does not handle them yet. A manually
 written proof can be checked by the judge. Memory is plain memory: devices, other threads, interrupts,
 and code that changes itself are outside these verdicts.
 
@@ -101,7 +101,7 @@ The claim-file reader, `show`, the search and certificate recheck accept Arm cla
 | [`Show.lean`](../Matchmark/Show.lean) | The answer names other inputs, registers or instructions than those it is about |
 
 In `Cli.lean` and
-`Certificate.lean` these definitions count: `Answer.verdict`, `compare`, `recheck` and `respond`, and
+`Certificate.lean` these definitions count: `Answer.verdict`, `judged`, `compare`, `recheck` and `respond`, and
 `verdictName` and `read`. `Show.lean` puts the question and the input into words. Whoever uses `--json`
 and a claim file of their own can do without it.
 
@@ -123,6 +123,8 @@ just as if they had replaced Matchmark itself. A certificate helps here: check i
 - **SAT solvers and tactics.** They only make suggestions.
 - **The compiled lemmas in `~/.cache/matchmark`.** Only the search uses them. The judge gets the
   lemmas as part of the proof and checks them again.
+- **The [kept proofs](how-it-works.md#kept-proofs) in `~/.cache/matchmark/answers`.** Each one goes through the
+  judge again, with the claim of the current call.
 - **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
   judges them again.
 - **Whoever wrote the code or this project's changes, human or AI.** What counts is the proof and the

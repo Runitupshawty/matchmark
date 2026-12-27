@@ -68,6 +68,24 @@ Inputs: every input
 Compared: the return address and all registers
 "
 
+def memorySample : Claim :=
+  let a : Part := ⟨10#5, 0#32, 64, .read⟩
+  let b : Part := ⟨11#5, 0#32, 4, .write⟩
+  ⟨[], [], [.multipleOf 10#5 4, .apart a b], [5, 6, 7, 28, 29, 30, 31],
+    [a, b, ⟨2#5, 0xffffffe0#32, 32, .scratch⟩]⟩
+
+def memoryText : String :=
+"Left:
+Right:
+Inputs: every input with a0 a multiple of 4 and no byte in both the 64 bytes from a0 and the 4 bytes from a1
+Memory: the code may use these parts, with the registers as they are at the start:
+  64 bytes from a0: read
+  4 bytes from a1: read and write
+  32 bytes from sp - 32: read and write, not compared
+Compared: the return address, all registers except t0-t6, and every byte of memory that is not only in parts marked \"not compared\"
+This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
+"
+
 def armSample : Armv6M.Claim where
   left := [0x4008#16, 0x4770#16]
   right := [0xf000#16, 0x4770#16]
@@ -131,6 +149,8 @@ def suite : Suite where
       ((Show.armScope ⟨[], [], [cond], [], false⟩).contains "even lr" != odd)),
     check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
+    check "a memory claim" (Show.claim memorySample == memoryText),
+    check "a fixed address and a single byte" (Show.part ⟨0#5, 1024#32, 1, .read⟩ == "1 byte from address 0x00000400"),
     check "a claim without conditions" (Show.claim ⟨[], [], [], [], []⟩ == plain),
     check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==
       "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),
