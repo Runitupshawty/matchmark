@@ -156,6 +156,14 @@ def arm_evidence(claim, expected):
     assert truth == expected['truth'], (truth, expected['truth'])
     if truth == 'equivalent':
         return 'Z3 {} found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string())
+    # Prefer a witness that can be replayed by the QEMU trial harness.
+    solver.push()
+    solver.add(*[regs[i] == num(0x12340000 + i) for i in range(8, 13)],
+               regs[13] == num(0x20004000), regs[14] == num(0x12345679))
+    trial = solver.check()
+    if trial != z3.sat:
+        solver.pop()
+        assert solver.check() == z3.sat
     model = solver.model()
     values = [model.eval(x, model_completion=True).as_long() for x in regs]
     bits = [int(z3.is_true(model.eval(x, model_completion=True))) for x in flags]
