@@ -218,9 +218,9 @@ purpose cannot lead to a wrong verdict. They are refused and the search starts.
 - The name of an entry is a hash, a number calculated from the claim, the version of Matchmark and Lean, and
   the files that give a verdict its meaning. The same code with other conditions is another claim, and so is
   the same claim after a change to the processor model.
-- Proofs above 64 MB are not kept. All entries together take at most 1 GB. Those that were not used for the longest time are deleted first. You
-  can delete the folder whenever no search is running. Each certificate includes the claim and its machine code;
-  anyone who can read the folder can read that code.
+- Proofs above 64 MB are not kept. All entries together take at most 1 GB, and those that were not used for the
+  longest time are deleted first. You can delete the folder whenever no search is running.
+- Each certificate includes the claim with its machine code. Whoever can read the folder can read that code.
 - Only one run at a time works in the folder, for as long as it takes to copy a proof. The search and the judge do
   not hold up others. Two runs that ask the same at the same time both search, and one of the proofs is kept.
 - If the folder cannot be used, nothing is kept and nothing else changes.
@@ -228,6 +228,5 @@ purpose cannot lead to a wrong verdict. They are refused and the search starts.
 ## For programs
 
 `--json` gives the same answer as a JSON object. The exit code is 0 for `equivalent`, 1 for
-`different`, 2 for `unknown` or a rejected certificate and 3 for an error. `"keptProof": true` is there if a
-kept proof was used. So a script that only
-looks for 0 can never take anything else for a yes.
+`different`, 2 for `unknown` or a rejected certificate and 3 for an error. So a script that only
+looks for 0 can never take anything else for a yes. `"keptProof": true` is there if a kept proof was used.
