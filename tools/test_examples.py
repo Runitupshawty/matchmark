@@ -21,7 +21,7 @@ class ExamplesTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         self.expected = self.root / 'sample/expected.json'
         self.expected.parent.mkdir()
-        (self.root / 'sample/claim.json').write_text('{}', encoding='utf-8')
+        (self.root / 'sample/claim.json').write_text('{"processor": "rv32i"}', encoding='utf-8')
         self.expected.write_text(json.dumps(
             {'truth': 'equivalent', 'today': 'unknown', 'description': 'a sample'}), encoding='utf-8')
         (self.root / 'README.md').write_text(examples.table(), encoding='utf-8')
@@ -54,8 +54,22 @@ class ExamplesTest(unittest.TestCase):
         self.assertIn('sample: equivalent, the recorded answer is unknown', out)
         self.assertEqual(self.run_tool('record', "print('equivalent')")[0], 0)
         self.assertEqual(self.run_tool('check', "print('equivalent')")[0], 0)
-        self.assertIn('| [sample](sample/) | equivalent | equivalent | a sample |',
+        self.assertIn('| [sample](sample/) | RV32I | equivalent | equivalent | a sample |',
                       (self.root / 'README.md').read_text(encoding='utf-8'))
+
+    def test_arm_halfwords_and_table(self):
+        (self.root / 'sample/claim.json').write_text('{"processor": "armv6-m"}', encoding='utf-8')
+        self.assertIn('| [sample](sample/) | Armv6-M |', examples.table())
+        source = self.root / 'sample/left.s'
+        source.write_text('.syntax unified\n.thumb\nadds r0, r0, r1\nbx lr\n', encoding='utf-8')
+        def run(command, **kwargs):
+            if command[0] == 'arm-none-eabi-objcopy':
+                Path(command[-1]).write_bytes(bytes.fromhex('40187047'))
+        with mock.patch.object(examples.subprocess, 'run', side_effect=run) as invoke:
+            self.assertEqual(examples.build(source.parent, {'source': 'left.s'}, 'armv6-m'),
+                             ['1840', '4770'])
+        self.assertEqual(invoke.call_args_list[0].args[0][:3],
+                         ['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb'])
 
     def test_answers_that_make_no_sense(self):
         for program in ["print('unknown')", "raise SystemExit(0)", "print('error'); raise SystemExit(3)"]:

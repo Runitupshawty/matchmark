@@ -4,6 +4,7 @@
 This independent bit-vector interpreter checks actual instruction words and every
 compared register. It is evidence, not part of Matchmark's trusted proof checker.
 """
+import argparse
 import json
 from pathlib import Path
 import z3
@@ -82,12 +83,106 @@ def execute(words, initial):
     return exits
 
 
+def arm_execute(words, initial, flags):
+    """Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7."""
+    regs, f = initial[:], flags[:]
+    for word in words:
+        w = int(word, 16)
+        d, n, m = w & 7, (w >> 3) & 7, (w >> 6) & 7
+        if w == 0x4770:
+            return regs, f, (regs[14] & num(1)) == num(1), regs[14] & num(0xfffffffe)
+        if w & 0xfe00 in (0x1800, 0x1a00):
+            x, y = regs[n], regs[m]
+            subtract = (w & 0xfe00) == 0x1a00
+            v = x - y if subtract else x + y
+            sx, sy, sv = z3.Extract(31, 31, x), z3.Extract(31, 31, y), z3.Extract(31, 31, v)
+            f[2] = z3.UGE(x, y) if subtract else z3.ULT(v, x)
+            f[3] = z3.And(sx != sy if subtract else sx == sy, sx != sv)
+        elif w & 0xf800 == 0x2000:
+            d, v = (w >> 8) & 7, num(w & 255)
+        elif w & 0xffc0 == 0x4000:
+            v = regs[d] & regs[n]
+        elif w & 0xffc0 == 0x40c0:
+            x = regs[d]
+            amount = regs[n] & num(255)
+            v = z3.LShR(x, amount)
+            carry = z3.Extract(0, 0, z3.LShR(x, amount - num(1))) == 1
+            f[2] = z3.If(amount == num(0), f[2], z3.If(z3.ULE(amount, num(32)), carry, z3.BoolVal(False)))
+        else:
+            raise ValueError('unsupported Arm instruction: ' + word)
+        regs[d] = v
+        f[0], f[1] = z3.Extract(31, 31, v) == 1, v == num(0)
+    raise ValueError('Arm program does not return')
+
+
+def arm_evidence(claim, expected):
+    regs = [z3.BitVec('arm_r%d' % i, 32) for i in range(15)]
+    flags = [z3.Bool('arm_' + f) for f in 'NZCV']
+    left, lf, lr, lt = arm_execute(claim['left'], regs, flags)
+    right, rf, rr, rt = arm_execute(claim['right'], regs, flags)
+    solver = z3.Solver()
+    solver.set(timeout=30000)
+    for cond in claim.get('assume', []):
+        name = cond.get('register')
+        if name:
+            idx = {'sp': 13, 'lr': 14}.get(name, int(name[1:]) if name.startswith('r') else -1)
+            if 'bit' in cond:
+                solver.add(z3.Extract(cond['bit'], cond['bit'], regs[idx]) == cond['equals'])
+            elif 'below' in cond:
+                solver.add(z3.ULT(regs[idx], num(int(cond['below'], 0))))
+            else:
+                solver.add(regs[idx] == num(int(cond['equals'], 0)))
+        else:
+            solver.add(flags['NZCV'.index(cond['flag'])] == bool(cond['equals']))
+    # A non-returning permitted input is not a counterexample: the claim is undecided.
+    assert solver.check() == z3.sat, 'no permitted input or solver timeout'
+    solver.push()
+    solver.add(z3.Or(z3.Not(lr), z3.Not(rr)))
+    assert solver.check() == z3.unsat, 'a permitted input may not return'
+    solver.pop()
+    ignored = set()
+    for name in claim.get('mayDiffer', []):
+        if '-' in name:
+            a, b = name.split('-'); ignored.update(range(int(a[1:]), int(b[1:]) + 1))
+        else:
+            ignored.add({'sp': 13, 'lr': 14}.get(name, int(name[1:]) if name.startswith('r') else -1))
+    differences = [left[i] != right[i] for i in range(15) if i not in ignored]
+    if claim.get('compareFlags', False):
+        differences += [a != b for a, b in zip(lf, rf)]
+    solver.add(z3.Or(lt != rt, *differences))
+    result = solver.check()
+    assert result != z3.unknown, solver.reason_unknown()
+    truth = 'equivalent' if result == z3.unsat else 'different'
+    assert truth == expected['truth'], (truth, expected['truth'])
+    if truth == 'equivalent':
+        return 'Z3 {} found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string())
+    # Prefer a witness that can be replayed by the QEMU trial harness.
+    solver.push()
+    solver.add(*[regs[i] == num(0x12340000 + i) for i in range(8, 13)],
+               regs[13] == num(0x20004000), regs[14] == num(0x12345679))
+    trial = solver.check()
+    if trial != z3.sat:
+        solver.pop()
+        assert solver.check() == z3.sat
+    model = solver.model()
+    values = [model.eval(x, model_completion=True).as_long() for x in regs]
+    bits = [int(z3.is_true(model.eval(x, model_completion=True))) for x in flags]
+    return 'Z3 {} counterexample: registers {}; flags NZCV {}; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string(), ', '.join('r{}=0x{:08x}'.format(i, x) for i, x in enumerate(values)), ''.join(map(str, bits)))
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--processor', help='check only examples for this processor')
+    args = parser.parse_args()
     for path in sorted(ROOT.glob('*/claim.json')):
         claim = json.loads(path.read_text())
+        if args.processor and claim['processor'] != args.processor:
+            continue
         expected_path = path.with_name('expected.json')
         expected = json.loads(expected_path.read_text())
-        if path.parent.name.startswith('unsupported-'):
+        if claim['processor'] == 'armv6-m':
+            expected['evidence'] = arm_evidence(claim, expected)
+        elif path.parent.name.startswith('unsupported-'):
             assert claim['left'] == claim['right']
             expected['evidence'] = 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.'
         elif path.parent.name == 'missing-ret':
