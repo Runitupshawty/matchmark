@@ -52,6 +52,16 @@ private def heads (code : List Word) : List Nat :=
       (target code index offset).filter (· ≤ index)
     | _ => none
 
+/-- Why the places cannot go on at the instruction that this run has got to. -/
+private def Run.stuck (side : String) (code : List Word) (run : Run) : String :=
+  let word := code.getD run.index 0#32
+  let why := match decode word with
+    | none => "which the model does not cover"
+    | some (.load ..) | some (.store ..) => "which uses memory, and the claim names none"
+    -- perhaps this run stays in the code, but a branch has two ways
+    | some _ => "which can lead out of the code"
+  s!"With {Show.input run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
+
 /--
 The plan for one side, and what comes out of following it. A place where no test run is any more is given up
 if it has come back to the start of a loop, or if the model does not cover what it does next.
@@ -74,9 +84,7 @@ private def planFrom (side : String) (code : List Word) (began : Paths) (inputs 
     let (here, others) := runs.partition (·.index == index)
     match if here.isEmpty && seen.contains index then none else s.step code at' with
     | none =>
-      if let run :: _ := here then
-        throw <| s!"With {Show.input run.input}, the {side} code leads out of the code, or to an " ++
-          "instruction that the model does not cover."
+      if let run :: _ := here then throw (run.stuck side code)
       plan := count :: plan
       s := s.giveUp code
       count := 0
