@@ -92,7 +92,7 @@ memory outside of what the claim names gets no verdict.
 ## 4. Arm Cortex-M
 
 A second processor model, for Armv6-M: the instruction set of the Cortex-M0 and M0+. [The
-plan](design/cortex-m.md) starts with five arithmetic instructions and `bx lr`. Whatever milestones
+plan](design/cortex-m.md) covers arithmetic instructions and `bx lr`. Whatever milestones
 2 and 3 build for RISC-V should then work here too, and what does not is moved to a common place.
 The search can now settle claims about the modeled straight-line Arm code both ways, with a proof that both
 sides do the same or that they differ. Ten Arm examples have independent Z3 evidence and match today's

@@ -139,7 +139,7 @@ outside of `Matchmark/Trusted/` should exist once and get what differs passed in
 As for [RISC-V](../model-check.md), with two tools that others wrote:
 
 - **Decoding.** All 65,536 halfwords go through the model and through GNU `objdump`
-  (`-D -b binary -m arm -M force-thumb`). For the six instructions, the operation and all operands have
+  (`-D -b binary -m arm -M force-thumb`). For the covered instructions, the operation and all operands have
   to agree. For every other halfword the model has to say "not covered". Some halfwords are the first
   half of a 32-bit instruction, so each is given to `objdump` on its own. It also has names for some
   encodings that the manual calls UNPREDICTABLE.
