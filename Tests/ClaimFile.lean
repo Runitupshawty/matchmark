@@ -161,7 +161,7 @@ def suite : Suite where
       (", 'memory':[{'name':'','at':'a0','bytes':1,'access':'read'}]", "name"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'bad'}]", "access"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'x','at':'a1','bytes':1,'access':'read'}]", "unique"),
-      (", 'assume':[{'apart':['missing','other']}]", "unknown part"),
+      (", 'memory':[{'name':'valid','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['missing','valid']}]", "unknown part"),
       (", 'assume':[{'register':'a0','multipleOf':3}]", "power of two"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','x']}]", "apart from itself"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read','offset':-2147483649}]", "offset"),
