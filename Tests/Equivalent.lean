@@ -275,6 +275,9 @@ def suite : Suite where
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
+      -- the input shows no difference, and no input takes more steps, so asking again would not help
+      group [("a return address that is not a multiple of four", misaligned)]
+        (fun _ outcome => outcome matches .refuted _) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
         (fun _ outcome => outcome matches .failed _) ++
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with

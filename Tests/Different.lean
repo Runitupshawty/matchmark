@@ -90,6 +90,10 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   ("a return address that is not a multiple of four", misaligned, fun t => t.same > 1000),
   ("a loop that only one input leaves", endless, fun t => t.same > 0 && t.late > 0),
   ("a loop with one step too many", oneStepTooMany, fun t => t.same == 0 && t.late > 0),
+  -- `li t0, 200; 1: addi t0, t0, -1; bnez t0, 1b` against itself takes more steps than the first, short
+  -- search allows
+  ("a loop with 402 steps", claim [0x0c800293#32, 0xfff28293#32, 0xfe029ee3#32]
+    [0x0c800293#32, 0xfff28293#32, 0xfe029ee3#32], fun t => t.same > 0 && t.late == 0),
   -- `beqz a0, 8; mul a0, a0, a1` against itself
   ("an instruction that the model does not cover, but for one input",
     claim [0x00050463#32, 0x02b50533#32] [0x00050463#32, 0x02b50533#32], fun t => t.same > 0 && t.late > 0),

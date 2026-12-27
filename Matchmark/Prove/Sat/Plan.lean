@@ -93,7 +93,7 @@ private def planFrom (side : String) (code : List Word) (began : Paths) (inputs 
       runs := moved ++ others
       count := count + 1
       steps := steps + 1
-  return ((if count = 0 then plan else count :: plan).reverse, s)
+  return ((count :: plan).reverse, s)
 
 /--
 A plan for each side with which all of these inputs get to the end. The error says why there is none. The
