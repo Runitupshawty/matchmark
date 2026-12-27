@@ -34,7 +34,7 @@ def frontmatter(file):
         raise ValueError('name and description are required')
     if not NAME.fullmatch(fields['name']) or len(fields['name']) > 64:
         raise ValueError('invalid name')
-    if not 1 <= len(fields['description']) <= 1024:
+    if not fields['description'].strip() or len(fields['description']) > 1024:
         raise ValueError('invalid description')
     if len(lines) > 120:
         raise ValueError('more than 120 lines')
