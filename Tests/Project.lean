@@ -70,6 +70,35 @@ def cleanEnvironment : IO Result :=
 -- For programs that import Matchmark: `lake test` sets this too, but the test program may be run without it.
 def compiled : String × Option String := ("LEAN_PATH", some ".lake/build/lib/lean")
 
+-- Every setting of `Project.unset`, written out again: a list taken from there could not miss one.
+def cleared : List String := [
+  "ELAN_TOOLCHAIN", "LAKE", "LAKE_HOME", "LAKE_CONFIG", "LAKE_OVERRIDE_LEAN", "LAKE_PKG_URL_MAP",
+  "LEAN", "LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT", "LEAN_AR", "LEAN_CC", "LEAN_OPTS"]
+
+-- A probe gets all the settings and some input, and starts a program that says what of both reached it.
+def nothingHandedOn : IO Result :=
+  IO.FS.withTempDir fun dir => do
+    let python := if System.Platform.isWindows then "python" else "python3"
+    IO.FS.writeFile (dir / "report.py")
+      "import os, sys\nprint([n for n in sys.argv[1:] if n in os.environ], repr(sys.stdin.read()))\n"
+    IO.FS.writeFile (dir / "probe.lean") <|
+      "import Matchmark.Trusted.Project\n\ndef main (args : List String) : IO Unit := do\n" ++
+      "  let present ← args.tail.filterM fun name => return (← IO.getEnv name).isSome\n" ++
+      "  let some answer ← Matchmark.Project.run (System.FilePath.mk args.head!) \"" ++ python ++
+      "\" (#[\"report.py\"] ++ args.tail.toArray) 60 | return\n" ++
+      "  IO.println s!\"{present.length} {answer.out.trimAscii}\"\n"
+    let prefix? ← IO.Process.output { cmd := "lean", args := #["--print-prefix"] }
+    let root := prefix?.stdout.trimAscii.toString
+    let settings := cleared.toArray.map fun name => (name, some <|
+      if name == "LEAN_SYSROOT" then root else if name == "LEAN_PATH" then ".lake/build/lib/lean" else "wrong")
+    -- the compiler itself, because elan's `lean` would obey `ELAN_TOOLCHAIN`
+    let answer ← IO.Process.output {
+      cmd := (System.FilePath.mk root / "bin" / "lean").toString
+      args := #["--run", (dir / "probe.lean").toString, dir.toString] ++ cleared.toArray
+      env := settings } (some "input of the caller")
+    return check s!"no setting and no input reaches a command: {answer.stdout} {answer.stderr}"
+      (answer.stdout.trimAscii == s!"{cleared.length} [] ''")
+
 -- Run the probe in its own process, so changing SYSTEMROOT cannot affect other tests.
 def stopFailure : IO Result := do
   if !System.Platform.isWindows then return check "Windows stop failure is not applicable" true
@@ -171,7 +200,7 @@ def buildAndExport : IO Result :=
 
 def suite : Suite where
   name := "project folder"
-  run := return .all [← timeLimit, ← cleanEnvironment, ← stopFailure, ← programLookup, ← plantedProgram,
+  run := return .all [← timeLimit, ← cleanEnvironment, ← nothingHandedOn, ← stopFailure, ← programLookup, ← plantedProgram,
     ← cacheSettings, ← buildAndExport]
 
 end Tests.Project
