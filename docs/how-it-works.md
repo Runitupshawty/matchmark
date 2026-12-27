@@ -138,9 +138,12 @@ clause is empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Load.lean` | Makes one term of Lean from the steps |
 
 How fast Lean's kernel and the other checkers get through such a term depends on its form. They keep
-everything they have calculated, and look it up again. So a clause gets a name as soon as it is
-calculated, no name is inside many others, and no two clauses may look alike to the tables that the
-checkers keep. The comments in `Resolution.lean` and `Load.lean` say how this is done.
+everything they have calculated, and look it up again. So a clause that is used more than once gets a
+name as soon as it is calculated, no name is inside many others, and no two clauses may look alike to the
+tables that the checkers keep. A clause that is used only once gets no name, because a name costs the
+checkers as much time as several resolutions. The comments in `Resolution.lean` and `Load.lean` say how
+this is done. The solver is told to look for a short proof, because checking one takes much longer than
+finding it.
 
 To cover another instruction, put its clauses and their proof in a file of its own, next to
 `Sum.lean`, and add that file to `files` in `Matchmark/Prove/Library.lean`. Then add the instruction to
@@ -150,9 +153,8 @@ else has to change.
 ## How long it takes
 
 Between 5 and 20 seconds on a fast computer, longer on a small one and for code with several branches. A
-recheck takes about 4 seconds. If the solver needs 30,000 steps, which is about the most among the
-[compiler pairs](../benchmarks/arithmetic/README.md), it takes about a minute, and most of that is for the
-checkers.
+recheck takes about 4 seconds. For the hardest of the [compiler pairs](../benchmarks/arithmetic/README.md)
+the solver needs 60,000 steps. They take about 40 seconds, and most of that is for the checkers.
 The search stops after a minute, or after the time you give with `--seconds`.
 
 The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use
