@@ -91,7 +91,8 @@ model has been compared with QEMU and objdump the way the RISC-V model was.
 - Cover what RISC-V firmware is really made of: the compressed and the multiply instructions.
 - Do not ask the same question twice: keep proofs, but let the judge look at them each time.
 - A ready-made GitHub check that other projects can add in a few lines.
-- Releases that install with one command.
+- Releases that install with one command. The release workflow and the install script are there;
+  the [first release](../tasks/first-release.md) is still to be made.
 
 **Done when** another open-source firmware project uses it on its own changes.
 

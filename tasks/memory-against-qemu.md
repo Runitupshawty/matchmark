@@ -2,7 +2,7 @@
 title: Compare loads and stores with QEMU
 milestone: 3
 order: 100
-status: open
+status: done
 needs: memory-in-the-model
 size: medium
 touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, docs/model-check.md
