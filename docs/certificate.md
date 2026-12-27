@@ -130,4 +130,4 @@ never builds or runs anything from the folder.
 
 A certificate belongs to one version of Matchmark, because the proof is about that version's
 processor model. After a change to the model the proof has to be made again. `recheck` then rejects
-the old one and names both versions.
+the old one; it names both versions only when their version numbers differ.

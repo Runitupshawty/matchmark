@@ -108,8 +108,11 @@ same rows for every compared register, there is no need to ask the solver.
 Some numbers are the same in every run: those in the instructions, `x0`, and a register for which a
 condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
 number together take no clauses, and copying a register or adding zero only says that two registers are
-in the same row. An operation on the same row twice can also simplify without knowing its value: XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing a row with itself has one way. A branch that compares two known numbers also has one way and not two. For now this is also the
-only way past an instruction that multiplies or divides: there are no clauses for these eight yet.
+in the same row. An operation on the same row twice can also simplify without knowing its value:
+XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing
+a row with itself has one way. A branch that compares two known numbers also has one way and not two.
+For now, calculating with numbers known in every run is the only way past an instruction that
+multiplies or divides: there are no clauses for these eight yet.
 
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register

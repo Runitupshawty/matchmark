@@ -70,6 +70,11 @@ class SkillsTest(unittest.TestCase):
         agents.write_text('## Skills\n| Job | Skill |\n|---|---|\n| Extra | no link |\n')
         self.assertIn('each skills table row', self.problems())
 
+    def test_row_outside_table(self):
+        agents = self.root / 'AGENTS.md'
+        agents.write_text(agents.read_text() + '\nText.\n| extra | [other](missing/SKILL.md) |\n')
+        self.assertIn('a row stands outside the skills table', self.problems())
+
     def test_repository(self):
         self.assertEqual(skills.check(skills.ROOT), [])
 

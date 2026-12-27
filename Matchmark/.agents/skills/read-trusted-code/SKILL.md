@@ -10,10 +10,13 @@ A reading tries to expose a wrong verdict; it is more than looking at the diff.
 
 ## 1. Find the change
 
+- Run `lake build` first; an old build can make the trials describe another version.
+
 - Run `python3 tools/readings.py` on the branch to see which files lack a reading.
 - Find the prior versions in [reading notes](../../../../docs/readings/README.md), then compare each file with its recorded version using `git diff <recorded-blob> HEAD:<file>`. The notes record a Git content name, not a commit.
 - For a queue task, `python3 tools/tasks.py read <id>` takes the reading, creates `read/<id>` and records that claim in a commit. That commit is not the reading.
 - Write down what could make a wrong `equivalent` or `different` before trying it.
+- If a trusted function changes parameters or result type, use `git grep` to inspect every caller and what happens if it ignores the new part.
 
 ## 2. Try to break the claim
 
@@ -29,6 +32,10 @@ A reading tries to expose a wrong verdict; it is more than looking at the diff.
 Compare pure model operations, parsers and rendered text directly for many inputs; they do not need the judge on every case.
 Use the judge for proof acceptance and rejection, and command tests for final verdicts and exit codes.
 The [memory claim reading](../../../../docs/readings/2026-12-26-memory-in-claim-files.md) and [Markdown reading](../../../../docs/readings/2026-12-27-markdown-report.md) show both kinds of attempts.
+
+- If old behaviour should stay, build `origin/main` in another folder and compare both programs on the same claims, including text and exit codes.
+- If `RV32.lean`, `Claim.lean`, `Armv6M.lean` or `ArmClaim.lean` changed, try a certificate made by `origin/main`: `recheck` must reject it without crashing.
+- For operating-system-specific code, call the function directly if possible (such as `windowsProgram`). Otherwise `gh workflow run check.yml --ref <branch>` runs Windows and macOS tests.
 
 ## 3. Record the reading
 
