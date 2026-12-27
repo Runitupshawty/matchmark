@@ -2,7 +2,7 @@
 title: Write answers as Markdown
 milestone: 5
 order: 30
-status: open
+status: done
 needs:
 size: small
 touches: Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Cli.lean, Tests/Show.lean, README.md
