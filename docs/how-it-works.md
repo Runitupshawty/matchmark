@@ -38,8 +38,8 @@ search starts only if the judge refuses it.
 
    If there is no proof, the answer is `unknown` and says what was in the way. The solver may have found no
    answer in the time that there was, or it found one and Lean did not get through its steps in time. Or the
-   code gets to an instruction that the model does not cover, which is then named with an input that leads
-   there.
+   code gets to an instruction that the model does not cover, or to one that multiplies or divides. It is then
+   named with an input that leads there.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
@@ -108,7 +108,8 @@ same rows for every compared register, there is no need to ask the solver.
 Some numbers are the same in every run: those in the instructions, `x0`, and a register for which a
 condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
 number together take no clauses, and copying a register or adding zero only says that two registers are
-in the same row. A branch that compares two such numbers has one way and not two.
+in the same row. A branch that compares two such numbers has one way and not two. For now this is also the
+only way past an instruction that multiplies or divides: there are no clauses for these eight yet.
 
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register
@@ -134,8 +135,9 @@ How many rounds are enough, the search learns from test runs. They start with th
 steps in the first search, and a loop is followed as long as one of them is in it. If another input needs more
 rounds, the solver names it. It becomes a test run too, and the search starts again.
 
-The same goes for a way that leads to an instruction that the model does not cover, or to one that could lead
-out of the code. If no test run takes it, it is given up, and the solver has to show that no input takes it.
+The same goes for a way that leads to an instruction that the model does not cover, to one that multiplies or
+divides, or to one that could lead out of the code. If no test run takes it, it is given up, and the solver
+has to show that no input takes it.
 
 There are two limits. For every input, each side has to return within 4,096 steps, or the answer is `unknown`
 and names an input that needs more. All ways through one side together may take four times as many steps.

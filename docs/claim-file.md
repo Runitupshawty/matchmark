@@ -33,8 +33,8 @@ Compared: the return address and all registers except t0-t6
 
 | Key | Needed | Meaning |
 |---|---|---|
-| `format` | yes | `1`, or `2` for RV32I memory and its conditions |
-| `processor` | yes | `"rv32i"` for 32-bit RISC-V, or `"armv6-m"` for Arm Cortex-M0 and M0+ |
+| `format` | yes | `1`, or `2` for RISC-V memory and its conditions |
+| `processor` | yes | `"rv32i"` for 32-bit RISC-V, `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), or `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `memory` | no | Format 2: named parts of memory the code may use |
 | `assume` | no | Conditions on the input when the code is entered. Without them every input counts |
@@ -62,6 +62,18 @@ is `unknown` even when both sides always do the same. A condition such as `below
 harm as long as no input gets there. A conditional branch that could lead out of the code is another matter:
 if any input gets to it, the answer is `unknown`, even when no input takes it that way.
 
+### Processors that multiply and divide
+
+`mul`, `mulh`, `mulhsu`, `mulhu`, `div`, `divu`, `rem` and `remu` belong to the
+[M extension](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html) of RISC-V, which not every
+processor has. With `"processor": "rv32im"` the code may use them. With `"rv32i"` the answer is `unknown` as
+soon as one of them is anywhere in the code, even where no input gets to it.
+
+Matchmark finds and proves differences in code with these instructions. It cannot prove yet that a
+multiplication or division gives the same on both sides, not even for identical code. So when it finds no
+difference, the answer is `unknown`, unless no input gets to such an instruction or both of its numbers are
+the same in every run.
+
 **Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
 at the same time.
 
@@ -80,7 +92,7 @@ long.
 
 ## Memory
 
-Format 2 is for RV32I only. Each part has a unique nonempty `name`, one register in `at`,
+Format 2 is for `rv32i` and `rv32im`. Each part has a unique nonempty `name`, one register in `at`,
 `bytes` from 1 through 4294967296, and `access` of `read`, `write` or `scratch`. `offset`
 is optional and defaults to zero. It can be a whole JSON number from -2147483648 through
 4294967295, or a decimal or hexadecimal string like other condition values. The address is
@@ -179,5 +191,7 @@ Compile with `-mno-relax` or use a linked program to resolve them. It does not r
 fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
 and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. For a 64-bit return, remove `a1` from `mayDiffer`; for a function returning nothing, you may
 add `a0` to it. Edit the claim for a different calling convention or assumptions.
+The generated claim always says `"rv32i"`. If the code multiplies or divides, and was compiled for a
+processor that can, change it to `"rv32im"`.
 The code may contain instructions that Matchmark cannot yet prove anything about; those yield
 `unknown` during comparison. Inspect the claim with `show` before relying on the answer.

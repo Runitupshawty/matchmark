@@ -64,6 +64,16 @@ def different : List (String × Claim) := [
   -- `lui t0, 0x80000; xor t0, a0, t0; sltiu a0, t0, 1` against `li a0, 0`
   ("a single input", claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32] [0x00000513#32] []
     [5, 6, 7, 28, 29, 30, 31]),
+  -- multiplications and divisions, signed against unsigned
+  ("`div` against `divu`", quotients),
+  ("`rem` against `remu`", claim [0x02b56533#32] [0x02b57533#32]),
+  ("`mulh` against `mulhu`", claim [0x02b51533#32] [0x02b53533#32]),
+  ("`mulh` against `mulhsu`", claim [0x02b51533#32] [0x02b52533#32]),
+  ("`mulhsu` with its numbers in the other order", claim [0x02b52533#32] [0x02a5a533#32]),
+  -- `mul a0, a0, a1` against `add a0, a0, a1`
+  ("a product against a sum", claim [0x02b50533#32] [0x00b50533#32]),
+  -- `div a0, a0, a1` against `divu a0, a0, a1` for the smallest number, which only -1 and others below 0 show
+  ("`div` against `divu` for the smallest number", { quotients with assume := [.eq 10 0x80000000, .eq 11 0xffffffff] }),
   -- 60 times `add a0, a0, a1; add a1, a1, a0`, and then `xor a0, a0, a1` against `or a0, a0, a1`
   ("a long chain of results", claim (chain ++ [0x00b54533#32]) (chain ++ [0x00b56533#32]))]
 
@@ -76,6 +86,14 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   ("a register that may differ", claim [0x00128293#32] [] [] [5], fun t => t.same == 1),
   -- `addi x0, x0, 1`
   ("a write to `x0`", claim [0x00100013#32] [], fun t => t.same == 1),
+  ("a product in the other order", claim [0x02b50533#32] [0x02a58533#32], fun t => t.same > 1000),
+  -- `div a0, a0, a1` and `divu a0, a0, a1` against `li a0, -1`, and `rem a0, a0, a1` against nothing
+  ("a signed division by zero", claim [0x02b54533#32] [0xfff00513#32] [.eq 11 0], fun t => t.same > 1000),
+  ("a division by zero", claim [0x02b55533#32] [0xfff00513#32] [.eq 11 0], fun t => t.same > 1000),
+  ("a remainder by zero", claim [0x02b56533#32] [] [.eq 11 0], fun t => t.same > 1000),
+  -- `div a0, a0, a1` against nothing: the smallest number divided by -1 is itself
+  ("the smallest number divided by -1", claim [0x02b54533#32] [] [.eq 10 0x80000000, .eq 11 0xffffffff],
+    fun t => t.same > 0),
   -- `ret; addi a0, a0, 1; ret`
   ("code that never runs", claim [ret, 0x00150513#32] [], fun t => t.same == 1),
   -- the first run, and one each that puts the right value into `a0` and `a1` once more
@@ -94,9 +112,9 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- search allows
   ("a loop with 402 steps", claim [0x0c800293#32, 0xfff28293#32, 0xfe029ee3#32]
     [0x0c800293#32, 0xfff28293#32, 0xfe029ee3#32], fun t => t.same > 0 && t.late == 0),
-  -- `beqz a0, 8; mul a0, a0, a1` against itself
+  -- `beqz a0, 8; ecall` against itself
   ("an instruction that the model does not cover, but for one input",
-    claim [0x00050463#32, 0x02b50533#32] [0x00050463#32, 0x02b50533#32], fun t => t.same > 0 && t.late > 0),
+    claim [0x00050463#32, 0x00000073#32] [0x00050463#32, 0x00000073#32], fun t => t.same > 0 && t.late > 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
     t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
     t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]
