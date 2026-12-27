@@ -64,7 +64,9 @@ def compile (dir : FilePath) (files : List (String × String)) : IO FilePath := 
 def cache : IO (Option FilePath) := do
   let folder (name : String) : IO (Option FilePath) :=
     return ((← IO.getEnv name).filter (· ≠ "")).map FilePath.mk
-  return (← folder "XDG_CACHE_HOME") <|> (← folder "HOME").map (· / ".cache")
+  let fallback ← if System.Platform.isWindows then folder "LOCALAPPDATA"
+    else do return (← folder "HOME").map (· / ".cache")
+  return (← folder "XDG_CACHE_HOME") <|> fallback
 
 /--
 The compiled lemmas. The first run of a version compiles them, and others that come meanwhile wait

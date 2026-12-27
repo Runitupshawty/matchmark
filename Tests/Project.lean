@@ -71,6 +71,18 @@ def stopFailure : IO Result := do
     return check s!"a failed stop is an error: {answer.stdout} {answer.stderr}"
       (answer.exitCode == 0 && answer.stdout.contains "could not be stopped")
 
+def windowsCache : IO Result := do
+  if !System.Platform.isWindows then return check "Windows cache is not applicable" true
+  IO.FS.withTempDir fun dir => do
+    IO.FS.writeFile (dir / "cache.lean")
+      "import Matchmark.Prove.Library\n\ndef main : IO Unit := do\n  match ← Matchmark.Prove.Library.cache with\n  | some path => IO.println path\n  | none => IO.println \"none\"\n"
+    let answer ← IO.Process.output {
+      cmd := "lean"
+      args := #["--run", (dir / "cache.lean").toString]
+      env := #[("XDG_CACHE_HOME", none), ("LOCALAPPDATA", some dir.toString)] }
+    return check s!"LOCALAPPDATA is the Windows cache: {answer.stdout} {answer.stderr}"
+      (answer.exitCode == 0 && answer.stdout.trimAscii.toString == dir.toString)
+
 def buildAndExport : IO Result :=
   IO.FS.withTempDir fun dir => do
     let w ← Workshop.setUp dir swapped
@@ -84,6 +96,6 @@ def buildAndExport : IO Result :=
 
 def suite : Suite where
   name := "project folder"
-  run := return .all [← timeLimit, ← cleanEnvironment, ← stopFailure, ← buildAndExport]
+  run := return .all [← timeLimit, ← cleanEnvironment, ← stopFailure, ← windowsCache, ← buildAndExport]
 
 end Tests.Project
