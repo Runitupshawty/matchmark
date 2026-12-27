@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.Challenge
+import Matchmark.Prove.Memory
 
 open Matchmark Matchmark.RV32
 
@@ -120,3 +121,39 @@ example : step movingCode (movingClaim.parts initial.regs) 1 changed ≠ none :=
     decode, allowed, Region.Has, Store.size]
 example : movingClaim.parts initial.regs = [⟨1024#32, 4, true⟩] := by rfl
 example : read changed.regs 2#5 = 0#32 := by rfl
+
+-- Parts can touch, overlap at one byte, wrap around, or contain each other.
+private def partAt (base size : Nat) : Part := ⟨0#5, .ofNat 32 base, size, .write⟩
+private def apartAt (a b : Part) : Prop := (Cond.apart a b).Holds regs
+
+example : apartAt (partAt 4 4) (partAt 8 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : apartAt (partAt 8 4) (partAt 4 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 4 4) (partAt 7 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 7 4) (partAt 4 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 4294967294 4) (partAt 1 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 1 4) (partAt 4294967294 4) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 4 8) (partAt 6 1) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+example : ¬ apartAt (partAt 6 1) (partAt 4 8) := by
+  rw [apartAt, Cond.Holds, Matchmark.Prove.apart_iff]
+  decide
+
+#guard Challenge.cond (.multipleOf 10#5 4) == ".multipleOf 10#5 4"
+#guard Challenge.cond (.apart (partAt 4 4) (partAt 8 4)) ==
+  ".apart ⟨0#5, 0x00000004#32, 4, .write⟩ ⟨0#5, 0x00000008#32, 4, .write⟩"
+
+example : (Cond.multipleOf 2#5 4).Holds regs := by decide
+example : ¬ (Cond.multipleOf 2#5 8).Holds regs := by decide
