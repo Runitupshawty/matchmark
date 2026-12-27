@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import z3
 
-from exhaustive import CASES, branch_offset, jump_offset
+from exhaustive import CASES, branch_offset, jump_offset, validate
 
 ROOT = Path(__file__).resolve().parent
 MASK = (1 << 32) - 1
@@ -20,7 +20,7 @@ def num(x):
     return z3.BitVecVal(x & MASK, 32)
 
 
-def execute(words, initial):
+def execute(words, initial, seconds=120):
     paths = [(0, initial[:], z3.BoolVal(True), 0)]
     exits = []
     while paths:
@@ -30,6 +30,7 @@ def execute(words, initial):
         if not 0 <= index < len(words):
             raise ValueError('execution leaves the code')
         w = int(words[index], 16)
+        validate(w, multiply=True)
         if w == 0x8067:
             exits.append((condition, regs))
             continue
@@ -43,6 +44,7 @@ def execute(words, initial):
             for dest, guard in [(index + branch_offset(w) // 4, test), (index + 1, z3.Not(test))]:
                 possible = z3.simplify(z3.And(condition, guard))
                 solver = z3.Solver()
+                solver.set(timeout=seconds * 1000)
                 solver.add(possible)
                 result = solver.check()
                 if result == z3.unknown:
@@ -59,7 +61,18 @@ def execute(words, initial):
             imm = (w >> 20) - (4096 if w & 0x80000000 else 0)
             y = regs[rs2] if opcode == 0x33 else num(imm)
             assert opcode in (0x13, 0x33), hex(w)
-            if f3 == 0:
+            if opcode == 0x33 and f7 == 1:
+                a64, b64 = z3.SignExt(32, x), z3.SignExt(32, y)
+                au, bu = z3.ZeroExt(32, x), z3.ZeroExt(32, y)
+                if f3 == 0: v = x * y
+                elif f3 == 1: v = z3.Extract(63, 32, a64 * b64)
+                elif f3 == 2: v = z3.Extract(63, 32, a64 * bu)
+                elif f3 == 3: v = z3.Extract(63, 32, au * bu)
+                elif f3 == 4: v = z3.If(y == 0, num(MASK), x / y)
+                elif f3 == 5: v = z3.If(y == 0, num(MASK), z3.UDiv(x, y))
+                elif f3 == 6: v = z3.If(y == 0, x, z3.SRem(x, y))
+                else: v = z3.If(y == 0, x, z3.URem(x, y))
+            elif f3 == 0:
                 v = x - y if opcode == 0x33 and f7 == 0x20 else x + y
             elif f3 == 1:
                 v = x << (y & 31)
@@ -115,13 +128,13 @@ def arm_execute(words, initial, flags):
     raise ValueError('Arm program does not return')
 
 
-def arm_evidence(claim, expected):
+def arm_evidence(claim, expected, seconds=120):
     regs = [z3.BitVec('arm_r%d' % i, 32) for i in range(15)]
     flags = [z3.Bool('arm_' + f) for f in 'NZCV']
     left, lf, lr, lt = arm_execute(claim['left'], regs, flags)
     right, rf, rr, rt = arm_execute(claim['right'], regs, flags)
     solver = z3.Solver()
-    solver.set(timeout=30000)
+    solver.set(timeout=seconds * 1000)
     for cond in claim.get('assume', []):
         name = cond.get('register')
         if name:
@@ -173,15 +186,25 @@ def arm_evidence(claim, expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--processor', help='check only examples for this processor')
+    parser.add_argument('--seconds', type=int, default=120)
+    parser.add_argument('names', nargs='*')
     args = parser.parse_args()
+    if args.seconds <= 0:
+        parser.error('--seconds must be positive')
+    known = {p.parent.name for p in ROOT.glob('*/claim.json')}
+    unknown = set(args.names) - known
+    if unknown:
+        parser.error('unknown example: ' + ', '.join(sorted(unknown)))
     for path in sorted(ROOT.glob('*/claim.json')):
+        if args.names and path.parent.name not in args.names:
+            continue
         claim = json.loads(path.read_text())
         if args.processor and claim['processor'] != args.processor:
             continue
         expected_path = path.with_name('expected.json')
         expected = json.loads(expected_path.read_text())
         if claim['processor'] == 'armv6-m':
-            expected['evidence'] = arm_evidence(claim, expected)
+            expected['evidence'] = arm_evidence(claim, expected, args.seconds)
         elif path.parent.name.startswith('unsupported-'):
             assert claim['left'] == claim['right']
             expected['evidence'] = 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.'
@@ -189,9 +212,9 @@ def main():
             expected['evidence'] = 'Neither sequence has a ret, so in the model both run past their end and never return. Neither verdict is true.'
         else:
             regs = [num(0)] + [z3.BitVec('r%d' % i, 32) for i in range(1, 32)]
-            left, right = execute(claim['left'], regs), execute(claim['right'], regs)
+            left, right = execute(claim['left'], regs, args.seconds), execute(claim['right'], regs, args.seconds)
             solver = z3.Solver()
-            solver.set(timeout=30000)
+            solver.set(timeout=args.seconds * 1000)
             for condition in claim.get('assume', []):
                 value = regs[NAMES[condition['register']]]
                 if 'below' in condition:
