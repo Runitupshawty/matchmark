@@ -3,7 +3,7 @@ title: Find differences in code with memory
 milestone: 3
 order: 110
 status: open
-needs: memory-in-claim-files, try-inputs-with-branches
+needs: memory-in-claim-files, try-inputs-with-branches, unused-memory, conditions-about-addresses
 size: medium
 touches: Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples
 check: tools/check.sh
@@ -20,8 +20,10 @@ memory that the claim names hold.
   the certificate show the registers and the bytes of memory that matter, made as simple as possible.
 - Inputs meet the conditions, also `multipleOf` and `apart`. If parts may overlap, inputs where they do are
   tried too: a copy that is only right for separate buffers gets `different` without the condition `apart`.
+- Two stores to different addresses in the other order get `different` if the addresses may be the same.
 - A proof for one input still takes a few seconds.
 
 ## Notes
 
-Memory in an input can be a short list of addresses and bytes, with zero everywhere else.
+Memory in an input can be a short list of addresses and bytes, with zero everywhere else. For a difference in
+memory it is enough to name one address: the bytes differ there, and `Claim.mayDifferAt` does not hold.

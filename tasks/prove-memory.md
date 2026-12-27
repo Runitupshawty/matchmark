@@ -3,30 +3,40 @@ title: Prove claims about code with memory
 milestone: 3
 order: 120
 status: open
-needs: memory-in-claim-files, prove-branches
+needs: memory-in-claim-files, prove-branches, unused-memory, conditions-about-addresses, sums-with-one-base
 size: medium
-touches: Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Solve.lean, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Tests/Equivalent.lean, docs/how-it-works.md, examples
+touches: Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Place.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Plan.lean, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Input.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/claim-file.md, examples
 check: tools/check.sh
 ---
 
 ## Goal
 
-Turn loads and stores into clauses, so that code with a stack frame can be `equivalent`. [The
-design](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory) says how.
+Let code that loads and stores whole words be `equivalent`, so that a stack frame is no obstacle any more. [The
+design](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory) says how: memory is looked at in
+cells of four bytes, and a place has a row for each cell as it has one for each register.
+
+This task covers `lw` and `sw` at a register's first value plus a constant. If the code stores anything, all its cells
+start from the same register.
 
 ## Done when
 
 - A function that saves registers on the stack and the same function without it are `equivalent`, with the
-  stack as scratch memory.
-- Two stores to different places in the other order are `equivalent`. If the places may be the same, they
-  are refuted.
-- The theorem that connects the check with `Claim.Equivalent` uses only the three standard axioms.
+  stack as scratch memory. An example shows it.
+- Two stores to `a0` and `a0 + 4` in the other order are `equivalent`.
+- A loop that adds up an array of ten words forward and one that does it backward are `equivalent`.
+- Tests have a pair for each of these, and none of them is `equivalent`: another number is stored, the stack is not
+  scratch memory, an access is not inside its part, a store goes to a part that may only be read, no condition says
+  that the address is a multiple of 4.
 - Whether two addresses with the same register and different constants are equal is decided without the
   solver.
-
-- Clauses use `multipleOf` and `apart`, and claims with them get past `obstacle`.
+- The theorem that connects the check with `Claim.Equivalent` uses only the three standard axioms.
+- For all other loads and stores the answer is `unknown`, and the reason names the instruction and says what is
+  not covered.
 
 ## Notes
 
-Start with claims in which every address is a register at the start plus a constant. Addresses that are
-calculated, such as in a table, can be a new task.
+The plan names the cells, as it names the number of steps. It is not trusted: the search can follow the code with the
+cells it knows, and start again with one more when it comes to an address that is not among them.
+
+`Rows.of` works with more than 32 rows, and so does `chooseAll_holds`. In `Check.lean` the number 32 stands for "all
+registers" in `start`, `toCompare` and `compare`. The Arm check uses the last two as well and has no cells yet.
