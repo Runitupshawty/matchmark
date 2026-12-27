@@ -180,7 +180,7 @@ ARM_MODEL_MISTAKES = [
     ('arm rn field', "let rn := w.extractLsb' 3 3", "let rn := w.extractLsb' 4 3"),
     ('arm rm field', "let rm := w.extractLsb' 6 3", "let rm := w.extractLsb' 7 3"),
     ('arm movs register field', "some (.movs (w.extractLsb' 8 3)", "some (.movs (w.extractLsb' 7 3)"),
-    ('arm movs immediate field', "(w.extractLsb' 0 8))", "(w.extractLsb' 1 8))"),
+    ('arm movs immediate field', "some (.movs (w.extractLsb' 8 3) (w.extractLsb' 0 8))", "some (.movs (w.extractLsb' 8 3) (w.extractLsb' 1 8))"),
     ('arm negative flag', 'n := v.getLsbD 31', 'n := v.getLsbD 30'),
     ('arm zero flag', 'z := v == 0#32', 'z := v != 0#32'),
     ('arm sum carry', 'else result.ult a', 'else !result.ult a'),
