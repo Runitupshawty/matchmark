@@ -145,6 +145,17 @@ MISTAKES = [
 
 ARM_MODEL = Path('Matchmark/Trusted/Armv6M.lean')
 ARM_MODEL_MISTAKES = [
+    ('arm adds imm3 encoding', '0x0e#7', '0x0a#7'),
+    ('arm subs imm3 encoding', '0x0f#7', '0x0b#7'),
+    ('arm adds imm8 encoding', '0x06#5', '0x02#5'),
+    ('arm subs imm8 encoding', '0x07#5', '0x03#5'),
+    ('arm rsbs encoding', '0x109#10', '0x108#10'),
+    ('arm imm3 field', "let rm := w.extractLsb' 6 3", "let rm := w.extractLsb' 5 3"),
+    ('arm imm8 register field', "some (.addsConst (w.extractLsb' 8 3) (w.extractLsb' 8 3)", "some (.addsConst (w.extractLsb' 7 3) (w.extractLsb' 7 3)"),
+    ('arm imm8 sign extension', '(s.regs (low n)) (i.setWidth 32) false', '(s.regs (low n)) (i.signExtend 32) false'),
+    ('arm rsbs reversed', 'arithmetic s.flags 0#32 (s.regs (low n)) true', 'arithmetic s.flags (s.regs (low n)) 0#32 true'),
+    ('arm constant add preserves carry', '⟨write s.regs (low d) v, f⟩\n  | .subsConst', '⟨write s.regs (low d) v, { f with c := s.flags.c }⟩\n  | .subsConst'),
+    ('arm constant sub preserves overflow', '⟨write s.regs (low d) v, f⟩\n  | .rsbs', '⟨write s.regs (low d) v, { f with v := s.flags.v }⟩\n  | .rsbs'),
     ('arm adds encoding', '0x0c#7', '0x0e#7'),
     ('arm subs encoding', '0x0d#7', '0x0e#7'),
     ('arm movs encoding', '0x04#5', '0x05#5'),
