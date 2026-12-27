@@ -234,7 +234,7 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
   let ⟨claimAny, refused⟩ ← ClaimFile.loadAny path
   certificate.forM Certificate.checkFree
   let unknown (reason : String) : Answer :=
-    let answer := .without "unknown" 2 reason
+    let answer := Answer.without "unknown" 2 reason
     { answer with markdown := answer.markdown ++ [Show.markdownClaim claimAny] }
   if let some reason := refused then return unknown reason
   needJudge
