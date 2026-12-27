@@ -100,18 +100,21 @@ def store : Word := 0x40b02023#32
 private def unnamed : Claim := ⟨[store, ret], [ret], [], [], []⟩
 private def halfNamed : Claim := ⟨[store, ret], [ret], [], [], [⟨0#5, 1024#32, 2, .write⟩]⟩
 private def selfStore : Claim := { unnamed with right := [store, ret] }
+private def halfSelf : Claim := { halfNamed with right := [store, ret] }
 
 set_option maxRecDepth 4096 in
-private theorem storeStuck (c : Claim) (h : c = unnamed ∨ c = halfNamed ∨ c = selfStore) :
+private theorem storeStuck (c : Claim) (h : c = unnamed ∨ c = halfNamed ∨ c = selfStore ∨ c = halfSelf) :
     ¬ c.Equivalent ∧ ¬ c.Different := by
-  rcases h with rfl | rfl | rfl <;>
+  rcases h with rfl | rfl | rfl | rfl <;>
     apply leftStuck <;> intro e state <;> apply stuck (fun _ => ?_) <;>
-    simp [unnamed, halfNamed, selfStore, Claim.parts, Part.region, store, ret,
+    simp [unnamed, halfNamed, selfStore, halfSelf, Claim.parts, Part.region, store, ret,
       step, decode, allowed, Region.Has, RV32.read, Store.size]
 
 def cases : List Case := [
   { label := "store outside named memory against itself", claim := selfStore
-    proof := storeStuck _ (Or.inr (Or.inr rfl)) },
+    proof := storeStuck _ (Or.inr (Or.inr (Or.inl rfl))) },
+  { label := "partly named store against itself", claim := halfSelf
+    proof := storeStuck _ (Or.inr (Or.inr (Or.inr rfl))) },
   { label := "store outside named memory against return", claim := unnamed
     proof := storeStuck _ (Or.inl rfl) },
   { label := "store with only half its bytes named", claim := halfNamed

@@ -97,3 +97,15 @@ example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows ini
     ∃ a b, Returns c.left (c.parts initial.regs) a 0 initial ∧
       Returns c.right (c.parts initial.regs) b 0 initial ∧ c.Agree initial.regs a b :=
   h.sameResult initial allowed
+
+/-- Changing a base register does not move a part after entry. -/
+private def movingCode : List Word := [0x00000113#32, 0x40b02023#32, 0x00008067#32]
+private def initial : State := ⟨fun i => if i = 2#5 then 1024#32 else 0#32, fun _ => 0#8⟩
+private def movingClaim : Claim := ⟨movingCode, movingCode, [], [], [⟨2#5, 0#32, 4, .write⟩]⟩
+private def changed : State := ⟨write initial.regs 2#5 0#32, initial.mem⟩
+example : step movingCode (movingClaim.parts initial.regs) 0 initial = some (.at 1 changed) := by rfl
+example : step movingCode (movingClaim.parts initial.regs) 1 changed ≠ none := by
+  simp [step, movingCode, movingClaim, Claim.parts, Part.region, initial, changed, RV32.read, write,
+    decode, allowed, Region.Has, Store.size]
+example : movingClaim.parts initial.regs = [⟨1024#32, 4, true⟩] := by rfl
+example : read changed.regs 2#5 = 0#32 := by rfl
