@@ -115,6 +115,14 @@ def arm_execute(words, initial, flags):
             d, v = (w >> 8) & 7, num(w & 255)
         elif w & 0xffc0 == 0x4000:
             v = regs[d] & regs[n]
+        elif w & 0xffc0 == 0x4040:
+            v = regs[d] ^ regs[n]
+        elif w & 0xffc0 == 0x4300:
+            v = regs[d] | regs[n]
+        elif w & 0xffc0 == 0x4380:
+            v = regs[d] & ~regs[n]
+        elif w & 0xffc0 == 0x43c0:
+            v = ~regs[n]
         elif w & 0xffc0 == 0x40c0:
             x = regs[d]
             amount = regs[n] & num(255)
