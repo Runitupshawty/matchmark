@@ -111,9 +111,6 @@ def mixed : List (String × Claim) := [
   -- `bnez a0, 1f; j 2f; 1: addi a0, a0, 1; 2: add a0, a0, a1`
   ("a 16-bit jump", claim [0xe111#16, 0xa011#16, 0x0505#16, 0x952e#16]
     [0x00050463#32, 0x00150513#32, 0x00b50533#32]),
-  -- `1: addi a2, a2, -1; add a0, a0, a1; bnez a2, 1b` for two rounds
-  ("a 16-bit branch back over both sizes", claim [0x167d#16, 0x00b50533#32, 0xfe6d#16]
-    [0x00b50533#32, 0x00b50533#32, 0x00000613#32] [.eq 12#5 2#32]),
   -- the claims in `mixedRefuted` with the right result
   ("a 16-bit jump over one instruction", claim [0xa011#16, 0x0505#16, 0x0509#16] [0x00250513#32]),
   ("a 32-bit jump over two instructions", claim [0x0080006f#32, 0x0505#16, 0x0505#16, 0x0509#16]

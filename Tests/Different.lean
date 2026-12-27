@@ -37,6 +37,13 @@ Two loops that both leave -1 in `t0`: `andi t0, a0, 7; 1: addi t0, t0, -1; bgez 
 def rounds : Claim := claim [0x00757293#32, 0xfff28293#32, 0xfe02dee3#32]
   [0x00f5f293#32, 0xfff28293#32, 0xfe02dee3#32]
 
+/--
+`1: addi a2, a2, -1; add a0, a0, a1; bnez a2, 1b` for two rounds, where only the `add` has 32 bits, against
+this code and `li a2, 0`.
+-/
+def twoRounds (sums : List RV32.Word) : Claim :=
+  claim [0x167d#16, 0x00b50533#32, 0xfe6d#16] (sums ++ [0x00000613#32]) [.eq 12 2]
+
 /-- Claims with a difference, and what they are about. -/
 def different : List (String × Claim) := [
   ("another result", claim [0x00150513#32] []),
@@ -67,7 +74,8 @@ def different : List (String × Claim) := [
   -- `beqz a0, 1f; addi a0, a0, 1; 1: add a0, a0, a1` in both sizes, and then with `bnez`
   ("a 16-bit branch the other way", claim [0xc111#16, 0x0505#16, 0x952e#16]
     [0x00051463#32, 0x00150513#32, 0x00b50533#32]),
-  -- the return leads to an address that is a multiple of two, but the difference is also elsewhere
+  ("a 16-bit branch back and one sum", twoRounds [0x00b50533#32]),
+  -- `addi a0, a0, 1; ret` against `ret`
   ("16-bit code with another result", { left := [0x0505#16, 0x8082#16], right := [0x8082#16],
                                         assume := [], mayDiffer := [] }),
   -- 60 times `add a0, a0, a1; add a1, a1, a0`, and then `xor a0, a0, a1` against `or a0, a0, a1`
@@ -94,6 +102,8 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   ("two return addresses that are not multiples of four", claim [0x00200093#32] [0x00600093#32],
     fun t => t.same == 0 && t.late == 0),
   ("a return address that is not a multiple of four", misaligned, fun t => t.same > 1000),
+  ("a 16-bit branch back and two sums", twoRounds [0x00b50533#32, 0x00b50533#32],
+    fun t => t.same > 1000 && t.late == 0),
   ("a loop that only one input leaves", endless, fun t => t.same > 0 && t.late > 0),
   ("a loop with one step too many", oneStepTooMany, fun t => t.same == 0 && t.late > 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
