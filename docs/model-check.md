@@ -90,6 +90,7 @@ Not checked: no 16-bit instruction was run on QEMU or Sail. That the instruction
 thing is checked for the 32-bit form only. Where branches lead in code of both sizes was not compared with
 another tool either. Direct tests go through every offset in a piece of code of both sizes, and
 [proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
+[A task](../tasks/compressed-on-qemu.md) adds such runs.
 
 ## Recording again
 
