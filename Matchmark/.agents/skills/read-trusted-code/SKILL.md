@@ -34,7 +34,7 @@ Use the judge for proof acceptance and rejection, and command tests for final ve
 The [memory claim reading](../../../../docs/readings/2026-12-26-memory-in-claim-files.md) and [Markdown reading](../../../../docs/readings/2026-12-27-markdown-report.md) show both kinds of attempts.
 
 - If old behaviour should stay, build `origin/main` in another folder and compare both programs on the same claims, including text and exit codes.
-- If `RV32.lean`, `Claim.lean`, `Armv6M.lean` or `ArmClaim.lean` changed, try a certificate made by `origin/main`: `recheck` must reject it without crashing.
+- If `RV32.lean`, `Claim.lean`, `Armv6M.lean` or `ArmClaim.lean` changed, try a certificate made by `origin/main`; check that `recheck` gives a verdict without crashing. A changed statement can require a new proof.
 - For operating-system-specific code, call the function directly if possible (such as `windowsProgram`). Otherwise `gh workflow run check.yml --ref <branch>` runs Windows and macOS tests.
 
 ## 3. Record the reading
