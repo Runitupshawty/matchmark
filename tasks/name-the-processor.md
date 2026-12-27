@@ -2,7 +2,7 @@
 title: Say which processor an ELF file is for
 milestone: 6
 order: 10
-status: open
+status: done
 needs:
 size: small
 touches: Matchmark/Elf.lean, Tests/Elf.lean, docs/claim-file.md

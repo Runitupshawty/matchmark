@@ -37,6 +37,19 @@ def suite : Suite := ⟨"Elf", do
   let matchesWords (b : ByteArray) := match Elf.select b "example" with
     | .ok words => words == expected
     | .error _ => false
+  let message (b : ByteArray) : String := match Elf.select b "example" with
+    | .error e => e
+    | .ok _ => ""
+  let aarch64 := message ((object.set! 4 2).set! 18 0xB7)
+  let armMsg := message (object.set! 18 40)
+  let bigEndian := message (((object.set! 5 2).set! 18 0).set! 19 0xF3)
+  let unknownMsg := message (object.set! 18 250)
+  -- as 64-bit files, so that RISC-V is rejected too
+  let namesAll := [("RISC-V", 243), ("Arm", 40), ("AArch64", 183), ("x86-64", 62), ("TriCore", 44), ("PowerPC", 20),
+    ("PowerPC", 21), ("MIPS", 8), ("AVR", 83), ("Xtensa", 94), ("RH850 or V850", 36), ("RH850 or V850", 87),
+    ("SuperH", 42)].all fun (name, machine) =>
+      (message ((object.set! 4 2).set! 18 (UInt8.ofNat machine))).startsWith
+        s!"this file is for {name} (ELF machine {machine}); it is 64-bit;"
   let mut truncatedOk := true
   let mut changedOk := true
   for n in [0:object.size] do
@@ -71,6 +84,12 @@ def suite : Suite := ⟨"Elf", do
     check "linked words match objdump" (matchesWords linked),
     check "wrong processor" (!(Elf.select (object.set! 18 0) "example").isOk),
     check "wrong byte order" (!(Elf.select (object.set! 5 2) "example").isOk),
+    check "names AArch64 for a 64-bit file" (aarch64.contains "AArch64" && aarch64.contains "183" && aarch64.contains "64-bit"),
+    check "names Arm for an Arm file" (armMsg.contains "Arm" && armMsg.contains "40"),
+    check "names the processor for a big-endian file" (bigEndian.contains "RISC-V" && bigEndian.contains "highest byte"),
+    check "names every processor of the roadmap" namesAll,
+    check "gives the number for an unknown processor" (unknownMsg.contains "unknown" && unknownMsg.contains "250"),
+    check "says what claim reads and links the guide" (aarch64.contains "matchmark claim reads" && aarch64.contains "adding-a-processor.md"),
     check "compressed instructions" (!(Elf.select (object.set! 36 1) "example").isOk),
     check "missing function" missing,
     check "unsized function" unsized,

@@ -185,6 +185,11 @@ matchmark compare claim.json
 
 If that does not work, the reason goes to standard error, and the output file stays empty.
 
+When a file is not one that `claim` can read, the reason names the processor it is for, for example
+`this file is for AArch64 (ELF machine 183)`, says that `claim` reads 32-bit little-endian RISC-V files
+today, and links [the guide for adding a processor](adding-a-processor.md). A file with 64 bits, or one
+that stores the highest byte of a number first, is named the same way.
+
 The files need symbol tables with a unique, defined function of that name and a nonzero size.
 The command rejects code that still needs relocation by the linker, including branch relocations.
 Compile with `-mno-relax` or use a linked program to resolve them. It does not run a linker or
