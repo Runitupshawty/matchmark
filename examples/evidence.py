@@ -213,7 +213,7 @@ def main():
             truth = 'equivalent' if result == z3.unsat else 'different'
             assert truth == expected['truth'], (path, truth)
             if truth == 'equivalent':
-                expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string())
+                expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py.'.format(z3.get_version_string())
                 if path.parent.name in CASES:
                     expected['evidence'] += ' Native exhaustive check: all 2^32 input values were checked, applying any assumption; reproduce with examples/exhaustive.py.'
             else:
