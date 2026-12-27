@@ -56,7 +56,9 @@ structure Function where
   words : Array Nat
   deriving Repr, Inhabited
 
-/-- The processors that the roadmap names, by their ELF machine number. -/
+/-- The processors that the roadmap names, by their number in the
+[public list](https://gabi.xinuos.com/elf/a-emachine.html). Files for RH850 and V850
+[use both 36 and 87](https://sourceware.org/git/?p=binutils-gdb.git;a=blob;f=bfd/elf32-v850.c). -/
 def processorName (machine : Nat) : Option String :=
   match machine with
   | 243 => some "RISC-V"
@@ -66,6 +68,12 @@ def processorName (machine : Nat) : Option String :=
   | 44 => some "TriCore"
   | 20 => some "PowerPC"
   | 21 => some "PowerPC"
+  | 8 => some "MIPS"
+  | 83 => some "AVR"
+  | 94 => some "Xtensa"
+  | 36 => some "RH850 or V850"
+  | 87 => some "RH850 or V850"
+  | 42 => some "SuperH"
   | _ => none
 
 /-- Reads the `e_machine` field (bytes 18 and 19), respecting the file's byte order. -/
