@@ -72,7 +72,7 @@ jobs:
           import Tests.Project
           def main : IO Unit := do
             let result ← Tests.Project.timeLimit
-            if result.failures.isEmpty then throw <| IO.userError "mutation was not caught"
+            if result.failures != ["the process tree was stopped"] then throw <| IO.userError s!"unexpected result: {result.failures}"
             IO.println s!"caught: {result.failures}"
           LEAN
           lake env lean --run WindowsProbe.lean
