@@ -58,6 +58,7 @@ Read the skill before starting its job. If it is wrong or misses something that 
 ```sh
 lake build                          # build the library and the command
 lake test                           # run the tests
+lake test -- "command" "kept proofs" # run only these groups
 tools/check.sh                      # everything GitHub checks; run it before you push
 tools/check.sh links tasks          # only the checks with these names
 python3 tools/examples.py record    # write down the answers in examples/ after they changed
