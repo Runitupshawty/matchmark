@@ -156,6 +156,12 @@ MEMORY_CLAIM_MISTAKES = [
     ('claim writer swaps write and scratch', CHALLENGE,
      '| .write => ".write" | .scratch => ".scratch"',
      '| .write => ".scratch" | .scratch => ".write"'),
+    ('claim excludes by parts with four bytes', CLAIM,
+     '∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch',
+     '∀ p ∈ c.memory, (p.region r).Has address 4 → p.access = .scratch'),
+    ('claim reads x0 as any register', CLAIM, 'read r p.reg + p.offset', 'r p.reg + p.offset'),
+    ('claim writer drops later parts', CHALLENGE, '{list part c.memory}', '{list part (c.memory.take 2)}'),
+    ('claim writer forgets the register', CHALLENGE, 's!"⟨{reg p.reg}, ', 's!"⟨{reg 0#5}, '),
 ]
 
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')

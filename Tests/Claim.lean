@@ -92,6 +92,17 @@ example : (claim [s]).Agree regs zeroExit changedExit := by
 
 #guard (Challenge.header (claim [w, s])).contains "  memory := [⟨0#5, 0x00000004#32, 4, .write⟩, ⟨0#5, 0x00000004#32, 4, .scratch⟩]"
 
+-- A part that has a byte counts for it, even if it does not have the bytes behind it.
+example : ¬ (claim [s, ⟨0#5, 4#32, 1, .write⟩]).mayDifferAt regs 4#32 := by
+  simp [Claim.mayDifferAt, claim, s, Part.region, Region.Has, RV32.read]
+
+-- A part at `x0` has a fixed address, whatever the registers function holds there.
+example : (Part.region ⟨0#5, 4#32, 4, .write⟩ (fun _ => 100#32)).base = 4#32 := by rfl
+
+-- The statement names every part, with its own register.
+#guard (Challenge.header (claim [⟨2#5, 8#32, 4, .read⟩, ⟨31#5, 0#32, 2, .write⟩, s])).contains
+  "  memory := [⟨2#5, 0x00000008#32, 4, .read⟩, ⟨31#5, 0x00000000#32, 2, .write⟩, ⟨0#5, 0x00000004#32, 4, .scratch⟩]"
+
 /-- Both runs use the parts fixed by the registers on entry. -/
 example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows initial.regs) :
     ∃ a b, Returns c.left (c.parts initial.regs) a 0 initial ∧
