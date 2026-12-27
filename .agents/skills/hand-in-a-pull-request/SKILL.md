@@ -46,6 +46,7 @@ tools/check.sh
 
 - `gh pr checks <number>` shows the job; `gh run view --job <id> --log` shows its output. Find `FAILED` or `FAIL`.
 - If only `readings` fails, another worker reads the trusted change.
+- If it says that Lean could not be downloaded, start the failed jobs again: `gh run rerun <run> --failed`.
 - Otherwise fix the cause, check, commit and push; follow the checks until merged.
 
 ## If the branch conflicts with main

@@ -202,6 +202,7 @@ MEMORY_CLAIM_MISTAKES = [
     ('claim reads x0 as any register', CLAIM, 'read r p.reg + p.offset', 'r p.reg + p.offset'),
     ('claim writer drops later parts', CHALLENGE, '{list part c.memory}', '{list part (c.memory.take 2)}'),
     ('claim writer forgets the register', CHALLENGE, 's!"⟨{reg p.reg}, ', 's!"⟨{reg 0#5}, '),
+    ('statement shifts register names', CHALLENGE, 's!"{r.toNat}#5"', 's!"{r.toNat + 1}#5"'),
 ]
 
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
