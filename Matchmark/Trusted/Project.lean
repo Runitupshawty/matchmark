@@ -61,7 +61,7 @@ def unset : Array String := #[
   "ELAN_TOOLCHAIN", "LAKE", "LAKE_HOME", "LAKE_CONFIG", "LAKE_OVERRIDE_LEAN", "LAKE_PKG_URL_MAP",
   "LEAN", "LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT", "LEAN_AR", "LEAN_CC", "LEAN_OPTS"]
 
-/-- Runs a command in `dir`. `none` means the time was up and it was stopped. -/
+/-- Runs a command in `dir`, adding `env` after clearing Lean settings. `none` means it timed out. -/
 def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat)
     (env : Array (String × Option String) := #[]) : IO (Option Output) := do
   let child ← IO.Process.spawn {
