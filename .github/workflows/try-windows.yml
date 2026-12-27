@@ -19,6 +19,12 @@ jobs:
           use-github-cache: false
       - name: build
         run: export PATH="$HOME/.elan/bin:$PATH"; lake build --wfail Matchmark matchmark Tests tests
+      - name: tool timeout tests
+        if: always()
+        run: python -m unittest discover -s tools -p test_time_limit.py
+      - name: examples
+        if: always()
+        run: export PATH="$HOME/.elan/bin:$PATH"; python tools/examples.py check
       - name: tests
         if: always()
         run: export PATH="$HOME/.elan/bin:$PATH"; lake test
@@ -42,3 +48,43 @@ jobs:
       - name: compare average
         if: always()
         run: export PATH="$HOME/.elan/bin:$PATH"; .lake/build/bin/matchmark compare examples/average/claim.json
+  mutations:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c
+        with:
+          auto-config: false
+          use-github-cache: false
+      - name: Check test rejects taskkill without tree
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          python -c "p='Matchmark/Trusted/Project.lean';s=open(p).read();assert '\"/T\", \"/F\"' in s;open(p,'w').write(s.replace('\"/T\", \"/F\"', '\"/F\"'))"
+          lake build Tests.Project
+          cat > WindowsProbe.lean <<'LEAN'
+          import Tests.Project
+          def main : IO Unit := do
+            let result ← Tests.Project.timeLimit
+            if result.failures.isEmpty then throw <| IO.userError "mutation was not caught"
+            IO.println s!"caught: {result.failures}"
+          LEAN
+          lake env lean --run WindowsProbe.lean
+      - name: Check test rejects ignored taskkill failure
+        if: always()
+        run: |
+          export PATH="$HOME/.elan/bin:$PATH"
+          git restore Matchmark/Trusted/Project.lean
+          python -c "p='Matchmark/Trusted/Project.lean';s=open(p).read();needle='if !stopped && (← child.tryWait).isNone then';assert needle in s;open(p,'w').write(s.replace(needle, 'if false then'))"
+          lake build Tests.Project
+          cat > WindowsProbe.lean <<'LEAN'
+          import Tests.Project
+          def main : IO Unit := do
+            let result ← Tests.Project.stopFailure
+            if result.failures.isEmpty then throw <| IO.userError "mutation was not caught"
+            IO.println s!"caught: {result.failures}"
+          LEAN
+          lake env lean --run WindowsProbe.lean
