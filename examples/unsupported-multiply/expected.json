@@ -1,6 +1,6 @@
 {
   "truth": "equivalent",
   "today": "unknown",
-  "evidence": "The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.",
-  "description": "Identical multiplication instructions, outside the current model."
+  "evidence": "The instruction sequences are identical; the claim is about an RV32I processor, which does not have this instruction. This is equality of the code, not a verdict about that processor.",
+  "description": "Identical multiplication instructions, for a processor that does not have them."
 }

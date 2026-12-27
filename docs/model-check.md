@@ -6,8 +6,8 @@ compares the model with three tools that were written by other people for other 
 
 | Question | Compared with | Cases |
 |---|---|---|
-| Which instruction does this word stand for? | GNU objdump | 26,824 words |
-| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 4,200 runs each, 200 for each operation |
+| Which instruction does this word stand for? | GNU objdump | 28,488 words |
+| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 5,800 runs each, 200 for each operation |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 | What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
 
@@ -18,11 +18,16 @@ all models share would stay unseen.
 
 - **Words:** hundreds of ordinary instructions of every kind; every combination of the `funct3` and
   `funct7` fields for the opcodes of the covered instructions and of `jalr`; words that are one bit
-  away from an ordinary instruction; random words. For each branch and `jal x0` there are 200 words and all one-bit changes of one word, covering every offset bit. Loads and stores add 200 words for each `funct3` value under each opcode, including every offset bit and unsupported neighboring encodings. Where objdump names an instruction that the model
+  away from an ordinary instruction; random words. For each branch and `jal x0` there are 200 words and all one-bit changes of one word, covering every offset bit. Loads and stores add 200 words for each `funct3` value under each opcode, including every offset bit and unsupported neighboring encodings. The [instructions that multiply and divide](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html) add 200 words each, and all one-bit changes of a `mul` and a `div`. Where objdump names an instruction that the model
   does not cover, the model has to refuse the word.
 - **Runs:** the smallest and largest numbers, shifts by 31, 32 and 33, random numbers, `x0` as an
   input and as the destination, both inputs in the same register, and a destination that is also an
   input. After each run all 32 registers are compared.
+- **Runs that multiply or divide:** 200 for each of the eight instructions. 64 of them are every pair of
+  0, 1, 2, 7, -7, -1 and the smallest and largest signed numbers, which includes division by zero and the
+  smallest number divided by -1. The others are random numbers of all sizes and both signs, with the same
+  choices of registers as above. For the special cases there are also direct tests with the results that
+  the manual gives.
 - **Branch runs:** 256 each of `beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` and `j`;
   conditional branches go both ways. Inputs include zero, one, signed extremes, equal and
   one-bit-different values, random values, `x0`, and the same register on both sides. Offsets
@@ -85,7 +90,7 @@ python3 tools/model_check.py record-sail  # save results and version if all matc
 ```
 
 The Sail simulator runs the same generated RV32 program and records all 32 registers after
-each instruction. Its 4,200 cases produced no register differences from QEMU. The recorded
+each instruction. Its 5,800 cases produced no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
 needing Sail. The test samples behavior, not a proof that the models always agree.
 
@@ -97,7 +102,7 @@ objdump, QEMU or Sail comparison, or a direct test of the model noticed it. A bu
 crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. GitHub runs
 all of them every week. `--only NAME` selects one mistake and can be repeated.
 
-The list covers all ten operations, memory access rules, instruction fields, decoding constants, sign extension,
+The list covers all eighteen operations, the special cases of division, memory access rules, instruction fields, decoding constants, sign extension,
 registers, stepping, and the return address. Swapping the operands of a commutative operation such as
 addition does not change its meaning and is not a mistake. Nothing is planted in `Returns`, which puts
 the steps of a run together: it cannot be run, so it has to be read. Finding these deliberate mistakes

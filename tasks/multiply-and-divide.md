@@ -2,7 +2,7 @@
 title: Add the multiply and divide instructions of RISC-V
 milestone: 5
 order: 70
-status: open
+status: done
 needs: branches-in-the-model
 size: medium
 touches: Matchmark/Trusted/RV32.lean, Matchmark/Trusted/ClaimFile.lean, Matchmark/Prove, Matchmark/Show.lean, Tests, Tests/data, tools/model_check.py, docs/model-check.md, docs/claim-file.md

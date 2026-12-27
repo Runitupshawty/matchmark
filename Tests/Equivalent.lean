@@ -198,6 +198,9 @@ def withLoops : List (String × Claim) := [
   -- `bltu a0, a1, 1f`, then `ecall` or `2: j 2b`, and `1:`
   ("an unknown instruction where no input gets to",
     claim [0x00b56463#32, 0x00000073#32] [] [.below 10#5 100#32, .eq 11#5 100#32]),
+  -- `bltu a0, a1, 1f; mul a0, a0, a1; 1:`
+  ("a multiplication where no input gets to",
+    claim [0x00b56463#32, 0x02b50533#32] [] [.below 10#5 100#32, .eq 11#5 100#32]),
   ("a loop without an end where no input gets to",
     claim [0x00b56463#32, 0x0000006f#32] [] [.below 10#5 100#32, .eq 11#5 100#32])]
 
@@ -260,6 +263,17 @@ def proved : List (String × Claim) := [
   -- what comes after the first `ret` never runs: `addi a0, a0, 1; ret`, and a word that is no
   -- instruction
   ("code behind a `ret`", { swapped with left := swapped.left ++ [0x00150513#32, ret, 0#32] })]
+
+/--
+`li a0, -20; li a1, -6` and then each of the instructions that multiply or divide, against its result. Both
+numbers are the same in every run, so nothing is left for the solver.
+-/
+def constants : List (String × Claim) :=
+  -- 120, 0, -20, -26, 3, 0, -2 and -20
+  [0x07800513#32, 0x00000513#32, 0xfec00513#32, 0xfe600513#32, 0x00300513#32, 0x00000513#32, 0xffe00513#32,
+    0xfec00513#32].zipIdx.map fun (result, funct3) =>
+    let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
+    (s!"{w.toHex} of -20 and -6", claim [0xfec00513#32, 0xffa00593#32, w] [result, 0xffa00593#32])
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
@@ -354,7 +368,8 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
-      group (nothingNew ++ proved ++ withBranches ++ withLoops) (fun _ outcome => outcome matches .proved _) ++
+      group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops)
+        (fun _ outcome => outcome matches .proved _) ++
       group refuted (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
@@ -365,6 +380,12 @@ def suite : Suite where
         (fun _ outcome => outcome matches .failed _) ++
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
         | .failed reason => words.all (reason.contains ·)
+        | _ => false) ++
+      -- the instructions that multiply or divide have no clauses yet, so not even the same code is settled
+      group ((List.range 8).map fun funct3 =>
+          let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
+          (s!"{w.toHex} against itself", claim [w] [w])) (fun _ outcome => match outcome with
+        | .failed reason => reason.contains "which multiplies or divides"
         | _ => false) ++
       -- seven rounds of four steps, and the branch that leaves the loop
       [everyLimit "a loop against a sum" allAtOnce 29] ++
