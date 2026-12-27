@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.Claim
+import Matchmark.Prove.Memory
 
 /-!
 # Showing that code returns

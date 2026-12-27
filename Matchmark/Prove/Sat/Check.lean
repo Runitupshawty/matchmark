@@ -32,12 +32,14 @@ structure Problem where
 def conditionRows : List Cond → Regs → List Word
   | [], _ => []
   | .eq _ _ :: rest, r => conditionRows rest r
+  | .multipleOf .. :: rest, r | .apart .. :: rest, r => conditionRows rest r
   | .below reg value :: rest, r =>
     value :: opRows .sltu (read r reg) value ++ conditionRows rest r
 
 /-- Add the clauses for the conditions to the initial state. -/
 def conditions : List Cond → State → State
   | [], s => s
+  | .multipleOf .. :: rest, s | .apart .. :: rest, s => conditions rest s
   | .eq reg value :: rest, s =>
     conditions rest { s with
       known := .value (s.row reg.toNat) value :: s.known
@@ -159,6 +161,12 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
         · exact fits.known k hk
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
+    | multipleOf _ _ =>
+      simp only [conditions, conditionRows]
+      exact ih fits (fun c hc => hr c (.tail _ hc)) new
+    | apart _ _ =>
+      simp only [conditions, conditionRows]
+      exact ih fits (fun c hc => hr c (.tail _ hc)) new
     | below reg value =>
       have hv : rows s.next = value := new 0 (by simp [conditionRows])
       have hn : ∀ j < opSize .sltu,

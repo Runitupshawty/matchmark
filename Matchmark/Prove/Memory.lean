@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.RV32
+import Matchmark.Trusted.Claim
 
 /-!
 # What is stored comes back
@@ -16,6 +16,35 @@ set_option autoImplicit false
 namespace Matchmark.Prove
 
 open RV32
+
+/-- Two parts have no byte in common if neither one's first byte is in the other one. -/
+theorem apart_iff (g h : Region) :
+    (∀ address, ¬ (g.Has address 1 ∧ h.Has address 1)) ↔
+      g.size = 0 ∨ h.size = 0 ∨
+        (g.size ≤ (h.base - g.base).toNat ∧ h.size ≤ (g.base - h.base).toNat) := by
+  unfold Region.Has
+  constructor
+  · intro none
+    have first := none h.base
+    have second := none g.base
+    simp only [BitVec.sub_self] at first second
+    simp only [BitVec.toNat_ofNat, Nat.zero_mod] at first second
+    omega
+  · intro cases address both
+    obtain ⟨inG, inH⟩ := both
+    rcases cases with empty | empty | ⟨left, right⟩
+    · omega
+    · omega
+    · bv_omega
+
+instance (r : Regs) (c : Cond) : Decidable (c.Holds r) := by
+  cases c with
+  | eq _ _ => unfold Cond.Holds; infer_instance
+  | below _ _ => unfold Cond.Holds; infer_instance
+  | multipleOf _ _ => unfold Cond.Holds; infer_instance
+  | apart a b =>
+    unfold Cond.Holds
+    exact decidable_of_iff _ (apart_iff (a.region r) (b.region r)).symm
 
 /-- Reading one byte that was stored gets the lowest eight bits. -/
 theorem read_write_one (m : Mem) (a v : Word) :
