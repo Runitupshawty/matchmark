@@ -54,11 +54,11 @@ theorem endless (e : Exit) (r : State) : ¬ Returns [0x0000006f#32] [] e 0 r := 
   exact fun h => never h rfl
 
 /-- Both verdicts need both sides to return. -/
-theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left [] e 0 r) :
+theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left (c.parts r.regs) e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
   ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
 
-theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right [] e 0 r) :
+theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right (c.parts r.regs) e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
   ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ hb,
     fun ⟨_, _, _, _, _, hb, _⟩ => h _ _ hb⟩
@@ -79,7 +79,7 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
     obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult ⟨fun _ => 2#32, fun _ => 0#8⟩ (by intro _ h; cases h)
     cases ha.unique (left _ _)
     cases hb.unique (right _ _)
-    exact absurd (agree 10#5 (by intro h; cases h)) (by decide +kernel)
+    exact absurd (agree.1 10#5 (by intro h; cases h)) (by decide +kernel)
   · rintro ⟨⟨r, mem⟩, a, b, _, ha, hb, aligned, _, disagree⟩
     cases ha.unique (left r mem)
     cases hb.unique (right r mem)
