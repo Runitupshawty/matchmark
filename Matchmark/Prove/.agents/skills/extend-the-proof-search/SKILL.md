@@ -29,7 +29,7 @@ Export a claim, add the proposed fact as clauses by hand, and run `cadical` with
 lake env lean --run tools/clauses.lean CLAIM.json OUT.cnf
 ```
 
-A fast answer where the original timed out is evidence that a proof may be worthwhile; no answer can end the experiment. DIMACS numbers are assigned in [Solve.lean](../../../Sat/Solve.lean); [Rows.lean](../../../Sat/Rows.lean) explains internal row and bit numbers. See [bounded-results](../../../../../tasks/bounded-results.md) for an example.
+A fast answer where the original timed out is evidence that a proof may be worthwhile; no answer can end the experiment. The `c variable` comments map each DIMACS number to a row and bit; a negative number means zero. [Rows.lean](../../../Sat/Rows.lean) explains internal row and bit numbers. See [bounded-results](../../../../../tasks/bounded-results.md) for an example.
 
 ## 3. Keep kernel evaluation small
 

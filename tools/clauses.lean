@@ -15,5 +15,7 @@ def main (args : List String) : IO UInt32 := do
   let some p := Sat.problem c left right | IO.println "no solver question"; return 1
   let cnf := p.cnf
   if cnf.clauses.any (·.isEmpty) then IO.println "no solver question"; return 1
-  IO.FS.writeFile output cnf.dimacs
+  let mapping := String.join <| (cnf.bits.toList.zipIdx).map fun (bit, i) =>
+    s!"c variable {i + 1}: row {bit / 32}, bit {bit % 32}\n"
+  IO.FS.writeFile output (mapping ++ cnf.dimacs)
   return 0
