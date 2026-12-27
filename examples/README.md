@@ -26,7 +26,7 @@ processor does.
 | [arm-lost-carry](arm-lost-carry/) | Armv6-M | different | different | Both add three, but the last addition can report a different carry or signed overflow. |
 | [arm-low-byte](arm-low-byte/) | Armv6-M | equivalent | equivalent | Masking to a byte matches moving it to the top and shifting it back. |
 | [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
-| [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Omitting the mask allows bits outside it to change the result. |
+| [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Without the second mask, bits of the second number from outside the mask get into the result. |
 | [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
 | [arm-two-shifts](arm-two-shifts/) | Armv6-M | equivalent | equivalent | Two shifts by eight have the same result and carry as one shift by sixteen. |
 | [arm-xor-from-sums](arm-xor-from-sums/) | Armv6-M | equivalent | equivalent | Both arithmetic expressions calculate the exclusive-or of the inputs. |
