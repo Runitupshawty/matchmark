@@ -48,7 +48,7 @@ There is no limit on the number of steps in these definitions. The limit is a ma
   list, the step is not covered.
 - **Several `ret`s** are fine, and so is code that is never reached.
 - **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to
-  know at which address the code is. This is a later step.
+  know at which address the code is. [What a call means](../../tasks/meaning-of-calls.md) comes first.
 
 ## Memory
 

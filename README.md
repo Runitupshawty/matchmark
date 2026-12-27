@@ -3,6 +3,10 @@
 Do these two pieces of machine code do the same thing? Matchmark answers with a proof, with an
 input that shows the difference, or with an honest "unknown".
 
+**Where this is going:** any function, of any program, for any processor. You point Matchmark at the old
+build and the new one, and it tells you about every function that changed. [The roadmap](docs/roadmap.md) is
+the way there, in steps that are each of use by themselves. [You can help](CONTRIBUTING.md) with all of them.
+
 **Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that calculate and
 branch: no memory access and no calls yet. Loops are unrolled round by round, so a proof needs a largest
 number of rounds, and not a big one. [The examples](examples/README.md) show what Matchmark settles today
