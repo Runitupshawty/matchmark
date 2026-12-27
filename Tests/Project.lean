@@ -18,20 +18,33 @@ def main (args : List String) : IO Unit := do
   let depth := args.head!.toNat!
   if depth < 2 then
     discard <| IO.Process.spawn { cmd := \"lean\", args := #[\"--run\", \"tree.lean\", toString (depth + 1)] }
-  IO.FS.writeFile (toString depth ++ \".ready\") \"ready\"
+  IO.FS.writeFile (toString depth ++ \".ready\") (toString (← IO.Process.getPID))
   IO.sleep 20000
   IO.FS.writeFile (toString depth ++ \".survived\") \"alive\"
 "
+
+def processRuns (pid : String) : IO Bool := do
+  if System.Platform.isWindows then
+    let some root ← IO.getEnv "SYSTEMROOT" | throw <| IO.userError "SYSTEMROOT is not set"
+    let tasklist := (System.FilePath.mk root / "System32" / "tasklist.exe").toString
+    let result ← IO.Process.output { cmd := tasklist, args := #["/FI", s!"PID eq {pid}", "/FO", "CSV", "/NH"] }
+    if result.exitCode != 0 then throw <| IO.userError "tasklist failed"
+    return result.stdout.contains s!"\"{pid}\""
+  else
+    let result ← IO.Process.output { cmd := "/bin/kill", args := #["-0", pid] }
+    return result.exitCode == 0
 
 def timeLimit : IO Result :=
   IO.FS.withTempDir fun dir => do
     IO.FS.writeFile (dir / "tree.lean") treeProgram
     let stopped := (← Project.run dir "lean" #["--run", "tree.lean", "0"] 10).isNone
     let started ← (List.range 3).mapM fun n => (dir / s!"{n}.ready").pathExists
+    let running ← (List.range 3).mapM fun n => do
+      if started[n]! then processRuns (← IO.FS.readFile (dir / s!"{n}.ready")) else pure true
     IO.sleep 22000
     let survived ← (List.range 3).mapM fun n => (dir / s!"{n}.survived").pathExists
     return .all [check "the process tree started" (started.all id),
-      check "the process tree was stopped" (stopped && survived.all (!·))]
+      check "the process tree was stopped" (stopped && running.all (!·) && survived.all (!·))]
 
 def cleanEnvironment : IO Result :=
   IO.FS.withTempDir fun dir => do
