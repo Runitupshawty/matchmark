@@ -85,7 +85,13 @@ private def shortLists : Result :=
 
 def suite : Suite where
   name := "Step clauses"
-  run := return Result.all <| shortLists ::
+  run := return Result.all <| [
+    .all <| ([.xor, .sub, .slt, .sltu, .rem, .remu] : List Op).map fun op =>
+      check s!"{repr op} same row is zero" (match short op 1 1 none none with | some (.number v) => v == 0#32 | _ => false),
+    .all <| ([.and, .or] : List Op).map fun op =>
+      check s!"{repr op} same row stays" (match short op 1 1 none none with | some (.row n) => n == 1 | _ => false),
+    check "remainder of zero by itself is zero" (Op.eval .rem 0#32 0#32 == 0#32 && Op.eval .remu 0#32 0#32 == 0#32),
+    check "different rows are not simplified" ((short .xor 1 2 none none).isNone)] ++ shortLists ::
     (ops.flatMap fun op => special.flatMap fun a => special.flatMap fun b => one op a b) ++
     special.map fun a =>
       let found := wrong (.lui 3#5 a) 5#32 6#32 a [] none true
