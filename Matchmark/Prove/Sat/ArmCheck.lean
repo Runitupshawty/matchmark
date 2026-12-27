@@ -1,0 +1,200 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Sat.Arm
+import Matchmark.Prove.Sat.Check
+
+/-!
+# From a computed answer to a proof about an Arm claim
+
+What `Check` does for RISC-V, for the calculations that `Arm` makes of Arm code. Both use the same rows,
+the same clauses for each calculation, and the same comparison at the end. Only the start differs, because
+a condition can also be about one bit or a flag, and there are no branches yet.
+
+`bx lr` returns only if the lowest bit of `lr` is one. So the clause for the comparison also says that it
+could be zero, and a proof is found only if the conditions rule that out.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Prove.Sat.Arm
+
+open RV32 (Word)
+
+/-- The conditions that `start` knows as well, on the registers with the same numbers. -/
+def limits (assume : List Armv6M.Cond) : List Cond :=
+  assume.filterMap fun
+    | .eq reg value => some (.eq (place reg) value)
+    | .below reg value => some (.below (place reg) value)
+    | .bit .. | .flag .. => none
+
+/-- One bit of a row is known. -/
+def knownBit (row bit : Nat) (value : Bool) : Known :=
+  if value then { row, ones := 1#32 <<< bit } else { row, zeros := 1#32 <<< bit }
+
+/-- What the conditions about a bit or a flag say, if register `i` is in row `row i`. -/
+def knownBits (row : Nat → Nat) (assume : List Armv6M.Cond) : List Known :=
+  assume.filterMap fun
+    | .bit reg index value => some (knownBit (row (place reg).toNat) index.val value)
+    | .flag f value => some (knownBit (row (flagPlace f).toNat) (flagBit f) value)
+    | .eq .. | .below .. => none
+
+/-- The start: register `i` is in row `i`, with the flags in the rows from 16 on. -/
+def start (assume : List Armv6M.Cond) : State :=
+  let s := Sat.start (limits assume)
+  { s with known := knownBits s.row assume ++ s.known }
+
+/-- Does calculations one after the other. -/
+def calculate : List RV32.Instr → State → Option State
+  | [], s => some s
+  | i :: rest, s =>
+    match step s i with
+    | none => none
+    | some s => ready s.next fun next => calculate rest { s with next }
+
+/-- The registers that count: those that may not differ and, if the claim compares them, the flags. -/
+def counts (c : Armv6M.Claim) (i : Nat) : Bool :=
+  (1 ≤ i && i ≤ 15 && !c.mayDiffer.any fun reg => reg.val + 1 == i) || (c.compareFlags && 16 ≤ i && i ≤ 19)
+
+/-- The clauses for an Arm claim. They contradict each other if it holds. -/
+def problem (c : Armv6M.Claim) : Option Problem :=
+  match calculations c.compareFlags c.left, calculations c.compareFlags c.right with
+  | some left, some right =>
+    let s := start c.assume
+    match calculate left s with
+    | none => none
+    | some a =>
+      -- the right side starts with the same registers, and may use what the left side calculated
+      match calculate right { a with row := s.row } with
+      | none => none
+      | some b =>
+        some (compare (counts c) [⟨s.row (place ⟨14, by decide⟩).toNat, 0, false⟩] a.row b.row b.next
+          b.families b.known)
+  | _, _ => none
+
+/-! ## Why this is right -/
+
+theorem knownBit_holds {rows : Nat → Word} {row bit : Nat} {value : Bool}
+    (h : (rows row).getLsbD bit = value) : (knownBit row bit value).Holds rows := by
+  have only {b : Nat} (hb : (1#32 <<< bit).getLsbD b = true) : b = bit := by
+    simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_one, Bool.and_eq_true, decide_eq_true_eq,
+      Bool.not_eq_true', decide_eq_false_iff_not] at hb
+    omega
+  intro b
+  cases value
+  · exact ⟨fun hb => only hb ▸ h, fun hb => by simp [knownBit] at hb⟩
+  · exact ⟨fun hb => by simp [knownBit] at hb, fun hb => only hb ▸ h⟩
+
+theorem start_rows {assume : List Armv6M.Cond} {s : Armv6M.State} (hs : ∀ cond ∈ assume, cond.Holds s) :
+    ∃ vs, (start assume).next = vs.length ∧
+      ∀ rows, Starts vs rows → (start assume).Fits rows (registers s) := by
+  have like := registers_like true s
+  obtain ⟨vs, next, fits⟩ := Sat.start_rows (assume := limits assume) (r := registers s) (by
+    intro cond hcond
+    obtain ⟨given, hgiven, same⟩ := List.mem_filterMap.1 hcond
+    have := hs given hgiven
+    cases given <;> cases same <;> simpa [Cond.Holds, Armv6M.Cond.Holds, like.regs] using this)
+  refine ⟨vs, next, fun rows hrows => ?_⟩
+  have fits := fits rows hrows
+  refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.constants⟩
+  rcases List.mem_append.1 hk with hk | hk
+  · obtain ⟨given, hgiven, same⟩ := List.mem_filterMap.1 hk
+    have := hs given hgiven
+    cases given <;> cases same <;> refine knownBit_holds ?_ <;> rw [fits.row]
+    · rw [like.regs]
+      exact this
+    · rw [like.flag rfl]
+      exact this
+  · exact fits.known k hk
+
+theorem calculate_fits {is : List RV32.Instr} {s s' : State} {vs : List Word} {r : RV32.Regs}
+    (h : calculate is s = some s') (next : s.next = vs.length)
+    (fits : ∀ rows, Starts vs rows → s.Fits rows r) :
+    ∃ vs', vs <+: vs' ∧ s'.next = vs'.length ∧
+      ∀ rows, Starts vs' rows → s'.Fits rows (is.foldl RV32.exec r) := by
+  induction is generalizing s vs r with
+  | nil =>
+    cases h
+    exact ⟨vs, List.prefix_rfl, next, fits⟩
+  | cons i rest ih =>
+    simp only [calculate, ready_eq] at h
+    split at h
+    · cases h
+    · rename_i t ht
+      have le : vs <+: vs ++ newRows r i := List.prefix_append ..
+      have done (rows : Nat → Word) (hrows : Starts (vs ++ newRows r i) rows) :=
+        step_fits ht (fits rows (hrows.of_prefix le)) fun j hj => next ▸ hrows.behind hj
+      obtain ⟨vs', le', next', fits'⟩ := ih h
+        (by rw [(done _ (starts_getD _)).2, next, List.length_append]) fun rows hrows => (done rows hrows).1
+      exact ⟨vs', le.trans le', next', fits'⟩
+
+/--
+The theorem behind every proof about Arm code: if the empty clause follows from the clauses for the claim,
+and some input counts, then both pieces of code do the same.
+-/
+theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed : c.Allows input)
+    (room : Nat) (last : Derived (clauses (problem c) room) (knownFalse (problem c)))
+    (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
+  refine ⟨⟨input, allowed⟩, fun s hs => ?_⟩
+  obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
+  unfold problem at hp
+  simp only at hp
+  split at hp
+  case h_2 => cases hp
+  rename_i left right hleft hright
+  split at hp
+  case h_1 => cases hp
+  rename_i a ha
+  split at hp
+  case h_1 => cases hp
+  rename_i b hb
+  cases hp
+  -- the numbers in the rows: first those at the start, and then what each side puts there
+  obtain ⟨first, next, began⟩ := start_rows hs
+  obtain ⟨va, lea, nexta, fa⟩ := calculate_fits ha next began
+  obtain ⟨vb, leb, nextb, fb⟩ := calculate_fits hb nexta fun rows hrows =>
+    ⟨(began rows (hrows.of_prefix lea)).row, (fa rows hrows).families, (fa rows hrows).known,
+      (fa rows hrows).results, (fa rows hrows).constants⟩
+  obtain ⟨returned, same⟩ := compare_same contradiction nextb (fun rows hrows => (fb rows hrows).families)
+    (fun rows hrows => (fb rows hrows).known)
+    (fun i rows hrows => (fa rows (hrows.of_prefix leb)).row i) fun i rows hrows => (fb rows hrows).row i
+  -- so both sides return, and nothing that counts can differ
+  have like := registers_like c.compareFlags s
+  have odd : (s.regs ⟨14, by decide⟩).getLsbD 0 = true := by
+    cases hodd : (s.regs ⟨14, by decide⟩).getLsbD 0 with
+    | true => rfl
+    | false =>
+      refine absurd ⟨by simp, fun rows hrows => ?_⟩ (returned _ (.head _))
+      simp only [Lit.eval]
+      rw [(began rows (hrows.of_prefix (lea.trans leb))).row, like.regs, hodd]
+      rfl
+  obtain ⟨sa, runa, enda⟩ := calculations_run (index := 0) hleft rfl like odd
+  obtain ⟨sb, runb, endb⟩ := calculations_run (index := 0) hright rfl like odd
+  refine ⟨_, _, runa, runb, rfl, fun i hi => ?_, fun flags => ?_⟩
+  · rw [← enda.regs, ← endb.regs]
+    refine same _ ?_
+    have := i.isLt
+    have number : (place i).toNat = i.val + 1 := by simp [place]; omega
+    simp only [counts, number, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
+      List.any_eq_false, beq_iff_eq]
+    refine .inl ⟨by omega, fun reg hreg he => hi ?_⟩
+    have : reg = i := Fin.ext (by omega)
+    exact this ▸ hreg
+  · have equal (f : Armv6M.Flag) : f.read sa.flags = f.read sb.flags := by
+      have := same (flagPlace f) (by cases f <;> simp [counts, flags, flagPlace])
+      rw [enda.flag flags, endb.flag flags] at this
+      revert this
+      generalize f.read sa.flags = x
+      generalize f.read sb.flags = y
+      cases f <;> revert x y <;> decide
+    have n := equal .n
+    have z := equal .z
+    have c := equal .c
+    have v := equal .v
+    show sa.flags = sb.flags
+    cases hsa : sa.flags
+    cases hsb : sb.flags
+    simp_all [Armv6M.Flag.read]
+
+end Matchmark.Prove.Sat.Arm

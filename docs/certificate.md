@@ -35,8 +35,7 @@ the question in the folder, and you have to compare that question with yours by 
 statement down itself and has the proof judged again.
 
 Arm certificates name the Arm processor model and assume entry in Thumb state. Exception return is
-not modeled; see [State and results](design/cortex-m.md#state-and-results). Arm proof search is not
-implemented yet, but `recheck` can judge an independently made Arm certificate.
+not modeled; see [State and results](design/cortex-m.md#state-and-results).
 
 ## Check by hand with Lean
 
