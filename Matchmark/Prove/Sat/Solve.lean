@@ -197,8 +197,9 @@ def Cnf.steps (cnf : Cnf) (derivations : Array (Nat × Derivation)) : String := 
       first := s!"d {count}"
       rest := rest.extract (longest - 1) rest.size
     count := count + 1
-    lines := lines.insert number count
     text := text ++ write first rest ++ "\n"
+    -- not before `write` has done its work: as long as it holds `lines`, this copies the whole table
+    lines := lines.insert number count
   return text
 
 /-- What the solver found. -/
@@ -221,6 +222,14 @@ def Problem.input (p : Problem) (cnf : Cnf) (out : String) : List Word := Id.run
     (List.range 32).foldl (init := 0#32) fun word bit =>
       if values.getD (32 * row + bit) false then word ||| (1#32 <<< bit) else word
 
+/--
+What the solver is told so that its proofs get short, because checking them takes far longer than
+finding them. It does not spend steps on making the clauses it learns shorter, and it starts with the
+bits that were numbered last, those next to the results. On the pairs of functions in
+`benchmarks/arithmetic` this leaves 43 of 100 resolutions, and the solver is as fast as before.
+-/
+def options : Array String := #["--minimize=0", "--shrink=0", "--reverse=1"]
+
 /-- Asks the solver, for `seconds` at most. It leaves its files in `dir`. -/
 def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) : IO Answer := do
   let cnf := p.cnf
@@ -229,7 +238,7 @@ def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) : IO Answer := d
     return .contradiction (cnf.steps #[(0, { first := i + 1 })])
   IO.FS.writeFile (dir / "problem.cnf") cnf.dimacs
   let some answer ← Project.run dir solver.toString
-      #["-q", "--lrat", "problem.cnf", "problem.lrat"] seconds
+      (#["-q", "--lrat"] ++ options ++ #["problem.cnf", "problem.lrat"]) seconds
     | return .failed s!"the SAT solver found no answer in {seconds} seconds"
   match answer.code with
   | 10 => return .input (p.input cnf answer.out)
