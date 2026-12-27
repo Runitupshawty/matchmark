@@ -166,6 +166,97 @@ def branchFile : IO Result := do
   let checked ← file "Tests/data/branches.txt" 1792 checkBranchRecord
   return { checked with failures := failures ++ checked.failures }
 
+/-- The fields of a recorded load or store, read without the model's decoder. -/
+structure Access where
+  store : Bool
+  funct3 : Nat
+  rd : Nat
+  rs1 : Nat
+  rs2 : Nat
+  offset : Int
+
+def Access.of (w : Nat) : Access :=
+  let store := w % 128 == 0x23
+  let raw := if store then w / 33554432 * 32 + w / 128 % 32 else w / 1048576
+  { store, funct3 := w / 4096 % 8, rd := w / 128 % 32, rs1 := w / 32768 % 32, rs2 := w / 1048576 % 32,
+    offset := if raw < 2048 then (raw : Int) else (raw : Int) - 4096 }
+
+def Access.size (a : Access) : Nat := 2 ^ (a.funct3 % 4)
+
+/-- The byte with this number in a recorded run of bytes. The lowest comes first. -/
+def byteOf (bytes j : Nat) : Nat := bytes / 2 ^ (8 * j) % 256
+
+/-- One recorded load or store, as `tools/model_check.py` runs it. Every register holds a number of
+its own, also `x0`, which `read` has to hide. The model has to end with all registers and the 16
+recorded bytes as QEMU left them, and leave the bytes on both sides of them alone. -/
+def checkMemoryRecord : List Nat → Option String
+  | [w, window, base, value, before, after, result] => do
+    let access := Access.of w
+    let start : Regs := fun r =>
+      if r = .ofNat 5 access.rs1 then .ofNat 32 base
+      else if access.store && r != 0#5 && r = .ofNat 5 access.rs2 then .ofNat 32 value
+      else .ofNat 32 (0x5a000000 + r.toNat * 0x10101)
+    let bytes (recorded : Nat) : Mem := fun a =>
+      let j := (a - .ofNat 32 window).toNat
+      if j < 16 then .ofNat 8 (byteOf recorded j) else 0xc3#8
+    let parts : List Region := [⟨.ofNat 32 window, 16, access.store⟩]
+    let expected := if access.store then start
+      else write start (.ofNat 5 access.rd) (.ofNat 32 result)
+    let some (.at 1 s) := step [.ofNat 32 w] parts 0 ⟨start, bytes before⟩
+      | some s!"memory run {w} with base {base}: the model did not step"
+    if let some n := (List.range 32).find? fun n =>
+        read s.regs (.ofNat 5 n) != read expected (.ofNat 5 n) then
+      some s!"memory run {w} with base {base}: x{n} is {read s.regs (.ofNat 5 n)} in the model \
+        and {read expected (.ofNat 5 n)} in the recording"
+    else if let some a := ((List.range 32).map fun n => .ofNat 32 (window + n) - 8#32).find?
+        fun a => s.mem a != bytes after a then
+      some s!"memory run {w} with base {base}: the byte at {a} is {s.mem a} in the model \
+        and {bytes after a} in the recording"
+    else none
+  | line => some s!"unreadable memory line {line}"
+
+/-- The same recorded instruction with its address moved off a multiple of its size. QEMU allows
+this and the model does not cover it, so these are not recorded and the model has to refuse them. -/
+def checkUnaligned : List Nat → Option String
+  | w :: window :: base :: _ => do
+    let access := Access.of w
+    let parts : List Region := [⟨.ofNat 32 window, 16, access.store⟩]
+    let moved := (List.range (access.size - 1)).find? fun n =>
+      (step [.ofNat 32 w] parts 0 ⟨fun _ => .ofNat 32 (base + n + 1), fun _ => 0#8⟩).isSome
+    moved.map fun n => s!"memory run {w}: the model covers an address {n + 1} past a multiple of \
+      {access.size}"
+  | line => some s!"unreadable memory line {line}"
+
+/-- Count what the recorded loads and stores try, as well as checking every run. -/
+def memoryFile : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/memory.txt"
+  let parsed := lines.toList.filterMap fun l => (l.splitOn " ").mapM String.toNat?
+  let mut failures := []
+  for (opcode, funct3, name) in [(3, 0, "lb"), (3, 4, "lbu"), (3, 1, "lh"), (3, 5, "lhu"),
+      (3, 2, "lw"), (35, 0, "sb"), (35, 1, "sh"), (35, 2, "sw")] do
+    let cases := parsed.filterMap fun row => match row with
+      | [w, window, base, value, before, _, _] =>
+        if w % 128 == opcode && w / 4096 % 8 == funct3 then
+          let access := Access.of w
+          let k := (((base : Int) + access.offset - window) % 4294967296).toNat
+          -- the bytes that the instruction moves
+          some (access, if access.store then value else before / 2 ^ (8 * k))
+        else none
+      | _ => none
+    if cases.length < 200 then failures := failures ++ [s!"{name}: only {cases.length} runs"]
+    for offset in [(-2048 : Int), -1, 0, 1, 2047] do
+      unless cases.any (·.1.offset == offset) do
+        failures := failures ++ [s!"{name}: offset {offset} not tried"]
+    for j in List.range (2 ^ (funct3 % 4)) do
+      for bit in [0, 1] do
+        unless cases.any (fun c => byteOf c.2 j / 128 == bit) do
+          failures := failures ++ [s!"{name}: byte {j} never has {bit} as its highest bit"]
+    if opcode == 3 && !cases.any (·.1.rd == 0) then
+      failures := failures ++ [s!"{name}: never loads into x0"]
+  let checked ← file "Tests/data/memory.txt" 2048 checkMemoryRecord
+  let refused ← file "Tests/data/memory.txt" 2048 checkUnaligned
+  return .all [{ checked with failures := failures ++ checked.failures }, refused]
+
 /-- The return target clears bit zero, including when the address in `ra` is odd.
 See the JALR instruction in https://docs.riscv.org/reference/isa/unpriv/rv32.html. -/
 def checkReturn (address : Nat) : Result :=
@@ -241,6 +332,7 @@ def suite : Suite where
     ← file "Tests/data/execute.txt" 4200 checkExecute,
     ← file "Tests/data/execute-sail.txt" 4200 checkExecute,
     ← branchFile,
+    ← memoryFile,
     direct]
 
 end Tests.ModelCheck
