@@ -14,17 +14,54 @@ verdict.
 A *halfword* is 16 bits. In the table the highest bit comes first. `d`, `n` and `m` are the numbers of
 registers from r0 to r7, and `i` is a constant that is never negative.
 
-| Bits | Instruction | What it does | Flags it sets |
-|---|---|---|---|
-| `0001100mmmnnnddd` | `adds Rd, Rn, Rm` | adds | N Z C V |
-| `0001101mmmnnnddd` | `subs Rd, Rn, Rm` | subtracts `Rm` from `Rn` | N Z C V |
-| `00100dddiiiiiiii` | `movs Rd, #i` | puts a constant into `Rd` | N Z |
-| `0100000000mmmddd` | `ands Rd, Rm` | bitwise and | N Z |
-| `0100000011mmmddd` | `lsrs Rd, Rm` | shifts right and fills up with zeros | N Z C |
-| `0100011101110000` | `bx lr` | returns | none |
+| Bits | Instruction | What it does | Flags it sets | State |
+|---|---|---|---|---|
+| `00000iiiiimmmddd` | `lsls Rd, Rm, #i` | shift left | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
+| `00001iiiiimmmddd` | `lsrs Rd, Rm, #i` | shift right with zeros | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
+| `00010iiiiimmmddd` | `asrs Rd, Rm, #i` | shift right with sign | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
+| `0001100mmmnnnddd` | `adds Rd, Rn, Rm` | add | N Z C V | covered |
+| `0001101mmmnnnddd` | `subs Rd, Rn, Rm` | subtract | N Z C V | covered |
+| `0001110iiinnnddd` | `adds Rd, Rn, #i` | add constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `0001111iiinnnddd` | `subs Rd, Rn, #i` | subtract constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `00100dddiiiiiiii` | `movs Rd, #i` | move constant | N Z | covered |
+| `00101nnniiiiiiii` | `cmp Rn, #i` | compare constant | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `00110dddiiiiiiii` | `adds Rd, #i` | add constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `00111dddiiiiiiii` | `subs Rd, #i` | subtract constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `0100000000mmmddd` | `ands Rd, Rm` | and | N Z | covered |
+| `0100000001mmmddd` | `eors Rd, Rm` | exclusive or | N Z | covered |
+| `0100000010mmmddd` | `lsls Rd, Rm` | shift left | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
+| `0100000011mmmddd` | `lsrs Rd, Rm` | shift right with zeros | N Z C | covered |
+| `0100000100mmmddd` | `asrs Rd, Rm` | shift right with sign | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
+| `0100000101mmmddd` | `adcs Rd, Rm` | add with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
+| `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
+| `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
+| `0100001000mmmddd` | `tst Rd, Rm` | test bits | N Z | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001001mmmddd` | `rsbs Rd, Rm, #0` | subtract from zero | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `0100001010mmmddd` | `cmp Rd, Rm` | compare | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001011mmmddd` | `cmn Rd, Rm` | compare negative | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001100mmmddd` | `orrs Rd, Rm` | or | N Z | covered |
+| `0100001101mmmddd` | `muls Rd, Rm` | multiply | N Z | [arm-multiply](../../tasks/arm-multiply.md) |
+| `0100001110mmmddd` | `bics Rd, Rm` | clear bits | N Z | covered |
+| `0100001111mmmddd` | `mvns Rd, Rm` | invert bits | N Z | covered |
+| `01000100Dmmmmddd` | `add Rd, Rm` | add high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
+| `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
+| `0100011101110000` | `bx lr` | return | none | covered |
+| `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011001001mmmddd` | `sxtb Rd, Rm` | sign extend byte | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011001010mmmddd` | `uxth Rd, Rm` | zero extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011001011mmmddd` | `uxtb Rd, Rm` | zero extend byte | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011101000mmmddd` | `rev Rd, Rm` | reverse bytes | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011101001mmmddd` | `rev16 Rd, Rm` | reverse bytes in halfwords | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011101011mmmddd` | `revsh Rd, Rm` | reverse and sign extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011111100000000` | `nop` | do nothing | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
 
-Every other halfword is not covered, among them all 32-bit instructions. Encodings that the manual
-calls UNPREDICTABLE are never covered, even if a disassembler has a name for them.
+`lsls` by zero is also named `movs Rd, Rm`. Uppercase register bits extend the register number;
+encodings involving `pc` are outside the planned high-register work. Flags not listed are preserved.
+The manual calls some encodings UNPREDICTABLE; these are never covered.
+
+Address calculations with `sp` or `pc`, loads, stores, stack operations, branches, calls and system
+instructions belong to memory or jumps and are outside this table. All 32-bit instructions remain uncovered.
 
 ## State and results
 
