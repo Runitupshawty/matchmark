@@ -138,6 +138,12 @@ ARM_MISTAKES = [
 
 CLAIM = Path('Matchmark/Trusted/Claim.lean')
 MEMORY_CLAIM_MISTAKES = [
+    ('multipleOf always holds', CLAIM, '(read r reg).toNat % n = 0', 'True'),
+    ('apart always holds', CLAIM, '∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)', 'True'),
+    ('apart checks only first byte', CLAIM, '∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)', '¬ ((a.region r).Has (b.region r).base 1)'),
+    ('apart compares itself', CLAIM, '(b.region r).Has address 1', '(a.region r).Has address 1'),
+    ('statement omits multipleOf', CHALLENGE, 's!".multipleOf {reg r} {n}"', 's!".eq {reg r} 0x00000000#32"'),
+    ('statement duplicates apart part', CHALLENGE, 's!".apart {part a} {part b}"', 's!".apart {part a} {part a}"'),
     ('claim uses end registers', CLAIM, 'Returns c.left (c.parts s.regs) a 0 s', 'Returns c.left (c.parts a.regs) a 0 s'),
     ('claim ignores offset', CLAIM, 'read r p.reg + p.offset', 'read r p.reg'),
     ('claim permits writes to read parts', CLAIM, 'p.access != .read', 'true'),
@@ -166,6 +172,18 @@ MEMORY_CLAIM_MISTAKES = [
 
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
 FILE_MISTAKES = [
+    ('memory offset ignored', 'BitVec.ofInt 32 i', '0#32'),
+    ('memory offset sign lost', 'BitVec.ofInt 32 i', 'BitVec.ofNat 32 i.natAbs'),
+    ('memory write becomes scratch', '| "write" => pure Access.write', '| "write" => pure Access.scratch'),
+    ('memory read becomes write', '| "read" => pure Access.read', '| "read" => pure Access.write'),
+    ('memory duplicate names accepted', '(memory.map Prod.fst).eraseDups.length != memory.length', 'false'),
+    ("memory unknown name accepted", "let some a := parts.lookup a | throw s!\"unknown part '{a}'\"", "let a := (parts.lookup a).getD ⟨0#5, 0#32, 1, .read⟩"),
+    ('memory multipleOf three accepted', '(List.range 32).any (fun i => n == 2 ^ i)', '(List.range 32).any (fun i => n == 2 ^ i) || n == 3'),
+    ('memory zero size accepted', 'size > 0 && size ≤ 2 ^ 32', 'size ≤ 2 ^ 32'),
+    ('format one accepts memory', 'if format == 2 then ["memory"] else []', '["memory"]'),
+    ('render memory omitted', 'list memory},\\n" else', 'list []},\\n" else'),
+    ('render offset omitted', '{p.offset.toInt}', '{p.offset.toInt * 0}'),
+    ('render apart names wrong part', 'quote (partName b)', 'quote (partName a)'),
     ('arm halfword byte order', 'bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec',
      'bytes[2 * i]!.toBitVec ++ bytes[2 * i + 1]!.toBitVec'),
     ('arm flag N and V mixed', '| "N" => .ok .n', '| "N" => .ok .v'),
