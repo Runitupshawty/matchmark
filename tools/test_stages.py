@@ -5,6 +5,8 @@ import time
 import unittest
 from pathlib import Path
 
+from test_time_limit import runs
+
 TOOL = Path(__file__).with_name('stages.py')
 
 
@@ -15,20 +17,24 @@ class StagesTest(unittest.TestCase):
         result = subprocess.run([sys.executable, str(TOOL), '--seconds', '12', '--', sys.executable, '-c', code],
                                 capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn('cpu', result.stdout)
-        self.assertIn('/bin/sleep', result.stdout)
+        # the command line of its parent names it too, so only a line of its own counts
+        self.assertRegex(result.stdout, r'(?m) s  cpu +[0-9.]+  /bin/sleep 3$')
 
     def test_timeout_stops_child(self):
         with tempfile.TemporaryDirectory() as folder:
-            marker = str(Path(folder) / 'child-survived')
-            child = f"import time; time.sleep(1.5); open({marker!r}, 'w').write('alive')"
-            code = f"import subprocess,sys; subprocess.run([sys.executable,'-c',{child!r}])"
-            result = subprocess.run([sys.executable, str(TOOL), '--seconds', '0.4', '--', sys.executable, '-c', code],
-                                    capture_output=True, text=True, timeout=5)
+            number = Path(folder) / 'child'
+            code = ("import subprocess, sys; child = subprocess.Popen(['/bin/sleep', '100']); "
+                    "open(sys.argv[1], 'w').write(str(child.pid)); child.wait()")
+            result = subprocess.run([sys.executable, str(TOOL), '--seconds', '3', '--',
+                                     sys.executable, '-c', code, str(number)],
+                                    capture_output=True, text=True, timeout=30)
             self.assertEqual(result.returncode, 124, result.stdout + result.stderr)
             self.assertIn('timed out', result.stdout)
-            time.sleep(1.6)
-            self.assertFalse(Path(marker).exists(), 'child survived the timeout')
+            child = int(number.read_text())
+            deadline = time.monotonic() + 20
+            while runs(child) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.assertFalse(runs(child), 'the child goes on after the time is up')
 
 
 if __name__ == '__main__':
