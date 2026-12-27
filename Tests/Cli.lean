@@ -80,6 +80,15 @@ def armShown : Result :=
       fun (label, c, regs, shown) => check s!"an Arm input shows {label}" <|
         armDifferences c (regs, ⟨false, false, false, false⟩) == shown
 
+/-- Two places that differ, a register and a flag, are both in the answer as Markdown. -/
+def markdownPlaces : Result :=
+  let c := { Tests.Judge.armDifference with compareFlags := true }
+  let answer := Answer.verdict
+    ⟨.armv6m c, .different, none, some ([(14, 1#32)], ⟨false, false, false, false⟩), ""⟩ []
+  let text := "\n\n".intercalate answer.markdown
+  check s!"two places as Markdown:\n{text}" <|
+    text.contains "| r0 | `0x00000000` | `0x00000001` |\n| flag Z | `true` | `false` |"
+
 /-- Whether a command line prints text that starts like this, and nothing on the other output. -/
 def prints (args : List String) (code : UInt32) (output error : String) : IO Result := do
   let [printed, reported] ← (List.range 2).mapM fun _ => IO.mkRef { : IO.FS.Stream.Buffer } | return .all []
@@ -188,6 +197,7 @@ def markdown (dir same differs : FilePath) : IO Result := do
     fun _ _ _ => throw <| IO.userError "it searched first"
   let shown ← respond ["show", path "swapped.json", "--markdown"]
   return .all [
+    markdownPlaces,
     answers "show has no Markdown" shown "error" 3 ["show does not accept --markdown"],
     answers "equivalent as Markdown" equal "equivalent" 0 ["- Inputs: every input\n", "| Left | Right |",
       "`00b50533  add a0, a0, a1`", "Proof accepted by: Lean default, ",
