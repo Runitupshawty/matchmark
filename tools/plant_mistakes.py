@@ -267,6 +267,10 @@ FILE_MISTAKES = [
      'let multiplies := processor == .str "rv32im" || processor == .str "rv32i" ||'),
     ('rv32ic may multiply', 'let multiplies := processor == .str "rv32im" ||',
      'let multiplies := processor == .str "rv32im" || processor == .str "rv32ic" ||'),
+    ('rv32imc may not multiply', 'let multiplies := processor == .str "rv32im" || processor == .str "rv32imc"',
+     'let multiplies := processor == .str "rv32im"'),
+    ('refused claim names the wrong processor', 'if compressed then ("rv32ic", "rv32imc") else',
+     'if !compressed then ("rv32ic", "rv32imc") else'),
     ('rv32i may multiply on the right', ' <|> on "right" c.right', ''),
     ('rv32im is written as rv32i', '(firstM c).isSome then "m"', '(firstM c).isSome then ""'),
 ]
