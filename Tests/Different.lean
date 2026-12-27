@@ -112,9 +112,9 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- search allows
   ("a loop with 402 steps", claim [0x0c800293#32, 0xfff28293#32, 0xfe029ee3#32]
     [0x0c800293#32, 0xfff28293#32, 0xfe029ee3#32], fun t => t.same > 0 && t.late == 0),
-  -- `beqz a0, 8; mul a0, a0, a1` against itself
+  -- `beqz a0, 8; ecall` against itself
   ("an instruction that the model does not cover, but for one input",
-    claim [0x00050463#32, 0x02b50533#32] [0x00050463#32, 0x02b50533#32], fun t => t.same > 0 && t.late > 0),
+    claim [0x00050463#32, 0x00000073#32] [0x00050463#32, 0x00000073#32], fun t => t.same > 0 && t.late > 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
     t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
     t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]

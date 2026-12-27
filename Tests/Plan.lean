@@ -61,7 +61,10 @@ def planned : List (String × Claim × List Input × List Nat × List Nat) := [
   -- three steps in each round, and three more until the place that stays in the loop is at its start again
   ("a loop that jumps back", claim jumpsBack [], [rounds 2], [9, 1], [1]),
   ("as many steps as there may be", claim long [], [[]], [4096], [1]),
-  ("a way to an unknown instruction that no run takes", claim unknown [], [[(11#5, 1#32)]], [1, 1], [1])]
+  ("a way to an unknown instruction that no run takes", claim unknown [], [[(11#5, 1#32)]], [1, 1], [1]),
+  -- `mul a0, a0, a1`
+  ("a product of two numbers that the claim fixes", claim [0x02b50533#32] [] [.eq 10#5 2#32, .eq 11#5 3#32],
+    [[(10#5, 2#32), (11#5, 3#32)]], [2], [1])]
 
 /-- There is no plan, and the reason has these words in it. -/
 def refused : List (String × Claim × List Input × List String) := [
@@ -80,9 +83,15 @@ def refused : List (String × Claim × List Input × List String) := [
   -- `lw a0, 0(a0)`
   ("a run to a load", claim [] [0x00052503#32], [[]],
     ["the right code gets to instruction 1, 00052503, which uses memory, and the claim names none"]),
+  -- `mul a0, a0, a1`, where the claim fixes one of the two numbers
+  ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [[(10#5, 2#32)]],
+    ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),
   -- `add a0, a0, a1`, and no `ret`
   ("a run past the end", { swapped with left := [0x00b50533#32] }, [[]],
     ["the left code gets to instruction 1, 00b50533, which can lead out of the code"]),
+  -- `mul a0, a0, a1`, and no `ret`
+  ("a product past the end", { swapped with left := [0x02b50533#32] }, [[]],
+    ["the left code gets to instruction 1, 02b50533, which can lead out of the code"]),
   -- `j 1f; ret`
   ("a jump out of the code", claim [0x0080006f#32] [], [[]],
     ["the left code gets to instruction 1, 0080006f, which can lead out of the code"]),
