@@ -21,6 +21,17 @@ class ArmEvidenceTest(unittest.TestCase):
         self.assertEqual(subs, [False, True, True, False])
         self.assertEqual(mov, [False, True, False, False])
 
+    def test_constant_sums_and_reverse_subtraction(self):
+        cases = [(['1cc8'], [0, 10], 13, [False, False, False, False]),
+                 (['1ec8'], [0, 3], 0, [False, True, True, False]),
+                 (['30ff'], [0x7fffff80], 0x8000007f, [True, False, False, True]),
+                 (['38ff'], [255], 0, [False, True, True, False]),
+                 (['4248'], [0, 1], 0xffffffff, [True, False, False, False])]
+        for words, inputs, result, flags in cases:
+            with self.subTest(words=words):
+                regs, actual, returned = self.run_arm(words, inputs)
+                self.assertEqual((regs[0], actual, returned), (result, flags, True))
+
     def test_register_shift_at_and_above_32(self):
         for amount, value, carry in [(0, 0x80000001, True), (32, 0, True), (33, 0, False), (256, 0x80000001, True)]:
             regs, flags, returned = self.run_arm(['40c8'], [0x80000001, amount], (False, False, True, False))

@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "unknown",
+  "description": "Negation agrees with complement plus one, including the flags.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m."
+}
