@@ -42,5 +42,6 @@ def checkReturn : List Nat → Option String
 def suite : Suite where
   name := "Arm execution against QEMU"
   run := return .all [← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 1872 checkExecute,
-    ← Tests.ModelCheck.file "Tests/data/arm-return.txt" 2 checkReturn]
+    ← Tests.ModelCheck.file "Tests/data/arm-return.txt" 2 checkReturn,
+    check "return keeps address bit 1" ((checkReturn [3, 1, 2]).isNone)]
 end Tests.ArmModelCheck
