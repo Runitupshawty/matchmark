@@ -56,16 +56,59 @@ structure Function where
   words : Array Nat
   deriving Repr, Inhabited
 
+/-- The processors that the roadmap names, by their number in the
+[public list](https://gabi.xinuos.com/elf/a-emachine.html). Files for RH850 and V850
+[use both 36 and 87](https://sourceware.org/git/?p=binutils-gdb.git;a=blob;f=bfd/elf32-v850.c). -/
+def processorName (machine : Nat) : Option String :=
+  match machine with
+  | 243 => some "RISC-V"
+  | 40 => some "Arm"
+  | 183 => some "AArch64"
+  | 62 => some "x86-64"
+  | 44 => some "TriCore"
+  | 20 => some "PowerPC"
+  | 21 => some "PowerPC"
+  | 8 => some "MIPS"
+  | 83 => some "AVR"
+  | 94 => some "Xtensa"
+  | 36 => some "RH850 or V850"
+  | 87 => some "RH850 or V850"
+  | 42 => some "SuperH"
+  | _ => none
+
+/-- Reads the `e_machine` field (bytes 18 and 19), respecting the file's byte order. -/
+def machineOf (b : ByteArray) : Parse Nat := do
+  let first ← number b 18 1
+  let second ← number b 19 1
+  let data ← number b 5 1
+  return if data == 1 then first + 256 * second else 256 * first + second
+
+/-- The guide for adding a processor, on GitHub. -/
+def processorGuide := "https://github.com/Runitupshawty/matchmark/blob/main/docs/adding-a-processor.md"
+
+/-- Why `claim` cannot read this file: the processor it is for, and what can be read today. -/
+def whyNotReadable (b : ByteArray) : Parse String := do
+  let elfClass ← number b 4 1
+  let data ← number b 5 1
+  let machine ← machineOf b
+  let name := match processorName machine with
+    | some n => s!"{n} (ELF machine {machine})"
+    | none => s!"an unknown processor (ELF machine {machine})"
+  let mut msg := s!"this file is for {name}"
+  unless elfClass == 1 do msg := msg ++ "; it is 64-bit"
+  unless data == 1 do msg := msg ++ "; it stores the highest byte of a number first"
+  return msg ++ s!"; matchmark claim reads 32-bit little-endian RISC-V files today; see {processorGuide} to add your processor"
+
 /-- List all defined, sized function symbols and their instruction words. -/
 def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
   bounded b 0 52
   unless (← number b 0 4) == 0x464c457f do throw "not an ELF file"
-  unless (← number b 4 1) == 1 do throw "ELF is not 32-bit"
-  unless (← number b 5 1) == 1 do throw "ELF is not little-endian"
+  unless (← number b 4 1) == 1 do throw (← whyNotReadable b)
+  unless (← number b 5 1) == 1 do throw (← whyNotReadable b)
   unless (← number b 6 1) == 1 && (← number b 20 4) == 1 do throw "unsupported ELF version"
   let typ ← number b 16 2
   unless typ == 1 || typ == 2 || typ == 3 do throw "ELF is not an object or linked program"
-  unless (← number b 18 2) == 243 do throw "ELF is not RISC-V"
+  unless (← number b 18 2) == 243 do throw (← whyNotReadable b)
   unless (← number b 36 4) % 2 == 0 do throw "ELF uses compressed RISC-V instructions"
   let start ← number b 32 4
   let stride ← number b 46 2

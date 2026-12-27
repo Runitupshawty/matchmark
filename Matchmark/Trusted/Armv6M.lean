@@ -3,7 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 
-/-! Armv6-M registers, flags, and the first six instruction encodings.
+/-! Armv6-M registers, flags, and the supported instruction encodings.
 
 Source: Armv6-M Architecture Reference Manual, DDI 0419E, sections A5.1, A5.2 and A6.7:
 https://developer.arm.com/documentation/ddi0419/latest
@@ -34,6 +34,10 @@ inductive Instr
   | subs (rd rn rm : LowReg)
   | movs (rd : LowReg) (value : BitVec 8)
   | ands (rd rm : LowReg)
+  | eors (rd rm : LowReg)
+  | orrs (rd rm : LowReg)
+  | bics (rd rm : LowReg)
+  | mvns (rd rm : LowReg)
   | lsrs (rd rm : LowReg)
   | bxLr
   deriving DecidableEq, Repr
@@ -52,6 +56,11 @@ def decode (w : BitVec 16) : Option Instr :=
     some (.movs (w.extractLsb' 8 3) (w.extractLsb' 0 8))
   -- ANDS Rdn, Rm: A5.2 and A6.7 AND (register), encoding T1.
   else if w.extractLsb' 6 10 = 0x100#10 then some (.ands rd rn)
+  -- EORS, ORRS, BICS and MVNS: A5.2 and A6.7, encoding T1.
+  else if w.extractLsb' 6 10 = 0x101#10 then some (.eors rd rn)
+  else if w.extractLsb' 6 10 = 0x10c#10 then some (.orrs rd rn)
+  else if w.extractLsb' 6 10 = 0x10e#10 then some (.bics rd rn)
+  else if w.extractLsb' 6 10 = 0x10f#10 then some (.mvns rd rn)
   -- LSRS Rdn, Rm: A5.2 and A6.7 LSR (register), encoding T1.
   else if w.extractLsb' 6 10 = 0x103#10 then some (.lsrs rd rn)
   -- BX LR: A5.2 and A6.7 BX, encoding T1, restricted to r14.
@@ -105,6 +114,18 @@ def exec (s : State) : Instr → State
     ⟨write s.regs (low d) v, nz s.flags v⟩
   | .ands d m =>
     let v := s.regs (low d) &&& s.regs (low m)
+    ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .eors d m =>
+    let v := s.regs (low d) ^^^ s.regs (low m)
+    ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .orrs d m =>
+    let v := s.regs (low d) ||| s.regs (low m)
+    ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .bics d m =>
+    let v := s.regs (low d) &&& ~~~(s.regs (low m))
+    ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .mvns d m =>
+    let v := ~~~(s.regs (low m))
     ⟨write s.regs (low d) v, nz s.flags v⟩
   | .lsrs d m =>
     let (v, f) := shift s.flags (s.regs (low d)) (s.regs (low m))
