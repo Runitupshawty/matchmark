@@ -177,7 +177,7 @@ def table (head : List String) (rows : List (List String)) : String :=
 def markdownClaim (c : Challenge.AnyClaim) : String :=
   let (scope, left, right) := match c with
     | .rv32 c =>
-      let line (w : Word) := s!"`{w.toHex}  {word w}`"
+      let line (i : Encoded) := s!"`{i.toHex}  {word i}`"
       (scope c, c.left.map line, c.right.map line)
     | .armv6m c =>
       let line (w : BitVec 16) := s!"`{w.toHex}  {armWord w}`"

@@ -164,7 +164,7 @@ private theorem storeStuck (c : Claim) (h : c = unnamed ∨ c = halfNamed ∨ c 
   rcases h with rfl | rfl | rfl | rfl <;>
     apply leftStuck <;> intro e state <;> apply stuck (fun _ => ?_) <;>
     simp [unnamed, halfNamed, selfStore, halfSelf, Claim.parts, Part.region, store, ret,
-      step, decode, allowed, Region.Has, RV32.read, Store.size]
+      step, Encoded.decode, decode, allowed, Region.Has, RV32.read, Store.size]
 
 /-- `beqz a0, .+4; addi a0, a0, 1; ret` with a 16-bit branch. If it is taken, it leads into the `addi`. -/
 def intoMiddle : Claim where
