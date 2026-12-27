@@ -69,7 +69,8 @@ def armInputJson (input : List (Armv6M.Reg × Armv6M.Word) × Armv6M.Flags) : Js
     [("N", toJson input.2.n), ("Z", toJson input.2.z), ("C", toJson input.2.c), ("V", toJson input.2.v)]
 
 def grantedFor : Challenge.AnyClaim → List String
-  | .rv32 _ => takesForGranted
+  | .rv32 c => takesForGranted ++ if c.memory.isEmpty then [] else
+    ["This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself."]
   | .armv6m _ => [
     "The processor carries out these instructions as Matchmark/Trusted/Armv6M.lean says.",
     "The code is entered in Thumb state at its first instruction, and nothing else changes its state meanwhile.",
