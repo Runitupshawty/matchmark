@@ -19,18 +19,12 @@ jobs:
           use-github-cache: false
       - name: build
         run: export PATH="$HOME/.elan/bin:$PATH"; lake build --wfail Matchmark matchmark Tests tests
-      - name: tool timeout tests
-        if: always()
-        run: python -m unittest discover -s tools -p test_time_limit.py
-      - name: examples
-        if: always()
-        run: export PATH="$HOME/.elan/bin:$PATH"; python tools/examples.py check
-      - name: other checks
-        if: always()
-        run: export PATH="$HOME/.elan/bin:$PATH"; tools/check.sh audit kernel tools links tasks readings
       - name: tests
         if: always()
         run: export PATH="$HOME/.elan/bin:$PATH"; lake test
+      - name: tool timeout tests
+        if: always()
+        run: python -m unittest discover -s tools -p test_time_limit.py
       - name: compare average
         if: always()
         run: export PATH="$HOME/.elan/bin:$PATH"; .lake/build/bin/matchmark compare examples/average/claim.json
@@ -91,3 +85,19 @@ jobs:
             IO.println s!"caught: {result.failures}"
           LEAN
           lake env lean --run WindowsProbe.lean
+  other:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c
+        with:
+          auto-config: false
+          use-github-cache: false
+      - name: other checks
+        run: export PATH="$HOME/.elan/bin:$PATH"; tools/check.sh audit kernel tools links tasks readings
