@@ -1,0 +1,356 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Sat.Compare
+import Matchmark.Trusted.ArmClaim
+
+/-!
+# Arm instructions as calculations that already have clauses
+
+`Step` turns the calculations of RISC-V into rows and clauses. An Arm instruction does nothing but a few of
+the same calculations: one for its result, and some for the flags. So it is written down as such a list
+here, and needs no clauses of its own.
+
+The calculations work on 32 registers, of which the first is always zero. The Arm registers `r0` to `r14` are
+in 1 to 15, each flag is one bit of a register from 16 to 19, and those from 20 on hold numbers on the way.
+
+`calculations_run` says that this is right: the calculations end with what the Arm code returns with.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Prove.Sat.Arm
+
+open Armv6M
+
+/-- Where an Arm register is. -/
+def place (i : Reg) : RV32.Reg := .ofNat 5 (i.val + 1)
+
+/-- The register that has this flag in one of its bits. -/
+def flagPlace : Flag → RV32.Reg
+  | .n => 16#5 | .z => 17#5 | .c => 18#5 | .v => 19#5
+
+/-- The bit that is the flag. For most flags it is the highest one, where the sign of a number is. -/
+def flagBit : Flag → Nat
+  | .z => 0
+  | _ => 31
+
+/-- The number with only this flag's bit, or zero. -/
+def flagWord (f : Flag) (value : Bool) : Word := if value then 1#32 <<< flagBit f else 0#32
+
+/-- The flags N and Z for the number in register `i`. -/
+def signAndZero (i : RV32.Reg) : List RV32.Instr :=
+  [.reg .or 16#5 i 0#5, .imm .sltu 17#5 i 1#32]
+
+/--
+The flags C and V, in their highest bits, for `a + b + carry`. The sum is in register 20, and it does not
+matter what the carry into the lowest bit was. `a - b` is `a + ~b + 1`. These calculations do not change if
+`a` and `b` are swapped, so that such sums get the same rows.
+-/
+def carryAndOverflow (a b : RV32.Reg) : List RV32.Instr :=
+  [ -- two of `a`, `b` and "the sum is zero here" are true
+    .reg .and 21#5 a b, .reg .or 22#5 a b, .imm .xor 23#5 20#5 0xffffffff#32, .reg .and 22#5 22#5 23#5,
+    .reg .or 18#5 21#5 22#5,
+    -- the sum has another sign than both `a` and `b`
+    .reg .xor 21#5 a 20#5, .reg .xor 22#5 b 20#5, .reg .and 19#5 21#5 22#5 ]
+
+/-- The calculations that an instruction does. The flags are left out if nobody asks for them. -/
+def translate (flags : Bool) : Instr → List RV32.Instr
+  | .adds d n m =>
+    let (d, n, m) := (place (low d), place (low n), place (low m))
+    [.reg .add 20#5 n m] ++ (if flags then carryAndOverflow n m ++ signAndZero 20#5 else []) ++
+      [.reg .or d 20#5 0#5]
+  | .subs d n m =>
+    let (d, n, m) := (place (low d), place (low n), place (low m))
+    [.reg .sub 20#5 n m] ++ (if flags then
+        .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow n 24#5 ++ signAndZero 20#5 else []) ++
+      [.reg .or d 20#5 0#5]
+  | .movs d value =>
+    .lui (place (low d)) (value.setWidth 32) :: if flags then signAndZero (place (low d)) else []
+  | .ands d m =>
+    .reg .and (place (low d)) (place (low d)) (place (low m)) ::
+      if flags then signAndZero (place (low d)) else []
+  | .lsrs d m =>
+    let (d, m) := (place (low d), place (low m))
+    [ .imm .and 21#5 m 255#32,
+      -- a shift by the lowest five bits, and only zeros if the amount is 32 or more
+      .reg .srl 20#5 d m, .imm .sltu 22#5 21#5 32#32, .reg .sub 22#5 0#5 22#5, .reg .and 20#5 20#5 22#5 ] ++
+    (if flags then [
+      -- the highest bit of 23 is the last one that was shifted out, if the amount is from 1 to 32
+      .reg .sub 23#5 0#5 m, .reg .sll 23#5 d 23#5,
+      -- the highest bit of 24 says that the amount is 0, and that of 25 that it is 32 at most
+      .imm .add 24#5 21#5 0xffffffff#32, .imm .add 25#5 21#5 0xffffffdf#32,
+      .reg .xor 25#5 24#5 25#5, .reg .and 25#5 25#5 23#5, .reg .and 24#5 24#5 18#5,
+      .reg .or 18#5 24#5 25#5 ] ++ signAndZero 20#5 else []) ++
+    [.reg .or d 20#5 0#5]
+  | .bxLr => []
+
+/-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
+def onlyFlags : List RV32.Instr :=
+  [Flag.n, .z, .c, .v].map fun f => .imm .and (flagPlace f) (flagPlace f) (flagWord f true)
+
+/--
+The calculations of Arm code up to its first return. `none` means that there is none, or that the model does
+not cover an instruction before it.
+-/
+def calculations (flags : Bool) : List (BitVec 16) → Option (List RV32.Instr)
+  | [] => none
+  | w :: rest =>
+    match decode w with
+    | none => none
+    | some .bxLr => some (if flags then onlyFlags else [])
+    | some i => (calculations flags rest).map (translate flags i ++ ·)
+
+/-! ## Why this is right -/
+
+/-- The registers hold what the Arm registers and, if they count, the flags hold. -/
+structure Like (flags : Bool) (r : RV32.Regs) (s : State) : Prop where
+  regs : ∀ i, RV32.read r (place i) = s.regs i
+  flag : flags = true → ∀ f : Flag, (RV32.read r (flagPlace f)).getLsbD (flagBit f) = f.read s.flags
+
+theorem read_write (r : RV32.Regs) (i j : RV32.Reg) (v : Word) :
+    RV32.read (RV32.write r i v) j = if j = 0#5 then 0#32 else if j = i then v else RV32.read r j := by
+  unfold RV32.read RV32.write
+  split <;> rfl
+
+theorem place_eq (i j : Reg) : (place i = place j) = (i = j) := by
+  revert i j; decide +kernel
+
+theorem place_low (i : Reg) (k : RV32.Reg) (h : 16 ≤ k.toNat) : (place i = k) = False := by
+  refine eq_false fun e => ?_
+  have := i.isLt
+  subst e
+  simp [place] at h
+  omega
+
+theorem low_place (i : Reg) (k : RV32.Reg) (h : 16 ≤ k.toNat) : (k = place i) = False := by
+  rw [eq_comm (a := k), place_low i k h]
+
+theorem place_ne_zero (i : Reg) : (place i = 0#5) = False := by
+  revert i; decide +kernel
+
+theorem sum_bit (a b : Word) : (a + b).getLsbD 31 =
+    (a.getLsbD 31 ^^ b.getLsbD 31 ^^ (carries a b).getLsbD 31) := by
+  simp only [carries, BitVec.getLsbD_xor]
+  cases a.getLsbD 31 <;> cases b.getLsbD 31 <;> cases (a + b).getLsbD 31 <;> rfl
+
+/-- The carry out of a sum, from the highest bits. -/
+theorem carry_bit (a b : Word) : (a + b).ult a =
+    (a.getLsbD 31 && b.getLsbD 31 || (a.getLsbD 31 || b.getLsbD 31) && !(a + b).getLsbD 31) := by
+  have hs := sum_bit b a
+  rw [ult_bits, BitVec.add_comm a b, BitVec.add_sub_cancel, hs]
+  cases a.getLsbD 31 <;> cases b.getLsbD 31 <;> cases (carries b a).getLsbD 31 <;> rfl
+
+/-- After a difference the carry says that nothing was borrowed. -/
+theorem no_borrow_bit (a b : Word) : (!a.ult b) =
+    (a.getLsbD 31 && !b.getLsbD 31 || (a.getLsbD 31 || !b.getLsbD 31) && !(a - b).getLsbD 31) := by
+  have hs := sum_bit (a - b) b
+  rw [BitVec.sub_add_cancel] at hs
+  rw [ult_bits, hs]
+  cases (a - b).getLsbD 31 <;> cases b.getLsbD 31 <;> cases (carries (a - b) b).getLsbD 31 <;> rfl
+
+theorem sltu_one (v : Word) : (if v.ult 1#32 then 1#32 else 0#32).getLsbD 0 = (v == 0#32) := by
+  have : v.ult 1#32 = (v == 0#32) := by
+    rw [Bool.eq_iff_iff]
+    simp only [BitVec.ult, decide_eq_true_eq, beq_iff_eq, BitVec.toNat_ofNat, ← BitVec.toNat_inj]
+    omega
+  rw [this]
+  cases v == 0#32 <;> rfl
+
+theorem amount_and (y : Word) : (y &&& 255#32).toNat = (y.extractLsb' 0 8).toNat := by
+  simp only [BitVec.toNat_and, BitVec.extractLsb'_toNat, BitVec.toNat_ofNat, Nat.shiftRight_zero]
+  exact Nat.and_two_pow_sub_one_eq_mod y.toNat 8
+
+theorem five_and (y : Word) : (y &&& 31#32).toNat = y.toNat % 32 := by
+  simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
+  exact Nat.and_two_pow_sub_one_eq_mod y.toNat 5
+
+theorem amount_mod (y : Word) : (y.extractLsb' 0 8).toNat = y.toNat % 256 := by
+  simp [BitVec.extractLsb'_toNat]
+
+/-- A shift by the lowest eight bits. -/
+theorem shift_result (x y : Word) :
+    (x >>> (y &&& 31#32)) &&& (0#32 - if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) =
+      x >>> (y.extractLsb' 0 8).toNat := by
+  have hn := amount_mod y
+  rw [BitVec.ult, amount_and, BitVec.ushiftRight_eq', five_and, hn]
+  by_cases h : y.toNat % 256 < 32
+  · have : y.toNat % 32 = y.toNat % 256 := by omega
+    have ones : (0#32 - 1#32) = BitVec.allOnes 32 := by decide
+    simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, h, this, decide_true, ↓reduceIte, ones]
+    exact BitVec.and_allOnes
+  · have : x >>> (y.toNat % 256) = 0#32 := by
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+      refine Nat.div_eq_of_lt (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
+    simp [h, this]
+
+/-- The highest bit after subtracting `k` from a small number says whether it was less than `k`. -/
+theorem below_bit (y : Word) (k : Nat) (hk : k ≤ 256) (c : Word) (hc : c.toNat = 2 ^ 32 - k) (h0 : 0 < k) :
+    ((y &&& 255#32) + c).getLsbD 31 = decide ((y.extractLsb' 0 8).toNat < k) := by
+  have hn := (y.extractLsb' 0 8).isLt
+  rw [← BitVec.msb_eq_getLsbD_last, BitVec.msb_eq_decide, BitVec.toNat_add, amount_and, hc]
+  simp only [decide_eq_decide]
+  omega
+
+/-- The last bit that is shifted out, if the amount is from 1 to 32. -/
+theorem last_out (x y : Word) (h0 : (y.extractLsb' 0 8).toNat ≠ 0) (h : (y.extractLsb' 0 8).toNat ≤ 32) :
+    (x <<< ((0#32 - y) &&& 31#32)).getLsbD 31 = x.getLsbD ((y.extractLsb' 0 8).toNat - 1) := by
+  have hn := amount_mod y
+  have hy := y.isLt
+  have e : 31 - (0#32 - y).toNat % 32 = (y.extractLsb' 0 8).toNat - 1 := by
+    rw [hn] at h0 h ⊢
+    rw [BitVec.toNat_sub]
+    simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.add_zero]
+    omega
+  rw [BitVec.shiftLeft_eq', five_and, BitVec.getLsbD_shiftLeft, e]
+  have : (0#32 - y).toNat % 32 < 32 := Nat.mod_lt _ (by decide)
+  rw [decide_eq_true (by decide : 31 < 32), decide_eq_false (by omega), Bool.not_false, Bool.true_and,
+    Bool.true_and]
+
+theorem shift_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
+    (((y &&& 255#32) + 0xffffffff#32) &&& c |||
+      (((y &&& 255#32) + 0xffffffff#32) ^^^ ((y &&& 255#32) + 0xffffffdf#32)) &&&
+        (x <<< ((0#32 - y) &&& 31#32))).getLsbD 31 =
+      if (y.extractLsb' 0 8).toNat = 0 then old
+      else if (y.extractLsb' 0 8).toNat ≤ 32 then x.getLsbD ((y.extractLsb' 0 8).toNat - 1) else false := by
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, hc,
+    below_bit y 1 (by decide) 0xffffffff#32 (by decide) (by decide),
+    below_bit y 33 (by decide) 0xffffffdf#32 (by decide) (by decide)]
+  have last := last_out x y
+  generalize (y.extractLsb' 0 8).toNat = n at last ⊢
+  by_cases h0 : n = 0
+  · simp [h0]
+  · by_cases h : n ≤ 32
+    · rw [last h0 h]
+      simp [h0, h, show n < 33 by omega]
+    · simp [h0, h, show ¬ n < 33 by omega]
+
+theorem getLsbD_ones (i : Nat) : (0xffffffff#32).getLsbD i = decide (i < 32) :=
+  BitVec.getLsbD_allOnes (v := 32)
+
+/-- What the registers hold after some calculations. -/
+macro "calculate" : tactic => `(tactic| simp only [translate, signAndZero, carryAndOverflow, List.foldl_cons,
+  List.foldl_nil, List.cons_append, List.nil_append, RV32.exec, read_write, place_eq, place_low, low_place,
+  place_ne_zero, RV32.Op.eval, ↓reduceIte, reduceCtorEq, Bool.false_eq_true, BitVec.reduceToNat, BitVec.reduceEq,
+  Nat.reduceLeDiff, BitVec.or_zero])
+
+/-- An instruction does what its calculations do. -/
+theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (i : Instr) :
+    Like flags ((translate flags i).foldl RV32.exec r) (exec s i) := by
+  have regs := h.regs
+  refine ⟨fun j => ?_, fun hf f => ?_⟩
+  · cases flags <;> cases i <;> calculate <;>
+      simp only [regs, exec, write, arithmetic, shift, shift_result, Bool.false_eq_true, ↓reduceIte]
+  · subst hf
+    have flag := h.flag rfl
+    have carry := flag .c
+    cases i <;> cases f <;> simp only [flagPlace, flagBit] <;> calculate <;>
+      simp only [regs, exec, arithmetic, shift, nz, Flag.read, shift_result, sltu_one,
+        Bool.false_eq_true, ↓reduceIte]
+    case adds.c a b =>
+      rw [carry_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case adds.v a b =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]
+      generalize BitVec.getLsbD (_ + _) _ = c
+      cases (s.regs (low a)).getLsbD 31 <;> cases (s.regs (low b)).getLsbD 31 <;> cases c <;> rfl
+    case subs.c a b =>
+      rw [no_borrow_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case subs.v a b =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
+      generalize BitVec.getLsbD (_ - _) _ = c
+      cases (s.regs (low a)).getLsbD 31 <;> cases (s.regs (low b)).getLsbD 31 <;> cases c <;> rfl
+    case lsrs.c => exact shift_carry _ _ _ _ carry
+    all_goals first | exact flag .n | exact flag .z | exact flag .c | exact flag .v
+
+/-- At the end the registers hold what the Arm registers hold, and each flag that counts is a whole number. -/
+structure Ends (flags : Bool) (r : RV32.Regs) (s : State) : Prop where
+  regs : ∀ i, RV32.read r (place i) = s.regs i
+  flag : flags = true → ∀ f : Flag, RV32.read r (flagPlace f) = flagWord f (f.read s.flags)
+
+theorem and_flagWord (f : Flag) (v : Word) : v &&& flagWord f true = flagWord f (v.getLsbD (flagBit f)) := by
+  have (f : Flag) : flagWord f true = BitVec.twoPow 32 (flagBit f) := by cases f <;> decide
+  rw [this, BitVec.and_twoPow, ← this]
+  cases v.getLsbD (flagBit f) <;> rfl
+
+theorem onlyFlags_ends {r : RV32.Regs} {s : State} (h : Like true r s) :
+    Ends true (onlyFlags.foldl RV32.exec r) s := by
+  refine ⟨fun j => ?_, fun _ f => ?_⟩
+  · rw [← h.regs]
+    simp only [onlyFlags, List.map_cons, List.map_nil, flagPlace]
+    calculate
+  · rw [← h.flag rfl f, ← and_flagWord]
+    cases f <;> simp only [onlyFlags, List.map_cons, List.map_nil, flagPlace] <;> calculate
+
+/-- No instruction changes `lr`. -/
+theorem exec_lr (s : State) (i : Instr) : (exec s i).regs ⟨14, by decide⟩ = s.regs ⟨14, by decide⟩ := by
+  have other (d : LowReg) : (⟨14, by decide⟩ : Reg) ≠ low d := by
+    revert d; decide
+  cases i <;> simp only [exec, write] <;> first | rfl | exact ite_eq_right (other _)
+
+/-- The code returns, and the calculations end with what it returns with. -/
+theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : List RV32.Instr} {index : Nat}
+    {r : RV32.Regs} {s : State} (h : calculations flags rest = some is) (there : code.drop index = rest)
+    (like : Like flags r s) (odd : (s.regs ⟨14, by decide⟩).getLsbD 0 = true) :
+    ∃ s', Returns code ⟨s.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, s'⟩ index s ∧
+      Ends flags (is.foldl RV32.exec r) s' := by
+  induction rest generalizing index is r s with
+  | nil => cases h
+  | cons w rest ih =>
+    have now : code[index]? = some w := by
+      have := congrArg (·[0]?) there
+      simpa using this
+    unfold calculations at h
+    split at h
+    · cases h
+    · rename_i hw
+      cases h
+      refine ⟨s, .ret (by simp only [step, now, hw, Option.bind_some, odd, ↓reduceIte]), ?_⟩
+      cases flags with
+      | false => exact ⟨like.regs, nofun⟩
+      | true => exact onlyFlags_ends like
+    · rename_i i notReturn hw
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨more, hm, rfl⟩ := h
+      have next : code.drop (index + 1) = rest := by
+        rw [← List.drop_drop, there]
+        rfl
+      obtain ⟨s', run, ends⟩ := ih hm next (translate_like like i) (by rw [exec_lr]; exact odd)
+      rw [exec_lr] at run
+      refine ⟨s', .step ?_ run, by rwa [List.foldl_append]⟩
+      cases i with
+      | bxLr => exact absurd rfl notReturn
+      | _ => simp only [step, now, hw, Option.bind_some]
+
+/-- The 32 registers for a state at the start. -/
+def registers (s : State) : RV32.Regs := fun k =>
+  if h : k.toNat - 1 < 15 then s.regs ⟨k.toNat - 1, h⟩
+  else match k.toNat with
+    | 16 => flagWord .n s.flags.n
+    | 17 => flagWord .z s.flags.z
+    | 18 => flagWord .c s.flags.c
+    | 19 => flagWord .v s.flags.v
+    | _ => 0#32
+
+theorem read_registers (s : State) (i : Reg) : RV32.read (registers s) (place i) = s.regs i := by
+  have : (place i).toNat - 1 = i.val := by
+    have := i.isLt
+    simp [place]
+    omega
+  simp [RV32.read, place_ne_zero, registers, this]
+
+theorem registers_like (flags : Bool) (s : State) : Like flags (registers s) s := by
+  refine ⟨read_registers s, fun _ f => ?_⟩
+  cases f <;> simp only [flagPlace, flagBit, RV32.read, registers, Flag.read, BitVec.reduceEq,
+    BitVec.reduceToNat, Nat.reduceSub, Nat.reduceLT, ↓reduceIte, ↓reduceDIte]
+  · cases s.flags.n <;> rfl
+  · cases s.flags.z <;> rfl
+  · cases s.flags.c <;> rfl
+  · cases s.flags.v <;> rfl
+
+end Matchmark.Prove.Sat.Arm
