@@ -9,6 +9,7 @@ compares the model with three tools that were written by other people for other 
 | Which instruction does this word stand for? | GNU objdump | 26,824 words |
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 4,200 runs each, 200 for each operation |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
+| What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
 
 This is testing, not proof. It covers a sample of the possible words and inputs, and a mistake that
 all models share would stay unseen.
@@ -27,14 +28,26 @@ all models share would stay unseen.
   one-bit-different values, random values, `x0`, and the same register on both sides. Offsets
   go forward and backward, including the largest aligned branch offsets in both directions.
   QEMU records which path was taken and checks that all 32 registers are unchanged.
+- **Load and store runs:** 256 each of `lb`, `lbu`, `lh`, `lhu`, `lw`, `sb`, `sh` and `sw`. Offsets are
+  positive, negative and zero, including -2048 and 2047. Each byte that is moved has its highest bit set in
+  some runs and clear in others. The destination of a load and the stored register are sometimes `x0` or
+  the register that holds the address. After each run all 32 registers and the 16 bytes around the address
+  are compared, with at least four of those bytes on each side of it. The test also checks that the model
+  leaves the bytes next to these 16 alone.
 
 The recorded runs check the registers on return, but not the return target. A few direct tests of the
 model fill that gap. They check that odd return addresses have their low bit cleared, as the
 [RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) requires for JALR, and that only
 multiples of four count as addresses that every processor can return to. They also check that `x0` reads
 as zero and that an ordinary step advances one instruction. Not covered: everything that the model
-leaves out (exceptions, timing, devices and other threads). What loads and stores do has direct tests, but is not
-compared with QEMU or Sail yet. Branch execution is checked against QEMU and by direct tests; it is not checked against Sail.
+leaves out (exceptions, timing, devices and other threads). Loads, stores and branches are checked against QEMU and by
+direct tests; they are not checked against Sail.
+
+QEMU also runs loads and stores at addresses that are not a multiple of their size. The model does not cover
+those, so none are recorded. The test instead moves the address of every recorded `lh`, `lhu`, `lw`, `sh` and
+`sw` off such a multiple in every possible way, and checks that the model refuses it. The limits on which parts
+of memory may be used are rules of this project that QEMU knows nothing about. Only direct tests cover those,
+and addresses that go around at 2^32.
 
 One difference is known and handled when recording. For some words objdump prints a shift by 32 or
 more even when told that the processor has 32 bits, for example `slli x7,x7,0x24` for `02439393`.
@@ -54,6 +67,13 @@ python3 tools/model_check.py record    # replace the files
 
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.
+
+The loads and stores are in `memory.txt`, with their own versions in `memory-versions.txt`, and
+`record-memory` and `verify-memory` work on these two files alone. They were recorded with the
+[xPack](https://xpack-dev-tools.github.io/) builds of
+[GCC 15.2.0](https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/tag/v15.2.0-1) and
+[QEMU 9.2.4](https://github.com/xpack-dev-tools/qemu-riscv-xpack/releases/tag/v9.2.4-1), with links that give
+the programs the names that the tool looks for. The tool needs Python 3.10 or newer.
 
 To compare the same cases with the official Sail model, install its
 [release](https://github.com/riscv/sail-riscv/releases/tag/0.17.1) and put
