@@ -2,7 +2,7 @@
 title: Cover the rest of Armv6-M arithmetic
 milestone: 4
 order: 90
-status: open
+status: done
 needs: arm-against-qemu, arm-examples
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Prove/Sat, Tests, tools/arm_model_check.py, docs/design/cortex-m.md, docs/roadmap.md, tasks

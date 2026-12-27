@@ -14,7 +14,7 @@ can hardly ever prove yet that there are none. [The examples](examples/README.md
 today and what it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler
 turned into code without loops, it settles 116 within two minutes each.
 
-For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
+For Armv6-M, Matchmark can give both answers for straight-line code that uses the modeled
 arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
 Is your processor missing? [These steps](docs/adding-a-processor.md) lead to it, and an AI agent can do most of

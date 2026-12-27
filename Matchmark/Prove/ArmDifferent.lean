@@ -57,6 +57,18 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .ands d m =>
     let w := get d &&& get m
     return putFlags (v.set! d.toNat w) (nz f w)
+  | .eors d m =>
+    let w := get d ^^^ get m
+    return putFlags (v.set! d.toNat w) (nz f w)
+  | .orrs d m =>
+    let w := get d ||| get m
+    return putFlags (v.set! d.toNat w) (nz f w)
+  | .bics d m =>
+    let w := get d &&& ~~~(get m)
+    return putFlags (v.set! d.toNat w) (nz f w)
+  | .mvns d m =>
+    let w := ~~~(get m)
+    return putFlags (v.set! d.toNat w) (nz f w)
   | .lsrs d m =>
     let (w, f) := shift f (get d) (get m)
     return putFlags (v.set! d.toNat w) f

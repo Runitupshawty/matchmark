@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record the six Arm encodings and operands reported by GNU objdump."""
+"""Record the supported Arm encodings and operands reported by GNU objdump."""
 
 import argparse
 import re
@@ -40,6 +40,10 @@ def record():
             ("ands", r"r([0-7]), r([0-7])", 4),
             ("lsrs", r"r([0-7]), r([0-7])", 5),
             ("bx", r"lr", 6),
+            ("eors", r"r([0-7]), r([0-7])", 7),
+            ("orrs", r"r([0-7]), r([0-7])", 8),
+            ("bics", r"r([0-7]), r([0-7])", 9),
+            ("mvns", r"r([0-7]), r([0-7])", 10),
         ]
         for mnemonic, pattern, kind in forms:
             operands = re.fullmatch(pattern, args)

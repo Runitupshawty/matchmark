@@ -114,7 +114,7 @@ rule out other errors.
 `python3 tools/arm_decode_check.py verify` compares the recorded file with GNU Arm objdump;
 `record` replaces it. The record was made with GNU objdump 2.47.20260726. It gives objdump all
 65,536 halfwords, each followed by a 16-bit padding instruction, and records every spelling matching
-one of the six forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
+one of the supported forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
 combination and every 8-bit constant. The compact record omits unrelated disassemblies.
@@ -123,7 +123,7 @@ Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. T
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
 BX encoding T1, shows zero in the low three bits, and the plan covers only `4770`. The record keeps
 these six disagreements and the test checks that they are refused. This checks decoding only, not
-execution, processor behavior, 32-bit instructions, or instructions outside the six selected forms.
+execution, processor behavior, 32-bit instructions, or instructions outside the selected forms.
 
 ## Armv6-M execution
 
@@ -132,9 +132,9 @@ recordings. It needs GNU Arm assembler and linker and `qemu-system-arm`. Each QE
 invocation has a 30-second limit. The recording was made with QEMU 11.2.0 and GNU
 Arm binutils 2.47.20260726.
 
-The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands` and
-`lsrs`. Each instruction starts with all 16 flag combinations. The inputs include
-zero, one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256
+The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`,
+`lsrs`, `eors`, `orrs`, `bics` and `mvns`. Each instruction starts with all 16
+flag combinations. The inputs include zero, one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256
 and 257, random values, and overlapping source and destination registers. The
 harness records all fifteen registers and the four flags immediately after each
 instruction. The Lean test reads the results without QEMU or the Arm tools.
