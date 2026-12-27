@@ -21,12 +21,12 @@ registers from r0 to r7, and `i` is a constant that is never negative.
 | `00010iiiiimmmddd` | `asrs Rd, Rm, #i` | shift right with sign | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
 | `0001100mmmnnnddd` | `adds Rd, Rn, Rm` | add | N Z C V | covered |
 | `0001101mmmnnnddd` | `subs Rd, Rn, Rm` | subtract | N Z C V | covered |
-| `0001110iiinnnddd` | `adds Rd, Rn, #i` | add constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
-| `0001111iiinnnddd` | `subs Rd, Rn, #i` | subtract constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `0001110iiinnnddd` | `adds Rd, Rn, #i` | add constant | N Z C V | covered |
+| `0001111iiinnnddd` | `subs Rd, Rn, #i` | subtract constant | N Z C V | covered |
 | `00100dddiiiiiiii` | `movs Rd, #i` | move constant | N Z | covered |
 | `00101nnniiiiiiii` | `cmp Rn, #i` | compare constant | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
-| `00110dddiiiiiiii` | `adds Rd, #i` | add constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
-| `00111dddiiiiiiii` | `subs Rd, #i` | subtract constant | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `00110dddiiiiiiii` | `adds Rd, #i` | add constant | N Z C V | covered |
+| `00111dddiiiiiiii` | `subs Rd, #i` | subtract constant | N Z C V | covered |
 | `0100000000mmmddd` | `ands Rd, Rm` | and | N Z | covered |
 | `0100000001mmmddd` | `eors Rd, Rm` | exclusive or | N Z | covered |
 | `0100000010mmmddd` | `lsls Rd, Rm` | shift left | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
@@ -36,7 +36,7 @@ registers from r0 to r7, and `i` is a constant that is never negative.
 | `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
 | `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
 | `0100001000mmmnnn` | `tst Rn, Rm` | test bits | N Z | [arm-comparisons](../../tasks/arm-comparisons.md) |
-| `0100001001nnnddd` | `rsbs Rd, Rn, #0` | subtract from zero | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `0100001001nnnddd` | `rsbs Rd, Rn, #0` | subtract from zero | N Z C V | covered |
 | `0100001010mmmnnn` | `cmp Rn, Rm` | compare | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
 | `0100001011mmmnnn` | `cmn Rn, Rm` | compare negative | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
 | `0100001100mmmddd` | `orrs Rd, Rm` | or | N Z | covered |
@@ -92,7 +92,8 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 
 - `lsrs` by a register uses the lowest *eight* bits of the amount, not five as on RISC-V. By 0, the C
   flag stays as it was. By 32, the result is zero and C is the old bit 31. By more, both are zero.
-- After `subs`, C means "no borrow": it is one if `Rn` is not below `Rm` as unsigned numbers.
+- Constants are zero extended; the 8-bit forms read their destination before writing it.
+- After `subs` or `rsbs`, C means "no borrow": it is one if the first operand is not below the second as an unsigned number.
 - `ands` and `movs` leave C and V as they were, and `lsrs` leaves V.
 - The flags at the start can be anything, and an instruction can keep one of them until the end.
 - `Rd` can be the same register as `Rn` or `Rm`.
