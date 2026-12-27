@@ -6,6 +6,8 @@ Tests/ModelCheck.lean compares the processor model with these records.
     python3 tools/model_check.py record    write Tests/data/ anew
     python3 tools/model_check.py verify    record again and compare with Tests/data/
 
+record-memory and verify-memory do the same for the loads and stores alone.
+
 Needs the RISC-V versions of GNU binutils and GCC, and QEMU. docs/model-check.md has the details.
 """
 
@@ -51,6 +53,12 @@ RESULTS = 0x80400000
 SERIAL_PORT = 0x10000000
 POWER_OFF = 0x100000
 BLOCK = 32 * 4
+# Loads and stores: the instructions as (name, opcode, funct3), and the memory each run looks at.
+MEMORY = [("lb", 0x03, 0), ("lbu", 0x03, 4), ("lh", 0x03, 1), ("lhu", 0x03, 5), ("lw", 0x03, 2),
+          ("sb", 0x23, 0), ("sh", 0x23, 1), ("sw", 0x23, 2)]
+MEMORY_RUNS = 256
+WINDOWS = RAM + 0x600000
+WINDOW = 16
 
 
 def words():
@@ -334,6 +342,112 @@ def execute_branches(all_cases, folder):
         lines.append([word, x, y, after[32]])
     return lines
 
+def memory_cases():
+    """Fixed-seed loads and stores: word, rs1, rs2, rd, base, value, window address, bytes before."""
+    rng = random.Random(SEED + 3)
+    offsets = [-2048, 2047, -1, 1, 0, -4, 4, -3, 3]
+    # bytes with and without the highest bit, in every position of a word
+    patterns = [0x00000000, 0xffffffff, 0x80808080, 0x7f7f7f7f, 0x80007fff, 0x7fff8000,
+                0x00ff00ff, 0xff00ff00]
+    result = []
+    for _, opcode, funct3 in MEMORY:
+        size = 1 << (funct3 % 4)
+        for i in range(MEMORY_RUNS):
+            load = opcode == 0x03
+            offset = offsets[i] if i < len(offsets) else rng.randrange(-2048, 2048)
+            rs1 = rng.randrange(1, 32)
+            other = rng.randrange(1, 32)
+            # x0 and the base register come up often enough only on purpose
+            if i % 8 == 1:
+                other = 0
+            elif i % 8 == 2:
+                other = rs1
+            rd, rs2 = (other, 0) if load else (0, other)
+            window = WINDOWS + 4 * rng.randrange(1024)
+            # where in the window, leaving at least four bytes on each side
+            k = rng.randrange(4, WINDOW - 3 - size, size)
+            address = window + k
+            base = (address - offset) % 2**32
+            before = bytearray(rng.randbytes(WINDOW))
+            value = 0 if load else rng.getrandbits(32)
+            if 16 <= i < 16 + len(patterns):
+                pattern = patterns[i - 16]
+                if load:
+                    before[k:k + size] = struct.pack("<I", pattern)[:size]
+                else:
+                    value = pattern
+            # x0 stores zero, and a register that is also the base stores the address
+            if not load and rs2 == 0:
+                value = 0
+            elif not load and rs2 == rs1:
+                value = base
+            word = opcode | funct3 << 12 | rs1 << 15
+            if load:
+                word |= rd << 7 | (offset & 0xfff) << 20
+            else:
+                word |= rs2 << 20 | (offset & 31) << 7 | (offset >> 5 & 127) << 25
+            result.append((word, rs1, rs2, rd, base, value, window, bytes(before)))
+    return result
+
+
+def memory_start(rs1, rs2, store, base, value):
+    """The registers before a load or store. `checkMemoryRecord` in Lean makes the same ones."""
+    start = [0x5a000000 + r * 0x10101 for r in range(32)]
+    if store:
+        start[rs2] = value
+    start[rs1] = base
+    start[0] = 0
+    return start
+
+
+def memory_program(all_cases):
+    """Assembly that fills the memory around each address, runs the load or store, and saves all
+    registers and that memory."""
+    block = BLOCK + WINDOW
+    lines = [".option norvc", ".globl _start", "_start:"]
+    for i, (word, rs1, rs2, _, base, value, window, before) in enumerate(all_cases):
+        lines += [f"li x31, {window}"]
+        for j, part in enumerate(struct.unpack("<4I", before)):
+            lines += [f"li x30, {part}", f"sw x30, {j * 4}(x31)"]
+        start = memory_start(rs1, rs2, word & 127 == 0x23, base, value)
+        lines += [f"li x{r}, {start[r]}" for r in range(1, 32)]
+        lines += [f".word {word}", "csrw mscratch, x31", f"li x31, {RESULTS + i * block}"]
+        lines += [f"sw x{r}, {r * 4}(x31)" for r in range(31)]
+        lines += ["csrr x30, mscratch", "sw x30, 124(x31)", f"li x30, {window}"]
+        for j in range(4):
+            lines += [f"lw x29, {j * 4}(x30)", f"sw x29, {BLOCK + j * 4}(x31)"]
+    lines += [f"li x5, {RESULTS}", f"li x6, {len(all_cases) * block}", f"li x7, {SERIAL_PORT}",
+              "1: lbu x8, 0(x5)", "sb x8, 0(x7)", "addi x5, x5, 1", "addi x6, x6, -1",
+              "bnez x6, 1b", f"li x5, {POWER_OFF}", "li x6, 0x5555", "sw x6, 0(x5)", "2: j 2b", ""]
+    return "\n".join(lines)
+
+
+def execute_memory(all_cases, folder):
+    """The lines of memory.txt: word, window address, base, value to store, the 16 bytes before and
+    after (the lowest address in the lowest byte), and the destination register afterwards."""
+    source, binary = folder / "memory.S", folder / "memory.elf"
+    source.write_text(memory_program(all_cases))
+    output(["riscv64-elf-gcc", "-march=rv32i_zicsr", "-mabi=ilp32", "-nostdlib", "-nostartfiles",
+            f"-Wl,-Ttext={RAM:#x}", "-Wl,--no-relax", str(source), "-o", str(binary)])
+    machine = ["-M", "virt", "-bios", "none", "-nographic", "-monitor", "none", "-serial", "stdio"]
+    sent = subprocess.run(["qemu-system-riscv32", *machine, "-kernel", str(binary)],
+                          check=True, capture_output=True, timeout=120).stdout
+    block = BLOCK + WINDOW
+    if len(sent) != len(all_cases) * block:
+        sys.exit(f"QEMU sent {len(sent)} bytes instead of {len(all_cases) * block}")
+    lines = []
+    for i, (word, rs1, rs2, rd, base, value, window, before) in enumerate(all_cases):
+        after = struct.unpack_from("<32I", sent, i * block)
+        expected = memory_start(rs1, rs2, word & 127 == 0x23, base, value)
+        for r in range(32):
+            if r != rd and after[r] != expected[r]:
+                sys.exit(f"{word:08x} changed x{r}, which it does not name as its destination")
+        memory = sent[i * block + BLOCK:(i + 1) * block]
+        lines.append([word, window, base, value, int.from_bytes(before, "little"),
+                      int.from_bytes(memory, "little"), after[rd]])
+    return lines
+
+
 def verify_sail(write=False):
     """Run the recorded cases on the official Sail model and compare all registers."""
     simulator = shutil.which("sail_riscv_sim")
@@ -401,6 +515,22 @@ def output(command):
     return subprocess.run(command, check=True, capture_output=True, encoding="utf-8").stdout
 
 
+def text(lines):
+    return "".join(" ".join(map(str, line)) + "\n" for line in lines)
+
+
+def tool_versions():
+    return [output([tool, "--version"]).splitlines()[0] for tool in TOOLS]
+
+
+def record_memory():
+    """The files for loads and stores. They name their own tool versions, so that they can be
+    recorded again without the others."""
+    with tempfile.TemporaryDirectory() as name:
+        executed = execute_memory(memory_cases(), Path(name))
+    return {"memory.txt": text(executed), "memory-versions.txt": "\n".join([*tool_versions(), ""])}
+
+
 def record():
     """The content of each file in Tests/data/."""
     with tempfile.TemporaryDirectory() as name:
@@ -408,30 +538,29 @@ def record():
         decoded = decode(words(), folder)
         executed = execute(cases(decoded), folder)
         branch_results = execute_branches(branch_cases(), folder)
-    versions = [output([tool, "--version"]).splitlines()[0] for tool in TOOLS]
+    versions = tool_versions()
     version_file = DATA / "versions.txt"
     if version_file.exists():
         versions += [line for line in version_file.read_text().splitlines() if line.startswith("Sail RISC-V ")]
-
-    def text(lines):
-        return "".join(" ".join(map(str, line)) + "\n" for line in lines)
 
     return {
         "decode.txt": text(decoded),
         "execute.txt": text(executed),
         "branches.txt": text(branch_results),
         "versions.txt": "\n".join([*versions, ""]),
+        **record_memory(),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32I.")
-    parser.add_argument("command", choices=["record", "verify", "record-sail", "verify-sail"])
+    parser.add_argument("command", choices=["record", "verify", "record-memory", "verify-memory",
+                                            "record-sail", "verify-sail"])
     command = parser.parse_args().command
     if command in ("record-sail", "verify-sail"):
         return verify_sail(write=command == "record-sail")
-    files = record()
-    if command == "record":
+    files = record_memory() if command.endswith("-memory") else record()
+    if command.startswith("record"):
         DATA.mkdir(parents=True, exist_ok=True)
         for name, content in files.items():
             (DATA / name).write_text(content, encoding="utf-8", newline="\n")
