@@ -231,13 +231,15 @@ The search stops after a minute, or after the time you give with `--seconds`.
 If the proof was [kept](#kept-proofs), the answer takes about as long as a recheck.
 
 The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use
-and keeps them in `~/.cache/matchmark`, or in `$XDG_CACHE_HOME/matchmark` if that is set.
+and keeps them in `$XDG_CACHE_HOME/matchmark` if that setting is present. Otherwise it uses
+`~/.cache/matchmark` on Linux and macOS, or `%LOCALAPPDATA%\matchmark` on Windows. If no cache
+folder is available, the lemmas are compiled for that run alone.
 
 ## Kept proofs
 
-`matchmark compare` keeps the [certificate](certificate.md) of each verdict in `~/.cache/matchmark/answers`, or in
-`$XDG_CACHE_HOME/matchmark/answers` if that is set. When the same claim comes again, it needs no search, and
-the answer says that a kept proof was used (`Prove/Kept.lean`).
+`matchmark compare` keeps the [certificate](certificate.md) of each verdict in the folder `answers` of the
+[cache folder](#how-long-it-takes). When the same claim comes again, it needs no search, and the answer says
+that a kept proof was used (`Prove/Kept.lean`).
 
 **The judge checks a kept proof every time**, together with the claim that you ask about now. It makes
 no difference to the judge where a proof comes from. So files that were damaged, mixed up or replaced on

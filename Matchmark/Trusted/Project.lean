@@ -61,11 +61,23 @@ def unset : Array String := #[
   "ELAN_TOOLCHAIN", "LAKE", "LAKE_HOME", "LAKE_CONFIG", "LAKE_OVERRIDE_LEAN", "LAKE_PKG_URL_MAP",
   "LEAN", "LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT", "LEAN_AR", "LEAN_CC", "LEAN_OPTS"]
 
-/-- Runs a command in `dir`. `none` means the time was up and it was stopped. -/
-def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat) :
-    IO (Option Output) := do
+/--
+Where a program is on Windows, by the setting `PATH`. Windows itself would look in the current folder first,
+and anybody may have put a file there.
+-/
+def windowsProgram (path name : String) : IO String := do
+  for folder in System.SearchPath.parse path do
+    let file := folder / s!"{name}.exe"
+    if folder.isAbsolute && (← file.pathExists) then return file.toString
+  throw <| IO.userError s!"there is no {name}.exe in the folders of PATH"
+
+/-- Runs a command in `dir`, adding `env` after clearing Lean settings. `none` means it timed out. -/
+def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat)
+    (env : Array (String × Option String) := #[]) : IO (Option Output) := do
+  let cmd ← if System.Platform.isWindows && (FilePath.mk cmd).parent.isNone then
+    windowsProgram ((← IO.getEnv "PATH").getD "") cmd else pure cmd
   let child ← IO.Process.spawn {
-    cmd, args, cwd := some dir, env := unset.map (·, none), setsid := true
+    cmd, args, cwd := some dir, env := unset.map (·, none) ++ env, setsid := true
     stdin := .null, stdout := .piped, stderr := .piped }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
@@ -78,7 +90,17 @@ def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat) :
   | some code =>
     return some { code, out := ← IO.ofExcept out.get, err := ← IO.ofExcept err.get }
   | none =>
-    child.kill
+    if System.Platform.isWindows then
+      let stopped ← try
+        let some root ← IO.getEnv "SYSTEMROOT" | throw <| IO.userError "SYSTEMROOT is not set"
+        let taskkill := (FilePath.mk root / "System32" / "taskkill.exe").toString
+        let result ← IO.Process.output { cmd := taskkill, args := #["/T", "/F", "/PID", toString child.pid] }
+        pure (result.exitCode == 0)
+      catch _ => pure false
+      if !stopped && (← child.tryWait).isNone then
+        throw <| IO.userError s!"{cmd} could not be stopped"
+    else
+      child.kill
     discard child.wait
     return none
 

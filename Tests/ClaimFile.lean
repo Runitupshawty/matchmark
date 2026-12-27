@@ -297,6 +297,8 @@ def suite : Suite where
       return check s!"Arm claim {n} round trips" <| match actual with
         | .armv6m d => c == d
         | _ => false
+    -- Windows has no mkfifo; its named pipes have a different interface.
+    let pipe ← if System.Platform.isWindows then pure (check "named pipes need mkfifo" true) else fromPipe dir
     return .all <| [
       check "offset and size limits are accepted" limitsCorrect,
       check "rendered unlisted parts are rejected" missingPartRejected,
@@ -311,7 +313,7 @@ def suite : Suite where
       check s!"the example is understood: {repr understood.toOption}"
         (understood.toOption == some meaning₁),
       check "an error names the file" namesFile,
-      ← fromPipe dir,
+      pipe,
       check "no register name is given twice" (names.eraseDups.length == 32)] ++
       [check "a claim without multiplications is the same for both processors" sameForBoth,
         check "a claim with memory and a multiplication is read for rv32im" memoryAndProduct,
