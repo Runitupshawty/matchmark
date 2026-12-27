@@ -1,6 +1,6 @@
 # 3. RISC-V first, then Arm Cortex-M
 
-*Decided on 25 December 2026.*
+*Decided on 25 December 2026. [Decision 7](0007-order-of-processors.md) says what comes after these two.*
 
 The first processor model is RV32I, the smallest RISC-V instruction set, and at first only its
 arithmetic. The next one is Armv6-M, the instruction set of the Cortex-M0 and M0+. The order after

@@ -24,4 +24,4 @@ For the selected straight-line RV32I arithmetic subset, record the exact encodin
 
 A later correspondence proof could relate Matchmark's states to the generated Sail definitions and show that each supported instruction takes corresponding steps. The [Sail build definition](https://github.com/riscv/sail-riscv/blob/63268e3e764eba0fb5b2ae508a1ef15f25d35b33/model/CMakeLists.txt) includes RV32 generation targets, but this research did not build them or establish their proof performance. Audit the generator, configuration, assumptions and theorem statement before treating such a proof as evidence. Memory, faults, interrupts, devices, termination and unsupported instructions need explicit treatment before expanding the initial slice.
 
-The earlier draft discussed several possible later processor orders. The project has decided RV32I first and Armv6-M next; the order after that remains open.
+The earlier draft discussed several possible later processor orders. The project has decided RV32I first and Armv6-M next. [Decision 7](../decisions/0007-order-of-processors.md) has the order after that.
