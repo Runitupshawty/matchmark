@@ -16,7 +16,7 @@ Choose one mistake for each decision: reverse a comparison, shift a limit, omit 
 
 ## 2. Run one existing entry
 
-- Find exact names in the four lists in [plant_mistakes.py](../../../tools/plant_mistakes.py).
+- Find exact names in the four lists in [plant_mistakes.py](../../../../tools/plant_mistakes.py).
 - Run one name at a time. On a shared machine, hold the check lock for each entry separately.
 
 ```sh
