@@ -7,7 +7,9 @@ what it is built on. This page lists all of that, and what you do not have to tr
 
 If Matchmark says `equivalent`, then this is proved: for every input that meets your conditions,
 both pieces of code run to their end in the processor model, return to the same address, and leave
-the same values in all registers that you did not exclude.
+the same values in all registers that you did not exclude, and the same memory bytes except those
+covered only by scratch parts. At least one input must meet the conditions. `different` means that
+one allowed input makes both sides return to aligned addresses and disagree on a compared result.
 
 To take this over to a real processor you have to believe four things:
 
@@ -40,9 +42,14 @@ The model leaves things out. Anything that would need them gets no verdict:
 - compressed (16-bit) instructions, multiplication and floating point.
 
 The model has loads and stores, with the lowest byte first. It covers them only in parts of memory that the
-code may use, and only at an address that is a multiple of the size. A claim cannot name such parts yet, so
-code that uses memory still gets no verdict. Memory is plain memory: devices, other threads and code that
-changes itself are left out.
+code may use, and only at an address that is a multiple of the access size. Each part starts at the
+initial value of its register plus an offset, even if the code changes that register. A `read` part
+cannot authorize a store; `write` and `scratch` parts can. A byte is excluded from the final comparison
+only if it belongs to at least one part and every part containing it is scratch. All other bytes are
+compared, including bytes outside every part and bytes shared by scratch and read or write parts.
+The command cannot read claims with memory parts yet, and search does not handle them. A manually
+written proof can be checked by the judge. Memory is plain memory: devices, other threads, interrupts,
+and code that changes itself are outside these verdicts.
 
 The model covers conditional branches and jumps without a link. The search for a difference follows them
 for a limited number of steps. The search for a proof that both do the same does not handle loops yet.
