@@ -125,13 +125,80 @@ branch at the end of the loop one way only, and the loop gets the rows that the 
 
 ## Proofs for code with memory
 
-Each open place also keeps the list of stores so far. A load gets a new row for each byte. If the
-address is the same as that of an earlier store, it is the stored byte. If it is not, it is what was
-there at the start, and two loads from the same address at the start give the same byte.
+This part is a plan, and [tasks](#order) cut it into pieces. The way through the solver stays the same.
+What an open place knows about the registers it also gets to know about memory, in pieces of four bytes:
 
-Most addresses are a register at the start plus a constant, such as `sp + 12`. Two of those with the
-same register are equal exactly if their constants are. The check can decide that by itself, without
-the solver, and this makes stack frames cheap.
+```lean
+/-- Four bytes of memory: at what the register held at the start, plus a constant. -/
+structure Cell where
+  reg : Reg
+  offset : Word
+```
+
+The search names the cells that the code uses, one list for both sides, such as `sp - 4` and `sp - 8`.
+A place then has a row for each register and one for each cell. At the start the row of a cell is a new
+one that nothing is known about, because memory may hold anything. After that:
+
+- **`lw` from a cell** gives the register the row that the cell has now.
+- **`sw` to a cell** gives the cell the row that the register has.
+- **Two places that become one** choose between the rows of a cell as they do for a register.
+
+Loads and stores need no clauses of their own for this. A register that is saved on the stack and loaded
+again is in the same row as before, and the solver never hears of it.
+
+What stays true after each step, for every input that counts: if the guard of a place is one, then the run
+gets to this place with registers and cells that hold what their rows say, and *every byte outside of all
+cells is what it was at the start*. A list that lacks a cell, or names too many, can only make the check
+fail.
+
+### Which cell an address is
+
+Most addresses are a register at the start plus a constant, but it can take several instructions to get
+there: the stack pointer goes down by 32 and up again, and a pointer moves on by 4 in each round of a loop.
+So the check remembers of each sum with a constant that *this row is always that row plus this constant*.
+The row that it starts from is never such a sum itself, so constants are added up at once:
+
+- A sum that was made before is not made again. `(sp - 32) + 32` is the row of `sp`, without clauses.
+- Two rows with the same start are equal exactly if their constants are, and their difference is a known
+  number. A loop that runs until a pointer has reached `a0 + 40` is followed without the solver.
+- A row that starts from a register is an address, and register and constant say which cell it is. A number
+  that is known in every run is an address too, with the register `x0`.
+
+This is useful for code without memory as well, and comes first.
+
+### Which accesses are allowed
+
+The model has no step for an access that is not allowed, and code that gets there never returns. So
+the check has to know of every load and store that it is allowed. It calculates that from the claim, without
+the solver:
+
+- The address is a multiple of four if the constant is, and if a condition says so about the register.
+- All four bytes are inside a part that starts from the same register, by their constants. For a store this
+  must not be a `read` part.
+
+If it does not know, the place goes where a place is given up. The solver then has to show that no run
+is there.
+
+### Two cells that may be the same
+
+A store to one cell must not change another. For cells of the same register the constants decide that.
+Two different registers may hold the same address, so a store also needs a condition of the claim: the cells
+are inside two parts that are `apart`. The check finds out once for each cell whether it is separate from
+all others. Loads do not need that. As long as nobody writes, two cells may be the same bytes.
+
+### The end
+
+Both sides start with the same memory and change nothing outside of the cells. So only cells are compared. A
+cell is left out if it is inside a `scratch` part and separate from every part of another kind. With a stack
+and a buffer in one claim, this takes the condition that they are apart.
+
+### Smaller and calculated addresses
+
+- **Bytes and halves** are taken out of a cell, and put into one, with shifts and masks. The clauses for
+  those exist.
+- **An address that depends on the input**, as in a table lookup, can be any cell of a part. A load
+  chooses between them, and a store changes each cell if the address is its own. The solver has to show that it
+  is one of them.
 
 ## Loops without a known limit
 
@@ -149,8 +216,16 @@ test runs, later perhaps with an AI. A wrong guess only costs time.
 1. A run as a chain of steps, still without new instructions. This is done.
 2. Branches and jumps in the model, then in the search for proofs. This is done, also for loops with a
    known limit.
-3. Memory in the model, in claim files and in the search.
-4. Loops without a known limit.
+3. Memory in the model and in claim files. This is done.
+4. Memory in the searches. First claims that name [memory the code does not
+   use](../../tasks/unused-memory.md), and the
+   [conditions about addresses](../../tasks/conditions-about-addresses.md). Then
+   [sums with the same start](../../tasks/sums-with-one-base.md) and
+   [cells](../../tasks/prove-memory.md), then [separate buffers](../../tasks/separate-buffers.md),
+   [bytes and halves](../../tasks/bytes-in-memory.md) and
+   [table lookups](../../tasks/calculated-addresses.md). [Differences](../../tasks/try-inputs-with-memory.md)
+   can be found on the way.
+5. Loops without a known limit.
 
 The [tasks](../../tasks/README.md) of milestone 3 follow this order. Each change to `Matchmark/Trusted/`
 is a pull request of its own.
