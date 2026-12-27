@@ -27,7 +27,7 @@ RV32I processors also differ in where they can jump to: only those with compress
 an address that is not a multiple of four. For the others that is an error. `ret` goes to every even
 address here, and `Exit.Aligned` tells whether all processors can go there.
 
-Source: The RISC-V Instruction Set Manual, Volume I, chapters "RV32I Base Integer Instruction Set" and
+Source: The RISC-V Instruction Set Manual, Volume I, chapters "RV32I Base Integer Instruction Set",
 "M Extension for Integer Multiplication and Division" and "C Extension for Compressed Instructions".
 -/
 
