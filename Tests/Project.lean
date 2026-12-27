@@ -10,7 +10,7 @@ namespace Tests.Project
 
 open Matchmark Matchmark.Prove Samples
 
--- Each process starts the next, then writes a file only if it survives the time limit.
+-- Each process starts the next and waits to be stopped.
 def treeProgram : String :=
 "import os, subprocess, sys, time
 from pathlib import Path
@@ -18,8 +18,7 @@ depth = int(sys.argv[1])
 if depth < 2:
     subprocess.Popen([sys.executable, __file__, str(depth + 1)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 Path(str(depth) + '.ready').write_text(str(os.getpid()))
-time.sleep(75)
-Path(str(depth) + '.survived').write_text('alive')
+time.sleep(120)
 "
 
 def processRuns (pid : String) : IO Bool := do
@@ -37,14 +36,19 @@ def timeLimit : IO Result :=
   IO.FS.withTempDir fun dir => do
     IO.FS.writeFile (dir / "tree.py") treeProgram
     let python := if System.Platform.isWindows then "python" else "python3"
-    let stopped := (← Project.run dir python #["tree.py", "0"] 60).isNone
+    let seconds := if System.Platform.isWindows then 30 else 10
+    let stopped := (← Project.run dir python #["tree.py", "0"] seconds).isNone
     let started ← (List.range 3).mapM fun n => (dir / s!"{n}.ready").pathExists
-    let running ← (List.range 3).mapM fun n => do
-      if started[n]! then processRuns (← IO.FS.readFile (dir / s!"{n}.ready")) else pure true
-    IO.sleep 77000
-    let survived ← (List.range 3).mapM fun n => (dir / s!"{n}.survived").pathExists
+    let pids ← (List.range 3).mapM fun n => do
+      if started[n]! then IO.FS.readFile (dir / s!"{n}.ready") else pure ""
+    let deadline := (← IO.monoMsNow) + 5000
+    let mut running := true
+    while running && (← IO.monoMsNow) < deadline do
+      let states ← pids.mapM fun pid => if pid == "" then pure true else processRuns pid
+      running := states.any id
+      if running then IO.sleep 100
     return .all [check "the process tree started" (started.all id),
-      check "the process tree was stopped" (stopped && running.all (!·) && survived.all (!·))]
+      check "the process tree was stopped" (stopped && !running)]
 
 def cleanEnvironment : IO Result :=
   IO.FS.withTempDir fun dir => do
