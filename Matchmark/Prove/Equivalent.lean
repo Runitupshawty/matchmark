@@ -47,7 +47,7 @@ private def draftFromSteps (start : Input) (left right : List Nat) (families : N
 s!"load_steps last (Matchmark.Prove.Sat.problem claim {left} {right}) {room} \"steps.txt\"\n"
     proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim ({start.source})
-    (by decide +kernel) {left} {right} {room} last (by decide +kernel)" }
+    (by decide +kernel) (by rfl) {left} {right} {room} last (by decide +kernel)" }
 
 /--
 Looks for a proof with clauses about single bits. A loop is followed as far as one of the `inputs` needs it.
@@ -110,12 +110,14 @@ s!"  refine ⟨⟨{start.source}, by simp [Claim.Allows, claim, Cond.Holds, RV32
   simp [Claim.Allows, claim, Symbolic.holds_below, Symbolic.holds_eq, RV32.read] at conditions
   refine ⟨{exit left}, {exit right},
     {returns left},
-    {returns right}, ?_, ?_⟩
+    {returns right}, ?_, ?_, ?_⟩
   · simp [RV32.read, write, exec, Op.eval, conditions]
     all_goals {finish}
   · intro i compared
 {cases}    all_goals try simp_all [RV32.read, write, exec, Op.eval]
-    all_goals {finish}" }
+    all_goals {finish}
+  · intro address _
+    rfl" }
 
 /-- The first equation that Lean could not prove, in one line and with the usual register names. -/
 private def leftToProve (messages : String) : Option String := do

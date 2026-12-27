@@ -69,6 +69,7 @@ def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
 
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=
+  if !c.memory.isEmpty then some "memory claims are not searched yet" else
   codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
     if (Input.meeting c.assume).isNone then some "no input meets the conditions" else none
 

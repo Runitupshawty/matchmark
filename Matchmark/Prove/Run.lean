@@ -114,9 +114,20 @@ instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
   unfold Claim.Allows
   infer_instance
 
-instance (c : Claim) (a b : Exit) : Decidable (c.Agree a b) := by
-  unfold Claim.Agree
+/-- The decidable part of a disagreement: a return address or register differs. -/
+def registerDifference (c : Claim) (a b : Exit) : Prop :=
+  a.target ≠ b.target ∨ ∃ i : Reg, i ∉ c.mayDiffer ∧ read a.regs i ≠ read b.regs i
+
+instance (c : Claim) (a b : Exit) : Decidable (registerDifference c a b) := by
+  unfold registerDifference
   infer_instance
+
+theorem registerDifference_not_agree {c : Claim} {r : Regs} {a b : Exit}
+    (h : registerDifference c a b) : ¬ c.Agree r a b := by
+  rintro ⟨target, regs, _⟩
+  rcases h with h | ⟨i, hi, h⟩
+  · exact h target
+  · exact h (regs i hi)
 
 instance (e : Exit) : Decidable e.Aligned := by
   unfold Exit.Aligned
@@ -128,7 +139,7 @@ agree.
 -/
 def shows (c : Claim) (r : Regs) (n : Nat) : Bool :=
   match runFor c.left n 0 ⟨r, fun _ => 0#8⟩, runFor c.right n 0 ⟨r, fun _ => 0#8⟩ with
-  | some a, some b => c.Allows r ∧ a.Aligned ∧ b.Aligned ∧ ¬ c.Agree a b
+  | some a, some b => c.memory = [] ∧ c.Allows r ∧ a.Aligned ∧ b.Aligned ∧ registerDifference c a b
   | _, _ => false
 
 theorem different_of_shows {c : Claim} {r : Regs} {n : Nat} (h : shows c r n = true) :
@@ -136,8 +147,10 @@ theorem different_of_shows {c : Claim} {r : Regs} {n : Nat} (h : shows c r n = t
   unfold shows at h
   split at h
   · rename_i ha hb
-    have ⟨allowed, rest⟩ := of_decide_eq_true h
-    exact ⟨⟨r, fun _ => 0#8⟩, _, _, allowed, returns_of_runFor ha, returns_of_runFor hb, rest⟩
+    have ⟨empty, allowed, alignedA, alignedB, different⟩ := of_decide_eq_true h
+    have parts : c.parts r = [] := by simp [Claim.parts, empty]
+    exact ⟨⟨r, fun _ => 0#8⟩, _, _, allowed, parts ▸ returns_of_runFor ha,
+      parts ▸ returns_of_runFor hb, alignedA, alignedB, registerDifference_not_agree different⟩
   · cases h
 
 /-- The instructions before the first `ret`. `none` means that the code does not get to one. -/

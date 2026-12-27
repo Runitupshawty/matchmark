@@ -308,7 +308,7 @@ theorem goal_holds_of_ne {rows : Nat → Word} {others : List Place} {next count
 The theorem behind every proof made here: if the empty clause follows from the clauses for the
 claim, and some input counts, then both pieces of code do the same.
 -/
-theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input)
+theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (empty : c.memory = [])
     (left right : List Nat) (room : Nat)
     (last : Derived (clauses (problem c left right) room) (knownFalse (problem c left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
@@ -399,7 +399,10 @@ theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows inp
         right
         intro reg hreg he
         exact hi (BitVec.eq_of_toNat_eq he ▸ hreg)
-  refine ⟨_, _, enda mem, endb mem, ?_, fun i hi => equal i (.inr hi)⟩
-  rw [equal 1#5 (.inl rfl)]
+  have parts : c.parts r = [] := by simp [Claim.parts, empty]
+  refine ⟨_, _, parts ▸ enda mem, parts ▸ endb mem, ?_, (fun i hi => equal i (.inr hi)), ?_⟩
+  · rw [equal 1#5 (.inl rfl)]
+  · intro address _
+    rfl
 
 end Matchmark.Prove.Sat

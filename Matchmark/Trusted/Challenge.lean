@@ -40,6 +40,14 @@ def cond : Cond → String
   | .eq r v => s!".eq {reg r} {word v}"
   | .below r v => s!".below {reg r} {word v}"
 
+/-- `.read` -/
+def access : Access → String
+  | .read => ".read" | .write => ".write" | .scratch => ".scratch"
+
+/-- `⟨2#5, 0xffffffe0#32, 32, .scratch⟩` -/
+def part (p : Part) : String :=
+  s!"⟨{reg p.reg}, {word p.offset}, {p.size}, {access p.access}⟩"
+
 /-- The start of the statement file: the imports and the claim itself. -/
 def header (c : Claim) : String :=
   "import Matchmark.Trusted.Claim\n\n" ++
@@ -48,7 +56,8 @@ def header (c : Claim) : String :=
   s!"  left := {list word c.left}\n" ++
   s!"  right := {list word c.right}\n" ++
   s!"  assume := {list cond c.assume}\n" ++
-  s!"  mayDiffer := {list reg c.mayDiffer}\n\n"
+  s!"  mayDiffer := {list reg c.mayDiffer}\n" ++
+  (if c.memory.isEmpty then "" else s!"  memory := {list part c.memory}\n") ++ "\n"
 
 /-- The statement for this verdict, up to and including `:= by`. -/
 def statement : Verdict → String
