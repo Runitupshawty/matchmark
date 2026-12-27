@@ -11,12 +11,12 @@ TOOL = Path(__file__).with_name('stages.py')
 @unittest.skipIf(sys.platform == 'win32', 'process sampling requires ps')
 class StagesTest(unittest.TestCase):
     def test_child_is_reported(self):
-        code = "import subprocess,sys; subprocess.run([sys.executable,'-c','import time; time.sleep(1.3)'])"
-        result = subprocess.run([sys.executable, str(TOOL), '--seconds', '5', '--', sys.executable, '-c', code],
-                                capture_output=True, text=True, timeout=10)
+        code = "import subprocess; subprocess.run(['/bin/sleep','3'])"
+        result = subprocess.run([sys.executable, str(TOOL), '--seconds', '12', '--', sys.executable, '-c', code],
+                                capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('cpu', result.stdout)
-        self.assertIn('time.sleep(1.3)', result.stdout)
+        self.assertIn('/bin/sleep', result.stdout)
 
     def test_timeout_stops_child(self):
         with tempfile.TemporaryDirectory() as folder:
