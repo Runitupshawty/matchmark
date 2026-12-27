@@ -57,6 +57,70 @@ class RiscVEvidenceTest(unittest.TestCase):
         self.assertEqual(self.value(4, 0x80000000, 0xffffffff), 0x80000000)
         self.assertEqual(self.value(6, 0x80000000, 0xffffffff), 0)
 
+    def test_halfwords_against_objdump(self):
+        """`expand` gives for every halfword the instruction that objdump prints, or refuses it."""
+        refused, register, constant, lui, ret, branch, jump, load, store = range(9)  # as in tools/model_check.py
+        operations = [(0, 0), (32, 0), (0, 1), (0, 2), (0, 3), (0, 4), (0, 5), (32, 5), (0, 6), (0, 7)]
+        recorded = {}
+        data = Path(__file__).resolve().parent.parent / 'Tests/data/halves.txt'
+        for line in data.read_text().splitlines():
+            half, *meaning = map(int, line.split())
+            recorded[half] = meaning
+        seen = 0
+        for half in range(2**16):
+            kind, op, rd, rs1, last = recorded.get(half, (refused, 0, 0, 0, 0))
+            if kind in (refused, load, store):
+                with self.assertRaisesRegex(ValueError, f'{half:04x}'):
+                    exhaustive.expand(half)
+                continue
+            seen += 1
+            w = exhaustive.expand(half)
+            exhaustive.validate(w)
+            fields = (w >> 7 & 31, w >> 15 & 31, w >> 20 & 31, (w >> 25, w >> 12 & 7))
+            if kind in (register, constant):
+                f7, f3 = operations[op]
+                self.assertEqual(w & 127, 0x33 if kind == register else 0x13)
+                self.assertEqual((*fields[:2], fields[3][1]), (rd, rs1, f3))
+                if kind == register or f3 in (1, 5):
+                    self.assertEqual((fields[2], fields[3][0]), (last, f7))
+                else:
+                    self.assertEqual((w >> 20) - (w >> 31 << 12), last - (last >> 31 << 32))
+            elif kind == lui:
+                self.assertEqual((w & 127, fields[0], w & 0xfffff000), (0x37, rd, last))
+            elif kind == ret:
+                self.assertEqual(w, 0x8067)
+            elif kind == branch:
+                offset = last >> 5
+                self.assertEqual((w & 127, fields[1], fields[2], fields[3][1]), (0x63, rs1, last & 31, op))
+                self.assertEqual(exhaustive.branch_offset(w), offset - (offset >> 31 << 32))
+            else:
+                self.assertEqual((kind, w & 0xfff), (jump, 0x6f))
+                self.assertEqual(exhaustive.jump_offset(w), last - (last >> 31 << 32))
+        self.assertEqual(seen, 18585)
+
+    def test_branches_over_both_sizes(self):
+        def result(code, a0):
+            regs = [evidence.num(0)] * 32
+            regs[10] = evidence.num(a0)
+            exits = evidence.execute(code, regs)
+            taken = [r for condition, r in exits if z3.is_true(z3.simplify(condition))]
+            return z3.simplify(taken[0][10]).as_long()
+        # `beqz a0, .+6` over a 32-bit `addi a0, a0, 1`, and over two 16-bit instructions
+        self.assertEqual([result(['c119', '00150513', '050d', '8082'], x) for x in (0, 1)], [3, 5])
+        self.assertEqual([result(['c119', '0505', '050d', '8082'], x) for x in (0, 1)], [0, 5])
+        # `.+4` is the middle of the 32-bit instruction
+        with self.assertRaisesRegex(ValueError, 'leads to byte 4, where no instruction starts'):
+            result(['c111', '00150513', '050d', '8082'], 0)
+
+    def test_limit_of_a_claim(self):
+        below = lambda register, value: {'register': register, 'below': value}
+        for conditions, count in [([], 2**32), ([below('a0', '0x100')], 256),
+                                  ([below('a0', '7'), below('a0', '0x100')], 7)]:
+            self.assertEqual(exhaustive.limit({'assume': conditions}), count)
+        for condition in (below('a1', '7'), {'register': 'a0', 'equals': '7'}):
+            with self.assertRaisesRegex(ValueError, 'unsupported condition'):
+                exhaustive.limit({'assume': [condition]})
+
     def test_unknown_example_names(self):
         for script in ('evidence.py', 'exhaustive.py'):
             result = subprocess.run([sys.executable, str(Path(__file__).with_name(script)), 'not-an-example'],

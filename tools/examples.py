@@ -57,7 +57,8 @@ def table():
     rows = []
     for path in examples():
         expected = read(path / 'expected.json')
-        processor = {'rv32i': 'RV32I', 'rv32im': 'RV32IM', 'armv6-m': 'Armv6-M'}[read(path / 'claim.json')['processor']]
+        processor = read(path / 'claim.json')['processor']
+        processor = {'armv6-m': 'Armv6-M'}.get(processor, processor.upper())
         rows.append(f'| [{path.name}]({path.name}/) | {processor} | {expected["truth"]} | {expected["today"]} | '
                     f'{expected["description"]} |\n')
     return INTRODUCTION + ''.join(rows)
@@ -111,24 +112,34 @@ def compare(command, limit, jobs, record):
     return 1 if changed else 0
 
 
+def split(data, processor):
+    """The instructions in this machine code, as the claim file writes them."""
+    code, at = [], 0
+    while at < len(data):
+        # the lowest two bits of a RISC-V instruction say how long it is
+        width = 4 if processor != 'armv6-m' and data[at] & 3 == 3 else 2
+        if at + width > len(data):
+            raise ValueError('incomplete instruction in assembled code')
+        code.append(data[at:at + width][::-1].hex())
+        at += width
+    return code
+
+
 def build(folder, side, processor):
     """The machine code of one side, as the claim file writes it."""
     with tempfile.TemporaryDirectory() as work:
         compiled, code = Path(work) / 'code.o', Path(work) / 'code.bin'
         if processor == 'armv6-m':
             assembler = ['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', *side.get('flags', [])]
-            objcopy, width = 'arm-none-eabi-objcopy', 2
-        elif processor in ('rv32i', 'rv32im'):
+            objcopy = 'arm-none-eabi-objcopy'
+        elif processor in ('rv32i', 'rv32im', 'rv32ic', 'rv32imc'):
             assembler = ['riscv64-elf-gcc', f'-march={processor}', '-mabi=ilp32', *side.get('flags', []), '-c']
-            objcopy, width = 'riscv64-elf-objcopy', 4
+            objcopy = 'riscv64-elf-objcopy'
         else:
             raise ValueError(f'unsupported processor: {processor}')
         subprocess.run([*assembler, str(folder / side['source']), '-o', str(compiled)], check=True)
         subprocess.run([objcopy, '-O', 'binary', '-j', '.text', str(compiled), str(code)], check=True)
-        data = code.read_bytes()
-    if len(data) % width:
-        raise ValueError('incomplete instruction in assembled code')
-    return [data[i:i + width][::-1].hex() for i in range(0, len(data), width)]
+        return split(code.read_bytes(), processor)
 
 
 def rebuild():

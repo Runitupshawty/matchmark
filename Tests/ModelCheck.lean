@@ -97,8 +97,8 @@ def checkBranchRecord : List Nat → Option String
     let offset := branchOffset w
     let index : Nat := 1024
     let dest := ((index : Int) + offset / 4).toNat
-    let code := List.replicate index (0x13#32) ++ [.ofNat 32 w] ++
-      List.replicate 1025 (0x13#32)
+    let code : List Encoded := List.replicate index (.word 0x13#32) ++ [.word (.ofNat 32 w)] ++
+      List.replicate 1025 (.word 0x13#32)
     let rs1 : Reg := .ofNat 5 (w / 32768 % 32)
     let rs2 : Reg := .ofNat 5 (w / 1048576 % 32)
     let start := if w % 128 == 0x6f then (fun _ => 0) else
@@ -124,6 +124,21 @@ def file (path : System.FilePath) (count : Nat) (problem : List Nat → Option S
   let missing := if lines.size = count then [] else [s!"{path} has {lines.size} lines, not {count}"]
   return { count := lines.size, failures := missing ++ (problems.toList.take 20) ++
     if problems.size > 20 then [s!"and {problems.size - 20} more in {path}"] else [] }
+
+/-- `halves.txt` lists every halfword that is covered, and the model has to refuse all others. -/
+def halvesFile : IO Result := do
+  let readable ← file "Tests/data/halves.txt" 26713 fun line =>
+    if (recorded line).isSome && line[0]?.any (· < 65536) then none else some s!"unreadable line {line}"
+  let lines := (← IO.FS.lines "Tests/data/halves.txt").toList.filterMap fun l => do
+    recorded (← (l.splitOn " ").mapM String.toNat?)
+  let expected := lines.foldl (init := Array.replicate 65536 none) fun all (h, i) => all.set! h.toNat i
+  let covered := (expected.filter (·.isSome)).size
+  let problems := (List.range 65536).filterMap fun n =>
+    let h : BitVec 16 := .ofNat 16 n
+    if decodeHalf h = expected[n]! then none
+    else some s!"{h.toHex}: objdump says {repr expected[n]!}, the model says {repr (decodeHalf h)}"
+  return .all [readable, check s!"halves.txt covers {covered} halfwords" (covered == 26713),
+    { count := 65536, failures := problems.take 20 }]
 
 /-- Check the memory decoding sample still covers each instruction and offset bit. -/
 def decodeFile : IO Result := do
@@ -203,7 +218,7 @@ def checkMemoryRecord : List Nat → Option String
     let parts : List Region := [⟨.ofNat 32 window, 16, access.store⟩]
     let expected := if access.store then start
       else write start (.ofNat 5 access.rd) (.ofNat 32 result)
-    let some (.at 1 s) := step [.ofNat 32 w] parts 0 ⟨start, bytes before⟩
+    let some (.at 1 s) := step [.word (.ofNat 32 w)] parts 0 ⟨start, bytes before⟩
       | some s!"memory run {w} with base {base}: the model did not step"
     if let some n := (List.range 32).find? fun n =>
         read s.regs (.ofNat 5 n) != read expected (.ofNat 5 n) then
@@ -223,7 +238,7 @@ def checkUnaligned : List Nat → Option String
     let access := Access.of w
     let parts : List Region := [⟨.ofNat 32 window, 16, access.store⟩]
     let moved := (List.range (access.size - 1)).find? fun n =>
-      (step [.ofNat 32 w] parts 0 ⟨fun _ => .ofNat 32 (base + n + 1), fun _ => 0#8⟩).isSome
+      (step [.word (.ofNat 32 w)] parts 0 ⟨fun _ => .ofNat 32 (base + n + 1), fun _ => 0#8⟩).isSome
     moved.map fun n => s!"memory run {w}: the model covers an address {n + 1} past a multiple of \
       {access.size}"
   | line => some s!"unreadable memory line {line}"
@@ -293,15 +308,27 @@ def checkBranch (funct3 : Nat) (x y : Word) (expected : Nat) : Result :=
   | _ => check s!"branch {funct3} did not step" false
 
 /-- Targets must be aligned instruction starts inside the list. -/
-def checkTarget (code : List Word) (index : Nat) (expected : Option Nat) : Result :=
+def checkTarget (code : List Encoded) (index : Nat) (expected : Option Nat) : Result :=
   let actual := match step code [] index ⟨fun _ => 0, fun _ => 0⟩ with
     | some (.at n _) => some n
     | _ => none
   check s!"target at {index}: {actual}, expected {expected}" (actual == expected)
 
+/-- Instructions of both sizes, and the byte at which each one starts. -/
+def mixed : List Encoded × List Int :=
+  ([0x0001#16, 0x00000013#32, 0x0001#16, 0x0001#16, 0x00000013#32, 0x00000013#32, 0x8082#16],
+    [0, 2, 6, 8, 10, 14, 18])
+
+/-- From every instruction, a branch leads to every start and to nothing else, wherever it points. -/
+def checkMixed : List Result :=
+  mixed.2.zipIdx.flatMap fun (start, index) => (List.range 60).map fun (n : Nat) =>
+    let byte : Int := (n : Int) - 20
+    let actual := target mixed.1 index (.ofInt 32 (byte - start))
+    check s!"byte {byte} from {start}: {actual}" (actual == mixed.2.idxOf? byte)
+
 /-- What the recordings do not show: where a return goes, `x0`, and which instruction comes next. -/
 def direct : Result :=
-  .all ([1, 3, 0xffffffff].map checkReturn ++
+  .all (checkMixed ++ [1, 3, 0xffffffff].map checkReturn ++
     [0, 1, 2, 3, 4, 0xfffffffc, 0xfffffffe].map checkAligned ++ [checkZero, checkAdvance,
      checkBranch 0 1 1 2, checkBranch 0 1 2 1,
      checkBranch 4 0x80000000 0x7fffffff 2, checkBranch 5 0x80000000 0x7fffffff 1,
@@ -324,7 +351,15 @@ def direct : Result :=
      checkTarget [0xfeb50ee3#32] 0 none,
      checkTarget [0x00b50663#32, 0x13#32, 0x13#32] 0 none,
      checkTarget [0x00b50163#32, 0x13#32] 0 none,
-     checkTarget [0x13#32, 0xfeb50ee3#32] 1 (some 0)])
+     checkTarget [0x13#32, 0xfeb50ee3#32] 1 (some 0),
+     -- `c.j .` and `c.j .+4`, `beqz a0, .+4` as `c.beqz`, and a 32-bit jump back over a 16-bit instruction
+     checkTarget [0xa001#16] 0 (some 0),
+     checkTarget [0xa011#16, 0x0001#16, 0x0001#16] 0 (some 2),
+     checkTarget [0xa011#16, 0x13#32, 0x0001#16] 0 none,
+     checkTarget [0xc111#16, 0x0505#16, 0x8082#16] 0 (some 2),
+     checkTarget [0xc111#16, 0x00150513#32, 0x8082#16] 0 none,
+     checkTarget [0x0001#16, 0xfffff06f#32] 1 (some 0),
+     checkTarget [0x13#32, 0xfffff06f#32] 1 none])
 
 /-- `op a0, a0, a1` for the operation of the M extension with this `funct3`. -/
 def wordM (funct3 : Nat) : Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
@@ -362,14 +397,17 @@ def multiplyAndDivide : Result :=
       | _ => none
     check s!"{(wordM funct3).toHex} with {x} and {y}: {result}" (result == some expected)) ++
   (List.range 8).map (fun funct3 =>
-    check s!"{(wordM funct3).toHex} needs the M extension" (needsM (wordM funct3))) ++
+    check s!"{(wordM funct3).toHex} needs the M extension" (Encoded.word (wordM funct3)).needsM) ++
   -- the same fields with a constant, or in the instructions for 64-bit processors, are something else
   (List.range 8).map (fun funct3 =>
     let others := [wordM funct3 ^^^ 0x20#32, wordM funct3 ^^^ 0x08#32]
     check s!"neighbors of {(wordM funct3).toHex}" <| others.all fun w =>
-      !needsM w && !(decode w matches some (.reg ..)) && (funct3 % 4 != 1 || decode w == none)) ++
+      !(Encoded.word w).needsM && !(decode w matches some (.reg ..)) && (funct3 % 4 != 1 || decode w == none)) ++
   [check "ordinary instructions do not need the M extension" <|
-    [0x00b50533#32, 0x40b50533#32, 0x00b55533#32, 0x00008067#32, 0#32].all (!needsM ·)]
+    ([0x00b50533#32, 0x40b50533#32, 0x00b55533#32, 0x00008067#32, 0#32] : List Word).all
+      fun w => !(Encoded.word w).needsM,
+    check "no 16-bit instruction needs the M extension" <|
+      (List.range 65536).all fun n => !(Encoded.half (.ofNat 16 n)).needsM]
 
 /-- Whether the recordings have enough of each instruction of the M extension, and its special cases. -/
 def multiplyAndDivideSample : IO Result := do
@@ -396,6 +434,7 @@ def suite : Suite where
   name := "model against objdump, QEMU and Sail"
   run := return .all [
     ← decodeFile,
+    ← halvesFile,
     ← file "Tests/data/execute.txt" 5800 checkExecute,
     ← file "Tests/data/execute-sail.txt" 5800 checkExecute,
     ← multiplyAndDivideSample,

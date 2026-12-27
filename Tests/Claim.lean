@@ -38,7 +38,7 @@ example : (Part.region ⟨2#5, 0#32, 4, .write⟩ regs).base =
 private def store : Word := 0x40b02023#32
 private def ret : Word := 0x00008067#32
 
-private theorem stuck {code : List Word} {parts : List Region} {index : Nat}
+private theorem stuck {code : List Encoded} {parts : List Region} {index : Nat}
     (h : ∀ state, step code parts index state = none) (e : Exit) (state : State) :
     ¬ Returns code parts e index state := by
   intro returns
@@ -63,7 +63,7 @@ private theorem noStore (p : Part)
     apply leftStuck <;> intro e state <;>
     apply stuck (fun _ => ?_) <;>
     simp [storeClaim, store, ret, Claim.parts, Part.region,
-      step, decode, allowed, Region.Has, RV32.read, Store.size]
+      step, Encoded.decode, decode, allowed, Region.Has, RV32.read, Store.size]
 
 example : ¬ (storeClaim ⟨0#5, 1024#32, 4, .read⟩).Equivalent ∧
     ¬ (storeClaim ⟨0#5, 1024#32, 4, .read⟩).Different := noStore _ (Or.inl rfl)
@@ -111,14 +111,14 @@ example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows ini
   h.sameResult initial allowed
 
 /-- Changing a base register does not move a part after entry. -/
-private def movingCode : List Word := [0x00000113#32, 0x40b02023#32, 0x00008067#32]
+private def movingCode : List Encoded := [0x00000113#32, 0x40b02023#32, 0x00008067#32]
 private def initial : State := ⟨fun i => if i = 2#5 then 1024#32 else 0#32, fun _ => 0#8⟩
 private def movingClaim : Claim := ⟨movingCode, movingCode, [], [], [⟨2#5, 0#32, 4, .write⟩]⟩
 private def changed : State := ⟨write initial.regs 2#5 0#32, initial.mem⟩
 example : step movingCode (movingClaim.parts initial.regs) 0 initial = some (.at 1 changed) := by rfl
 example : step movingCode (movingClaim.parts initial.regs) 1 changed ≠ none := by
   simp [step, movingCode, movingClaim, Claim.parts, Part.region, initial, changed, RV32.read, write,
-    decode, allowed, Region.Has, Store.size]
+    Encoded.decode, decode, allowed, Region.Has, Store.size]
 example : movingClaim.parts initial.regs = [⟨1024#32, 4, true⟩] := by rfl
 example : read changed.regs 2#5 = 0#32 := by rfl
 
@@ -184,18 +184,18 @@ example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4]).Different := by
   · simp [Claim.Allows, ordered, Cond.Holds, RV32.read, r]
   · apply Returns.step (index' := 1) (s' := ⟨r, mA⟩)
     · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-        allowed, Region.Has, decode, RV32.read, Store.size, r, mA]
+        allowed, Region.Has, Encoded.decode, decode, RV32.read, Store.size, r, mA]
     · apply Returns.step (index' := 2) (s' := ⟨r, mAB⟩)
       · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-          allowed, Region.Has, decode, RV32.read, Store.size, r, mAB]
-      · simp [Returns.ret, step, ordered, storeA, storeB, ret, decode, RV32.read, r]
+          allowed, Region.Has, Encoded.decode, decode, RV32.read, Store.size, r, mAB]
+      · simp [Returns.ret, step, ordered, storeA, storeB, ret, Encoded.decode, decode, RV32.read, r]
   · apply Returns.step (index' := 1) (s' := ⟨r, mB⟩)
     · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-        allowed, Region.Has, decode, RV32.read, Store.size, r, mB]
+        allowed, Region.Has, Encoded.decode, decode, RV32.read, Store.size, r, mB]
     · apply Returns.step (index' := 2) (s' := ⟨r, mBA⟩)
       · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-          allowed, Region.Has, decode, RV32.read, Store.size, r, mBA]
-      · simp [Returns.ret, step, ordered, storeA, storeB, ret, decode, RV32.read, r]
+          allowed, Region.Has, Encoded.decode, decode, RV32.read, Store.size, r, mBA]
+      · simp [Returns.ret, step, ordered, storeA, storeB, ret, Encoded.decode, decode, RV32.read, r]
   · simp [Exit.Aligned]
   · simp [Exit.Aligned]
   · intro agree
@@ -219,7 +219,8 @@ example : ¬ (ordered [.multipleOf 11#5 4, .apart pa pb]).Equivalent := by
   obtain ⟨a, _, ha, _⟩ := equivalent.sameResult misaligned permitted
   have impossible : step (ordered [.multipleOf 11#5 4, .apart pa pb]).left
       ((ordered [.multipleOf 11#5 4, .apart pa pb]).parts misaligned.regs) 0 misaligned = none := by
-    simp [step, ordered, storeA, storeB, ret, decode, RV32.read, misaligned, misalignedRegs, allowed, Store.size]
+    simp [step, ordered, storeA, storeB, ret, Encoded.decode, decode, RV32.read, misaligned, misalignedRegs,
+      allowed, Store.size]
   cases ha with
   | ret h => rw [impossible] at h; cases h
   | step h _ => rw [impossible] at h; cases h
@@ -306,17 +307,17 @@ example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equiv
       ⟨read r 1#5 &&& 0xfffffffe#32, r, mba⟩, ?_, ?_, ?_⟩
     · apply Returns.step (index' := 1) (s' := ⟨r, ma⟩)
       · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-          allowed, Region.Has, decode, Store.size, a, va, ma, ha, selfA]
+          allowed, Region.Has, Encoded.decode, decode, Store.size, a, va, ma, ha, selfA]
       · apply Returns.step (index' := 2) (s' := ⟨r, mab⟩)
         · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-            allowed, Region.Has, decode, Store.size, b, vb, mab, hb, selfB]
+            allowed, Region.Has, Encoded.decode, decode, Store.size, b, vb, mab, hb, selfB]
         · exact .ret rfl
     · apply Returns.step (index' := 1) (s' := ⟨r, mb⟩)
       · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-          allowed, Region.Has, decode, Store.size, b, vb, mb, hb, selfB]
+          allowed, Region.Has, Encoded.decode, decode, Store.size, b, vb, mb, hb, selfB]
       · apply Returns.step (index' := 2) (s' := ⟨r, mba⟩)
         · simp [step, ordered, storeA, storeB, ret, Claim.parts, Part.region, pa, pb,
-            allowed, Region.Has, decode, Store.size, a, va, mba, ha, selfA]
+            allowed, Region.Has, Encoded.decode, decode, Store.size, a, va, mba, ha, selfA]
         · exact .ret rfl
     · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
       intro address _

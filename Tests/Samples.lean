@@ -15,7 +15,7 @@ open Matchmark Matchmark.Prove RV32
 def ret : Word := 0x00008067#32
 
 /-- A claim about these two pieces of code, each with a `ret` at its end. -/
-def claim (left right : List Word) (assume : List Cond := []) (mayDiffer : List Reg := []) :
+def claim (left right : List Encoded) (assume : List Cond := []) (mayDiffer : List Reg := []) :
     Claim :=
   { left := left ++ [ret], right := right ++ [ret], assume, mayDiffer }
 

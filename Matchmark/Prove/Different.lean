@@ -42,9 +42,9 @@ private inductive PreparedInstr where
   | ret
   | unsupported
 
-private def prepare (code : List Word) : Array PreparedInstr :=
+private def prepare (code : List Encoded) : Array PreparedInstr :=
   (code.zipIdx.map fun (word, index) => (show PreparedInstr from
-    match decode word with
+    match word.decode with
     | none | some (.load ..) | some (.store ..) => .unsupported
     | some (.branch c a b offset) => .branch c a b (RV32.target code index offset)
     | some (.jump offset) => .jump (RV32.target code index offset)
@@ -122,7 +122,7 @@ private structure Side where
   code : Array PreparedInstr
   reachable : List Instr
 
-private def Side.of (code : List Word) : Side :=
+private def Side.of (code : List Encoded) : Side :=
   let prepared := prepare code
   { straight := instructions code, code := prepared, reachable := reachableInstructions prepared }
 

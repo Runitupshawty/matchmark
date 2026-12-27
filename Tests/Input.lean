@@ -23,7 +23,7 @@ def unknown : Word := 0x00000073#32
 def multiply : Word := 0x02b50533#32
 
 /-- Without a part of memory that the code may use. -/
-def claim (left right : List Word) (assume : List Cond := []) : Claim :=
+def claim (left right : List Encoded) (assume : List Cond := []) : Claim :=
   { left, right, assume, mayDiffer := [] }
 
 def meets (conditions : List Cond) : Bool :=
