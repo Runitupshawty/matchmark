@@ -54,6 +54,9 @@ def refused : List (String × String) := [
   (file (processor := "'other'"), "processor \"other\" is not supported, only \"rv32i\""),
   (file (more := ", 'surprise': 1"), "unknown key 'surprise'"),
   (file (more := ", 'compareFlags': true"), "unknown key 'compareFlags'"),
+  (file (format := "2") (processor := "'armv6-m'"), "format 2 is only supported for rv32i"),
+  (assuming "{'register':'a0','multipleOf':4}", "unknown key 'multipleOf'"),
+  (assuming "{'apart':['x','y']}", "unknown key 'apart'"),
   (assuming "{'flag': 'C', 'equals': 1}", "unknown key 'flag'"),
   (assuming "{'register': 'a0', 'bit': 0, 'equals': 1}", "unknown key 'bit'"),
   (file (more := ", 'left': []"), "duplicate object key \"left\""),
@@ -163,6 +166,8 @@ def suite : Suite where
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'x','at':'a1','bytes':1,'access':'read'}]", "memory: entry 2"),
       (", 'memory':[{'name':'valid','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['missing','valid']}]", "unknown part"),
       (", 'assume':[{'register':'a0','multipleOf':3}]", "power of two"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'y','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','y']}]", "apart from itself"),
+      (", 'assume':[{'apart':['x']}]", "exactly two"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','x']}]", "apart from itself"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read','offset':-2147483649}]", "offset"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read','offset':4294967296}]", "offset")]
