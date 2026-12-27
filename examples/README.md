@@ -56,7 +56,7 @@ processor does.
 | [sub-order](sub-order/) | different | different | Subtraction is not commutative. |
 | [unconstrained-equal](unconstrained-equal/) | different | different | Without the fixed-input assumption the additions differ. |
 | [unsupported-load](unsupported-load/) | equivalent | unknown | Identical loads, with no memory region in the claim. |
-| [unsupported-multiply](unsupported-multiply/) | equivalent | unknown | Identical multiplication instructions, outside the current model. |
+| [unsupported-multiply](unsupported-multiply/) | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |
 | [wrong-mask](wrong-mask/) | different | different | Clearing a bit is not isolating it. |
 | [xor-commutes](xor-commutes/) | equivalent | equivalent | XOR with swapped operands. |
 | [zero](zero/) | equivalent | equivalent | Test whether a word is zero. |

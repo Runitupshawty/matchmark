@@ -1,5 +1,5 @@
-GNU objdump (GNU Binutils) 2.47.20260726
-GNU assembler (GNU Binutils) 2.47.20260726
-riscv64-elf-gcc (GCC) 16.2.0
-QEMU emulator version 11.2.0
+GNU objdump (xPack GNU RISC-V Embedded GCC arm64) 2.45
+GNU assembler (xPack GNU RISC-V Embedded GCC arm64) 2.45
+riscv64-elf-gcc (xPack GNU RISC-V Embedded GCC arm64) 15.2.0
+xPack QEMU emulator version 9.2.4
 Sail RISC-V 0.17.1

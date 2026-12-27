@@ -231,8 +231,12 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
 /-- `answers` is the folder with the proofs of earlier runs, if one is to be used. -/
 def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (answers : Option FilePath)
     (search : Search) : IO Answer := do
-  let claimAny ← ClaimFile.loadAny path
+  let ⟨claimAny, refused⟩ ← ClaimFile.loadAny path
   certificate.forM Certificate.checkFree
+  let unknown (reason : String) : Answer :=
+    let answer := .without "unknown" 2 reason
+    { answer with markdown := answer.markdown ++ [Show.markdownClaim claimAny] }
+  if let some reason := refused then return unknown reason
   needJudge
   IO.FS.withTempDir fun keptDir => IO.FS.withTempDir fun dir => do
     -- whatever is wrong with a kept proof, even an error, only means that the search starts
@@ -244,9 +248,7 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
       | _ =>
         answers.forM (Prove.Kept.forget · claimAny)
         match ← judged claimAny (← search claimAny dir seconds) with
-        | .error reason =>
-          let answer := Answer.without "unknown" 2 reason
-          return { answer with markdown := answer.markdown ++ [Show.markdownClaim claimAny] }
+        | .error reason => return unknown reason
         | .ok (c, checkers, exported) =>
           answers.forM (Prove.Kept.keep · c checkers exported)
           pure (c, checkers, exported, false)
@@ -270,7 +272,8 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
   match ← (Certificate.read dir).toBaseIO with
   | .error e => return rejected e.toString
   | .ok c =>
-    if let some (path, claim) := wanted then
+    if let some (path, ⟨claim, refused⟩) := wanted then
+      if let some reason := refused then return rejected s!"{path}: {reason}"
       if ClaimFile.renderAny claim != ClaimFile.renderAny c.claim then return rejected s!"The certificate is not for the claim in {path}."
     match ← Judge.judgeFor c.claim c.verdict (Certificate.proof dir) with
     | .notJudged reason => throw <| IO.userError reason
@@ -312,7 +315,7 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       return (← Elf.claim left right name, 0)
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")
-      return (Show.claimAny (← ClaimFile.loadAny path), 0)
+      return (Show.loaded (← ClaimFile.loadAny path), 0)
     | .ok (.compare path certificate seconds fresh) =>
       return write (← compare path certificate seconds (if fresh then none else answers) search)
     | .ok (.recheck dir claim) => return write (← recheck dir claim)

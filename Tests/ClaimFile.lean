@@ -12,11 +12,12 @@ namespace Tests.ClaimFile
 open Matchmark RV32
 open Matchmark.ClaimFile (loadAny names regName register render)
 
-/-- Reads an RV32I claim. -/
+/-- Reads a RISC-V claim that may get a verdict. -/
 def readFrom (file : System.FilePath) : IO (Except String Claim) := do
   match ← (loadAny file).toBaseIO with
-  | .ok (.rv32 c) => return .ok c
-  | .ok (.armv6m _) => return .error "this is a claim about other code"
+  | .ok ⟨_, some reason⟩ => return .error s!"no verdict: {reason}"
+  | .ok ⟨.rv32 c, none⟩ => return .ok c
+  | .ok ⟨.armv6m _, none⟩ => return .error "this is a claim about other code"
   | .error e => return .error e.toString
 
 /-- Reads a claim file with this text, in which `'` stands for `"`. -/
@@ -52,6 +53,14 @@ def refused : List (String × String) := [
   (file (format := "2") (more := ", 'new': 1"), "unknown key 'new'"),
   (file (format := "'1'"), "format \"1\" is not supported"),
   (file (processor := "'other'"), "processor \"other\" is not supported, only \"rv32i\""),
+  (file (processor := "'rv32m'"), "processor \"rv32m\" is not supported"),
+  (file (processor := "'RV32IM'"), "processor \"RV32IM\" is not supported"),
+  (file (processor := "'rv32im'") (more := ", 'surprise': 1"), "unknown key 'surprise'"),
+  -- also in code that never runs, and in a file
+  (file (left := "['00b50533', '00008067', '02b57533']"),
+    "no verdict: rv32i processors do not have instruction 3 of the left code, 02b57533"),
+  (file (left := "['00008067'], 'mayDiffer': []") |>.replace "'right': ['00008067']" "'right': 'mul.bin'",
+    "no verdict: rv32i processors do not have instruction 1 of the right code, 02b50533"),
   (file (more := ", 'surprise': 1"), "unknown key 'surprise'"),
   (file (more := ", 'compareFlags': true"), "unknown key 'compareFlags'"),
   (file (format := "2") (processor := "'armv6-m'"), "format 2 is only supported for rv32i"),
@@ -141,7 +150,25 @@ def suite : Suite where
     IO.FS.writeBinFile (dir / "ret.bin") (.mk #[0x67, 0x80, 0x00, 0x00])
     IO.FS.writeBinFile (dir / "empty.bin") .empty
     IO.FS.writeBinFile (dir / "odd.bin") (.mk #[0x67, 0x80, 0x00])
+    IO.FS.writeBinFile (dir / "mul.bin") (.mk #[0x33, 0x05, 0xb5, 0x02])
     let understood ← read dir example₁
+    let extended ← (List.range 8).mapM fun funct3 => do
+      let w : Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
+      let c : Claim := { left := [0x00b50533#32, w], right := [0x00008067#32], assume := [], mayDiffer := [] }
+      let text := render c
+      return .all [
+        check s!"{w.toHex} is read for rv32im" ((← read dir text).toOption == some c),
+        check s!"{w.toHex} on the right is read for rv32im" <|
+          (← read dir (render { c with left := c.right, right := c.left })).toOption ==
+            some { c with left := c.right, right := c.left },
+        check s!"{w.toHex} gets no verdict for rv32i" <|
+          match ← read dir (text.replace "rv32im" "rv32i") with
+          | .error e => e.contains s!"no verdict: rv32i processors do not have instruction 2 of the left code, {w.toHex}"
+          | .ok _ => false]
+    -- a claim that needs no multiplication is the same claim for both processors
+    let both := (← read dir (file (processor := "'rv32im'"))).toOption
+    let sameForBoth := both.isSome && both == (← read dir file).toOption &&
+      both.all fun c => (render c).contains "\"processor\": \"rv32i\","
     let refusals ← refused.mapM fun (text, message) => do
       match ← read dir text with
       | .ok c => return check s!"{text} is refused, not read as {repr c}" false
@@ -193,6 +220,14 @@ def suite : Suite where
       let c := { anyClaim n with memory := [a, b], assume := [.multipleOf a.reg (2 ^ (n % 32)), .apart a b] }
       let again ← read dir (render c)
       return check s!"memory claim {n} round trips" (again.toOption == some c)
+    -- `mul a0, a0, a1` between `lw a0, 0(a0)` and `ret`
+    let both := { expectedMemory with left := [0x00052503#32, 0x02b50533#32, 0x00008067#32] }
+    let bothText := render both
+    let memoryAndProduct := bothText.contains "\"format\": 2," && bothText.contains "\"processor\": \"rv32im\"," &&
+      (← read dir bothText).toOption == some both
+    let memoryNoProduct := match ← read dir (bothText.replace "rv32im" "rv32i") with
+      | .error e => e.contains "no verdict: rv32i processors do not have instruction 2 of the left code, 02b50533"
+      | .ok _ => false
     let oldMemory ← read dir (file (more := ", 'memory': []"))
     let oldMemoryRejected := match oldMemory with | .error e => e.contains "unknown key 'memory'" | .ok _ => false
     let registers := (List.range 32).map fun i =>
@@ -202,14 +237,14 @@ def suite : Suite where
     let armFile := dir / "arm.json"
     IO.FS.writeFile armFile <| "{\"format\":1,\"processor\":\"armv6-m\",\"left\":[\"4008\",\"4770\"],\"right\":\"arm.bin\",\"assume\":[{\"register\":\"lr\",\"bit\":0,\"equals\":1},{\"flag\":\"C\",\"equals\":0}],\"mayDiffer\":[\"r2-r3\",\"sp\"],\"compareFlags\":true}"
     IO.FS.writeBinFile (dir / "arm.bin") (.mk #[0x70, 0x47])
-    let arm ← Matchmark.ClaimFile.loadAny armFile
+    let arm := (← Matchmark.ClaimFile.loadAny armFile).claim
     let armCorrect := match arm with
       | .armv6m c => c.left == [0x4008#16, 0x4770#16] && c.right == [0x4770#16] &&
           c.assume == [.bit ⟨14, by decide⟩ ⟨0, by decide⟩ true, .flag .c false] &&
           c.mayDiffer == [⟨2, by decide⟩, ⟨3, by decide⟩, ⟨13, by decide⟩] && c.compareFlags
       | _ => false
     IO.FS.writeFile armFile (Matchmark.ClaimFile.renderAny arm)
-    let again ← Matchmark.ClaimFile.loadAny armFile
+    let again := (← Matchmark.ClaimFile.loadAny armFile).claim
     let armRoundTrip := match arm, again with
       | .armv6m c, .armv6m d => c == d
       | _, _ => false
@@ -220,7 +255,7 @@ def suite : Suite where
     let flagN := Matchmark.ClaimFile.armCondition (Lean.Json.mkObj [("flag", .str "N"), ("equals", Lean.toJson (1 : Nat))])
     let flagV := Matchmark.ClaimFile.armCondition (Lean.Json.mkObj [("flag", .str "V"), ("equals", Lean.toJson (1 : Nat))])
     IO.FS.writeFile armFile "{\"format\":1,\"processor\":\"armv6-m\",\"left\":[],\"right\":[]}"
-    let minimal ← Matchmark.ClaimFile.loadAny armFile
+    let minimal := (← Matchmark.ClaimFile.loadAny armFile).claim
     let minimalCorrect := match minimal with
       | .armv6m c => c.assume.isEmpty && c.mayDiffer.isEmpty && !c.compareFlags
       | _ => false
@@ -258,7 +293,7 @@ def suite : Suite where
         [.eq r (.ofNat 32 (n * 17)), .below r (.ofNat 32 n), .bit r bit (n % 2 == 0),
           .flag (if n % 2 == 0 then .n else .v) (n % 3 == 0)], [r], n % 2 == 0⟩
       IO.FS.writeFile armFile (Matchmark.ClaimFile.renderArm c)
-      let actual ← Matchmark.ClaimFile.loadAny armFile
+      let actual := (← Matchmark.ClaimFile.loadAny armFile).claim
       return check s!"Arm claim {n} round trips" <| match actual with
         | .armv6m d => c == d
         | _ => false
@@ -278,6 +313,10 @@ def suite : Suite where
       check "an error names the file" namesFile,
       ← fromPipe dir,
       check "no register name is given twice" (names.eraseDups.length == 32)] ++
-      registers ++ refusals ++ roundTrips ++ memoryRefusals ++ memoryRoundTrips ++ armRefusals ++ generated
+      [check "a claim without multiplications is the same for both processors" sameForBoth,
+        check "a claim with memory and a multiplication is read for rv32im" memoryAndProduct,
+        check "a claim with memory and a multiplication gets no verdict for rv32i" memoryNoProduct] ++
+      registers ++ refusals ++ extended ++ roundTrips ++ memoryRefusals ++ memoryRoundTrips ++ armRefusals ++
+      generated
 
 end Tests.ClaimFile

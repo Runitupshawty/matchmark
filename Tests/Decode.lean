@@ -41,7 +41,9 @@ def cases : List (String × Word × Option Instr) := [
   ("lw a0, 0(a0)", 0x00052503#32, some (.load .word 10 10 0)),
   ("beq a0, a1, 8", 0x00b50463#32, some (.branch .eq 10 11 8)),
   ("jal x1 is not covered", 0x008000ef#32, none),
-  ("mul a0, a0, a1 is not covered", 0x02b50533#32, none),
+  ("mul a0, a0, a1", 0x02b50533#32, some (.reg .mul 10 10 11)),
+  ("remu t1, a0, a1", 0x02b57333#32, some (.reg .remu 6 10 11)),
+  ("mulw a0, a0, a1 for 64-bit processors is not covered", 0x02b5053b#32, none),
   ("ecall is not covered", 0x00000073#32, none),
   ("the all-zero word is not an instruction", 0x00000000#32, none)]
 

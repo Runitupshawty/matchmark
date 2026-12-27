@@ -267,16 +267,18 @@ def certificates (dir same differs : FilePath) : IO Result := do
 def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
-    -- the last one has the word `mul a0, a0, a1`
     let loop := claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
       0x00150513#32] [] [] [5]
     -- `beqz a0, 8; j .`
     let endless := claim [0x00050463#32, 0x0000006f#32] []
+    -- `beqz a0, 8; ecall`
+    let stuck := claim [] [0x00050463#32, 0x00000073#32]
     -- `beqz a0, 8; mul a0, a0, a1`
-    let stuck := claim [] [0x00050463#32, 0x02b50533#32]
-    let claims := [("loop.json", loop), ("endless.json", endless), ("stuck.json", stuck), ("swapped.json", swapped),
+    let times := [0x00050463#32, 0x02b50533#32]
+    let claims := [("loop.json", loop), ("endless.json", endless), ("stuck.json", stuck),
+      ("sometimes.json", claim times times), ("swapped.json", swapped),
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
-      ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
+      ("misaligned.json", misaligned), ("product.json", product), ("quotients.json", quotients)]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let memA : Part := ⟨10#5, 0#32, 4, .write⟩
     let memB : Part := ⟨11#5, 0#32, 4, .write⟩
@@ -285,6 +287,9 @@ def suite : Suite where
     IO.FS.writeFile memoryPath (ClaimFile.render memoryClaim)
     let memoryShown ← respond ["show", memoryPath.toString]
     let memoryUnknown ← respond ["compare", memoryPath.toString]
+    -- the same claims for a processor that cannot multiply
+    for (name, c) in [("unsupported.json", product), ("unsupported-quotients.json", quotients)] do
+      IO.FS.writeFile (dir / name) ((ClaimFile.render c).replace "rv32im" "rv32i")
     let armPath := dir / "arm.json"
     IO.FS.writeFile armPath (ClaimFile.renderArm Tests.Judge.armClaim)
     let armProof ← Tests.Judge.exportArm (dir / "arm-proof") Tests.Judge.armClaim .equivalent Tests.Judge.armProof
@@ -342,6 +347,9 @@ def suite : Suite where
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
       Different.prove (← Workshop.setUp (dir / "differs") orAdd) orAddInput 120
+    let productSame ← proofOf do (← Workshop.setUp (dir / "product") product).try productProof 120
+    let quotientsDiffer ← proofOf do
+      Different.prove (← Workshop.setUp (dir / "quotients") quotients) quotientsInput 120
     let loopProof ← proofOf do
       Different.prove (← Workshop.setUp (dir / "loop-proof") loop) [] 120
     let loopCertificate := do
@@ -351,6 +359,24 @@ def suite : Suite where
       let checked ← respond ["recheck", folder]
       return .all [expect "make a loop certificate" made "different" 1 "Certificate:",
         expect "recheck a loop certificate" checked "different" 1 "after the left code"]
+    -- good proofs, which say nothing about a processor that does not have the instructions
+    let otherProcessor (claim unsupported : String) (proposal : Proposal) (word : String) (code : UInt32) := do
+      let path (name : String) := (dir / name).toString
+      let folder := path s!"{claim}-certificate"
+      let compare (claim : String) (more : List String) :=
+        respond (["compare", path claim] ++ more) fun _ _ _ => return proposal
+      let made ← compare claim ["--certificate", folder]
+      let refused ← compare unsupported ["--certificate", path s!"{claim}-refused"]
+      let changed := dir / s!"{claim}-changed"
+      tamper folder changed "claim.json" (swap "rv32im" "rv32i")
+      return .all [expect s!"{claim} for rv32im" made word code "Certificate: ",
+        expect s!"{claim} for rv32i" refused "unknown" 2 "rv32i processors do not have instruction 1 of the left code",
+        check s!"{claim} for rv32i leaves no certificate" !(← System.FilePath.pathExists (path s!"{claim}-refused")),
+        expect s!"recheck {claim}" (← respond ["recheck", folder, "--claim", path claim]) word code "a0, a0, a1",
+        expect s!"recheck {claim} for a claim about rv32i"
+          (← respond ["recheck", folder, "--claim", path unsupported]) "rejected" 2 "rv32i processors do not have",
+        expect s!"recheck {claim} with rv32i in the certificate"
+          (← respond ["recheck", changed.toString]) "rejected" 2 "rv32i processors do not have"]
     let compare (label claim : String) (proposal : Proposal) (word : String) (code : UInt32)
         (mentions : String) : IO Result := do
       let answer ← respond ["compare", (dir / claim).toString] fun _ _ _ => return proposal
@@ -410,7 +436,24 @@ def suite : Suite where
       real "endless.json" "unknown" 2
         "With a0 = 0x00000001, all other registers 0, the left code does not return within 4096 steps",
       real "stuck.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, " ++
-        "the right code gets to instruction 2, 02b50533, which the model does not cover.",
+        "the right code gets to instruction 2, 00000073, which the model does not cover.",
+      real "sometimes.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, " ++
+        "the left code gets to instruction 2, 02b50533, which multiplies or divides numbers that depend on the " ++
+        "input. Matchmark cannot prove yet that such code does the same.",
+      real "product.json" "unknown" 2 "the left code gets to instruction 1, 02b50533, which multiplies or divides",
+      real "quotients.json" "different" 1 " after the left code and ",
+      otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
+      otherProcessor "quotients.json" "unsupported-quotients.json"
+        (.different quotientsInput quotientsDiffer) "different" 1,
+      plain ["show", (dir / "product.json").toString] "Left:\n  02b50533  mul a0, a0, a1\n",
+      do
+        let (text, code) ← respond ["show", (dir / "unsupported.json").toString]
+        return check s!"show for rv32i: {text}" (code == 0 && text.contains "\nNo verdict: rv32i processors"),
+      do
+        let (text, code) ← respond ["compare", (dir / "unsupported.json").toString, "--markdown"]
+        return check s!"Markdown for rv32i: {text}" (code == 2 && text.startsWith "## Matchmark: unknown\n" &&
+          text.contains "rv32i processors do not have instruction 1 of the left code" &&
+          text.contains "mul a0, a0, a1"),
       do
         -- `addi a0, a0, 1` many times, and a last instruction that differs
         let long (last : RV32.Word) : List RV32.Word := .replicate 5000 0x00150513#32 ++ [last]

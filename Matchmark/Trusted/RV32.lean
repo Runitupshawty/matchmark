@@ -6,12 +6,14 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 /-!
 # The processor model
 
-What a small part of a 32-bit RISC-V processor (RV32I) does, one instruction at a time. Every
-verdict is a statement about this model, so a mistake here is a mistake in every verdict.
+What a small part of a 32-bit RISC-V processor does, one instruction at a time: RV32I, and the
+instructions of the M extension, which multiply and divide. Every verdict is a statement about this
+model, so a mistake here is a mistake in every verdict.
 
-Covered: register arithmetic, `lui`, loads and stores, six conditional branches, `jal x0` and `ret`.
-Everything else (calls, `auipc`, system instructions) decodes to `none`, and code that gets to such an
-instruction never gets a verdict.
+Covered: register arithmetic with multiplication and division, `lui`, loads and stores, six conditional
+branches, `jal x0` and `ret`. Everything else (calls, `auipc`, system instructions) decodes to `none`,
+and code that gets to such an instruction never gets a verdict. The model always covers the M extension.
+Whether the processor of a claim has it is for `ClaimFile.lean` to check.
 
 Memory is plain memory: only this code changes it, and changing it does nothing else. A load or a store
 is covered only in the parts of memory that the code may use, and only if its address is a multiple of
@@ -21,7 +23,8 @@ RV32I processors also differ in where they can jump to: only those with compress
 an address that is not a multiple of four. For the others that is an error. `ret` goes to every even
 address here, and `Exit.Aligned` tells whether all processors can go there.
 
-Source: The RISC-V Instruction Set Manual, Volume I, chapter "RV32I Base Integer Instruction Set".
+Source: The RISC-V Instruction Set Manual, Volume I, chapters "RV32I Base Integer Instruction Set" and
+"M Extension for Integer Multiplication and Division".
 -/
 
 set_option autoImplicit false
@@ -116,12 +119,19 @@ def Store.size : Store → Nat
   | .half => 2
   | .word => 4
 
-/-- The ten arithmetic operations. -/
+/-- The ten arithmetic operations of RV32I, and the eight that the M extension adds. -/
 inductive Op
   | add | sub | sll | slt | sltu | xor | srl | sra | or | and
+  | mul | mulh | mulhsu | mulhu | div | divu | rem | remu
   deriving DecidableEq, Repr
 
-/-- What each operation computes. Shifts use the low five bits of the second value. -/
+/--
+What each operation computes. Shifts use the low five bits of the second value. `mulh`, `mulhsu` and
+`mulhu` give the upper half of the product of 64 bits; the letters say whether the numbers are signed.
+Division rounds towards zero, and a remainder has the sign of `a`. No division is an error: by zero, every
+bit of the quotient is set and the remainder is `a`. The smallest number divided by -1 gives itself, which
+is what `sdiv` does, and the remainder 0.
+-/
 def Op.eval : Op → Word → Word → Word
   | .add, a, b => a + b
   | .sub, a, b => a - b
@@ -133,6 +143,14 @@ def Op.eval : Op → Word → Word → Word
   | .sra, a, b => a.sshiftRight' (b &&& 31#32)
   | .or, a, b => a ||| b
   | .and, a, b => a &&& b
+  | .mul, a, b => a * b
+  | .mulh, a, b => (a.signExtend 64 * b.signExtend 64).extractLsb' 32 32
+  | .mulhsu, a, b => (a.signExtend 64 * b.setWidth 64).extractLsb' 32 32
+  | .mulhu, a, b => (a.setWidth 64 * b.setWidth 64).extractLsb' 32 32
+  | .div, a, b => if b = 0#32 then 0xffffffff#32 else a.sdiv b
+  | .divu, a, b => if b = 0#32 then 0xffffffff#32 else a.udiv b
+  | .rem, a, b => if b = 0#32 then a else a.srem b
+  | .remu, a, b => if b = 0#32 then a else a.umod b
 
 /-- The six branch conditions. -/
 inductive Branch
@@ -185,6 +203,17 @@ def decodeOp (funct3 : BitVec 3) (funct7 : BitVec 7) : Option Op :=
     else none
   else none
 
+/-- The operation of the M extension chosen by the `funct3` field. It has no forms with a constant. -/
+def decodeM (funct3 : BitVec 3) : Op :=
+  if funct3 = 0#3 then .mul
+  else if funct3 = 1#3 then .mulh
+  else if funct3 = 2#3 then .mulhsu
+  else if funct3 = 3#3 then .mulhu
+  else if funct3 = 4#3 then .div
+  else if funct3 = 5#3 then .divu
+  else if funct3 = 6#3 then .rem
+  else .remu
+
 /-- Reads one instruction word. `none` means the model does not cover it. -/
 def decode (w : Word) : Option Instr :=
   let opcode := w.extractLsb' 0 7
@@ -210,7 +239,8 @@ def decode (w : Word) : Option Instr :=
       (w.extractLsb' 20 1) ++ (w.extractLsb' 21 10) ++ 0#1).signExtend 32
     some (.jump offset)
   else if opcode = 0x33#7 then
-    (decodeOp funct3 funct7).map fun op => .reg op rd rs1 rs2
+    let op := if funct7 = 1#7 then some (decodeM funct3) else decodeOp funct3 funct7
+    op.map fun op => .reg op rd rs1 rs2
   else if opcode = 0x13#7 then
     if funct3 = 1#3 ∨ funct3 = 5#3 then
       -- shifts by a constant: the amount is where rs2 would be
@@ -231,6 +261,13 @@ def decode (w : Word) : Option Instr :=
     op.map fun o => .store o rs1 rs2
       (((w.extractLsb' 25 7) ++ (w.extractLsb' 7 5)).signExtend 32)
   else none
+
+/-- Whether this word is one of the eight instructions that only processors with the M extension have. -/
+def needsM (w : Word) : Bool :=
+  match decode w with
+  | some (.reg .mul ..) | some (.reg .mulh ..) | some (.reg .mulhsu ..) | some (.reg .mulhu ..)
+  | some (.reg .div ..) | some (.reg .divu ..) | some (.reg .rem ..) | some (.reg .remu ..) => true
+  | _ => false
 
 /-- The registers after an instruction that only calculates. The others are up to `step`. -/
 def exec (r : Regs) : Instr → Regs

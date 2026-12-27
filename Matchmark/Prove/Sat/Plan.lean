@@ -58,6 +58,9 @@ private def Run.stuck (side : String) (code : List Word) (run : Run) : String :=
   let why := match decode word with
     | none => "which the model does not cover"
     | some (.load ..) | some (.store ..) => "which uses memory, and the claim names none"
+    -- the other calculations always go on, and so do these if both numbers are the same in every run
+    | some (.reg ..) => "which multiplies or divides numbers that depend on the input. " ++
+        "Matchmark cannot prove yet that such code does the same"
     -- perhaps this run stays in the code, but a branch has two ways
     | some _ => "which can lead out of the code"
   s!"With {Show.input run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."

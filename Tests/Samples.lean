@@ -38,6 +38,22 @@ def swappedProof : Draft where
 /-- `or a0, a0, a1` against `add a0, a0, a1`. They differ if both registers have a bit in common. -/
 def orAdd : Claim := claim [0x00b56533#32] [0x00b50533#32]
 
+/-- `mul a0, a0, a1` against itself. -/
+def product : Claim := claim [0x02b50533#32] [0x02b50533#32]
+
+/-- A handwritten proof for `product`. The model has `mul`, so there is one whatever the processor is. -/
+def productProof : Draft where
+  verdict := .equivalent
+  proof :=
+"  refine ⟨⟨fun _ => 0#32, by intro c hc; cases hc⟩, fun ⟨r, mem⟩ _ => ?_⟩
+  exact ⟨_, _, .step rfl (.ret rfl), .step rfl (.ret rfl), rfl, fun i _ => rfl⟩"
+
+/-- `div a0, a0, a1` against `divu a0, a0, a1`. They differ for numbers with a sign. -/
+def quotients : Claim := claim [0x02b54533#32] [0x02b55533#32]
+
+/-- An input on which the two sides of `quotients` differ: -4 divided by 2. -/
+def quotientsInput : Input := [(10#5, 0xfffffffc#32), (11#5, 2#32)]
+
 /-- An input on which the two sides of `orAdd` differ. -/
 def orAddInput : Input := [(10#5, 1#32), (11#5, 3#32)]
 
