@@ -116,6 +116,8 @@ The operating system, the processor and the compiler that Lean brings along are 
 as with any program. So is the program `lake`, which runs the judge: Matchmark starts the one that your
 command line would start. Whoever can put another program in its place can make Matchmark say anything,
 just as if they had replaced Matchmark itself. A certificate helps here: check it on another computer.
+On Windows, a program looks for others in the current folder first. Matchmark does not. It takes `lake` only
+from the folders in your `PATH` setting, so a file that came along with somebody's claim is never started.
 
 The project runner limits how long a program can run. On Linux and macOS it stops the process group;
 on Windows it uses [taskkill](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/taskkill)

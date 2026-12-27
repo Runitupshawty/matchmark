@@ -78,6 +78,46 @@ def stopFailure : IO Result := do
     return check s!"a failed stop is an error: {answer.stdout} {answer.stderr}"
       (answer.exitCode == 0 && answer.stdout.contains "could not be stopped")
 
+/-- Which file is taken for a program on Windows. The rule itself can be checked on every system. -/
+def programLookup : IO Result :=
+  IO.FS.withTempDir fun dir => do
+    for (folder, name) in [("first", "one"), ("second", "one"), ("second", "two")] do
+      Project.writeFile dir s!"{folder}/{name}.exe" ""
+    let look (folders : List System.FilePath) (name : String) : IO (Option String) :=
+      return (← (Project.windowsProgram (System.SearchPath.toString folders) name).toBaseIO).toOption
+    let first := dir / "first"
+    let second := dir / "second"
+    -- The same folder, by a way that starts in the current one. On Windows it can be on another drive.
+    let up := String.join ((← IO.currentDir).components.map fun _ => "../")
+    let relative := System.FilePath.mk (up ++ (second.toString.drop 1).toString)
+    let there := System.Platform.isWindows || (← (relative / "two.exe").pathExists)
+    return .all [
+      check "the first folder of PATH counts" ((← look [first, second] "one") == some (first / "one.exe").toString),
+      check "later folders of PATH count too" ((← look [first, second] "two") == some (second / "two.exe").toString),
+      check "a folder that depends on the current one does not count" (there && (← look [relative] "two") == none),
+      check "a missing program is an error" ((← look [first] "two") == none)]
+
+-- Somebody may start Matchmark in a folder that a stranger has filled. The probe does that with a program
+-- that lies there under the name of one of Windows' own.
+def plantedProgram : IO Result := do
+  if !System.Platform.isWindows then return check "only Windows looks in the current folder first" true
+  let some root ← IO.getEnv "SYSTEMROOT" | throw <| IO.userError "SYSTEMROOT is not set"
+  IO.FS.withTempDir fun dir => do
+    let planted := dir / "hostname.exe"
+    IO.FS.writeBinFile planted (← IO.FS.readBinFile (System.FilePath.mk root / "System32" / "whoami.exe"))
+    IO.FS.createDirAll (dir / "work")
+    IO.FS.writeFile (dir / "lean-toolchain") (← IO.FS.readFile "lean-toolchain")
+    IO.FS.writeFile (dir / "probe.lean")
+      "import Matchmark.Trusted.Project\n\ndef main : IO Unit := do\n  if let some answer ← Matchmark.Project.run \"work\" \"hostname\" #[] 60 then IO.print answer.out\n"
+    let wrong ← IO.Process.output { cmd := planted.toString }
+    let answer ← IO.Process.output {
+      cmd := "lean"
+      args := #["--run", "probe.lean"]
+      cwd := some dir
+      env := #[("LEAN_PATH", some (← IO.FS.realPath ".lake/build/lib/lean").toString)] }
+    return check s!"a program in the current folder is not started: {answer.stdout} {answer.stderr}, not {wrong.stdout}"
+      (answer.exitCode == 0 && answer.stdout.trimAscii != "" && answer.stdout.trimAscii != wrong.stdout.trimAscii)
+
 def cacheSettings : IO Result := do
   let choose (windows : Bool) (xdg localApp home : Option String) :=
     Library.cacheFolder windows fun name =>
@@ -124,6 +164,7 @@ def buildAndExport : IO Result :=
 
 def suite : Suite where
   name := "project folder"
-  run := return .all [← timeLimit, ← cleanEnvironment, ← stopFailure, ← cacheSettings, ← buildAndExport]
+  run := return .all [← timeLimit, ← cleanEnvironment, ← stopFailure, ← programLookup, ← plantedProgram,
+    ← cacheSettings, ← buildAndExport]
 
 end Tests.Project
