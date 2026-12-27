@@ -7,10 +7,10 @@ import Matchmark.Trusted.RV32
 /-!
 # What the verdicts mean
 
-A `Claim` names two pieces of code, the inputs that count and the registers that may end up
-different, and the memory the code may use. `Claim.Equivalent` and `Claim.Different` are the two statements Matchmark proves.
-Both sides start from the same registers and memory. Every byte is compared unless it belongs
-only to scratch parts.
+A `Claim` names two pieces of code, the inputs that count, the memory that the code may use, and the
+registers that may end up different. `Claim.Equivalent` and `Claim.Different` are the two statements
+Matchmark proves. Both sides start with the same registers and the same memory. In the end every byte of
+memory is compared, except those that only `scratch` parts have.
 -/
 
 set_option autoImplicit false
@@ -35,19 +35,28 @@ def Cond.Holds (r : Regs) : Cond → Prop
 instance (r : Regs) (c : Cond) : Decidable (c.Holds r) := by
   cases c <;> unfold Cond.Holds <;> infer_instance
 
-/-- How a part of memory may be used. -/
+/-- What the code may do with a part of memory. -/
 inductive Access
-  | read | write | scratch
+  /-- read it -/
+  | read
+  /-- read it and write to it -/
+  | write
+  /-- the same, but what the part holds in the end is not compared -/
+  | scratch
   deriving DecidableEq, Repr
 
-/-- A part starts at a register's initial value plus an offset. -/
+/-- A part of memory that the code may use. -/
 structure Part where
+  /-- the part begins at the address in this register when the code is entered, -/
   reg : Reg
+  /-- plus this number -/
   offset : Word
+  /-- how many bytes it has -/
   size : Nat
   access : Access
   deriving DecidableEq, Repr
 
+/-- The addresses of the part for the registers when the code is entered. -/
 def Part.region (p : Part) (r : Regs) : Region :=
   ⟨read r p.reg + p.offset, p.size, p.access != .read⟩
 
@@ -61,10 +70,11 @@ structure Claim where
   assume : List Cond
   /-- registers whose final values are not compared -/
   mayDiffer : List Reg
-  /-- memory the code may use -/
+  /-- the parts of memory that the code may use. Parts may overlap. -/
   memory : List Part := []
   deriving DecidableEq, Repr
 
+/-- All parts of memory that the code may use, for the registers when the code is entered. -/
 def Claim.parts (c : Claim) (r : Regs) : List Region :=
   c.memory.map (·.region r)
 
@@ -72,12 +82,12 @@ def Claim.parts (c : Claim) (r : Regs) : List Region :=
 def Claim.Allows (c : Claim) (r : Regs) : Prop :=
   ∀ cond ∈ c.assume, cond.Holds r
 
-/-- A byte may differ only when at least one part has it and all such parts are scratch. -/
+/-- Whether a byte may be different in the end: some part has it, and all that have it are `scratch`. -/
 def Claim.mayDifferAt (c : Claim) (r : Regs) (address : Word) : Prop :=
   (∃ p ∈ c.memory, (p.region r).Has address 1) ∧
   ∀ p ∈ c.memory, (p.region r).Has address 1 → p.access = .scratch
 
-/-- Both return to the same place, with the same compared registers and bytes. -/
+/-- Both returned to the same place, with the same values in the registers and bytes that are compared. -/
 def Claim.Agree (c : Claim) (r : Regs) (a b : Exit) : Prop :=
   a.target = b.target ∧ (∀ i : Reg, i ∉ c.mayDiffer → read a.regs i = read b.regs i) ∧
     ∀ address, ¬ c.mayDifferAt r address → a.mem address = b.mem address
@@ -89,7 +99,8 @@ input must count, so impossible conditions prove nothing.
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, c.Allows r
   sameResult : ∀ s, c.Allows s.regs →
-    ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧ c.Agree s.regs a b
+    ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧
+      c.Agree s.regs a b
 
 /--
 There is an input that counts, on which both pieces return and disagree. Both return to a multiple of

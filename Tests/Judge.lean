@@ -140,15 +140,89 @@ def reports : List (String × UInt32 × String) := [
   ("{}", 0, "unreadable: "),
   ("{\"judgement\": \"accepted\"}", 0, "unreadable: ")]
 
+/-- `sw a1, 1024(x0)` against nothing. They do the same if what these four bytes hold does not count. -/
 def memoryClaim : Claim := ⟨[0x40b02023#32, 0x00008067#32], [0x00008067#32], [], [],
   [⟨0#5, 1024#32, 4, .scratch⟩]⟩
 
-def memoryProof : Draft := { verdict := .equivalent, proof := "  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩\n  intro ⟨r, mem⟩ _\n  let mem' := writeMem mem 1024#32 (read r 11#5) 4\n  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mem'⟩,\n    ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩, ?_, ?_, ?_⟩\n  · apply Returns.step (index' := 1) (s' := ⟨r, mem'⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, mem']\n    · exact .ret rfl\n  · exact .ret rfl\n  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩\n    intro address outside\n    have no (a : Word) (h : a = 1024#32 ∨ a = 1025#32 ∨ a = 1026#32 ∨ a = 1027#32) : address ≠ a := by\n      intro eq\n      apply outside\n      subst address\n      rcases h with rfl | rfl | rfl | rfl <;>\n        simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read]\n    simp [mem', writeMem, no 1024#32 (by simp), no 1025#32 (by simp),\n      no 1026#32 (by simp), no 1027#32 (by simp)]\n" }
-def memoryDifferentProof : Draft := { verdict := .different, proof := "  let r : Regs := fun i => if i = 11#5 then 1#32 else 0#32\n  let m : Mem := fun _ => 0#8\n  let m' := writeMem m 1024#32 (read r 11#5) 4\n  refine ⟨⟨r, m⟩, ⟨0#32, r, m'⟩, ⟨0#32, r, m⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩\n  · simp [Claim.Allows, claim]\n  · apply Returns.step (index' := 1) (s' := ⟨r, m'⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, m', r]\n    · apply Returns.ret\n      simp [step, claim, decode, RV32.read, r]\n  · apply Returns.ret\n    simp [step, claim, decode, RV32.read, r]\n  · simp [Exit.Aligned]\n  · simp [Exit.Aligned]\n  · intro h\n    have same := h.2.2 1024#32 (by simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read])\n    simp [m', m, r, writeMem, RV32.read] at same\n" }
+def memoryProof : Draft where
+  verdict := .equivalent
+  proof :=
+"  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩
+  intro ⟨r, mem⟩ _
+  let mem' := writeMem mem 1024#32 (read r 11#5) 4
+  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mem'⟩,
+    ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩, ?_, ?_, ?_⟩
+  · apply Returns.step (index' := 1) (s' := ⟨r, mem'⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, mem']
+    · exact .ret rfl
+  · exact .ret rfl
+  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
+    intro address outside
+    have no (a : Word) (h : a = 1024#32 ∨ a = 1025#32 ∨ a = 1026#32 ∨ a = 1027#32) : address ≠ a := by
+      intro eq
+      apply outside
+      subst address
+      rcases h with rfl | rfl | rfl | rfl <;>
+        simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read]
+    simp [mem', writeMem, no 1024#32 (by simp), no 1025#32 (by simp),
+      no 1026#32 (by simp), no 1027#32 (by simp)]"
 
+/-- The same code is different if the bytes count: here `a1` is one, and all of memory is zero. -/
+def memoryDifferentProof : Draft where
+  verdict := .different
+  proof :=
+"  let r : Regs := fun i => if i = 11#5 then 1#32 else 0#32
+  let m : Mem := fun _ => 0#8
+  let m' := writeMem m 1024#32 (read r 11#5) 4
+  refine ⟨⟨r, m⟩, ⟨0#32, r, m'⟩, ⟨0#32, r, m⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [Claim.Allows, claim]
+  · apply Returns.step (index' := 1) (s' := ⟨r, m'⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, m', r]
+    · apply Returns.ret
+      simp [step, claim, decode, RV32.read, r]
+  · apply Returns.ret
+    simp [step, claim, decode, RV32.read, r]
+  · simp [Exit.Aligned]
+  · simp [Exit.Aligned]
+  · intro h
+    have same := h.2.2 1024#32 (by simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read])
+    simp [m', m, r, writeMem, RV32.read] at same"
+
+/-- `sw a1, 1024(x0); sw a1, 1028(x0)` against the same stores in the other order. -/
 def orderClaim : Claim := ⟨[0x40b02023#32, 0x40b02223#32, 0x00008067#32],
   [0x40b02223#32, 0x40b02023#32, 0x00008067#32], [], [], [⟨0#5, 1024#32, 8, .write⟩]⟩
-def orderProof : Draft := { verdict := .equivalent, proof := "  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩\n  intro ⟨r, m⟩ _\n  let v := read r 11#5\n  let a := writeMem m 1024#32 v 4\n  let b := writeMem m 1028#32 v 4\n  let ab := writeMem a 1028#32 v 4\n  let ba := writeMem b 1024#32 v 4\n  have same : ab = ba := by\n    funext i\n    simp only [ab, ba, a, b, writeMem]\n    by_cases h0 : i = 1024#32 <;> by_cases h1 : i = 1025#32 <;>\n      by_cases h2 : i = 1026#32 <;> by_cases h3 : i = 1027#32 <;>\n      by_cases h4 : i = 1028#32 <;> by_cases h5 : i = 1029#32 <;>\n      by_cases h6 : i = 1030#32 <;> by_cases h7 : i = 1031#32 <;> simp_all\n  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, ab⟩,\n    ⟨read r 1#5 &&& 0xfffffffe#32, r, ba⟩, ?_, ?_, ?_⟩\n  · apply Returns.step (index' := 1) (s' := ⟨r, a⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, a, v]\n    · apply Returns.step (index' := 2) (s' := ⟨r, ab⟩)\n      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ab, a, v]\n      · exact .ret rfl\n  · apply Returns.step (index' := 1) (s' := ⟨r, b⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, b, v]\n    · apply Returns.step (index' := 2) (s' := ⟨r, ba⟩)\n      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ba, b, v]\n      · exact .ret rfl\n  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩\n    intro i _\n    exact congrFun same i\n" }
+def orderProof : Draft where
+  verdict := .equivalent
+  proof :=
+"  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩
+  intro ⟨r, m⟩ _
+  let v := read r 11#5
+  let a := writeMem m 1024#32 v 4
+  let b := writeMem m 1028#32 v 4
+  let ab := writeMem a 1028#32 v 4
+  let ba := writeMem b 1024#32 v 4
+  have same : ab = ba := by
+    funext i
+    simp only [ab, ba, a, b, writeMem]
+    by_cases h0 : i = 1024#32 <;> by_cases h1 : i = 1025#32 <;>
+      by_cases h2 : i = 1026#32 <;> by_cases h3 : i = 1027#32 <;>
+      by_cases h4 : i = 1028#32 <;> by_cases h5 : i = 1029#32 <;>
+      by_cases h6 : i = 1030#32 <;> by_cases h7 : i = 1031#32 <;> simp_all
+  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, ab⟩,
+    ⟨read r 1#5 &&& 0xfffffffe#32, r, ba⟩, ?_, ?_, ?_⟩
+  · apply Returns.step (index' := 1) (s' := ⟨r, a⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, a, v]
+    · apply Returns.step (index' := 2) (s' := ⟨r, ab⟩)
+      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ab, a, v]
+      · exact .ret rfl
+  · apply Returns.step (index' := 1) (s' := ⟨r, b⟩)
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, b, v]
+    · apply Returns.step (index' := 2) (s' := ⟨r, ba⟩)
+      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ba, b, v]
+      · exact .ret rfl
+  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
+    intro i _
+    exact congrFun same i"
 
 def suite : Suite where
   name := "judge"

@@ -40,9 +40,11 @@ def cond : Cond → String
   | .eq r v => s!".eq {reg r} {word v}"
   | .below r v => s!".below {reg r} {word v}"
 
+/-- `.read` -/
 def access : Access → String
   | .read => ".read" | .write => ".write" | .scratch => ".scratch"
 
+/-- `⟨2#5, 0xffffffe0#32, 32, .scratch⟩` -/
 def part (p : Part) : String :=
   s!"⟨{reg p.reg}, {word p.offset}, {p.size}, {access p.access}⟩"
 

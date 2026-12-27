@@ -55,20 +55,31 @@ There is no limit on the number of steps in these definitions. The limit is a ma
 Memory gives a byte for each address. Numbers of two and four bytes are stored with the lowest byte
 first. Addresses go around at 2^32, as the RISC-V manual says.
 
-A Lean claim names the parts of memory the code may use. Each part gives a register, an offset,
-a size in bytes and an access: `read`, `write` or `scratch`. Its base is the value of the register
-at entry plus the offset; `x0` therefore names a fixed address. Addresses wrap at 2^32.
+The claim names the parts of memory that the code may use. The [statement](../../Matchmark/Trusted/Claim.lean)
+has them already. Claim files cannot name them yet, and the searches do not handle them. In a claim file it
+will look like this:
 
-- A read part authorizes reads; write and scratch parts also authorize stores. An access must fit in
-  one part and its address must be a multiple of its size.
-- All final bytes are compared except a byte covered by at least one part and only by scratch parts.
-  A byte shared by scratch and read or write parts is compared, as is a byte outside all parts.
-- An access outside the named parts, a store with no writable part covering it, or a misaligned
-  access is not covered. Such a run cannot establish either verdict.
+```json
+"memory": [
+  {"name": "text",  "at": "a0", "bytes": 64, "access": "read"},
+  {"name": "sum",   "at": "a1", "bytes": 4,  "access": "write"},
+  {"name": "stack", "at": "sp", "offset": -32, "bytes": 32, "access": "scratch"}
+]
+```
 
-The command cannot read memory parts yet, and search does not handle them. Conditions for alignment
-and for keeping parts apart belong to future claim-file work. Until then a Lean claim can fix an
-address using `x0` and an offset, or constrain a register to an exact value.
+- `at` is a register, and what it holds *when the code is entered* counts. `offset` is added to it. With
+  `x0` the part has a fixed address.
+- `read` parts may only be read. `write` and `scratch` parts may be read and written.
+- At the end each byte is compared, also those outside of all parts. Only a byte that is in a `scratch`
+  part, and in no part of another kind, may be different.
+- An access has to lie in one part with all its bytes. An access outside of all parts, a write to a `read`
+  part and an address that is not a multiple of the size are not covered. So a claim cannot get a verdict
+  by leaving out memory that the code uses.
+- Parts may overlap. If the code relies on two parts being separate, the claim has to say so with a
+  condition: `{"apart": ["text", "sum"]}`. The statement does not have this condition yet.
+- A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`. The statement
+  does not have this one yet either.
+
 What this leaves out has to stand next to every verdict: memory is plain memory (no devices, no other
 threads, no interrupts), and the code does not change itself.
 
