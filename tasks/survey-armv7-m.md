@@ -30,3 +30,6 @@ The manual is the [Armv7-M Architecture Reference
 Manual](https://developer.arm.com/documentation/ddi0403/latest). QEMU 11.2.0 has machines for both, among them
 `mps2-an385` (Cortex-M3) and `mps2-an386` (Cortex-M4). Look closely at `it`, which makes the next instructions
 depend on a condition.
+
+People find this task through [issue 72](https://github.com/Runitupshawty/matchmark/issues/72). Write `Closes #72`
+in the pull request.

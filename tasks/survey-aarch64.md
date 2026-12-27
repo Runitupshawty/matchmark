@@ -27,3 +27,6 @@ There are formal models: [sail-arm](https://github.com/rems-project/sail-arm), m
 description, and [LNSym](https://github.com/leanprover/LNSym) in Lean. Say what could be used from them, and
 under which terms. Look closely at register 31, which is the stack pointer in some instructions and zero in
 others, and at instructions that write only the lower half of a register.
+
+People find this task through [issue 77](https://github.com/Runitupshawty/matchmark/issues/77). Write `Closes #77`
+in the pull request.

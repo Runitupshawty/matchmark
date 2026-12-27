@@ -28,3 +28,6 @@ Say which version to start with, and which chips have it. QEMU 11.2.0 has the pr
 a machine for Infineon's TC277 board. Ghidra has
 [a description](https://github.com/NationalSecurityAgency/ghidra/tree/master/Ghidra/Processors/tricore). Look
 closely at calls, which save registers in memory by themselves.
+
+People find this task through [issue 79](https://github.com/Runitupshawty/matchmark/issues/79). Write `Closes #79`
+in the pull request.

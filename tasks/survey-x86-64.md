@@ -28,3 +28,6 @@ There are models by others: [in ACL2](https://github.com/acl2/acl2/tree/master/b
 [Rattle's](https://github.com/anthropics/rattle/blob/3237c1496/x86-model/x86/README.md) in Lean. Say what each
 was compared with. Look closely at flags that the manuals call undefined after an instruction, and say how a
 model could treat them without promising too much.
+
+People find this task through [issue 78](https://github.com/Runitupshawty/matchmark/issues/78). Write `Closes #78`
+in the pull request.
