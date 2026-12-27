@@ -121,7 +121,7 @@ just as if they had replaced Matchmark itself. A certificate helps here: check i
 
 - **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
   a proposed proof that the judge refuses.
-- **SAT solvers and tactics.** They only make suggestions.
+- **SAT solvers.** They only make suggestions.
 - **The compiled lemmas in `~/.cache/matchmark`.** Only the search uses them. The judge gets the
   lemmas as part of the proof and checks them again.
 - **The [kept proofs](how-it-works.md#kept-proofs) in `~/.cache/matchmark/answers`.** Each one goes through the

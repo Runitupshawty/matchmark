@@ -58,8 +58,9 @@ for that input.
 `equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
 for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
 is `unknown` even when both sides always do the same. A condition such as `below` can give the limit.
-[How it works](how-it-works.md#loops) says how far a loop is followed. A branch that leads out of the code or
-to an unsupported instruction does no harm as long as no input takes it.
+[How it works](how-it-works.md#loops) says how far a loop is followed. An unsupported instruction does no
+harm as long as no input gets there. A conditional branch that could lead out of the code is another matter:
+if any input gets to it, the answer is `unknown`, even when no input takes it that way.
 
 **Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
 at the same time.
