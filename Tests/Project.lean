@@ -50,8 +50,14 @@ def timeLimit : IO Result :=
     return .all [check "the process tree started" (started.all id),
       check "the process tree was stopped" (stopped && !running)]
 
+/-- Names the Lean version in a folder outside the repository. Without it `lean` runs there only if elan has a
+default, or if `lake test` has put the version's own folder into `PATH`. -/
+def nameLean (dir : System.FilePath) : IO Unit := do
+  IO.FS.writeFile (dir / "lean-toolchain") (← IO.FS.readFile "lean-toolchain")
+
 def cleanEnvironment : IO Result :=
   IO.FS.withTempDir fun dir => do
+    nameLean dir
     IO.FS.writeFile (dir / "env.lean")
       "def main : IO Unit := do\n  IO.println ((← IO.getEnv \"LEAN_PATH\").getD \"absent\")\n"
     let some answer ← Project.run dir "lean" #["--run", "env.lean"] 60
@@ -68,6 +74,7 @@ def compiled : String × Option String := ("LEAN_PATH", some ".lake/build/lib/le
 def stopFailure : IO Result := do
   if !System.Platform.isWindows then return check "Windows stop failure is not applicable" true
   IO.FS.withTempDir fun dir => do
+    nameLean dir
     IO.FS.writeFile (dir / "sleeper.lean") "def main : IO Unit := IO.sleep 7000\n"
     IO.FS.writeFile (dir / "probe.lean")
       "import Matchmark.Trusted.Project\n\ndef main (args : List String) : IO Unit := do\n  let result ← (Matchmark.Project.run (System.FilePath.mk args.head!) \"lean\" #[\"--run\", \"sleeper.lean\"] 2).toBaseIO\n  match result with\n  | .error e => IO.println s!\"error: {e}\"\n  | .ok _ => IO.println \"no error\"\n"
@@ -106,7 +113,7 @@ def plantedProgram : IO Result := do
     let planted := dir / "hostname.exe"
     IO.FS.writeBinFile planted (← IO.FS.readBinFile (System.FilePath.mk root / "System32" / "whoami.exe"))
     IO.FS.createDirAll (dir / "work")
-    IO.FS.writeFile (dir / "lean-toolchain") (← IO.FS.readFile "lean-toolchain")
+    nameLean dir
     IO.FS.writeFile (dir / "probe.lean")
       "import Matchmark.Trusted.Project\n\ndef main : IO Unit := do\n  if let some answer ← Matchmark.Project.run \"work\" \"hostname\" #[] 60 then IO.print answer.out\n"
     let wrong ← IO.Process.output { cmd := planted.toString }
