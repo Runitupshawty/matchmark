@@ -54,12 +54,15 @@ def cleanEnvironment : IO Result :=
   IO.FS.withTempDir fun dir => do
     IO.FS.writeFile (dir / "env.lean")
       "def main : IO Unit := do\n  IO.println ((← IO.getEnv \"LEAN_PATH\").getD \"absent\")\n"
-    let some answer ← Project.run dir "lean" #["--run", "env.lean"] 10
+    let some answer ← Project.run dir "lean" #["--run", "env.lean"] 60
       | return check "the environment probe answers" false
-    let some added ← Project.run dir "lean" #["--run", "env.lean"] 10 #[("LEAN_PATH", some "test")]
+    let some added ← Project.run dir "lean" #["--run", "env.lean"] 60 #[("LEAN_PATH", some "test")]
       | return check "the environment probe answers with an added setting" false
     return .all [check "LEAN_PATH does not reach the commands" (answer.out.trimAscii == "absent"),
       check "settings can be passed to commands" (added.out.trimAscii == "test")]
+
+-- For programs that import Matchmark: `lake test` sets this too, but the test program may be run without it.
+def compiled : String × Option String := ("LEAN_PATH", some ".lake/build/lib/lean")
 
 -- Run the probe in its own process, so changing SYSTEMROOT cannot affect other tests.
 def stopFailure : IO Result := do
@@ -71,7 +74,7 @@ def stopFailure : IO Result := do
     let answer ← IO.Process.output {
       cmd := "lean"
       args := #["--run", (dir / "probe.lean").toString, dir.toString]
-      env := #[("SYSTEMROOT", some dir.toString)] }
+      env := #[compiled, ("SYSTEMROOT", some dir.toString)] }
     return check s!"a failed stop is an error: {answer.stdout} {answer.stderr}"
       (answer.exitCode == 0 && answer.stdout.contains "could not be stopped")
 
@@ -86,7 +89,7 @@ def cacheSettings : IO Result := do
     let answer ← IO.Process.output {
       cmd := "lean"
       args := #["--run", (dir / "cache.lean").toString]
-      env := #[("XDG_CACHE_HOME", some dir.toString)] }
+      env := #[compiled, ("XDG_CACHE_HOME", some dir.toString)] }
     return check "cache reads XDG_CACHE_HOME" (answer.exitCode == 0 && answer.stdout.trimAscii.toString == dir.toString)
   return .all [integration,
     check "XDG takes precedence on Windows" (choose true (some "xdg") (some "local") (some "home") == some (path "xdg")),

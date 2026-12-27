@@ -235,9 +235,9 @@ folder is available, the lemmas are compiled for that run alone.
 
 ## Kept proofs
 
-`matchmark compare` keeps the [certificate](certificate.md) of each verdict in `~/.cache/matchmark/answers`, or in
-`$XDG_CACHE_HOME/matchmark/answers` if that is set. When the same claim comes again, it needs no search, and
-the answer says that a kept proof was used (`Prove/Kept.lean`).
+`matchmark compare` keeps the [certificate](certificate.md) of each verdict in the folder `answers` of the
+[cache folder](#how-long-it-takes). When the same claim comes again, it needs no search, and the answer says
+that a kept proof was used (`Prove/Kept.lean`).
 
 **The judge checks a kept proof every time**, together with the claim that you ask about now. It makes
 no difference to the judge where a proof comes from. So files that were damaged, mixed up or replaced on

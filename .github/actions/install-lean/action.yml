@@ -1,0 +1,28 @@
+# Installs Lean and nothing else, in the version that `lean-toolchain` names. A download sometimes fails
+# for a short time, and a whole check with it, so this tries four times.
+name: install Lean
+description: Installs elan and the Lean version of this repository
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        folder=$(mktemp -d)
+        install() {
+          curl -sSfL https://elan.lean-lang.org/elan-init.sh -o "$folder/elan-init.sh" &&
+            sh "$folder/elan-init.sh" -y --default-toolchain none --no-modify-path &&
+            "$HOME/.elan/bin/lake" --version
+        }
+        for pause in 10 30 90 0; do
+          if install; then
+            programs="$HOME/.elan/bin"
+            # GitHub does not know the names that Git Bash on Windows gives to folders
+            if command -v cygpath > /dev/null; then programs=$(cygpath -w "$programs"); fi
+            echo "$programs" >> "$GITHUB_PATH"
+            exit 0
+          fi
+          sleep "$pause"
+        done
+        echo "::error::Lean could not be downloaded. Start the failed jobs again later."
+        exit 1
