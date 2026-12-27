@@ -239,14 +239,14 @@ def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) : IO Answer := d
   IO.FS.writeFile (dir / "problem.cnf") cnf.dimacs
   let some answer ← Project.run dir solver.toString
       (#["-q", "--lrat"] ++ options ++ #["problem.cnf", "problem.lrat"]) seconds
-    | return .failed s!"the SAT solver found no answer in {seconds} seconds"
+    | return .failed s!"The SAT solver found no answer in {seconds} seconds."
   match answer.code with
   | 10 => return .input (p.input cnf answer.out)
   | 20 =>
     let proof ← Std.Tactic.BVDecide.LRAT.loadLRATProof (dir / "problem.lrat")
     match derivations cnf proof with
     | some found => return .contradiction (cnf.steps found)
-    | none => return .failed "the SAT solver's proof uses a step that is not covered yet"
-  | _ => return .failed s!"the SAT solver stopped: {answer.out}{answer.err}"
+    | none => return .failed "The SAT solver's proof uses a step that is not covered yet."
+  | _ => return .failed s!"The SAT solver stopped: {answer.out}{answer.err}"
 
 end Matchmark.Prove.Sat

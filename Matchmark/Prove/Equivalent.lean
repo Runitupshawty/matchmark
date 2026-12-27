@@ -61,7 +61,7 @@ private def withBits (w : Workshop) (start : Input) (seconds : Nat) : IO Outcome
   -- code that only goes forward gets to each instruction once
   let limit := max w.claim.left.length w.claim.right.length
   let some problem := Sat.problem w.claim limit
-    | return .failed "a branch may lead out of the code, or to an instruction that the model does not cover"
+    | return .failed "A branch may lead out of the code, or to an instruction that the model does not cover."
   let began ← IO.monoMsNow
   match ← Sat.solve w.dir (w.programs / "cadical") problem seconds with
   | .failed reason => return .failed reason
@@ -161,6 +161,8 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let second ← withTactics w left right start (max 1 (seconds - spent))
   match first, second with
   | .solved _, .failed _ => return first
+  -- what kept the first way from an answer comes first, because it settles more than the second
+  | .failed reason, .failed more => return .failed s!"{reason}\n{more}"
   | _, _ => return second
 
 end Matchmark.Prove.Equivalent
