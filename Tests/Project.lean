@@ -80,7 +80,15 @@ def cacheSettings : IO Result := do
     Library.cacheFolder windows fun name =>
       if name == "XDG_CACHE_HOME" then xdg else if name == "LOCALAPPDATA" then localApp else home
   let path := System.FilePath.mk
-  return .all [
+  let integration ← IO.FS.withTempDir fun dir => do
+    IO.FS.writeFile (dir / "cache.lean")
+      "import Matchmark.Prove.Library\n\ndef main : IO Unit := do\n  match ← Matchmark.Prove.Library.cache with\n  | some path => IO.println path\n  | none => IO.println \"none\"\n"
+    let answer ← IO.Process.output {
+      cmd := "lean"
+      args := #["--run", (dir / "cache.lean").toString]
+      env := #[("XDG_CACHE_HOME", some dir.toString)] }
+    return check "cache reads XDG_CACHE_HOME" (answer.exitCode == 0 && answer.stdout.trimAscii.toString == dir.toString)
+  return .all [integration,
     check "XDG takes precedence on Windows" (choose true (some "xdg") (some "local") (some "home") == some (path "xdg")),
     check "XDG takes precedence elsewhere" (choose false (some "xdg") (some "local") (some "home") == some (path "xdg")),
     check "Windows uses local app data" (choose true (some "") (some "local") (some "home") == some (path "local")),
