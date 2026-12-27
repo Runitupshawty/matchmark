@@ -137,13 +137,15 @@ objdump, QEMU or Sail comparison, or a direct test of the model noticed it. A bu
 crash is an error, not a detected mistake. The command fails if a mistake goes unnoticed. GitHub runs
 all of them every week. `--only NAME` selects one mistake and can be repeated.
 
-The list covers all eighteen operations, 16-bit instructions, where branches lead, the special cases
+The RISC-V list covers all eighteen operations, 16-bit instructions, where branches lead, the special cases
 of division, memory access rules, instruction fields, decoding constants, sign extension, registers,
-stepping, and the return address. Swapping the operands of a commutative operation such as addition
-does not change its meaning and is not a mistake. Nothing is planted in `Returns`, which puts the
-steps of a run together: it cannot be run, so it has to be read. Finding these deliberate mistakes
-gives evidence that the checks exercise the affected behaviour; it does not prove the model correct or
-rule out other errors.
+stepping, and the return address. The Arm model list covers each supported instruction's encoding and
+execution, operand fields, flags, shifts, register writes, stepping and returns. The Arm decode and
+execution groups run separately; the execution comparison also decodes its recorded instructions. Swapping
+the operands of a commutative operation such as addition does not change its meaning and is not a mistake.
+Nothing is planted in `Returns`, which puts the steps of a run together: it cannot be run, so it has to be
+read. Finding these deliberate mistakes gives evidence that the checks exercise the affected behaviour; it
+does not prove the model correct or rule out other errors.
 
 ## Armv6-M decoding
 
@@ -168,15 +170,15 @@ recordings. It needs GNU Arm assembler and linker and `qemu-system-arm`. Each QE
 invocation has a 30-second limit. The recording was made with QEMU 11.2.0 and GNU
 Arm binutils 2.47.20260726.
 
-The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`,
-`lsrs`, `eors`, `orrs`, `bics` and `mvns`. Each instruction starts with all 16
-flag combinations. The inputs include zero, one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256
-and 257, random values, and overlapping source and destination registers. The
-harness records all fifteen registers and the four flags immediately after each
-instruction. The Lean test reads the results without QEMU or the Arm tools.
+The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
+`bics` and `mvns`. Each instruction starts with all 16 flag combinations. The inputs include zero,
+one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256 and 257, random values,
+and overlapping source and destination registers. The harness records all fifteen registers and the
+four flags immediately after each instruction. The Lean test reads the results without QEMU or the
+Arm tools.
 
-Two further runs exercise `bx lr`. One reaches an odd return address with its low
-bit cleared; the other enters the hard fault handler for an even return address.
-The target in these cases is a location in the test program, not an arbitrary
-address. QEMU and the model agree on all recorded runs. This is a sample, not a
-proof, and does not test a physical processor or instructions outside the model.
+Two further runs exercise `bx lr`. One reaches an odd return address with its low bit cleared; the
+other enters the hard fault handler for an even return address. The target in these cases is a
+location in the test program, not an arbitrary address. A direct model check also verifies that bit
+1 survives in a return target. QEMU and the model agree on all recorded runs. This is a sample, not
+a proof, and does not test a physical processor or instructions outside the model.

@@ -169,6 +169,54 @@ MISTAKES = [
     ('step advances two instructions', 'some (.at (index + 1) ⟨exec r i, s.mem⟩)', 'some (.at (index + 2) ⟨exec r i, s.mem⟩)'),
 ]
 
+
+ARM_MODEL = Path('Matchmark/Trusted/Armv6M.lean')
+ARM_MODEL_MISTAKES = [
+    ('arm adds encoding', '0x0c#7', '0x0e#7'),
+    ('arm subs encoding', '0x0d#7', '0x0e#7'),
+    ('arm movs encoding', '0x04#5', '0x05#5'),
+    ('arm ands encoding', '0x100#10', '0x102#10'),
+    ('arm eors encoding', '0x101#10', '0x102#10'),
+    ('arm orrs encoding', '0x10c#10', '0x102#10'),
+    ('arm bics encoding', '0x10e#10', '0x102#10'),
+    ('arm mvns encoding', '0x10f#10', '0x102#10'),
+    ('arm lsrs encoding', '0x103#10', '0x102#10'),
+    ('arm bx encoding', 'w = 0x4770#16', 'w = 0x4771#16'),
+    ('arm adds execution', '| .adds d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false', '| .adds d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) true'),
+    ('arm subs execution', '| .subs d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) true', '| .subs d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false'),
+    ('arm movs execution', 'let v := i.setWidth 32', 'let v := i.setWidth 32 + 1'),
+    ('arm ands execution', 'let v := s.regs (low d) &&& s.regs (low m)', 'let v := s.regs (low d) ||| s.regs (low m)'),
+    ('arm eors execution', 'let v := s.regs (low d) ^^^ s.regs (low m)', 'let v := s.regs (low d) ||| s.regs (low m)'),
+    ('arm orrs execution', 'let v := s.regs (low d) ||| s.regs (low m)', 'let v := s.regs (low d) &&& s.regs (low m)'),
+    ('arm bics execution', 'let v := s.regs (low d) &&& ~~~(s.regs (low m))', 'let v := s.regs (low d) &&& (s.regs (low m))'),
+    ('arm mvns execution', 'let v := ~~~(s.regs (low m))', 'let v := (s.regs (low m))'),
+    ('arm lsrs execution', 'let result := value >>> n', 'let result := value <<< n'),
+    ('arm bx execution', 'if lr.getLsbD 0 then some (.exit', 'if !lr.getLsbD 0 then some (.exit'),
+    ('arm rd field', "let rd := w.extractLsb' 0 3", "let rd := w.extractLsb' 1 3"),
+    ('arm rn field', "let rn := w.extractLsb' 3 3", "let rn := w.extractLsb' 4 3"),
+    ('arm rm field', "let rm := w.extractLsb' 6 3", "let rm := w.extractLsb' 7 3"),
+    ('arm movs register field', "some (.movs (w.extractLsb' 8 3)", "some (.movs (w.extractLsb' 7 3)"),
+    ('arm movs immediate field', "(w.extractLsb' 0 8))", "(w.extractLsb' 1 8))"),
+    ('arm negative flag', 'n := v.getLsbD 31', 'n := v.getLsbD 30'),
+    ('arm zero flag', 'z := v == 0#32', 'z := v != 0#32'),
+    ('arm sum carry', 'else result.ult a', 'else !result.ult a'),
+    ('arm difference carry', 'if subtract then !(a.ult b)', 'if subtract then a.ult b'),
+    ('arm sum overflow', 'else (sa == sb) && (sr != sa)', 'else (sa != sb) && (sr != sa)'),
+    ('arm difference overflow', 'if subtract then (sa != sb) && (sr != sa)', 'if subtract then (sa == sb) && (sr != sa)'),
+    ('arm shift zero carry', 'if n = 0 then f.c', 'if n = 0 then false'),
+    ('arm shift 32 carry', 'n ≤ 32 then value.getLsbD (n - 1)', 'n < 32 then value.getLsbD (n - 1)'),
+    ('arm shift over 32 carry', 'then value.getLsbD (n - 1) else false', 'then value.getLsbD (n - 1) else true'),
+    ('arm shift last bit', 'value.getLsbD (n - 1)', 'value.getLsbD n'),
+    ('arm shift amount width', "amount.extractLsb' 0 8", "amount.extractLsb' 0 5"),
+    ('arm preserved carry', '{ f with n := v.getLsbD 31, z := v == 0#32 }', '{ f with n := v.getLsbD 31, z := v == 0#32, c := false }'),
+    ('arm preserved overflow', '{ f with n := v.getLsbD 31, z := v == 0#32 }', '{ f with n := v.getLsbD 31, z := v == 0#32, v := false }'),
+    ('arm write register', 'if j = i then v else r j', 'if j = i + 1 then v else r j'),
+    ('arm low register', '⟨r.toNat, by have := r.isLt; omega⟩', '⟨(r.toNat + 1) % 15, by omega⟩'),
+    ('arm step index', 'index + 1', 'index + 2'),
+    ('arm return mask', 'lr &&& 0xfffffffe#32', 'lr &&& 0xfffffffc#32'),
+    ('arm even return', 'else none\n  | some i', 'else some (.exit ⟨lr, s⟩)\n  | some i'),
+]
+
 # These mistakes target the Arm statement and its Lean-text writer.
 ARM = Path('Matchmark/Trusted/ArmClaim.lean')
 CHALLENGE = Path('Matchmark/Trusted/Challenge.lean')
@@ -440,22 +488,70 @@ def main : IO UInt32 := do
         return 1 if missed else 0
 
 
+def run_arm_model(selected):
+    """Check Arm decoding and execution separately after a successful build."""
+    with tempfile.TemporaryDirectory(prefix='matchmark-arm-model-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        (folder / 'ArmModelPlant.lean').write_text('''import Tests.ArmDecode
+import Tests.ArmModelCheck
+def main : IO Unit := do
+  let decode ← Tests.ArmDecode.suite.run
+  let execute ← Tests.ArmModelCheck.suite.run
+  if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
+  if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
+  IO.println "CHECK COMPLETED"
+''')
+        source = (ROOT / ARM_MODEL).read_text()
+        def check():
+            build = run(['lake', 'build', 'Tests.ArmDecode', 'Tests.ArmModelCheck'], folder)
+            if build.returncode:
+                raise RuntimeError('Arm model build failed, not counted as noticed:\n' + build.stdout)
+            result = run(['lake', 'env', 'lean', '--run', 'ArmModelPlant.lean'], folder)
+            if result.returncode or 'CHECK COMPLETED' not in result.stdout:
+                raise RuntimeError('Arm comparison failed to run:\n' + result.stdout)
+            return [line.removeprefix('NOTICED: ') for line in result.stdout.splitlines()
+                    if line.startswith('NOTICED: ')]
+        if check():
+            raise RuntimeError('baseline Arm comparison failed')
+        missed = []
+        for name, old, new in selected:
+            if source.count(old) != 1:
+                raise RuntimeError(f'{name}: expected exactly one matching place')
+            (folder / ARM_MODEL).write_text(source.replace(old, new, 1))
+            noticed = check()
+            if noticed:
+                print(f"{name}: noticed by {', '.join(noticed)}", flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
+        return 1 if missed else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES}
+    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES} | {m[0] for m in ARM_MODEL_MISTAKES}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
     selected = [m for m in MISTAKES if not args.only or m[0] in args.only]
     file_selected = [m for m in FILE_MISTAKES if not args.only or m[0] in args.only]
     memory_selected = [m for m in MEMORY_CLAIM_MISTAKES if not args.only or m[0] in args.only]
+    arm_model_selected = [m for m in ARM_MODEL_MISTAKES if not args.only or m[0] in args.only]
+    try:
+        arm_model_result = run_arm_model(arm_model_selected) if arm_model_selected else 0
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(str(error), file=sys.stderr)
+        arm_model_result = 2
     memory_result = run_memory_claim(memory_selected) if memory_selected else 0
     file_result = run_file(file_selected) if file_selected else 0
     arm_result = run_arm(arm_selected) if arm_selected else 0
-    if arm_result == 2 or not selected:
-        return memory_result or arm_result or file_result
+    other_result = max(memory_result, arm_result, file_result, arm_model_result)
+    if other_result == 2 or not selected:
+        return other_result
     source = (ROOT / MODEL).read_text()
     with tempfile.TemporaryDirectory(prefix='matchmark-mistakes-') as tmp:
         folder = Path(tmp)
@@ -490,7 +586,7 @@ def main():
                 print(f'{name}: nobody noticed', flush=True)
                 missed.append(name)
         print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
-        return 1 if missed or memory_result or arm_result or file_result else 0
+        return max(1 if missed else 0, other_result)
 
 if __name__ == '__main__':
     sys.exit(main())

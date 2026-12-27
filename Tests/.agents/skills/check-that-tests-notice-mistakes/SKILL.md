@@ -16,7 +16,7 @@ Choose one mistake for each decision: reverse a comparison, shift a limit, omit 
 
 ## 2. Run one existing entry
 
-- Find exact names in the four lists in [plant_mistakes.py](../../../../tools/plant_mistakes.py).
+- Find exact names in the five lists in [plant_mistakes.py](../../../../tools/plant_mistakes.py).
 - Choose the entries for the file you changed. The full list runs weekly on GitHub.
 
 ```sh
@@ -27,7 +27,7 @@ Repeat `--only` to run several entries, one after the other.
 
 ## 3. Add an entry
 
-Choose `MISTAKES` for RV32, `ARM_MISTAKES` for Arm claims and their writer, `MEMORY_CLAIM_MISTAKES` for memory claims and their writer, or `FILE_MISTAKES` for claim files.
+Choose `MISTAKES` for RV32, `ARM_MODEL_MISTAKES` for the Arm model, `ARM_MISTAKES` for Arm claims and their writer, `MEMORY_CLAIM_MISTAKES` for memory claims and their writer, or `FILE_MISTAKES` for claim files.
 The old text must occur exactly once, and the changed file must compile.
 Name the error so its effect is clear. For example, a model entry is:
 
@@ -42,6 +42,7 @@ Run the new entry and inspect which check noticed it.
 - Commit the work first and confirm the checkout is clean.
 - If another check is still running in the checkout, use a second copy.
 - Change one place and build; a failed build is not a noticed mistake.
+- If the mistake breaks a proof, build and run only the test modules that need the model, without that proof.
 - Run the relevant test group and record the failing check.
 - Restore the change, rerun the group, and confirm `git diff` is empty.
 
