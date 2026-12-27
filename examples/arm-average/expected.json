@@ -2,5 +2,5 @@
   "truth": "different",
   "today": "different",
   "description": "The direct sum can overflow before the shift, unlike the split calculation.",
-  "evidence": "Z3 5.5.0 counterexample: registers r0=0xffffffff, r1=0xffffffff, r2=0x00000000, r3=0x00000000, r4=0x00000000, r5=0x00000000, r6=0x00000000, r7=0x00000000, r8=0x00000000, r9=0x00000000, r10=0x00000000, r11=0x00000000, r12=0x00000000, r13=0x00000000, r14=0x00000001; flags NZCV 0000; reproduce with examples/evidence.py."
+  "evidence": "Z3 5.5.0 counterexample: registers r0=0xffffffff, r1=0xffffffff, r2=0x00000000, r3=0x00000000, r4=0x00000000, r5=0x00000000, r6=0x00000000, r7=0x00000000, r8=0x00000000, r9=0x00000000, r10=0x00000000, r11=0x00000000, r12=0x00000000, r13=0x00000000, r14=0x00000001; flags NZCV 0000; reproduce with python3 examples/evidence.py --processor armv6-m."
 }

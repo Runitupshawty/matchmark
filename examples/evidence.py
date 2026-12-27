@@ -4,6 +4,7 @@
 This independent bit-vector interpreter checks actual instruction words and every
 compared register. It is evidence, not part of Matchmark's trusted proof checker.
 """
+import argparse
 import json
 from pathlib import Path
 import z3
@@ -154,16 +155,21 @@ def arm_evidence(claim, expected):
     truth = 'equivalent' if result == z3.unsat else 'different'
     assert truth == expected['truth'], (truth, expected['truth'])
     if truth == 'equivalent':
-        return 'Z3 {} found no difference or failure to return for any permitted input; reproduce with examples/evidence.py.'.format(z3.get_version_string())
+        return 'Z3 {} found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string())
     model = solver.model()
     values = [model.eval(x, model_completion=True).as_long() for x in regs]
     bits = [int(z3.is_true(model.eval(x, model_completion=True))) for x in flags]
-    return 'Z3 {} counterexample: registers {}; flags NZCV {}; reproduce with examples/evidence.py.'.format(z3.get_version_string(), ', '.join('r{}=0x{:08x}'.format(i, x) for i, x in enumerate(values)), ''.join(map(str, bits)))
+    return 'Z3 {} counterexample: registers {}; flags NZCV {}; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string(), ', '.join('r{}=0x{:08x}'.format(i, x) for i, x in enumerate(values)), ''.join(map(str, bits)))
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--processor', help='check only examples for this processor')
+    args = parser.parse_args()
     for path in sorted(ROOT.glob('*/claim.json')):
         claim = json.loads(path.read_text())
+        if args.processor and claim['processor'] != args.processor:
+            continue
         expected_path = path.with_name('expected.json')
         expected = json.loads(expected_path.read_text())
         if claim['processor'] == 'armv6-m':
@@ -199,7 +205,7 @@ def main():
             truth = 'equivalent' if result == z3.unsat else 'different'
             assert truth == expected['truth'], (path, truth)
             if truth == 'equivalent':
-                expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py.'.format(z3.get_version_string())
+                expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string())
                 if path.parent.name in CASES:
                     expected['evidence'] += ' Native exhaustive check: all 2^32 input values were checked, applying any assumption; reproduce with examples/exhaustive.py.'
             else:

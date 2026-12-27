@@ -2,5 +2,5 @@
   "truth": "equivalent",
   "today": "equivalent",
   "description": "When both inputs are below 2^31 their sum cannot overflow; the split calculation keeps the odd-bit carry.",
-  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with examples/evidence.py."
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m."
 }
