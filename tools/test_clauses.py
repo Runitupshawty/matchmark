@@ -20,9 +20,19 @@ class ClausesTest(unittest.TestCase):
                 result = subprocess.run(['lake', 'env', 'lean', '--run', 'tools/clauses.lean', str(source), str(out)],
                                         cwd=ROOT, capture_output=True, text=True, timeout=120)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn('c variable ', out.read_text(encoding='utf-8'))
                 solver = subprocess.run(['lake', 'env', 'cadical', '-q', str(out)], cwd=ROOT,
                                         capture_output=True, text=True, timeout=60)
                 self.assertEqual(solver.returncode, expected, solver.stdout + solver.stderr)
+
+    def test_no_question_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / 'missing.cnf'
+            result = subprocess.run(['lake', 'env', 'lean', '--run', 'tools/clauses.lean',
+                                     'examples/unsupported-load/claim.json', str(output)],
+                                    cwd=ROOT, capture_output=True, text=True, timeout=120)
+            self.assertIn('no solver question', result.stdout)
+            self.assertFalse(output.exists())
 
 
 if __name__ == '__main__':
