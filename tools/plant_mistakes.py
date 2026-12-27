@@ -194,10 +194,12 @@ def main : IO UInt32 := do
   let execute ← file "Tests/data/execute.txt" 4200 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 4200 checkExecute
   let branch ← branchFile
+  let memory ← memoryFile
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"
+  if !memory.failures.isEmpty then IO.println "NOTICED: memory QEMU comparison"
   if !direct.failures.isEmpty then IO.println "NOTICED: direct model test"
   if !Tests.Memory.checks.failures.isEmpty then IO.println "NOTICED: direct memory test"
   IO.println "CHECK COMPLETED"
