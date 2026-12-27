@@ -140,6 +140,16 @@ def reports : List (String × UInt32 × String) := [
   ("{}", 0, "unreadable: "),
   ("{\"judgement\": \"accepted\"}", 0, "unreadable: ")]
 
+def memoryClaim : Claim := ⟨[0x40b02023#32, 0x00008067#32], [0x00008067#32], [], [],
+  [⟨0#5, 1024#32, 4, .scratch⟩]⟩
+
+def memoryProof : Draft := { verdict := .equivalent, proof := "  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩\n  intro ⟨r, mem⟩ _\n  let mem' := writeMem mem 1024#32 (read r 11#5) 4\n  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mem'⟩,\n    ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩, ?_, ?_, ?_⟩\n  · apply Returns.step (index' := 1) (s' := ⟨r, mem'⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, mem']\n    · exact .ret rfl\n  · exact .ret rfl\n  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩\n    intro address outside\n    have no (a : Word) (h : a = 1024#32 ∨ a = 1025#32 ∨ a = 1026#32 ∨ a = 1027#32) : address ≠ a := by\n      intro eq\n      apply outside\n      subst address\n      rcases h with rfl | rfl | rfl | rfl <;>\n        simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read]\n    simp [mem', writeMem, no 1024#32 (by simp), no 1025#32 (by simp),\n      no 1026#32 (by simp), no 1027#32 (by simp)]\n" }
+def memoryDifferentProof : Draft := { verdict := .different, proof := "  let r : Regs := fun i => if i = 11#5 then 1#32 else 0#32\n  let m : Mem := fun _ => 0#8\n  let m' := writeMem m 1024#32 (read r 11#5) 4\n  refine ⟨⟨r, m⟩, ⟨0#32, r, m'⟩, ⟨0#32, r, m⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩\n  · simp [Claim.Allows, claim]\n  · apply Returns.step (index' := 1) (s' := ⟨r, m'⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, m', r]\n    · apply Returns.ret\n      simp [step, claim, decode, RV32.read, r]\n  · apply Returns.ret\n    simp [step, claim, decode, RV32.read, r]\n  · simp [Exit.Aligned]\n  · simp [Exit.Aligned]\n  · intro h\n    have same := h.2.2 1024#32 (by simp [Claim.mayDifferAt, claim, Part.region, Region.Has, RV32.read])\n    simp [m', m, r, writeMem, RV32.read] at same\n" }
+
+def orderClaim : Claim := ⟨[0x40b02023#32, 0x40b02223#32, 0x00008067#32],
+  [0x40b02223#32, 0x40b02023#32, 0x00008067#32], [], [], [⟨0#5, 1024#32, 8, .write⟩]⟩
+def orderProof : Draft := { verdict := .equivalent, proof := "  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩\n  intro ⟨r, m⟩ _\n  let v := read r 11#5\n  let a := writeMem m 1024#32 v 4\n  let b := writeMem m 1028#32 v 4\n  let ab := writeMem a 1028#32 v 4\n  let ba := writeMem b 1024#32 v 4\n  have same : ab = ba := by\n    funext i\n    simp only [ab, ba, a, b, writeMem]\n    by_cases h0 : i = 1024#32 <;> by_cases h1 : i = 1025#32 <;>\n      by_cases h2 : i = 1026#32 <;> by_cases h3 : i = 1027#32 <;>\n      by_cases h4 : i = 1028#32 <;> by_cases h5 : i = 1029#32 <;>\n      by_cases h6 : i = 1030#32 <;> by_cases h7 : i = 1031#32 <;> simp_all\n  refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, ab⟩,\n    ⟨read r 1#5 &&& 0xfffffffe#32, r, ba⟩, ?_, ?_, ?_⟩\n  · apply Returns.step (index' := 1) (s' := ⟨r, a⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, a, v]\n    · apply Returns.step (index' := 2) (s' := ⟨r, ab⟩)\n      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ab, a, v]\n      · exact .ret rfl\n  · apply Returns.step (index' := 1) (s' := ⟨r, b⟩)\n    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, b, v]\n    · apply Returns.step (index' := 2) (s' := ⟨r, ba⟩)\n      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ba, b, v]\n      · exact .ret rfl\n  · refine ⟨rfl, (fun _ _ => rfl), ?_⟩\n    intro i _\n    exact congrFun same i\n" }
+
 def suite : Suite where
   name := "judge"
   run := IO.FS.withTempDir fun dir => do
@@ -158,6 +168,13 @@ def suite : Suite where
       Different.prove (← Workshop.setUp (dir / "different") orAdd) orAddInput 120
     let good ← IO.ofExcept good.get
     let difference ← IO.ofExcept difference.get
+    let memoryGood ← proofOf do
+      (← Workshop.setUp (dir / "memory") memoryClaim).try memoryProof 120
+    let memoryWrite := { memoryClaim with memory := [⟨0#5, 1024#32, 4, .write⟩] }
+    let memoryDifferent ← proofOf do
+      (← Workshop.setUp (dir / "memory-different") memoryWrite).try memoryDifferentProof 120
+    let orderGood ← proofOf do
+      (← Workshop.setUp (dir / "memory-order") orderClaim).try orderProof 120
     let armGood ← exportArm (dir / "arm") armClaim .equivalent armProof
     let armDifferent ← exportArm (dir / "arm-different") armDifference .different armDifferentProof
     -- Compile the emitted Lean and compare it with the independently derived representation.
@@ -187,6 +204,14 @@ def suite : Suite where
       let answer := describe (.ok (← Judge.judgeFor (.armv6m c) .different armDifferent))
       return check s!"Arm different: {answer}" (answer.startsWith expected)
     let judged ← sideBySide <| forged ++ [
+      judge "stores in either order" orderClaim .equivalent orderGood "accepted: [Lean default, ",
+      judge "scratch memory proof" memoryClaim .equivalent memoryGood "accepted: [Lean default, ",
+      judge "memory-only difference" memoryWrite .different memoryDifferent "accepted: [Lean default, ",
+      judge "scratch proof with write" memoryWrite .equivalent memoryGood other,
+      judge "scratch proof without a part" { memoryClaim with memory := [] } .equivalent memoryGood other,
+      judge "scratch proof with another register" { memoryClaim with memory := [⟨2#5, 1024#32, 4, .scratch⟩] } .equivalent memoryGood other,
+      judge "scratch proof with another offset" { memoryClaim with memory := [⟨0#5, 1028#32, 4, .scratch⟩] } .equivalent memoryGood other,
+      judge "scratch proof with another size" { memoryClaim with memory := [⟨0#5, 1024#32, 8, .scratch⟩] } .equivalent memoryGood other,
       judgeArmDifference armDifference "accepted: [Lean default, ",
       judgeArmDifference { armDifference with mayDiffer := [⟨0, by decide⟩] } other,
       judgeArm "Arm proof" armClaim armGood "accepted: [Lean default, ",
