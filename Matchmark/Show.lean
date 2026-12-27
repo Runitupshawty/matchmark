@@ -129,6 +129,10 @@ def armWord (w : BitVec 16) : String :=
   | some (.subs d n m) => s!"subs {r d}, {r n}, {r m}"
   | some (.movs d i) => s!"movs {r d}, #{i.toNat}"
   | some (.ands d m) => s!"ands {r d}, {r m}"
+  | some (.eors d m) => s!"eors {r d}, {r m}"
+  | some (.orrs d m) => s!"orrs {r d}, {r m}"
+  | some (.bics d m) => s!"bics {r d}, {r m}"
+  | some (.mvns d m) => s!"mvns {r d}, {r m}"
   | some (.lsrs d m) => s!"lsrs {r d}, {r m}"
   | some .bxLr => "bx lr"
 
