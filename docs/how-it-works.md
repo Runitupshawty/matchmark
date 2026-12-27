@@ -76,8 +76,8 @@ conditions. `c.parts s.regs` fixes the allowed memory parts from those starting 
 `Returns` says that a side starts at instruction 0, follows covered steps and gets to a `ret`.
 Code that runs past its end or reaches an unsupported instruction does not return in this sense.
 `Agree` compares the return address, selected registers, and all memory bytes except those covered
-only by scratch parts. Both sides start with the same memory. Claim files cannot name parts of memory
-yet, and the searches do not handle them. The judge can check a proof for such a claim.
+only by scratch parts. Both sides start with the same memory. Claim files can name parts of memory,
+but the searches do not handle them yet. The judge can check a proof for such a claim.
 
 `a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
 those without compressed instructions can jump to no other address. So a difference that Matchmark

@@ -34,6 +34,10 @@ the question in the folder, and you have to compare that question with yours by 
 `recheck` believes none of this. It reads the claim, the verdict and the proof, writes the exact
 statement down itself and has the proof judged again.
 
+A claim with memory includes its parts and conditions in `claim.json`, and `takesForGranted`
+records that memory is plain memory without devices, other threads, interrupts or self-modifying code.
+The certificate format remains 1.
+
 Arm certificates name the Arm processor model and assume entry in Thumb state. Exception return is
 not modeled; see [State and results](design/cortex-m.md#state-and-results). Arm proof search is not
 implemented yet, but `recheck` can judge an independently made Arm certificate.
