@@ -185,8 +185,9 @@ def parts (j : Json) (format : Nat := 1) : Except String Parts := do
   let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
     (get key).elim (.ok []) fun j => within key (read j)
   let memory ← optional "memory" (list memoryPart)
-  if (memory.map Prod.fst).eraseDups.length != memory.length then
-    throw "memory: part names must be unique"
+  for ((name, _), i) in memory.zipIdx do
+    if (memory.take i).any (fun p => p.1 == name) then
+      throw s!"memory: entry {i + 1}: part name '{name}' is used twice"
   return {
     left := ← need "left"
     right := ← need "right"

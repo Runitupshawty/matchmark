@@ -160,6 +160,8 @@ example : (Cond.multipleOf 2#5 4).Holds regs := by
 example : ¬ (Cond.multipleOf 2#5 8).Holds regs := by
   simp [Cond.Holds, RV32.read, regs]
 
+#guard (Challenge.header ⟨[], [], [.multipleOf 10#5 4], [], []⟩).contains ".multipleOf 10#5 4"
+
 -- Swapping two stores is observable when their addresses can coincide.
 private def storeA : Word := 0x00c52023#32
 private def storeB : Word := 0x00d5a023#32

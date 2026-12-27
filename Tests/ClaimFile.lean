@@ -160,7 +160,7 @@ def suite : Suite where
       (", 'memory':[{'name':'x','at':'a0','bytes':0,'access':'read'}]", "bytes"),
       (", 'memory':[{'name':'','at':'a0','bytes':1,'access':'read'}]", "name"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'bad'}]", "access"),
-      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'x','at':'a1','bytes':1,'access':'read'}]", "unique"),
+      (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'x','at':'a1','bytes':1,'access':'read'}]", "memory: entry 2"),
       (", 'memory':[{'name':'valid','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['missing','valid']}]", "unknown part"),
       (", 'assume':[{'register':'a0','multipleOf':3}]", "power of two"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','x']}]", "apart from itself"),
@@ -171,6 +171,14 @@ def suite : Suite where
       return check s!"memory error {extra} mentions {message}" <| match result with
         | .error e => e.contains message
         | .ok _ => false
+    let limitsText := ", 'memory':[{'name':'low','at':'x0','bytes':4294967296,'access':'read','offset':-2147483648},{'name':'high','at':'x0','bytes':1,'access':'write','offset':4294967295}]"
+    let limits ← read dir (memoryFile limitsText)
+    let limitsCorrect := match limits with
+      | .ok c => c.memory == [⟨0#5, 0x80000000#32, 4294967296, .read⟩, ⟨0#5, 0xffffffff#32, 1, .write⟩]
+      | .error _ => false
+    let unlisted := { expectedMemory with assume := [.apart ⟨3#5, 0#32, 1, .read⟩ ⟨4#5, 0#32, 1, .read⟩] }
+    let missingPart ← read dir (render unlisted)
+    let missingPartRejected := match missingPart with | .error e => e.contains "unknown part" | .ok _ => false
     let memoryRoundTrips ← (List.range 400).mapM fun n => do
       let a : Part := ⟨.ofNat 5 n, .ofNat 32 (hash n).toNat, n % 100 + 1, .write⟩
       let b : Part := ⟨.ofNat 5 (n + 1), .ofNat 32 (hash (n+1)).toNat, n % 31 + 1, .scratch⟩
@@ -247,6 +255,8 @@ def suite : Suite where
         | .armv6m d => c == d
         | _ => false
     return .all <| [
+      check "offset and size limits are accepted" limitsCorrect,
+      check "rendered unlisted parts are rejected" missingPartRejected,
       check "format 1 rejects memory" oldMemoryRejected,
       check "format 2 understands memory and conditions" (memoryClaim.toOption == some expectedMemory),
       check "Arm flag N is N" (flagN.toOption == some (.flag .n true)),
