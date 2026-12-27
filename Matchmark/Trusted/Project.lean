@@ -62,10 +62,10 @@ def unset : Array String := #[
   "LEAN", "LEAN_PATH", "LEAN_SRC_PATH", "LEAN_SYSROOT", "LEAN_AR", "LEAN_CC", "LEAN_OPTS"]
 
 /-- Runs a command in `dir`. `none` means the time was up and it was stopped. -/
-def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat) :
-    IO (Option Output) := do
+def run (dir : FilePath) (cmd : String) (args : Array String) (seconds : Nat)
+    (env : Array (String × Option String) := #[]) : IO (Option Output) := do
   let child ← IO.Process.spawn {
-    cmd, args, cwd := some dir, env := unset.map (·, none), setsid := true
+    cmd, args, cwd := some dir, env := unset.map (·, none) ++ env, setsid := true
     stdin := .null, stdout := .piped, stderr := .piped }
   let out ← IO.asTask child.stdout.readToEnd .dedicated
   let err ← IO.asTask child.stderr.readToEnd .dedicated
