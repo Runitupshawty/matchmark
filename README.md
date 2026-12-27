@@ -16,6 +16,9 @@ into code without loops, it settles 116 within two minutes each.
 For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
 arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
 
+Is your processor missing? [These steps](docs/adding-a-processor.md) lead to it, and an AI agent can do most of
+the work.
+
 ## The three answers
 
 | Answer | What it means | What you get |
@@ -124,6 +127,7 @@ they go back together exactly as they were.
 - [How it works](docs/how-it-works.md), from the question to the checked answer
 - [What you have to trust](docs/trusted-base.md), and what you do not
 - [Claim files](docs/claim-file.md) and [certificates](docs/certificate.md)
+- [Adding a processor](docs/adding-a-processor.md), from a page about it to the first answers
 - [Roadmap](docs/roadmap.md) with risks and open questions, and the [decisions](docs/decisions/README.md) so far
 - [Research](docs/research/README.md): similar tools, processor models, and Rattle
 

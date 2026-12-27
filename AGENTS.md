@@ -56,6 +56,8 @@ Read the skill before starting its job. If it is wrong or misses something that 
 | Write and run tests | [write-and-run-test-groups](Tests/.agents/skills/write-and-run-test-groups/SKILL.md) |
 | Find why an answer is unknown | [find-out-why-an-answer-is-unknown](Matchmark/Prove/.agents/skills/find-out-why-an-answer-is-unknown/SKILL.md) |
 
+For a processor that is missing, [adding a processor](docs/adding-a-processor.md) has the steps.
+
 ## Commands
 
 ```sh

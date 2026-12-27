@@ -23,7 +23,7 @@ one place. Before anything is moved, write down what that is, and what a new pro
   [So far](../docs/design/cortex-m.md#a-statement-of-its-own) each has its own.
 - It says how an answer and a certificate name a model that nobody else has read yet.
 - New tasks cut the change into pieces for one sitting each. No piece changes an answer of an example or of the
-  benchmark.
+  benchmark. The last one brings [the guide for adding a processor](../docs/adding-a-processor.md) up to date.
 
 ## Notes
 

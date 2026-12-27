@@ -24,7 +24,8 @@ most of them without knowing Lean: finding out what there is to build on, or try
 | [9. More processors](#9-more-processors) | Ask about TriCore, PowerPC and other processors that sit inside of machines | planned |
 
 [Decision 7](decisions/0007-order-of-processors.md) says why the processors come in this order. A processor
-that somebody brings along does not have to wait for its turn.
+that somebody brings along does not have to wait for its turn: [adding a processor](adding-a-processor.md) has
+the steps.
 
 ## 1. Foundation
 
@@ -123,9 +124,10 @@ instruction mean, what one instruction does, and how a function gets its argumen
 Armv7-M, the instruction set of the Cortex-M3 and M4, is the first one to be built this way.
 
 The other half of the milestone is for everybody whose processor is missing. Matchmark says so when it gets
-a file for one. A guide leads through the steps, one command says what is still missing, and an AI agent can
-do most of the work. The answer then names the model and says how it was checked. Whoever only needs it on
-their own computer does not have to wait until somebody else has read it, but the answer has to say that too.
+a file for one. [A guide](adding-a-processor.md) leads through the steps, one command says what is still missing,
+and an AI agent can do most of the work. The answer then names the model and says how it was checked. Whoever
+only needs it on their own computer does not have to wait until somebody else has read it, but the answer has
+to say that too. So far only the guide is there, and its steps get shorter with the frame.
 
 **Builds on** milestone 4, which shows what two processors have in common.
 

@@ -9,6 +9,8 @@ has them: the layout, the commands, the task queue and what a verdict rests on.
   too long, show what to work on next. [Open an issue][unknown] with the claim file.
 - **Attempts to break it.** If you get a wrong `equivalent` or `different`, please report it
   [privately](SECURITY.md).
+- **A processor that is missing.** [Adding a processor](docs/adding-a-processor.md) has the steps. The first
+  one is a page about the processor, for which nobody has to know Lean.
 - **Tasks from the queue.** `python3 tools/tasks.py list` shows them. Each is meant for one sitting, and
   you can take one [from a fork](#from-a-fork).
 - **A second pair of eyes** on [`Matchmark/Trusted/`](Matchmark/Trusted), by people who know Lean or
