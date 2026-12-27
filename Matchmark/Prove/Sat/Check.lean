@@ -13,6 +13,9 @@ clauses about their bits. One more clause says that some compared register ends 
 side has not returned yet. If resolution shows that these clauses contradict each other, the two pieces
 of code do the same.
 
+How far to follow each side, and when to give a loop up, is said by a plan for each of them. With a plan that
+gives up too early the clauses do not contradict each other, because a run may still be in the loop.
+
 `equivalent_of_derived` is the theorem behind this. A proof about a claim is then nothing but this
 theorem and the resolution steps that end with an empty clause.
 
@@ -61,17 +64,17 @@ def start (assume : List Cond) : State :=
     { row := .of (List.range 32), next := 32, families := [], known := [.value 0 0#32], results := .empty,
       constants := learn .empty ⟨0#32, 0⟩ }
 
-/-- Follows one side for at most `limit` steps, from the registers in the rows of `t`. -/
-def side (code : List Word) (limit : Nat) (t : State) (facts : Index Fact) : Option Paths :=
+/-- Follows one side by a plan, from the registers in the rows of `t`. -/
+def side (code : List Word) (plan : List Nat) (t : State) (facts : Index Fact) : Option Paths :=
   match Paths.start code t facts with
   | none => none
-  | some s => Paths.follow code (lines code) limit s
+  | some s => s.along code (lines code) plan
 
-/-- The place behind the last instruction, and those from which the code still has to go on. -/
+/-- The place behind the last instruction, and all others, from which the code still has to go on. -/
 def Paths.ended (code : List Word) (s : Paths) : Option (Place × List Place) :=
-  match s.places.reverse with
-  | [] => none
-  | p :: others => if p.index = code.length then some (p, others) else none
+  match s.places.filter (·.index == code.length) with
+  | [p] => some (p, s.places.filter (·.index != code.length))
+  | _ => none
 
 /--
 The registers that have to be compared bit by bit, because they count and end up in different rows, `a` on
@@ -105,19 +108,19 @@ def compare (counts : Nat → Bool) (others : List Lit) (a b : Nat → Nat) (nex
 /-- The registers that count. The return address `x1` always does, as it is the place to which the code returns. -/
 def counts (c : Claim) (i : Nat) : Bool := i == 1 || !c.mayDiffer.any fun reg => reg.toNat == i
 
-/-- The clauses for a claim, with both sides followed for at most `limit` steps. -/
-def problem (c : Claim) (limit : Nat) : Option Problem :=
+/-- The clauses for a claim, with each side followed by its plan. -/
+def problem (c : Claim) (left right : List Nat) : Option Problem :=
   let s := start c.assume
-  match side c.left limit s .empty with
+  match side c.left left s .empty with
   | none => none
   | some a =>
     -- the right side starts with the same registers, and may use what the left side calculated
-    match side c.right limit (a.state s.row) a.facts with
+    match side c.right right (a.state s.row) a.facts with
     | none => none
     | some b =>
       match a.ended c.left, b.ended c.right with
-      | some (p, left), some (q, right) =>
-        some (compare (counts c) ((left ++ right).map (·.guard)) p.row q.row b.next b.families b.known)
+      | some (p, lefts), some (q, rights) =>
+        some (compare (counts c) ((lefts ++ rights).map (·.guard)) p.row q.row b.next b.families b.known)
       | _, _ => none
 
 /-- The smallest `depth` with `count ≤ 2 ^ depth`. -/
@@ -253,15 +256,15 @@ theorem start_rows {assume : List Cond} {r : Regs} (hr : ∀ cond ∈ assume, co
   rw [(began _ (starts_getD first)).2]
   simp [first]
 
-theorem side_fits {code : List Word} {limit : Nat} {t : State} {facts : Index Fact} {s : Paths}
-    {vs : List Word} {r : Regs} (h : side code limit t facts = some s) (next : t.next = vs.length)
+theorem side_fits {code : List Word} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths}
+    {vs : List Word} {r : Regs} (h : side code plan t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
   unfold side at h
   split at h
   · cases h
   · rename_i hs
-    exact Paths.follow_fits (Paths.start_fits hs next fits holds) h
+    exact Paths.along_fits (Paths.start_fits hs next fits holds) h
 
 /--
 The place behind the last instruction has some registers in its rows. The code returns with them, or
@@ -274,20 +277,20 @@ theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : Li
         ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
-  · cases h
   · rename_i hs
-    split at h
-    · rename_i hi
-      cases h
-      have mem (q : Place) : q ∈ s.places ↔ q = p ∨ q ∈ others := by
-        rw [← List.mem_reverse, hs, List.mem_cons]
-      obtain ⟨q, hq, r', holds⟩ := fits.one
-      rcases (mem q).1 hq with rfl | hq
-      · refine ⟨r', holds.row, .inl ?_⟩
-        simpa [Gets, hi] using holds.run rfl
-      · obtain ⟨_, r', there⟩ := fits.sound.places p ((mem p).2 (.inl rfl))
-        exact ⟨r', there.row, .inr ⟨q, hq, holds.guard⟩⟩
-    · cases h
+    cases h
+    obtain ⟨q, hq, r', holds⟩ := fits.one
+    by_cases hi : q.index = code.length
+    · have mem : q ∈ s.places.filter (·.index == code.length) :=
+        List.mem_filter.2 ⟨hq, by simpa using hi⟩
+      rw [hs] at mem
+      cases List.mem_singleton.1 mem
+      refine ⟨r', holds.row, .inl ?_⟩
+      simpa [Gets, hi] using holds.run rfl
+    · have mem : p ∈ s.places.filter (·.index == code.length) := hs ▸ .head _
+      obtain ⟨_, r', there⟩ := fits.sound.places p (List.mem_filter.1 mem).1
+      exact ⟨r', there.row, .inr ⟨q, List.mem_filter.2 ⟨hq, by simpa using hi⟩, holds.guard⟩⟩
+  · cases h
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
     (h : ∀ k (hk : k < regs.length), rows (next + k) = rows (a regs[k]) ^^^ rows (b regs[k])) :
@@ -388,8 +391,9 @@ theorem compare_same {counts : Nat → Bool} {others : List Lit} {a b : Nat → 
 The theorem behind every proof made here: if the empty clause follows from the clauses for the
 claim, and some input counts, then both pieces of code do the same.
 -/
-theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (empty : c.memory = []) (limit room : Nat)
-    (last : Derived (clauses (problem c limit) room) (knownFalse (problem c limit)))
+theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (empty : c.memory = [])
+    (left right : List Nat) (room : Nat)
+    (last : Derived (clauses (problem c left right) room) (knownFalse (problem c left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
   refine ⟨⟨input, allowed⟩, fun ⟨r, mem⟩ hr => ?_⟩
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
@@ -403,7 +407,7 @@ theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows inp
   rename_i b hb
   split at hp
   case h_2 => cases hp
-  rename_i p left q right hleft hright
+  rename_i p lefts q rights hleft hright
   cases hp
   -- the numbers in the rows: first the registers at the start, and the conditions
   obtain ⟨first, next, began⟩ := start_rows hr

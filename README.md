@@ -4,10 +4,10 @@ Do these two pieces of machine code do the same thing? Matchmark answers with a 
 input that shows the difference, or with an honest "unknown".
 
 **Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that calculate and
-branch: no memory access and no calls yet. In code with loops it finds differences, but it cannot
-prove yet that there are none. [The examples](examples/README.md) show what it settles today and what
-it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned into
-such code, it settles 116 within two minutes each.
+branch: no memory access and no calls yet. Loops are unrolled round by round, so a proof needs a largest
+number of rounds, and not a big one. [The examples](examples/README.md) show what Matchmark settles today
+and what it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned
+into code without loops, it settles 116 within two minutes each.
 
 For Armv6-M, Matchmark can give both answers for straight-line code that uses the five modeled
 arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.

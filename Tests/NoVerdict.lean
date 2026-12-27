@@ -94,6 +94,59 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
       congrArg (write r 10#5) bit
     exact disagree (by simp [Claim.Agree, after, same])
 
+/-- `li t0, 291; 1: beq a0, t0, 1b; ret` against `li t0, 291; ret`. Only for 291 the left side never ends. -/
+def onceEndless : Claim where
+  left := [0x12300293#32, 0x00550063#32, ret]
+  right := [0x12300293#32, ret]
+  assume := []
+  mayDiffer := []
+
+theorem onceEndless_no_verdict : ¬ onceEndless.Equivalent ∧ ¬ onceEndless.Different := by
+  let first (r : State) : State := ⟨exec r.regs (.imm .add 5#5 0#5 0x123#32), r.mem⟩
+  have start (r : State) : step onceEndless.left [] 0 r = some (.at 1 (first r)) := rfl
+  have again (r : State) : step onceEndless.left [] 1 r =
+      if read r.regs 10#5 == read r.regs 5#5 then some (.at 1 r) else some (.at 2 r) := rfl
+  -- at the branch with two equal numbers, the code stays there
+  have never {e : Exit} {index : Nat} {r : State} (h : Returns onceEndless.left [] e index r) :
+      index = 1 → (read r.regs 10#5 == read r.regs 5#5) = false := by
+    induction h with
+    | ret h =>
+      rintro rfl
+      rw [again] at h
+      split at h <;> cases h
+    | step h _ ih =>
+      rintro rfl
+      rw [again] at h
+      split at h
+      · cases h
+        exact ih rfl
+      · simp_all
+  constructor
+  · intro same
+    obtain ⟨_, _, ha, _⟩ := same.sameResult ⟨fun _ => 0x123#32, fun _ => 0#8⟩ (by intro _ h; cases h)
+    change Returns onceEndless.left [] _ 0 _ at ha
+    cases ha with
+    | ret h => rw [start] at h; cases h
+    | step h rest =>
+      rw [start] at h
+      cases h
+      exact absurd (never rest rfl) (by decide +kernel)
+  · rintro ⟨r, a, b, _, ha, hb, _, _, disagree⟩
+    change Returns onceEndless.left [] _ 0 _ at ha
+    change Returns onceEndless.right [] _ 0 _ at hb
+    -- if the left side returns, both sides end with the same registers
+    let last : Exit := ⟨read (first r).regs 1#5 &&& 0xfffffffe#32, (first r).regs, r.mem⟩
+    have right : Returns onceEndless.right [] last 0 r := .step (s' := first r) rfl (.ret rfl)
+    have left : Returns onceEndless.left [] last 0 r := by
+      cases ha with
+      | ret h => rw [start] at h; cases h
+      | step h rest =>
+        rw [start] at h
+        cases h
+        have leaves := never rest rfl
+        exact .step (start r) (.step (s' := first r) (by rw [again, leaves]; rfl) (.ret rfl))
+    exact disagree (by rw [ha.unique left, hb.unique right]; simp [Claim.Agree])
+
 /-- A word store to address 1024. -/
 def store : Word := 0x40b02023#32
 
@@ -140,6 +193,9 @@ def cases : List Case := [
   { label := "a loop without an end, against code that returns"
     claim := { left := [ret], right := [0x0000006f#32], assume := [], mayDiffer := [] }
     proof := rightStuck endless },
+  { label := "a loop without an end for a single input, against code that does the same for all others"
+    claim := onceEndless
+    proof := onceEndless_no_verdict },
   { label := "a condition that nothing meets"
     claim := { left := [ret], right := [add, ret], assume := [.below 10#5 0#32], mayDiffer := [] }
     proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) },

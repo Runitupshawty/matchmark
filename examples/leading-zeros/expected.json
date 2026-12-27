@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py. Native exhaustive check: all 2^32 input values were checked, applying any assumption; reproduce with examples/exhaustive.py.",
+  "description": "Count leading zeros in a loop that ends early against five steps of a binary search."
+}

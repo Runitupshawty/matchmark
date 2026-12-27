@@ -58,7 +58,7 @@ plan](design/beyond-straight-line.md) adds this in the following order:
 
 1. branches and jumps that only go forward (done),
 2. reading and writing memory that the claim names (claim files can name parts; search is not yet implemented),
-3. loops with a known largest number of rounds,
+3. loops with a known largest number of rounds (done, up to 4,096 steps),
 4. loops without one.
 
 `equivalent` keeps its meaning: both pieces of code end, and with the same results. A pair that uses
