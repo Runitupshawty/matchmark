@@ -32,7 +32,13 @@ def stop(process):
     Ends a program and all that it started. Killing its process group is not enough: Matchmark's
     checkers have groups of their own, so that each can be stopped alone.
     """
-    if os.name == 'posix':
+    if os.name == 'nt':
+        taskkill = os.path.join(os.environ['SYSTEMROOT'], 'System32', 'taskkill.exe')
+        result = subprocess.run([taskkill, '/T', '/F', '/PID', str(process.pid)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if result.returncode and process.poll() is None:
+            raise RuntimeError('the program could not be stopped')
+    elif os.name == 'posix':
         # first hold everything, so that nothing can start another process unseen
         held = []
         found = [process.pid]
@@ -51,7 +57,7 @@ def run(command, seconds):
     takes longer. Its temporary files are gone afterwards, even if it was stopped.
     """
     with tempfile.TemporaryDirectory() as folder, \
-            subprocess.Popen(command, env={**os.environ, 'TMPDIR': folder}, encoding='utf-8',
+            subprocess.Popen(command, env={**os.environ, 'TMPDIR': folder, 'TMP': folder, 'TEMP': folder}, encoding='utf-8',
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         try:
             out, err = process.communicate(timeout=seconds)
