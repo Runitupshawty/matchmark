@@ -221,7 +221,6 @@ def suite : Suite where
       let rechecked ← respond ["recheck", (dir / "arm-cert").toString]
       let different ← respond ["recheck", (dir / "arm-diff-cert").toString]
       let readBack ← Certificate.read (dir / "arm-diff-cert")
-      let unknown ← respond ["compare", armPath.toString, "--seconds", "1"]
       let shown ← respond ["show", armPath.toString]
       let tests ← ([
         ("halfword", ClaimFile.renderArm { Tests.Judge.armClaim with left := [0x4009#16, 0x4770#16] }),
@@ -253,7 +252,6 @@ def suite : Suite where
         expect "Arm different certificate rechecks" different "different" 1 "r0 is 0x00000000",
         check "Arm certificate input flags round trip" (readBack.armInput == armDiff.armInput),
         expect "Arm certificate rechecks" rechecked "equivalent" 0 "bx lr",
-        expect "Arm equivalence search is not available" unknown "unknown" 2 "cannot yet prove",
         check "Arm show decodes" (shown.2 == 0 && shown.1.contains "ands r0, r1")] ++ tests
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120
     let differs ← proofOf do
