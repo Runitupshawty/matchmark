@@ -38,7 +38,7 @@ def note(seen, now, pids, rows):
         if pid in rows:
             _, cpu, name = rows[pid]
             first, _, _, known = seen.get(pid, (now, now, 0, name))
-            # A process that is just ending has only a short name left: "(sleep)" on macOS, "[sleep] <defunct>" on Linux.
+            # A process that is just ending has only a short name left: "(sleep)" on macOS, "[sleep] <defunct>" on Linux
             seen[pid] = (first, now, cpu, known if name[0] in '([' else name)
 
 
