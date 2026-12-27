@@ -1,6 +1,6 @@
 ---
 name: write-and-run-test-groups
-description: 'Write and run Matchmark test groups when adding tests or diagnosing failures.'
+description: 'Use when adding a test, running one group, or diagnosing a slow lake test.'
 ---
 
 Read [write-and-run-test-groups](../../../.agents/skills/write-and-run-test-groups/SKILL.md) and follow it.

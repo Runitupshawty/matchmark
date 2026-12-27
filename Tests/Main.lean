@@ -25,8 +25,8 @@ import Tests.NoVerdict
 import Tests.Paths
 import Tests.Place
 import Tests.Plan
-import Tests.Runner
 import Tests.Project
+import Tests.Runner
 import Tests.Show
 import Tests.Step
 
