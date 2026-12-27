@@ -5,14 +5,14 @@ from collections import Counter
 import concurrent.futures
 import itertools
 import json
-import os
 from pathlib import Path
 import re
 import shlex
-import signal
 import subprocess
 import tempfile
 import time
+
+import time_limit
 
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / 'benchmarks/arithmetic'
@@ -177,24 +177,13 @@ def ask(pair, command, limit):
         path = Path(tmp) / 'claim.json'
         path.write_text(json.dumps(claim))
         try:
-            process = subprocess.Popen([*command, str(path)], stdout=subprocess.PIPE,
-                                       stderr=subprocess.PIPE, text=True,
-                                       start_new_session=(os.name == 'posix'))
-            try:
-                stdout, stderr = process.communicate(timeout=limit)
-            except subprocess.TimeoutExpired:
-                if os.name == 'posix':
-                    os.killpg(process.pid, signal.SIGKILL)
-                else:
-                    process.kill()
-                process.communicate()
-                raise
-            answer = stdout.splitlines()[0] if stdout else ''
-            if answer not in ('equivalent', 'different', 'unknown') or process.returncode != ('equivalent', 'different', 'unknown').index(answer):
+            done = time_limit.run([*command, str(path)], limit)
+            answer = done.stdout.splitlines()[0] if done.stdout else ''
+            if answer not in ('equivalent', 'different', 'unknown') or done.returncode != ('equivalent', 'different', 'unknown').index(answer):
                 answer = 'error'
-                reason = f'exit {process.returncode}: {stdout.strip()} {stderr.strip()}'
+                reason = f'exit {done.returncode}: {done.stdout.strip()} {done.stderr.strip()}'
             elif answer == 'unknown':
-                reason = ' '.join(stdout.splitlines()[1:]).strip()
+                reason = ' '.join(done.stdout.splitlines()[1:]).strip()
         except subprocess.TimeoutExpired:
             answer, reason = 'timeout', f'no answer after {limit} seconds'
         except OSError as error:
