@@ -251,6 +251,20 @@ def tooLong : List (String × Claim × List String) := [
     claim [0x00000293#32, 0x00128293#32, 0xfea2eee3#32] [0x00000293#32, 0x00128293#32, 0xfea2eee3#32],
     ["a0 = 0x", "the left code does not return within 4096 steps"])]
 
+/--
+A third of `a0` in two ways. Both take the same estimate and divide what is left of `a0` by three:
+`(r * 11) >> 5` against `(r * 43) >> 7`. That is the same as long as `r` is below 18, and a SAT solver
+does not find out that it always is.
+-/
+def thirds : Claim :=
+  let common : List RV32.Word := [
+    0x00455713#32, 0x00255793#32, 0x00e787b3#32, 0x0047d713#32, 0x00f70733#32, 0x00875793#32,
+    0x00e787b3#32, 0x0107d693#32, 0x00f686b3#32, 0x00169793#32, 0x00d787b3#32, 0x40f50733#32,
+    0x00171793#32, 0x00e787b3#32, 0x00279793#32, 0x40e787b3#32]
+  claim (common ++ [0x0057d793#32, 0x00d78533#32])
+    (common ++ [0x00279793#32, 0x40e787b3#32, 0x0077d793#32, 0x00d78533#32])
+    (mayDiffer := [13#5, 14#5, 15#5])
+
 /-- How many clauses the solver gets for a claim. -/
 def clauses (c : Claim) : Option Nat :=
   (Sat.problem c [c.left.length] [c.right.length]).map (·.cnf.clauses.size)
@@ -258,8 +272,8 @@ def clauses (c : Claim) : Option Nat :=
 def suite : Suite where
   name := "search for equivalence proofs"
   run := do
-    let search (c : Claim) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
-      Equivalent.prove (← Workshop.setUp dir c) 120
+    let search (c : Claim) (seconds := 120) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
+      Equivalent.prove (← Workshop.setUp dir c) seconds
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
       | .solved reason => s!"solved: {reason}"
@@ -283,6 +297,11 @@ def suite : Suite where
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
         | .failed reason => words.all (reason.contains ·)
         | _ => false) ++
+      [do
+        let outcome ← search thirds 3
+        return check s!"too hard for the solver: {describe outcome}" (match outcome with
+          | .failed reason => reason.startsWith "The SAT solver found no answer in "
+          | _ => false)] ++
       -- if one clause is empty, there is nothing left for the solver
       (("three rounds", threeRounds) :: nothingNew).map (fun (label, c) =>
         return check s!"{label}: the solver has something to do" <|

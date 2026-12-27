@@ -6,7 +6,8 @@ input that shows the difference, or with an honest "unknown".
 **Status: early foundation.** It works for short pieces of RISC-V code (RV32I) that calculate and
 branch: no memory access and no calls yet. In code with loops it finds differences, but it cannot
 prove yet that there are none. [The examples](examples/README.md) show what it settles today and what
-it does not.
+it does not. Of [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned into
+such code, it settles 116 within two minutes each.
 
 For Armv6-M, Matchmark can find and prove differences in straight-line code using the five
 modeled arithmetic instructions and `bx lr`. It does not yet prove Arm code equivalent.

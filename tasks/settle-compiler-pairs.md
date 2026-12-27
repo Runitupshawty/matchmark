@@ -2,7 +2,7 @@
 title: Settle the compiler pairs without a branch
 milestone: 2
 order: 50
-status: open
+status: done
 needs: prove-comparisons, prove-shifts, prove-limits, varied-compiler-pairs, reuse-equal-results
 size: medium
 touches: benchmarks/arithmetic, docs/roadmap.md, tasks

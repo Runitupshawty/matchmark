@@ -15,6 +15,8 @@ import subprocess
 import sys
 import tempfile
 
+import time_limit
+
 ROOT = Path(__file__).resolve().parent.parent
 EXAMPLES = ROOT / 'examples'
 VERDICTS = ('equivalent', 'different')
@@ -63,8 +65,7 @@ def table():
 def ask(path, command, limit):
     """Matchmark's answer for one example and an empty text, or `None` and what went wrong."""
     try:
-        result = subprocess.run([*command, str(path / 'claim.json')], stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, encoding='utf-8', timeout=limit)
+        result = time_limit.run([*command, str(path / 'claim.json')], limit)
     except subprocess.TimeoutExpired:
         return None, f'no answer after {limit} seconds'
     except OSError as error:
@@ -72,7 +73,7 @@ def ask(path, command, limit):
     word = result.stdout.partition('\n')[0]
     if word in ANSWERS and result.returncode == ANSWERS.index(word):
         return word, ''
-    return None, f'exit code {result.returncode}: {result.stdout.strip()}'
+    return None, f'exit code {result.returncode}: {(result.stdout + result.stderr).strip()}'
 
 
 def compare(command, limit, jobs, record):

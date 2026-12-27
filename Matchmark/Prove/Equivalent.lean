@@ -175,6 +175,8 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
   let second ← withTactics w left right start (max 1 (seconds - spent))
   match first, second with
   | .solved _, .failed _ => return first
+  -- what kept the first way from an answer comes first, because it settles more than the second
+  | .failed reason, .failed more => return .failed s!"{reason}\n{more}"
   | _, _ => return second
 
 end Matchmark.Prove.Equivalent
