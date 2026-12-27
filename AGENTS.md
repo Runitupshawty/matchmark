@@ -37,10 +37,19 @@ wrong without making a verdict wrong. Keep it that way:
 | `Matchmark/Prove/` | The search for proofs and for inputs that show a difference |
 | `Matchmark/*.lean` | The `matchmark` command, certificates, and claims in words |
 | `Tests/` | The tests that `lake test` runs |
+| `.agents/skills/` | Guides for specific jobs |
 | `examples/` | Pairs of code with a known answer |
 | `docs/` | How it works, what is trusted, the roadmap, decisions and research |
 | `tasks/` | The work queue, one file per task |
 | `tools/` | The check command, the queue tool, and the audit and the readings of the trusted code |
+
+## Skills
+
+Read the skill before starting its job. If it is wrong or misses something that cost you time, repair it in the same pull request.
+
+| Job | Skill |
+|---|---|
+| Write and run tests | [write-and-run-test-groups](Tests/.agents/skills/write-and-run-test-groups/SKILL.md) |
 
 ## Commands
 
