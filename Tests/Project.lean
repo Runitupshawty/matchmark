@@ -12,13 +12,14 @@ open Matchmark Matchmark.Prove Samples
 
 -- Each process starts the next, then writes a file only if it survives the time limit.
 def treeProgram : String :=
-"def main (args : List String) : IO Unit := do
-  let depth := args.head!.toNat!
-  if depth < 2 then
-    discard <| IO.Process.spawn { cmd := \"lean\", args := #[\"--run\", \"tree.lean\", toString (depth + 1)] }
-  IO.FS.writeFile (toString depth ++ \".ready\") (toString (← IO.Process.getPID))
-  IO.sleep 75000
-  IO.FS.writeFile (toString depth ++ \".survived\") \"alive\"
+"import os, subprocess, sys, time
+from pathlib import Path
+depth = int(sys.argv[1])
+if depth < 2:
+    subprocess.Popen([sys.executable, __file__, str(depth + 1)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+Path(str(depth) + '.ready').write_text(str(os.getpid()))
+time.sleep(75)
+Path(str(depth) + '.survived').write_text('alive')
 "
 
 def processRuns (pid : String) : IO Bool := do
@@ -34,8 +35,9 @@ def processRuns (pid : String) : IO Bool := do
 
 def timeLimit : IO Result :=
   IO.FS.withTempDir fun dir => do
-    IO.FS.writeFile (dir / "tree.lean") treeProgram
-    let stopped := (← Project.run dir "lean" #["--run", "tree.lean", "0"] 60).isNone
+    IO.FS.writeFile (dir / "tree.py") treeProgram
+    let python := if System.Platform.isWindows then "python" else "python3"
+    let stopped := (← Project.run dir python #["tree.py", "0"] 60).isNone
     let started ← (List.range 3).mapM fun n => (dir / s!"{n}.ready").pathExists
     let running ← (List.range 3).mapM fun n => do
       if started[n]! then processRuns (← IO.FS.readFile (dir / s!"{n}.ready")) else pure true
