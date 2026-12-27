@@ -65,6 +65,11 @@ def proved : List (String × Armv6M.Claim) := [
   ("the carry says that nothing was borrowed", flags [0x1a02] [0x2200] [.flag .c true, .flag .v false]),
   -- `ands r0, r0` keeps C and V
   ("a shift by 0", shifted 0 [0x4000]),
+  ("a shift by 1", shifted 1 [0x2001] [.eq 0 2, .flag .c false]),
+  ("a shift by 31", shifted 31 [0x2001] [.eq 0 0x80000000, .flag .c false]),
+  -- `subs r2, r0, r1` borrows; `ands r2, r2` keeps the initial carry and overflow.
+  ("the carry says that a borrow occurred", flags [0x1a42] [0x4012]
+    [.eq 0 0, .eq 1 1, .eq 2 0xffffffff, .flag .c false, .flag .v false]),
   -- `movs r0, #0`
   ("a shift by 32, with a carry", shifted 32 [0x2000] [.bit 0 31 true, .flag .c true]),
   ("a shift by 32, without a carry", shifted 32 [0x2000] [.bit 0 31 false, .flag .c false]),

@@ -64,6 +64,7 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 
 ```json
 {
+  "format": 1,
   "processor": "armv6-m",
   "left": ["4008", "4770"],
   "right": ["4008", "4008", "4770"],

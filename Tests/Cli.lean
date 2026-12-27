@@ -115,6 +115,12 @@ def armSearch (dir : FilePath) : IO Result := do
   let changedSame := dir / "arm-search-same-changed"
   tamper sameCertificate changedSame "claim.json" (swap "1808" "1a08")
   let badSame ← respond ["recheck", changedSame.toString]
+  let changedFlags := dir / "arm-search-flags-changed"
+  tamper sameCertificate changedFlags "claim.json" (swap "\"compareFlags\": true" "\"compareFlags\": false")
+  let badFlags ← respond ["recheck", changedFlags.toString]
+  let changedVerdict := dir / "arm-search-verdict-changed"
+  tamper sameCertificate changedVerdict "certificate.json" (swap "\"equivalent\"" "\"different\"")
+  let badVerdict ← respond ["recheck", changedVerdict.toString]
   -- without the condition on `lr` nothing has to return
   let even := dir / "arm-search-even.json"
   IO.FS.writeFile even (ClaimFile.renderAny (.armv6m { swapped with assume := [] }))
@@ -143,6 +149,8 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "a swapped Arm sum" equivalent "equivalent" 0 "Proof accepted",
     expect "a swapped Arm sum again" equivalentAgain "equivalent" 0 "Proof accepted",
     expect "a changed claim about a swapped Arm sum" badSame "rejected" 2,
+    expect "changed flags in a searched Arm certificate" badFlags "rejected" 2,
+    expect "changed verdict in a searched Arm certificate" badVerdict "rejected" 2,
     expect "no condition on `lr`" unknown "unknown" 2 "lowest bit of `lr`"]
 
 /-- What the command prints where. `claim` keeps errors out of the file that its output goes to. -/
