@@ -231,8 +231,43 @@ def links (dir : FilePath) : IO Result := do
   let _ ← link outside (entry / "used")
   let _ ← found target (small 1)
   let markerSafe := (← IO.FS.readFile outside) == "keep me"
+  let outsideDir := dir / "outside-directory"
+  IO.FS.createDir outsideDir
+  IO.FS.writeFile (outsideDir / "sentinel") "keep me"
+  let other := dir / "linked-entries"
+  IO.FS.createDir other
+  let _ ← link outsideDir (other / Prove.Kept.name (small 1).claim)
+  let _ ← found other (small 1)
+  Prove.Kept.forget other (small 1).claim
+  let _ ← link outsideDir (other / "new")
+  Prove.Kept.keep other (small 1) [] proof
+  let outsideSafe := (← IO.FS.readFile (outsideDir / "sentinel")) == "keep me"
+  let linkedFolder := dir / "linked-folder"
+  let _ ← link outsideDir linkedFolder
+  Prove.Kept.keep linkedFolder (small 1) [] proof
+  let folderSafe := !(← (outsideDir / "lock").pathExists)
   return .all [check "a lock link cannot truncate another file" lockSafe,
-    check "a used-marker link cannot overwrite another file" markerSafe]
+    check "a used-marker link cannot overwrite another file" markerSafe,
+    check "entry and temporary links cannot delete outside files" outsideSafe,
+    check "a linked answers folder is refused" folderSafe]
+
+/-- Oversized proofs are not read into memory or kept. -/
+def oversized (dir : FilePath) : IO Result := do
+  let answers := dir / "oversized"
+  let proof := dir / "oversized-proof"
+  let made ← IO.Process.output { cmd := "python3", args := #["-c",
+    "import sys; f=open(sys.argv[1], 'wb'); f.truncate(64000001); f.close()", proof.toString] }
+  unless made.exitCode == 0 do throw <| IO.userError "could not create the oversized test file"
+  Prove.Kept.keep answers (small 1) [] proof
+  let noEntry := (← entries answers).isEmpty
+  let entry := answers / Prove.Kept.name (small 1).claim
+  IO.FS.createDirAll entry
+  IO.FS.writeFile (entry / "claim.json") "{}"
+  IO.FS.writeFile (entry / "certificate.json") "{}"
+  IO.FS.rename proof (entry / "proof.export")
+  let proposal ← found answers (small 1)
+  return .all [check "an oversized proof is not kept" noEntry,
+    check "an oversized kept proof is refused" proposal.isNone]
 
 /-- The key includes the whole claim and distinguishes processor models. -/
 def names : Result :=
@@ -244,6 +279,20 @@ def names : Result :=
       (original != Prove.Kept.name (.rv32 { swapped with mayDiffer := [10#5] })),
     check "the processor is part of the key"
       (original != Prove.Kept.name (.armv6m Tests.Judge.armDifference))]
+
+/-- Object-key order does not change the claim; an old version label does not bypass the judge. -/
+def orderAndVersion (dir same : FilePath) : IO Result := do
+  let answers := dir / "order-and-version"
+  let reordered := dir / "reordered.json"
+  IO.FS.writeFile reordered
+    "{\"right\":[\"00a58533\",\"00008067\"],\"left\":[\"00b50533\",\"00008067\"],\"processor\":\"rv32i\",\"format\":1}"
+  let _ ← compare answers (dir / "swapped.json") (.equivalent same)
+  let file := answers / Prove.Kept.name (.rv32 swapped) / "certificate.json"
+  let text ← IO.FS.readFile file
+  IO.FS.writeFile file (text.replace Certificate.thisProgram "an earlier version")
+  let (answer, searches) ← compare answers reordered (.none "searched")
+  return .all [expect "reordered keys and an old version label" answer "equivalent" 0 note,
+    check "reordered keys share the entry and the proof is judged" (searches == 0)]
 
 /-- A folder that cannot be used costs a search and nothing else. -/
 def unusable (dir same : FilePath) : IO Result := do
@@ -278,6 +327,7 @@ def suite : Suite where
       reuse dir "orAdd.json" "different" 1 (.different orAddInput differs)
         "a0 is 0x00000003 after the left code and 0x00000004 after the right code",
       attacks dir same differs, repaired dir same differs,
-      limited dir, together dir same, links dir, pure names, unusable dir same, program dir same]
+      limited dir, together dir same, links dir, oversized dir, pure names,
+      orderAndVersion dir same, unusable dir same, program dir same]
 
 end Tests.Kept
