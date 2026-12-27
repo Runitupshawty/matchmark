@@ -17,8 +17,8 @@ A small group, adapted from [Decode.lean](../../../Decode.lean):
 def suite : Suite where
   name := "decode"
   run := return .all [
-    check "return" (decode 0x00008067#32 == some .ret),
-    check "zero is not an instruction" (decode 0x00000000#32 == none)]
+    check "return" (decode 0x00008067#32 = some .ret),
+    check "zero is not an instruction" (decode 0x00000000#32 = none)]
 ```
 
 For a new group, define its `suite` in a `Tests/*.lean` file.
