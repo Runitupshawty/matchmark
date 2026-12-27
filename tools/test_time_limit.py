@@ -18,7 +18,7 @@ folder, depth = Path(sys.argv[1]), int(sys.argv[2])
 if depth == 0:
     (folder / 'temporary').write_text(tempfile.mkdtemp())
 if depth < 2:
-    subprocess.Popen([sys.executable, __file__, str(folder), str(depth + 1)], start_new_session=True)
+    subprocess.Popen([sys.executable, __file__, str(folder), str(depth + 1)], start_new_session=(os.name == 'posix'))
 (folder / f'{depth}.part').write_text(str(os.getpid()))
 (folder / f'{depth}.part').rename(folder / str(depth))
 time.sleep(100)
@@ -26,6 +26,11 @@ time.sleep(100)
 
 
 def runs(pid):
+    if os.name == 'nt':
+        tasklist = Path(os.environ['SYSTEMROOT']) / 'System32' / 'tasklist.exe'
+        result = subprocess.run([str(tasklist), '/FI', f'PID eq {pid}', '/FO', 'CSV', '/NH'],
+                                check=True, capture_output=True, text=True)
+        return f'"{pid}"' in result.stdout
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -39,7 +44,6 @@ class TimeLimitTest(unittest.TestCase):
                                'sys.exit(3)'], 60)
         self.assertEqual((done.returncode, done.stdout, done.stderr), (3, 'out\n', 'err\n'))
 
-    @unittest.skipUnless(os.name == 'posix', 'needs process groups')
     def test_nothing_goes_on_when_the_time_is_up(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -57,7 +61,12 @@ class TimeLimitTest(unittest.TestCase):
             while any(map(runs, pids)) and time.monotonic() < deadline:
                 time.sleep(0.05)
             left = [pid for pid in pids if runs(pid)]
-            time_limit.send(left, signal.SIGKILL)
+            if os.name == 'posix':
+                time_limit.send(left, signal.SIGKILL)
+            else:
+                taskkill = Path(os.environ['SYSTEMROOT']) / 'System32' / 'taskkill.exe'
+                for pid in left:
+                    subprocess.run([str(taskkill), '/T', '/F', '/PID', str(pid)], capture_output=True)
             self.assertEqual(left, [])
             self.assertFalse(Path((folder / 'temporary').read_text()).exists())
 
