@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "equivalent",
+  "description": "Masking to a byte matches moving it to the top and shifting it back.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with examples/evidence.py."
+}

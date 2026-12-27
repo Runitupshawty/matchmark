@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "equivalent",
+  "description": "Addition produces the same value and flags when its inputs are swapped.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with examples/evidence.py."
+}

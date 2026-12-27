@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "equivalent",
+  "description": "Subtracting a value from itself and loading zero both clear r0; flags are not compared.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with examples/evidence.py."
+}
