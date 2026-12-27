@@ -158,6 +158,7 @@ def conditionV2 (parts : List (String × Part)) (j : Json) : Except String Cond 
     unless (List.range 32).any (fun i => n == 2 ^ i) do
       throw "multipleOf must be a power of two from 1 to 2147483648"
     return .multipleOf reg n
+  | none, none, none, none, some _ => throw "the key 'register' is missing"
   | none, _, _, _, none => condition j
   | _, _, _, _, _ => throw "a condition needs exactly one of equals, below, multipleOf or apart"
 

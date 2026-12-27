@@ -159,6 +159,9 @@ example : (Cond.multipleOf 2#5 4).Holds regs := by
   simp [Cond.Holds, RV32.read, regs]
 example : ¬ (Cond.multipleOf 2#5 8).Holds regs := by
   simp [Cond.Holds, RV32.read, regs]
+-- `x0` is zero, whatever a state says about it.
+example : (Cond.multipleOf 0#5 4).Holds (fun _ => 1#32) := by
+  simp [Cond.Holds, RV32.read]
 
 #guard (Challenge.header ⟨[], [], [.multipleOf 10#5 4], [], []⟩).contains ".multipleOf 10#5 4"
 

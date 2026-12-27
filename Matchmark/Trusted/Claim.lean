@@ -50,7 +50,9 @@ inductive Cond
   | eq (reg : Reg) (value : Word)
   /-- the register is below this value, both read as unsigned numbers -/
   | below (reg : Reg) (value : Word)
+  /-- the register is a multiple of this number, read as an unsigned number -/
   | multipleOf (reg : Reg) (n : Nat)
+  /-- the two parts share no byte -/
   | apart (a b : Part)
   deriving DecidableEq, Repr
 

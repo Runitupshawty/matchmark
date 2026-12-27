@@ -59,7 +59,8 @@ for that input.
 `unknown` even when both sides always do the same. The same goes for code in which some branch leads out of
 the code or to an unsupported instruction, even if no input takes it.
 
-**Conditions** say what a register holds at the start. All of them have to hold at the same time.
+**Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
+at the same time.
 
 | Condition | Meaning |
 |---|---|
@@ -68,7 +69,8 @@ the code or to an unsupported instruction, even if no input takes it.
 | `{"register": "a0", "multipleOf": 4}` | Format 2: the register is a multiple of this power of two |
 | `{"apart": ["text", "sum"]}` | Format 2: the named parts share no byte |
 
-Numbers are strings, decimal or hexadecimal with `0x`, and at most 32 bits long.
+The numbers after `equals` and `below` are strings, decimal or hexadecimal with `0x`, and at most 32 bits
+long.
 
 **Registers** go by their usual names (`zero`, `ra`, `sp`, `a0`, `t0`, ...), by `fp`, or by number
 (`x0` to `x31`). `mayDiffer` also takes ranges such as `a1-a7`.

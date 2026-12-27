@@ -139,6 +139,7 @@ ARM_MISTAKES = [
 CLAIM = Path('Matchmark/Trusted/Claim.lean')
 MEMORY_CLAIM_MISTAKES = [
     ('multipleOf always holds', CLAIM, '(read r reg).toNat % n = 0', 'True'),
+    ('multipleOf reads hidden x0', CLAIM, '(read r reg).toNat % n = 0', '(r reg).toNat % n = 0'),
     ('apart always holds', CLAIM, '∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)', 'True'),
     ('apart checks only first byte', CLAIM, '∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)', '¬ ((a.region r).Has (b.region r).base 1)'),
     ('apart compares itself', CLAIM, '(b.region r).Has address 1', '(a.region r).Has address 1'),
@@ -175,6 +176,7 @@ MEMORY_CLAIM_MISTAKES = [
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
 FILE_MISTAKES = [
     ('memory offset ignored', 'BitVec.ofInt 32 i', '0#32'),
+    ('memory multipleOf drops a second condition', '| none, some r, none, none, some n =>', '| none, some r, _, _, some n =>'),
     ('memory offset sign lost', 'BitVec.ofInt 32 i', 'BitVec.ofNat 32 i.natAbs'),
     ('memory write becomes scratch', '| "write" => pure Access.write', '| "write" => pure Access.scratch'),
     ('memory read becomes write', '| "read" => pure Access.read', '| "read" => pure Access.write'),
