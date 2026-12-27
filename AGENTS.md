@@ -50,6 +50,7 @@ Read the skill before starting its job. If it is wrong or misses something that 
 | Job | Skill |
 |---|---|
 | Hand in a pull request | [hand-in-a-pull-request](.agents/skills/hand-in-a-pull-request/SKILL.md) |
+| Add instructions to a model | [add-instructions-to-a-model](Matchmark/.agents/skills/add-instructions-to-a-model/SKILL.md) |
 | Check that tests notice mistakes | [check-that-tests-notice-mistakes](Tests/.agents/skills/check-that-tests-notice-mistakes/SKILL.md) |
 | Read trusted code | [read-trusted-code](Matchmark/.agents/skills/read-trusted-code/SKILL.md) |
 | Write and run tests | [write-and-run-test-groups](Tests/.agents/skills/write-and-run-test-groups/SKILL.md) |
