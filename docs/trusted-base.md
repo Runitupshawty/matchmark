@@ -52,7 +52,8 @@ written proof can be checked by the judge. Memory is plain memory: devices, othe
 and code that changes itself are outside these verdicts.
 
 The model covers conditional branches and jumps without a link. The search for a difference follows them
-for a limited number of steps. The search for a proof that both do the same does not handle loops yet.
+for a limited number of steps. The search for a proof that both do the same unrolls loops, also for a limited
+number of steps. If some input needs more, the answer is `unknown`.
 
 In one point RISC-V processors differ. Those without compressed instructions can only jump to a
 multiple of four; for them a return to any other address is an error. In the model it works. The address

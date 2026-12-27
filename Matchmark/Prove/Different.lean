@@ -267,6 +267,8 @@ structure Trials where
   same : Nat := 0
   /-- the number of runs in which a side did not return within the limit on steps -/
   late : Nat := 0
+  /-- the input of one of these runs -/
+  lateInput : Option Input := none
   /--
   Of the inputs with the same results, one for which the left side takes the most steps, and one for the
   right side. There are none if neither side has a branch or a jump.
@@ -278,6 +280,7 @@ def Trials.or (a b : Trials) : Trials where
   input := a.input <|> b.input
   same := max a.same b.same
   late := max a.late b.late
+  lateInput := a.lateInput <|> b.lateInput
   longest := (a.longest ++ b.longest).eraseDups
 
 /-- What the runs without a difference came to, for people. -/
@@ -296,6 +299,7 @@ def find (c : Claim) (milliseconds : Nat) : IO Trials := do
     input := t.input.map inputOf
     same := t.same
     late := t.late
+    lateInput := t.lateInput.map inputOf
     longest := (t.longest.map inputOf).eraseDups }
 
 /-- Proves that this input shows a difference. -/
