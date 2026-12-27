@@ -8,7 +8,7 @@
 set -u
 cd "$(dirname "$0")/.."
 
-all='tests examples audit kernel tools links tasks readings'
+all='tests examples audit kernel tools links tasks readings skills'
 [ $# -gt 0 ] || set -- $all
 for name in "$@"; do
   if [[ " $all " != *" $name "* ]]; then
@@ -39,6 +39,7 @@ start() {
     tools) check tools python3 -m unittest discover -s tools ;;
     links) check links python3 tools/links.py ;;
     tasks) check tasks python3 tools/tasks.py check ;;
+    skills) check skills python3 tools/skills.py ;;
     readings) check readings python3 tools/readings.py ${PULL_REQUEST_HEAD:-} ;;
   esac
 }
