@@ -258,3 +258,8 @@ purpose cannot lead to a wrong verdict. They are refused and the search starts.
 `--json` gives the same answer as a JSON object. The exit code is 0 for `equivalent`, 1 for
 `different`, 2 for `unknown` or a rejected certificate and 3 for an error. So a script that only
 looks for 0 can never take anything else for a yes. `"keptProof": true` is there if a kept proof was used.
+
+`--markdown` is for people who read the answer on GitHub, in a pull request or in the summary of a run. It says
+the same as the text without it, and shows the conditions and the instructions of both sides as well. Text
+that comes from a file or from another program stands in blocks of code, so it cannot pass for a part of the
+answer.
