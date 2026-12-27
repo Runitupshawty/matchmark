@@ -2,7 +2,7 @@
 title: Do not search twice for the same answer
 milestone: 5
 order: 20
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Cli.lean, Matchmark/Certificate.lean, Matchmark/Prove/Library.lean, Tests/Cli.lean, docs/how-it-works.md
