@@ -17,14 +17,13 @@ Choose one mistake for each decision: reverse a comparison, shift a limit, omit 
 ## 2. Run one existing entry
 
 - Find exact names in the four lists in [plant_mistakes.py](../../../../tools/plant_mistakes.py).
-- Run one name at a time. On a shared machine, hold the check lock for each entry separately.
+- Choose the entries for the file you changed. The full list runs weekly on GitHub.
 
 ```sh
 python3 tools/plant_mistakes.py --only "memory read becomes write"
 ```
 
-Repeat `--only` to select multiple exact names when a shared lock is not needed.
-To cover a file, select its entries from the list; the full list runs weekly on GitHub.
+Repeat `--only` to run several entries, one after the other.
 
 ## 3. Add an entry
 
@@ -64,5 +63,5 @@ Restore the original files on interruption as well as normal completion.
 
 ## If the run takes long
 
-Run only entries for the file you changed, one at a time under a shared lock.
-One run of `arm writes eq as below` took 6.6 seconds; build and machine load change the time.
+Expect some seconds for each entry, and more on a busy machine.
+If others work on the same machine, start the entries one at a time so that their checks get a turn.
