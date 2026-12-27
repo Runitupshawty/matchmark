@@ -32,3 +32,6 @@ A draft is never the authority. A model made this way has to pass the same compa
 Others compared SLEIGH with real processors and
 [found 125 mistakes](https://www.usenix.org/conference/usenixsecurity26/presentation/chesser).
 [pypcode](https://github.com/angr/pypcode) reads the files from Python, which may save a lot of work.
+
+People find this task through [issue 73](https://github.com/Runitupshawty/matchmark/issues/73). Write `Closes #73`
+in the pull request.

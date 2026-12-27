@@ -1,6 +1,10 @@
+import http.server
+import json
+import os
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -64,8 +68,9 @@ class RemoteQueueTests(unittest.TestCase):
     def git(self, cwd, *args):
         return subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
 
-    def queue(self, cwd, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, encoding='utf-8')
+    def queue(self, cwd, *args, **env):
+        return subprocess.run([sys.executable, str(SCRIPT), *args], cwd=cwd, capture_output=True, encoding='utf-8',
+                              env={**os.environ, **env})
 
     def test_racing_claims_have_one_winner_ten_times(self):
         for _ in range(10):
@@ -205,6 +210,91 @@ class RemoteQueueTests(unittest.TestCase):
         self.git(self.a, 'push', '-q', 'origin', 'HEAD:task/alpha')
         self.assertIn('[finished, not merged yet', self.queue(self.b, 'list').stdout)
 
+    def make_fork(self):
+        """`fork.git` and its clone `c`, set up as `gh repo fork --clone` does it."""
+        self.fork, c = self.root / 'fork.git', self.root / 'c'
+        self.git(self.root, 'clone', '-q', '--bare', str(self.origin), str(self.fork))
+        self.git(self.root, 'clone', '-q', str(self.fork), str(c))
+        self.git(c, 'remote', 'add', 'upstream', str(self.origin))
+        self.git(c, 'config', 'user.name', 'Test')
+        self.git(c, 'config', 'user.email', 'test@example.invalid')
+        return c
+
+    def test_a_task_is_taken_and_released_in_a_fork(self):
+        c = self.make_fork()
+        self.add_beta()  # the main branch of the fork does not have it
+        result = self.queue(c, 'claim', 'beta')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gh pr create --draft --title 'A task – with a dash'", result.stdout)
+        self.assertEqual(self.git(c, 'rev-parse', 'HEAD~1'), self.git(self.origin, 'rev-parse', 'main'))
+        self.assertEqual(self.git(c, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/task/beta')
+        self.assertIn('Your fork has the branch task/beta already', self.queue(c, 'claim', 'beta').stderr)
+        result = self.queue(c, 'release', 'beta')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.git(self.fork, 'branch', '--format=%(refname:short)').split(), ['attempt/beta-1', 'main'])
+        self.assertEqual(self.git(self.origin, 'branch', '--format=%(refname:short)').split(), ['main'])
+        self.assertEqual(self.git(c, 'rev-parse', 'HEAD'), self.git(self.origin, 'rev-parse', 'main'))
+
+    def test_a_merged_branch_that_stays_in_a_fork_is_in_nobodys_way(self):
+        c = self.make_fork()
+        self.add_beta()
+        self.assertEqual(self.queue(c, 'claim', 'alpha').returncode, 0)
+        self.assertIn('copy of your own', self.queue(c, 'claim', 'beta').stderr)
+        self.assertEqual(self.queue(self.a, 'done', 'alpha').returncode, 0)
+        self.git(self.a, 'commit', '-qam', 'Alpha, merged')
+        self.git(self.a, 'push', '-q')
+        self.assertIn('alpha is done', self.queue(c, 'claim', 'alpha').stderr)
+        result = self.queue(c, 'claim', 'beta')
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_reading_is_not_taken_from_a_fork(self):
+        c = self.make_fork()
+        self.finish('Matchmark/Trusted/A.lean')
+        self.assertIn('[finished, needs a reader', self.queue(c, 'list').stdout)
+        result = self.queue(c, 'read', 'alpha')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('review of its pull request', result.stderr)
+
+    def test_a_pull_request_from_a_fork_takes_a_task(self):
+        self.add_beta()
+        pulls = [{'number': number, 'head': {'ref': branch, 'repo': fork and {'full_name': fork}}} for number, branch, fork in [
+            (9, 'task/alpha', 'one/matchmark'), (7, 'task/alpha', None), (5, 'task/beta', 'Some/Matchmark'), (3, 'main', 'one/matchmark')]]
+
+        class GitHub(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self.send_response(200 if self.path.startswith('/repos/some/matchmark/pulls?state=open') else 404)
+                self.end_headers()
+                self.wfile.write(json.dumps(pulls).encode())
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), GitHub)
+        self.addCleanup(server.server_close)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.git(self.b, 'config', f'url.{self.origin}.insteadOf', 'https://github.com/some/matchmark.git')
+        self.git(self.b, 'remote', 'set-url', 'origin', 'https://github.com/some/matchmark.git')
+        here = {'GITHUB_API_URL': f'http://127.0.0.1:{server.server_port}'}
+        result = self.queue(self.b, 'list', **here)
+        self.assertIn('alpha: A task – with a dash [taken in a fork, pull request 7]', result.stdout, result.stderr)
+        self.assertIn('beta: A task – with a dash [ready]', result.stdout)
+        self.assertIn('claim beta', self.queue(self.b, 'next', **here).stdout)
+        result = self.queue(self.b, 'claim', 'alpha', **here)
+        self.assertEqual((result.returncode, result.stderr), (1, 'alpha is taken in a fork, pull request 7\n'))
+        # without an answer the queue still works
+        result = self.queue(self.b, 'list', GITHUB_API_URL=here['GITHUB_API_URL'] + '/nowhere')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('alpha: A task – with a dash [ready]', result.stdout)
+        self.assertIn('GitHub did not say which tasks are taken in a fork: HTTP Error 404', result.stderr)
+
+    def test_who_may_not_push_hears_about_forks(self):
+        self.git(self.a, 'remote', 'set-url', '--push', 'origin', str(self.root / 'nowhere.git'))
+        result = self.queue(self.a, 'claim', 'alpha')
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('If you may not push here, work from a fork: see "From a fork" in CONTRIBUTING.md.', result.stderr)
+        self.assertEqual(self.git(self.a, 'branch', '--show-current'), 'main')
+
     def test_dirty_tree_refused(self):
         (self.a / 'dirty').write_text('x')
         result = self.queue(self.a, 'claim', 'alpha')
@@ -222,7 +312,7 @@ class RemoteQueueTests(unittest.TestCase):
         a.write_bytes(TASK.replace('status: open', 'status: done').replace('\n', '\r\n').encode())
         result = self.queue(self.a, 'list', '--here', '--json')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(__import__('json').loads(result.stdout)[1]['state'], 'ready')
+        self.assertEqual(json.loads(result.stdout)[1]['state'], 'ready')
 
 
 if __name__ == '__main__':

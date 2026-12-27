@@ -126,10 +126,10 @@ the runner reports an error instead of a verdict.
 
 - **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
   a proposed proof that the judge refuses.
-- **SAT solvers and tactics.** They only make suggestions.
+- **SAT solvers.** They only make suggestions.
 - **The compiled lemmas in the [cache folder](how-it-works.md#how-long-it-takes).** Only the search uses them. The judge gets the
   lemmas as part of the proof and checks them again.
-- **The [kept proofs](how-it-works.md#kept-proofs) in `~/.cache/matchmark/answers`.** Each one goes through the
+- **The [kept proofs](how-it-works.md#kept-proofs) in the [cache folder](how-it-works.md#how-long-it-takes).** Each one goes through the
   judge again, with the claim of the current call.
 - **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
   judges them again.

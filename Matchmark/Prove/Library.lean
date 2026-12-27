@@ -36,7 +36,6 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Memory.lean", include_str "Memory.lean"),
   ("Matchmark/Prove/ArmRun.lean", include_str "ArmRun.lean"),
   ("Matchmark/Prove/Run.lean", include_str "Run.lean"),
-  ("Matchmark/Prove/Symbolic.lean", include_str "Symbolic.lean"),
   ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),
   ("Matchmark/Prove/Sat/Rows.lean", include_str "Sat/Rows.lean"),
   ("Matchmark/Prove/Sat/Choice.lean", include_str "Sat/Choice.lean"),

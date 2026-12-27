@@ -37,16 +37,29 @@ wrong without making a verdict wrong. Keep it that way:
 | `Matchmark/Prove/` | The search for proofs and for inputs that show a difference |
 | `Matchmark/*.lean` | The `matchmark` command, certificates, and claims in words |
 | `Tests/` | The tests that `lake test` runs |
+| `.agents/skills/` | Guides for specific jobs |
 | `examples/` | Pairs of code with a known answer |
 | `docs/` | How it works, what is trusted, the roadmap, decisions and research |
 | `tasks/` | The work queue, one file per task |
 | `tools/` | The check command, the queue tool, and the audit and the readings of the trusted code |
+
+## Skills
+
+Read the skill before starting its job. If it is wrong or misses something that cost you time, repair it in the same pull request.
+
+| Job | Skill |
+|---|---|
+| Hand in a pull request | [hand-in-a-pull-request](.agents/skills/hand-in-a-pull-request/SKILL.md) |
+| Add instructions to a model | [add-instructions-to-a-model](Matchmark/.agents/skills/add-instructions-to-a-model/SKILL.md) |
+| Read trusted code | [read-trusted-code](Matchmark/.agents/skills/read-trusted-code/SKILL.md) |
+| Write and run tests | [write-and-run-test-groups](Tests/.agents/skills/write-and-run-test-groups/SKILL.md) |
 
 ## Commands
 
 ```sh
 lake build                          # build the library and the command
 lake test                           # run the tests
+lake test -- "command" "kept proofs" # run only these groups
 tools/check.sh                      # everything GitHub checks; run it before you push
 tools/check.sh links tasks          # only the checks with these names
 python3 tools/examples.py record    # write down the answers in examples/ after they changed
@@ -68,6 +81,7 @@ and you say in the pull request what you decided and why.
 2. `python3 tools/tasks.py claim <id>` takes the task by pushing the branch `task/<id>`. Only one
    worker can do that, so two workers never get the same task. It also switches your folder to this
    branch. If others work in the same folder, make a copy of your own first: a clone or a Git worktree.
+   If you may not push here, take it [from a fork](CONTRIBUTING.md#from-a-fork).
 3. Read the task file. It names the files, what "done" means and how to check it. Do that task and
    nothing else.
 4. `tools/check.sh` has to pass. If you changed trusted files, `readings` still fails. That is right:
@@ -87,7 +101,8 @@ and you say in the pull request what you decided and why.
 ## Reading trusted code
 
 1. `python3 tools/tasks.py read <id>` takes the reading and switches to a copy of the branch. Never
-   read what you wrote yourself. For a change that is not from the queue, check out its branch.
+   read what you wrote yourself. A change that is not from the queue, or that comes from a fork, you get with
+   `gh pr checkout <number>`.
 2. Read what changed in the trusted files, with the command that the tool prints, and as much around
    it as you need to understand it. Does each line do what the documents say? Which claim could get
    a wrong `equivalent` or `different` now? Try that, and keep a good attempt as a test.
@@ -95,7 +110,8 @@ and you say in the pull request what you decided and why.
    you are an author too, and the next worker reads it again.
 4. If the trusted files are right as they are, write that down with
    `python3 tools/readings.py add "an AI agent (<model>)" "<what you checked and tried>"`. Commit, push
-   and stay until it is merged, as in step 6 above.
+   and stay until it is merged, as in step 6 above. Do the same for somebody who may not push and says in a
+   review what they checked and tried.
 
 ## Writing code and text
 

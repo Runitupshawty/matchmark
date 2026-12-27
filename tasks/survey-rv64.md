@@ -27,3 +27,6 @@ The [manual](https://docs.riscv.org/reference/isa/unpriv/rv64.html) is free, and
 [formal model](https://github.com/riscv/sail-riscv) covers it. [riscv-lean](https://github.com/opencompl/riscv-lean)
 has a model in Lean. Say what a model of RV64I could take over from ours for RV32I, and look closely at the
 instructions that calculate with 32 bits and extend the result.
+
+People find this task through [issue 76](https://github.com/Runitupshawty/matchmark/issues/76). Write `Closes #76`
+in the pull request.

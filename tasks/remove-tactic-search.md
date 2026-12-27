@@ -2,7 +2,7 @@
 title: Remove the search that uses tactics
 milestone: 2
 order: 70
-status: open
+status: done
 needs: settle-compiler-pairs
 size: medium
 touches: Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Symbolic.lean, Matchmark/Prove/Library.lean, lakefile.toml, Tests/Equivalent.lean, docs/how-it-works.md

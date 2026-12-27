@@ -4,7 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Tests.Samples
 
-/-! Checks the throwaway project: time limits, a clean environment, building and exporting. -/
+/-! Checks the throwaway project: time limits, a clean environment, building and exporting, and what went wrong. -/
 
 namespace Tests.Project
 
@@ -88,16 +88,28 @@ def cacheSettings : IO Result := do
     check "empty settings are absent" (choose true (some "") (some "") (some "home") == none),
     check "missing settings are absent" (choose false none none (some "") == none)]
 
+/-- An error in one line, which names the SAT solver and gives this reason. -/
+def says (label : String) (outcome : Except String System.FilePath) (reason : String) : Result :=
+  match outcome with
+  | .ok _ => check s!"{label}: it is accepted" false
+  | .error e => check s!"{label}: {e}" <| !e.contains '\n' &&
+      e.startsWith s!"A SAT solver found that no input can differ, but Lean did not get through its steps: {reason}"
+
 def buildAndExport : IO Result :=
   IO.FS.withTempDir fun dir => do
     let w ← Workshop.setUp dir swapped
     let good ← w.try swappedProof 120
-    let bad ← w.try { swappedProof with proof := "  exact trivial" } 120
+    let wrong := { swappedProof with proof := "  exact trivial" }
+    let bad ← w.try wrong 120
+    let refused ← w.trySteps "" wrong 120
+    let late ← w.trySteps "" swappedProof 0
     return .all [
       match good with
       | .ok _ => check "a right proof is exported" true
       | .error e => check s!"a right proof is exported: {e}" false,
-      check "a wrong proof is an error" (bad matches .error _)]
+      check "a wrong proof is an error" (bad matches .error _),
+      says "Lean refuses a SAT solver's steps" refused "Solution.lean:",
+      says "Lean has no time for a SAT solver's steps" late "the proof was not finished after 0 seconds"]
 
 def suite : Suite where
   name := "project folder"

@@ -32,7 +32,7 @@ structure Workshop where
 /-- A proof written as Lean source. -/
 structure Draft where
   verdict : Verdict
-  /-- modules to import, for example `Std.Tactic.BVDecide` -/
+  /-- modules to import, for example `Matchmark.Prove.Run` -/
   imports : List String := []
   /-- Lean source that goes before the theorem -/
   lemmas : String := ""
@@ -98,5 +98,17 @@ def Workshop.try (w : Workshop) (d : Draft) (seconds : Nat) : IO (Except String 
   let file := w.dir / "proof.export"
   IO.FS.writeFile file exported.out
   return .ok file
+
+/--
+Tries a proof that reads a SAT solver's steps from the file `steps.txt`. The solver has found an answer then, so
+the error says that it was Lean that did not get to the end.
+-/
+def Workshop.trySteps (w : Workshop) (steps : String) (d : Draft) (seconds : Nat) :
+    IO (Except String FilePath) := do
+  IO.FS.writeFile (w.dir / "steps.txt") steps
+  return (← w.try d seconds).mapError fun reason =>
+    -- behind the first line, Lean shows the whole proof
+    "A SAT solver found that no input can differ, but Lean did not get through its steps: " ++
+      (reason.takeWhile (· ≠ '\n')).toString
 
 end Matchmark.Prove

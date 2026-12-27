@@ -47,6 +47,7 @@ def reuse (dir : FilePath) (name word : String) (code : UInt32) (proposal : Prop
     ["--certificate", (dir / s!"certificate-{name}").toString]
   let rechecked ← Matchmark.Cli.respond ["recheck", (dir / s!"certificate-{name}").toString, "--claim", claim.toString]
   let (json, _) ← compare answers claim (.none "it searched") ["--json"]
+  let (markdown, _) ← compare answers claim (.none "it searched") ["--markdown"]
   let (fresh, freshSearches) ← compare answers claim (.none "it searched") ["--fresh"]
   return .all [
     check s!"{name}: unknown is not kept: {afterUnknown}" afterUnknown.isEmpty,
@@ -58,6 +59,9 @@ def reuse (dir : FilePath) (name word : String) (code : UInt32) (proposal : Prop
       secondSearches == 0 && second.1.contains note,
     expect s!"{name}: a certificate from a kept proof" rechecked word code,
     check s!"{name}: JSON for a kept proof: {json.1}" <| json.1.contains "\"keptProof\":true",
+    check s!"{name}: Markdown for a kept proof: {markdown.1}" <|
+      markdown.1.startsWith s!"## Matchmark: {word}\n" && markdown.1.contains note &&
+        markdown.1.contains "`--fresh` searches anew",
     expect s!"{name}: --fresh" fresh "unknown" 2 "it searched",
     check s!"{name}: --fresh searches" (freshSearches == 1)]
 
