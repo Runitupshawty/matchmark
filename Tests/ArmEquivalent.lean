@@ -105,6 +105,7 @@ def proved : List (String × Armv6M.Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
+  ("255 is not minus one", registers (flags [0x30ff] [0x1840] [.eq 1 0xffffffff])),
   ("add different constants", flags [0x3001] [0x3002]),
   ("subtract different constants", flags [0x3801] [0x3802]),
   ("subtract zero changes only carry", flags [0x3800] [0x4000] [.flag .c false, .flag .v false]),
