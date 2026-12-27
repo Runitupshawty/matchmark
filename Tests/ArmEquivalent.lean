@@ -55,6 +55,13 @@ def shifted (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Con
   flags [0x40c8] right (.eq 1 amount :: assume)
 
 def proved : List (String × Armv6M.Claim) := [
+  ("add constant equals register", flags [0x1cc8] [0x1888] [.eq 2 3]),
+  ("reverse subtract equals register", flags [0x4248] [0x1a50] [.eq 2 0]),
+  ("subtract constant equals register", flags [0x1ec8] [0x1a88] [.eq 2 3]),
+  ("subtract zero sets carry", flags [0x3800] [0x4000] [.flag .c true, .flag .v false]),
+  ("add zero clears carry", flags [0x3000] [0x4000] [.flag .c false, .flag .v false]),
+  ("two additions", registers (flags [0x3001, 0x3002] [0x3003])),
+  ("255 is positive", flags [0x30ff] [0x1840] [.eq 1 255]),
   ("bit clear is inverse then and", flags [0x4388] [0x43ca, 0x4010] [] [2]),
   ("De Morgan", flags [0x4308, 0x43c0] [0x43c0, 0x43c9, 0x4008] [] [1]),
   ("eors preserves C and V", flags [0x4048] [0x2000] [.eq 0 0, .eq 1 0, .flag .c true, .flag .v true]),
@@ -98,6 +105,12 @@ def proved : List (String × Armv6M.Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
+  ("add different constants", flags [0x3001] [0x3002]),
+  ("subtract different constants", flags [0x3801] [0x3802]),
+  ("subtract zero changes only carry", flags [0x3800] [0x4000] [.flag .c false, .flag .v false]),
+  ("negation changes only overflow", flags [0x4248] [0x4000]
+    [.eq 0 0x80000000, .eq 1 0x80000000, .flag .c false, .flag .v false]),
+  ("negation is not identity", flags [0x4240] [0x4000]),
   ("or differs from xor with a shared bit", flags [0x4308] [0x4048] [.bit 0 0 true, .bit 1 0 true]),
   ("subtraction is not commutative", registers (flags [0x1a40] [0x1a08])),
   -- `movs r0, #0` and `movs r0, #1`
