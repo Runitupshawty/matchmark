@@ -101,7 +101,12 @@ def short (op : Op) (x y : Nat) : (a b : Option Word) → Option Short
   | some a, some b => some (.number (op.eval a b))
   | none, some b => if keepsFirst op b then some (.row x) else none
   | some a, none => if commutative op && keepsFirst op a then some (.row y) else none
-  | none, none => none
+  | none, none => if x = y then
+      match op with
+      | .xor | .sub | .slt | .sltu | .rem | .remu => some (.number 0#32)
+      | .and | .or => some (.row x)
+      | _ => none
+    else none
 
 theorem short_holds {op : Op} {x y : Nat} {a b : Option Word} {out : Short} {rows : Nat → Word}
     (h : short op x y a b = some out) (ha : ∀ v, a = some v → rows x = v)
@@ -122,7 +127,12 @@ theorem short_holds {op : Op} {x y : Nat} {a b : Option Word} {out : Short} {row
       rw [ha _ rfl, eval_swap keeps.1]
       exact (eval_of_keepsFirst keeps.2 _).symm
     · cases h
-  · cases h
+  · split at h
+    · rename_i same
+      subst y
+      cases op <;> cases out <;> simp_all [Op.eval, Short.Holds, BitVec.xor_self,
+        BitVec.sub_self, BitVec.and_self, BitVec.or_self, BitVec.slt, BitVec.ult, BitVec.srem_self, BitVec.umod_self]
+    · cases h
 
 /-- For every register the row that holds what it holds. -/
 abbrev Rows := Index (Nat × Nat)

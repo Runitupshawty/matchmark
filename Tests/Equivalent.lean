@@ -63,6 +63,7 @@ def fiveIfs (turned : Bool) : List RV32.Word := (List.range 5).flatMap fun k =>
 
 /-- Claims in which the right side calculates and decides only what the left side does too. -/
 def nothingNew : List (String × Claim) := [
+  ("xor a register with itself", claim [0x00a54533#32] [0x00000513#32]),
   ("200 identical sums and shifts", claim longCode longCode),
   ("five `if`s twice", claim (fiveIfs false) (fiveIfs false)),
   ("five `if`s turned around", claim (fiveIfs false) (fiveIfs true)),
