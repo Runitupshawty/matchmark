@@ -7,9 +7,8 @@ import Matchmark.Prove.Memory
 /-!
 # Showing that code returns
 
-The model says what one step is, and that code returns if steps lead to a `ret`. There are two ways
-to show this. For one input, `runFor` takes the steps. For all inputs at once, `instructions` lists
-what runs until the `ret`.
+The model says what one step is, and that code returns if steps lead to a `ret`. For one input, `runFor`
+takes these steps.
 -/
 
 set_option autoImplicit false
@@ -166,40 +165,5 @@ def instructions : List Word → Option (List Instr)
 /-- The most steps that this code gets for one input. Without branches and jumps it needs no limit. -/
 def stepLimit (code : List Word) : Nat :=
   (instructions code).elim searchStepLimit (·.length + 1)
-
-/-- The registers after these instructions. -/
-def after (code : List Instr) (r : Regs) : Regs := code.foldl exec r
-
-private theorem returns_behind {before code : List Word} {is : List Instr}
-    (h : instructions code = some is) (r : Regs) (mem : Mem) :
-    Returns (before ++ code) [] ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r, mem⟩
-      before.length ⟨r, mem⟩ := by
-  induction code generalizing before is r with
-  | nil => cases h
-  | cons w rest ih =>
-    unfold instructions at h
-    split at h
-    · cases h
-    · rename_i hw
-      cases h
-      exact .ret (by simp [step, hw, after])
-    · cases h
-    · cases h
-    · cases h
-    · cases h
-    · rename_i i hi hb hj hl hs hw
-      simp only [Option.map_eq_some_iff] at h
-      obtain ⟨js, hjs, rfl⟩ := h
-      have next := ih (before := before ++ [w]) hjs (exec r i)
-      rw [List.append_assoc, List.length_append] at next
-      refine .step (index' := before.length + 1) (s' := ⟨exec r i, mem⟩) ?_ next
-      cases i <;> simp_all [step]
-      all_goals first | exact False.elim (hb _ _ _ _ rfl rfl rfl rfl) | exact False.elim (hl _ _ _ _ rfl rfl rfl rfl) | exact False.elim (hs _ _ _ _ rfl rfl rfl rfl)
-
-/-- Code that gets to a `ret` returns for every input. -/
-theorem returns_of_instructions {code : List Word} {is : List Instr}
-    (h : instructions code = some is) (r : Regs) (mem : Mem) :
-    Returns code [] ⟨read (after is r) 1#5 &&& 0xfffffffe#32, after is r, mem⟩ 0 ⟨r, mem⟩ :=
-  returns_behind (before := []) h r mem
 
 end Matchmark.Prove

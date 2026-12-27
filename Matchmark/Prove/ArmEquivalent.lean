@@ -55,11 +55,9 @@ def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : I
   match ← solve problem with
   | .failed reason => return .failed reason
   | .contradiction steps =>
-    IO.FS.writeFile (w.dir / "steps.txt") steps
-    match ← w.try (draft start problem.families.length) (← left) with
+    match ← w.trySteps steps (draft start problem.families.length) (← left) with
     | .ok exported => return .proved exported
-    | .error _ => return .failed <| "A SAT solver found that no input can differ, but Lean's kernel " ++
-      "did not get through its steps."
+    | .error reason => return .failed reason
   | .input rows =>
     let input := fromRows rows
     if input[14]!.getLsbD 0 then return .refuted input

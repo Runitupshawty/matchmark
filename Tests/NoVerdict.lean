@@ -70,10 +70,13 @@ theorem noInput {c : Claim} (h : ∀ r, ¬ c.Allows r) : ¬ c.Equivalent ∧ ¬ 
 /-- `different` needs an input for which the return address is a multiple of four. -/
 theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.Different := by
   -- what the two sides do for any input
-  have left (r : Regs) (m : Mem) := returns_of_instructions (code := Samples.misaligned.left)
-    (is := [.imm .and 10#5 1#5 2#32]) (by decide +kernel) r m
-  have right (r : Regs) (m : Mem) := returns_of_instructions (code := Samples.misaligned.right)
-    (is := [.imm .add 10#5 0#5 0#32]) (by decide +kernel) r m
+  let last (i : Instr) (r : Regs) (m : Mem) : Exit := ⟨read (exec r i) 1#5 &&& 0xfffffffe#32, exec r i, m⟩
+  have left (r : Regs) (m : Mem) :
+      Returns Samples.misaligned.left [] (last (.imm .and 10#5 1#5 2#32) r m) 0 ⟨r, m⟩ :=
+    .step (s' := ⟨exec r _, m⟩) rfl (.ret rfl)
+  have right (r : Regs) (m : Mem) :
+      Returns Samples.misaligned.right [] (last (.imm .add 10#5 0#5 0#32) r m) 0 ⟨r, m⟩ :=
+    .step (s' := ⟨exec r _, m⟩) rfl (.ret rfl)
   constructor
   · intro same
     obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult ⟨fun _ => 2#32, fun _ => 0#8⟩ (by intro _ h; cases h)
@@ -84,7 +87,7 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
     cases ha.unique (left r mem)
     cases hb.unique (right r mem)
     have ra (value : Word) : read (write r 10#5 value) 1#5 = r 1#5 := rfl
-    simp only [Exit.Aligned, after, List.foldl, exec, ra] at aligned
+    simp only [last, Exit.Aligned, exec, ra] at aligned
     -- the bit that goes to `a0` is zero
     have bit : r 1#5 &&& 2#32 = 0#32 := by
       have : r 1#5 &&& 2#32 = (r 1#5 &&& 0xfffffffe#32 &&& 3#32) &&& 2#32 := by
@@ -92,7 +95,7 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
       rw [this, aligned]; rfl
     have same : exec r (.imm .and 10#5 1#5 2#32) = exec r (.imm .add 10#5 0#5 0#32) :=
       congrArg (write r 10#5) bit
-    exact disagree (by simp [Claim.Agree, after, same])
+    exact disagree (by simp [last, Claim.Agree, same])
 
 /-- `li t0, 291; 1: beq a0, t0, 1b; ret` against `li t0, 291; ret`. Only for 291 the left side never ends. -/
 def onceEndless : Claim where

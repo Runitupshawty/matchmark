@@ -50,13 +50,10 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   let inputs := first.lateInput.toList ++ first.longest
   let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported
-    | .solved reason => return .none <|
-      s!"{first.text} A SAT solver found that no input can differ, but that is not yet a proof that " ++
-      s!"Lean's kernel can check.\n{reason}"
     | .refuted input =>
       if let some input := Different.simplify claim input then return ← different input
-      pure <| "A SAT solver named an input, but it shows no difference: the results are the same, " ++
-        "or a return address is not a multiple of four."
+      pure <| s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
+        "address is not a multiple of four."
     | .failed reason => pure reason
   let trials := first.or (← Different.find claim (min 10000 (← left)))
   if let some input := trials.input then return ← different input

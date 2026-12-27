@@ -346,7 +346,6 @@ def suite : Suite where
       Equivalent.prove (← Workshop.setUp dir c) seconds
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
-      | .solved reason => s!"solved: {reason}"
       | .refuted input => s!"refuted: {repr input}"
       | .failed reason => s!"failed: {reason}"
     let group (cases : List (String × Claim)) (good : Claim → Equivalent.Outcome → Bool) :
@@ -360,9 +359,7 @@ def suite : Suite where
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help
-      group [("a return address that is not a multiple of four", misaligned),
-          -- `beqz a1, 1f; 1:` in front, because there is another search for code without a branch
-          ("the same behind a branch", { misaligned with left := 0x00058263#32 :: misaligned.left })]
+      group [("a return address that is not a multiple of four", misaligned)]
         (fun _ outcome => outcome matches .refuted _) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
         (fun _ outcome => outcome matches .failed _) ++

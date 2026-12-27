@@ -75,8 +75,20 @@ def refused : List (String × Claim × List Input × List String) := [
     ["all registers 0", "the left code does not return within 4096 steps"]),
   ("too many ways", claim manyWays [], [[]],
     ["The left code can take so many ways that Matchmark does not follow all of them."]),
-  ("a run to an unknown instruction", claim unknown [], [[]],
-    ["all registers 0", "the left code leads out of the code, or to an instruction that the model does not"])]
+  ("a run to an unknown instruction", claim unknown [], [[(11#5, 1#32)], []],
+    ["all registers 0", "the left code gets to instruction 2, 00000073, which the model does not cover"]),
+  -- `lw a0, 0(a0)`
+  ("a run to a load", claim [] [0x00052503#32], [[]],
+    ["the right code gets to instruction 1, 00052503, which uses memory, and the claim names none"]),
+  -- `add a0, a0, a1`, and no `ret`
+  ("a run past the end", { swapped with left := [0x00b50533#32] }, [[]],
+    ["the left code gets to instruction 1, 00b50533, which can lead out of the code"]),
+  -- `j 1f; ret`
+  ("a jump out of the code", claim [0x0080006f#32] [], [[]],
+    ["the left code gets to instruction 1, 0080006f, which can lead out of the code"]),
+  -- `bltu a0, a1, 1f; ret`, where the run does not take the branch
+  ("a branch that could lead out of the code", claim [0x00b56463#32] [], [[]],
+    ["the left code gets to instruction 1, 00b56463, which can lead out of the code"])]
 
 def suite : Suite where
   name := "how far to follow a loop"

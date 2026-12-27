@@ -62,7 +62,9 @@ def codeObstacle (side : String) (code : List Word) : Option String := Id.run do
         | some _ => pending := (index + 1) :: pending
   match unsupported.mergeSort (· ≤ ·) with
   | index :: _ =>
-    return some s!"the model does not cover instruction {index + 1} of the {side} code, {(words[index]!).toHex}"
+    let instruction := s!"instruction {index + 1} of the {side} code, {(words[index]!).toHex}"
+    if (decode words[index]!).isNone then return some s!"the model does not cover {instruction}"
+    else return some s!"{instruction}, uses memory, and the claim names none"
   | [] =>
     if hasBranch then return some s!"the {side} code does not get to a `ret`"
     else return some s!"the {side} code does not end with `ret`"

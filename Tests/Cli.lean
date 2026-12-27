@@ -344,12 +344,13 @@ def suite : Suite where
       real "swapped.json" "equivalent" 0 "",
       real "orAdd.json" "different" 1 " after the left code and ",
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
-      real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
+      real "misaligned.json" "unknown" 2 <| "With ra = 0x00000002, all other registers 0, the results differ, " ++
+        "but that does not count, because a return address is not a multiple of four.",
       real "unsupported.json" "unknown" 2 "02b50533",
       real "endless.json" "unknown" 2
         "With a0 = 0x00000001, all other registers 0, the left code does not return within 4096 steps",
-      real "stuck.json" "unknown" 2
-        "With a0 = 0x00000001, all other registers 0, the right code leads out of the code, or to an instruction",
+      real "stuck.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, " ++
+        "the right code gets to instruction 2, 02b50533, which the model does not cover.",
       do
         -- `addi a0, a0, 1` many times, and a last instruction that differs
         let long (last : RV32.Word) : List RV32.Word := .replicate 5000 0x00150513#32 ++ [last]
