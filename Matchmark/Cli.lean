@@ -29,12 +29,12 @@ def help : String :=
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
 
-  matchmark compare CLAIM [--certificate DIR] [--seconds N] [--json]
+  matchmark compare CLAIM [--certificate DIR] [--seconds N] [--json | --markdown]
       Compares the two pieces of code in a claim file.
       --certificate DIR   keep the verdict and its proof in this new or empty folder
       --seconds N         search for a proof for about N seconds (60 if not given)
 
-  matchmark recheck DIR [--claim FILE] [--json]
+  matchmark recheck DIR [--claim FILE] [--json | --markdown]
       Checks a certificate again, without searching.
       --claim FILE        the certificate has to be for the claim in this file
 
@@ -44,7 +44,8 @@ def help : String :=
   matchmark --help
   matchmark --version
 
-The first line of an answer is one of these words. --json prints a JSON object instead.
+The first line of an answer is one of these words. --json prints a JSON object instead, and
+--markdown prints Markdown for a pull request or the summary of a GitHub run.
 
   Answer       Exit code   Meaning
   equivalent   0           proved: both do the same for every input that counts
@@ -104,7 +105,7 @@ def command : List String → Except String Command
   | [] => throw "a command is missing"
   | other :: _ => throw s!"unknown command {other}"
 
-/-- An answer, before it is written as text or as JSON. -/
+/-- An answer, before it is written as text, as JSON or as Markdown. -/
 structure Answer where
   word : String
   code : UInt32
@@ -112,10 +113,12 @@ structure Answer where
   text : List String
   /-- the same for programs -/
   fields : List (String × Json)
+  /-- the same as blocks of Markdown -/
+  markdown : List String
 
 /-- An answer without a verdict. -/
 def Answer.without (word : String) (code : UInt32) (reason : String) : Answer :=
-  { word, code, text := [reason], fields := [("reason", toJson reason)] }
+  { word, code, text := [reason], fields := [("reason", toJson reason)], markdown := [Show.fenced reason] }
 
 /--
 What an input does, if it shows a difference within the limits on steps: the places that differ, left
@@ -184,7 +187,11 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
       (if shown.isEmpty then [] else [("differences", Json.arr <| shown.toArray.map
         fun (place, left, right) => Json.mkObj [
           ("place", toJson place), ("left", toJson left), ("right", toJson right)])]) ++
-      [("proofCheckers", toJson checkers)] }
+      [("proofCheckers", toJson checkers)]
+    markdown :=
+      [Show.markdownClaim c.claim] ++
+      (inputText.toList.map (Show.markdownDifference · shown)) ++
+      [s!"Proof accepted by: {", ".intercalate checkers}"] }
 
 /-- Finds a proposal for a claim, working in an empty folder for about so many seconds. -/
 abbrev Search := Challenge.AnyClaim → FilePath → Nat → IO Proposal
@@ -198,31 +205,35 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (s
   let claimAny ← ClaimFile.loadAny path
   certificate.forM Certificate.checkFree
   needJudge
+  let unknown (reason : String) : Answer :=
+    let answer := Answer.without "unknown" 2 reason
+    { answer with markdown := answer.markdown ++ [Show.markdownClaim claimAny] }
   IO.FS.withTempDir fun dir => do
     let (verdict, input, armInput, exported) ← match ← search claimAny dir seconds with
-      | .none reason => return .without "unknown" 2 reason
+      | .none reason => return unknown reason
       | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
       | .different input exported => pure (Verdict.different, some input, none, exported)
       | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
     match ← Judge.judgeFor claimAny verdict exported with
     | .rejected reason =>
-      return .without "unknown" 2 s!"The search came up with a proof, but {reason}"
+      return unknown s!"The search came up with a proof, but {reason}"
     | .notJudged reason =>
-      return .without "unknown" 2 s!"The search came up with a proof that was not judged: {reason}"
+      return unknown s!"The search came up with a proof that was not judged: {reason}"
     | .accepted checkers =>
       let c : Certificate := { claim := claimAny, verdict, input, armInput, madeBy := Certificate.thisProgram }
       let noDifference := match claimAny with
         | .rv32 claim => input.elim true (differences claim · |>.isEmpty)
         | .armv6m claim => armInput.elim true (armDifferences claim · |>.isEmpty)
       if verdict == .different && noDifference then
-        return .without "unknown" 2
+        return unknown
           s!"The proposed input does not show a difference within {Prove.searchStepLimit} steps."
       let answer := Answer.verdict c checkers
       let some dir := certificate | return answer
       Certificate.write dir c checkers exported
       return { answer with
         text := answer.text ++ [s!"Certificate: {dir}"]
-        fields := answer.fields ++ [("certificate", toJson dir.toString)] }
+        fields := answer.fields ++ [("certificate", toJson dir.toString)]
+        markdown := answer.markdown ++ ["Certificate:", Show.fenced dir.toString] }
 
 def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
   unless ← dir.isDir do throw <| IO.userError s!"there is no folder {dir}"
@@ -254,18 +265,26 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
 /-- What the command prints, and its exit code. -/
 def respond (args : List String) (search : Search := Prove.propose) : IO (String × UInt32) := do
   let json := args.contains "--json"
+  let markdown := args.contains "--markdown"
   let write (a : Answer) : String × UInt32 :=
-    (if json then (Json.mkObj (("answer", toJson a.word) :: a.fields)).compress ++ "\n"
+    (if json && !markdown then (Json.mkObj (("answer", toJson a.word) :: a.fields)).compress ++ "\n"
+      else if markdown && !json then
+        "\n\n".intercalate (s!"## Matchmark: {a.word}" :: a.markdown) ++ "\n"
       else "\n".intercalate (a.word :: a.text) ++ "\n", a.code)
   try
-    match command (args.filter (· ≠ "--json")) with
+    if json && markdown then
+      return write (.without "error" 3 "--json and --markdown cannot be used together")
+    match command (args.filter fun arg => arg ≠ "--json" ∧ arg ≠ "--markdown") with
     | .error reason => return write (.without "error" 3 s!"{reason}; see matchmark --help")
     | .ok .help => return (help, 0)
     | .ok .version => return (Certificate.thisProgram ++ "\n", 0)
     | .ok (.claim left right name) =>
       if json then return write (.without "error" 3 "claim does not accept --json")
+      if markdown then return write (.without "error" 3 "claim does not accept --markdown")
       return (← Elf.claim left right name, 0)
-    | .ok (.show path) => return (Show.claimAny (← ClaimFile.loadAny path), 0)
+    | .ok (.show path) =>
+      if markdown then return write (.without "error" 3 "show does not accept --markdown")
+      return (Show.claimAny (← ClaimFile.loadAny path), 0)
     | .ok (.compare path certificate seconds) =>
       return write (← compare path certificate seconds search)
     | .ok (.recheck dir claim) => return write (← recheck dir claim)
@@ -277,7 +296,7 @@ file, so its errors go to standard error, where they are seen.
 -/
 def run (args : List String) : IO UInt32 := do
   let (text, code) ← respond args
-  let isClaim := (args.filter (· ≠ "--json")).head? == some "claim"
+  let isClaim := (args.filter fun arg => arg ≠ "--json" ∧ arg ≠ "--markdown").head? == some "claim"
   if isClaim && code != 0 then IO.eprint text else IO.print text
   return code
 

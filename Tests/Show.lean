@@ -94,6 +94,39 @@ Compared: the return address and all registers; flags may differ
 The code does not return for an even lr, so nothing can be equivalent.
 "
 
+def markdown : String :=
+"- Inputs: every input with a0 below 0x80000000 (unsigned) and a1 = 0x00000007
+- Compared: the return address and all registers except a1-a3, t0-t4, ra
+
+| Left | Right |
+| --- | --- |
+| `00b57533  and a0, a0, a1` | `00008067  ret` |
+| `00008067  ret` |  |"
+
+def armMarkdown : String :=
+"- Inputs: every input
+- Compared: the return address and all registers; flags may differ
+- The code does not return for an even lr, so nothing can be equivalent.
+
+| Left | Right |
+| --- | --- |
+|  | `4770  bx lr` |"
+
+/-- Text that tries to get out of the block that it is shown in. -/
+def hostile : List String := [
+  "`", "```", "````````", "a\n```\n# title", "a\r```\r<b>bold</b>", "   ```", "~~~",
+  "| a | b |\n|---|---|", "<img src=x onerror=alert(1)>", "</code></pre><!--", "[link](https://example.com)",
+  ""]
+
+/--
+Whether this is one block of code with all of the text in it: a fence of at least three backticks, the
+text, and the same fence, where the text nowhere has that many backticks in a row.
+-/
+def contained (text : String) : Bool :=
+  let block := Show.fenced text
+  let fence := String.ofList (block.toList.takeWhile (· == '`'))
+  fence.length ≥ 3 && block == s!"{fence}\n{text}\n{fence}" && !text.contains fence
+
 /-- Conditions, and whether they leave only odd values for `lr`. -/
 def armOdd : List (Armv6M.Cond × Bool) := [
   (.eq 14 3#32, true), (.eq 14 2#32, false), (.eq 13 3#32, false), (.below 14 2#32, false),
@@ -131,6 +164,13 @@ def suite : Suite where
       ((Show.armScope ⟨[], [], [cond], [], false⟩).contains "even lr" != odd)),
     check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
+    check s!"a claim as Markdown:\n{Show.markdownClaim (.rv32 sample)}"
+      (Show.markdownClaim (.rv32 sample) == markdown),
+    check s!"an Arm claim as Markdown" <|
+      Show.markdownClaim (.armv6m ⟨[], [0x4770#16], [], [], false⟩) == armMarkdown,
+    check "a difference as Markdown" (Show.markdownDifference "all registers 0" [("a0", "0x1", "0x2")] ==
+      "With all registers 0:\n\n| Place | Left code | Right code |\n| --- | --- | --- |\n| a0 | `0x1` | `0x2` |"),
+    .all (hostile.map fun text => check s!"a block of code holds {repr text}" (contained text)),
     check "a claim without conditions" (Show.claim ⟨[], [], [], []⟩ == plain),
     check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==
       "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),

@@ -130,6 +130,55 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "changed Arm claim" badClaim "rejected" 2,
     expect "same Arm code" unknown "unknown" 2 "cannot yet prove"]
 
+/-- Text that would be a title, a link, a table and HTML if it got out of its block of code. -/
+def breakout : String := "```\n# title\n<b>x</b> [y](https://example.com) | z |"
+
+/-- Whether an answer in Markdown shows `breakout` only inside a fence that it cannot close. -/
+def held (label : String) (answer : String × UInt32) (word : String) (code : UInt32) : Result :=
+  check s!"{label}: exit code {answer.2}\n{answer.1}" <|
+    answer.2 == code && answer.1.startsWith s!"## Matchmark: {word}\n\n````\n" &&
+    answer.1.contains breakout && (answer.1.splitOn "````").length == 3
+
+/-- Answers in Markdown. Uses the certificates that `certificates` makes, so it makes its own. -/
+def markdown (dir same differs : FilePath) : IO Result := do
+  let path (name : String) := (dir / name).toString
+  let compare (claim : String) (proposal : Proposal) (more : List String := []) : IO (String × UInt32) :=
+    respond (["compare", path claim, "--markdown"] ++ more) fun _ _ _ => return proposal
+  let answers (label : String) (answer : String × UInt32) (word : String) (code : UInt32)
+      (mentions : List String) : Result :=
+    check s!"{label}: exit code {answer.2}\n{answer.1}" <|
+      answer.2 == code && answer.1.startsWith s!"## Matchmark: {word}\n\n" &&
+      mentions.all (answer.1.contains ·)
+  let equal ← compare "swapped.json" (.equivalent same) ["--certificate", path "md```cert"]
+  let different ← compare "orAdd.json" (.different orAddInput differs) ["--certificate", path "md-diff"]
+  let unknown ← compare "swapped.json" (.none breakout)
+  let rechecked ← respond ["recheck", path "md-diff", "--markdown"]
+  -- text from a claim file and from a certificate, which other people may have written
+  let json := (toJson breakout).compress
+  IO.FS.writeFile (dir / "hostile.json") <|
+    (ClaimFile.render swapped).replace "\"mayDiffer\": []" s!"\"mayDiffer\": [{json}]"
+  let badClaim ← respond ["compare", path "hostile.json", "--markdown"]
+  tamper (dir / "md-diff") (dir / "md-hostile") "certificate.json" fun text =>
+    some ((text.replace "\"matchmark " s!"\"{(json.drop 1).dropEnd 1}").replace "\"different\"" "\"equivalent\"")
+  let badCertificate ← respond ["recheck", path "md-hostile", "--markdown"]
+  let both ← respond ["compare", path "swapped.json", "--markdown", "--json"]
+    fun _ _ _ => throw <| IO.userError "it searched first"
+  let shown ← respond ["show", path "swapped.json", "--markdown"]
+  return .all [
+    answers "show has no Markdown" shown "error" 3 ["show does not accept --markdown"],
+    answers "equivalent as Markdown" equal "equivalent" 0 ["- Inputs: every input\n", "| Left | Right |",
+      "`00b50533  add a0, a0, a1`", "Proof accepted by: Lean default, ",
+      s!"Certificate:\n\n````\n{path "md```cert"}\n````\n"],
+    answers "different as Markdown" different "different" 1 ["| Left | Right |",
+      "With a0 = 0x00000001, a1 = 0x00000003, all other registers 0:",
+      "| a0 | `0x00000003` | `0x00000004` |"],
+    answers "unknown as Markdown" unknown "unknown" 2 ["````\n" ++ breakout ++ "\n````\n\n- Inputs:"],
+    answers "recheck as Markdown" rechecked "different" 1 ["| Left | Right |",
+      "| a0 | `0x00000003` | `0x00000004` |", "Proof accepted by: "],
+    held "text from a claim file" badClaim "error" 3,
+    held "text from a certificate" badCertificate "rejected" 2,
+    expect "Markdown and JSON together" both "error" 3 "--json and --markdown cannot be used together"]
+
 /-- What the command prints where. `claim` keeps errors out of the file that its output goes to. -/
 def outputs (dir : FilePath) : IO Result := do
   let claim (name : String) := ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", name]
@@ -138,6 +187,7 @@ def outputs (dir : FilePath) : IO Result := do
     prints (claim "missing") 3 "" "error\n",
     prints ["claim"] 3 "" "error\nclaim needs two ELF files",
     prints ("--json" :: claim "example") 3 "" "{\"answer\":\"error\"",
+    prints ("--markdown" :: claim "example") 3 "" "## Matchmark: error\n",
     prints ["show", (dir / "claim").toString] 3 "error\n" "",
     prints ["show", (dir / "swapped.json").toString] 0 "Left:\n" "",
     prints ["compare", "claim", "--seconds", "0"] 3 "error\n--seconds" ""].mapM id
@@ -328,6 +378,6 @@ def suite : Suite where
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
       outputs dir,
-      certificates dir same differs] ++ refused
+      certificates dir same differs, markdown dir same differs] ++ refused
 
 end Tests.Cli

@@ -132,4 +132,37 @@ def claimAny : Challenge.AnyClaim → String
   | .rv32 c => claim c
   | .armv6m c => s!"{armCode c}\n{armScope c}\n"
 
+/--
+Any text as a block of code in Markdown, where none of it means anything. The fence that ends the block
+has more backticks than the text has in a row anywhere, so the text cannot end it.
+-/
+def fenced (text : String) : String :=
+  let (_, longest) := text.toList.foldl (init := (0, 2)) fun (run, longest) c =>
+    if c = '`' then (run + 1, max longest (run + 1)) else (0, longest)
+  let fence := String.ofList (.replicate (longest + 1) '`')
+  s!"{fence}\n{text}\n{fence}"
+
+/-- A table in Markdown. Its cells must hold only words of Matchmark's own, never text from a file. -/
+def table (head : List String) (rows : List (List String)) : String :=
+  let row (cells : List String) := "| " ++ " | ".intercalate cells ++ " |"
+  "\n".intercalate <| (head :: head.map (fun _ => "---") :: rows).map row
+
+/-- What a verdict on this claim is about, as Markdown: the conditions, then both sides of the code. -/
+def markdownClaim (c : Challenge.AnyClaim) : String :=
+  let (scope, left, right) := match c with
+    | .rv32 c =>
+      let line (w : Word) := s!"`{w.toHex}  {word w}`"
+      (scope c, c.left.map line, c.right.map line)
+    | .armv6m c =>
+      let line (w : BitVec 16) := s!"`{w.toHex}  {armWord w}`"
+      (armScope c, c.left.map line, c.right.map line)
+  let rows := (List.range (max left.length right.length)).map fun i =>
+    [left.toArray.getD i "", right.toArray.getD i ""]
+  "\n".intercalate ((scope.splitOn "\n").map ("- " ++ ·)) ++ "\n\n" ++ table ["Left", "Right"] rows
+
+/-- An input that shows a difference, and the places that differ after it. -/
+def markdownDifference (input : String) (places : List (String × String × String)) : String :=
+  s!"With {input}:\n\n" ++ table ["Place", "Left code", "Right code"]
+    (places.map fun (place, left, right) => [place, s!"`{left}`", s!"`{right}`"])
+
 end Matchmark.Show

@@ -63,6 +63,14 @@ Anyone can check that proof again without trusting whoever made it, or the searc
 .lake/build/bin/matchmark recheck out/average-proof --claim examples/average/claim.json
 ```
 
+For a pull request or the summary of a GitHub run, `--markdown` writes an answer of `compare` or `recheck`
+as Markdown, with the instructions of both sides next to each other. Every instruction is in it, so long
+code makes a long text, and GitHub limits how long a comment may be.
+
+```sh
+.lake/build/bin/matchmark compare examples/average/claim.json --markdown >> "$GITHUB_STEP_SUMMARY"
+```
+
 To make a claim from compiled RISC-V functions:
 
 ```sh
