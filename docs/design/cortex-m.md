@@ -1,7 +1,8 @@
 # Arm Cortex-M
 
 How Matchmark gets its second processor ([milestone 4](../roadmap.md#4-arm-cortex-m)): Armv6-M, the
-instruction set of the Cortex-M0 and M0+. Matchmark searches for and proves differences in its modeled straight-line Arm code; it does not yet prove equivalence. A small model was [tried
+instruction set of the Cortex-M0 and M0+. Matchmark
+can prove that modeled straight-line Arm code does the same, or that it differs. A small model was [tried
 out](#what-has-been-tried) in Lean and compared with QEMU.
 
 The start is the same as for RISC-V: code that only calculates and then returns. Memory, branches,
@@ -63,6 +64,7 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 
 ```json
 {
+  "format": 1,
   "processor": "armv6-m",
   "left": ["4008", "4770"],
   "right": ["4008", "4008", "4770"],
