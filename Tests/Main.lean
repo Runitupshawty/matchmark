@@ -25,6 +25,7 @@ import Tests.NoVerdict
 import Tests.Paths
 import Tests.Place
 import Tests.Plan
+import Tests.Runner
 import Tests.Project
 import Tests.Show
 import Tests.Step
@@ -55,11 +56,12 @@ def suites : List Suite := [
   Place.suite,
   Plan.suite,
   Project.suite,
+  Runner.suite,
   Show.suite,
   Step.suite]
 
-def runAll : IO UInt32 := do
-  let running ← suites.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
+def runAll (selected : List Suite) : IO UInt32 := do
+  let running ← selected.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
   let mut failed := 0
   for (s, task) in running do
     let result := match task.get with
@@ -75,4 +77,9 @@ def runAll : IO UInt32 := do
 
 end Tests
 
-def main : IO UInt32 := Tests.runAll
+def main (args : List String) : IO UInt32 := do
+  let unknown := args.filter fun name => !(Tests.suites.any fun s => s.name == name)
+  if !unknown.isEmpty then
+    IO.eprintln s!"Unknown test group: {String.intercalate ", " unknown}. Available groups: {String.intercalate ", " (Tests.suites.map (·.name))}"
+    return 1
+  Tests.runAll <| if args.isEmpty then Tests.suites else Tests.suites.filter fun s => args.contains s.name
