@@ -30,6 +30,14 @@ class MutationTests(unittest.TestCase):
                 self.assertEqual(source.count(old), 1)
                 self.assertNotEqual(old, new)
 
+    def test_error_wins_over_missed_mistake(self):
+        args = ['plant_mistakes.py', '--only', 'arm adds execution',
+                '--only', 'memory read becomes write']
+        with patch.object(sys, 'argv', args), \
+             patch.object(plant, 'run_arm_model', return_value=1), \
+             patch.object(plant, 'run_file', return_value=2):
+            self.assertEqual(plant.main(), 2)
+
     def test_real_arm_build_and_comparisons(self):
         with patch.object(sys, 'argv', ['plant_mistakes.py', '--only', 'arm adds execution']):
             out = io.StringIO()
