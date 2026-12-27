@@ -65,3 +65,4 @@ Restore the original files on interruption as well as normal completion.
 ## If the run takes long
 
 Run only entries for the file you changed, one at a time under a shared lock.
+One run of `arm writes eq as below` took 6.6 seconds; build and machine load change the time.
