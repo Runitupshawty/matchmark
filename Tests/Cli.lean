@@ -189,7 +189,9 @@ def suite : Suite where
       0x00150513#32] [] [] [5]
     -- `beqz a0, 8; j .`
     let endless := claim [0x00050463#32, 0x0000006f#32] []
-    let claims := [("loop.json", loop), ("endless.json", endless), ("swapped.json", swapped),
+    -- `beqz a0, 8; mul a0, a0, a1`
+    let stuck := claim [] [0x00050463#32, 0x02b50533#32]
+    let claims := [("loop.json", loop), ("endless.json", endless), ("stuck.json", stuck), ("swapped.json", swapped),
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
       ("misaligned.json", misaligned), ("unsupported.json", claim [0x02b50533#32] [])]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
@@ -307,7 +309,10 @@ def suite : Suite where
       real "withinLimit.json" "equivalent" 0 "Proof accepted by: Lean default, ",
       real "misaligned.json" "unknown" 2 "a return address is not a multiple of four",
       real "unsupported.json" "unknown" 2 "02b50533",
-      real "endless.json" "unknown" 2 "a side did not return within 4096 steps",
+      real "endless.json" "unknown" 2
+        "With a0 = 0x00000001, all other registers 0, the left code does not return within 4096 steps",
+      real "stuck.json" "unknown" 2
+        "With a0 = 0x00000001, all other registers 0, the right code leads out of the code, or to an instruction",
       do
         -- `addi a0, a0, 1` many times, and a last instruction that differs
         let long (last : RV32.Word) : List RV32.Word := .replicate 5000 0x00150513#32 ++ [last]

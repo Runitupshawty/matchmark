@@ -83,19 +83,22 @@ structure Trials where
   input : Option Values := none
   same : Nat := 0
   late : Nat := 0
+  /-- one of the inputs that `late` counts -/
+  lateInput : Option Values := none
   longest : List Values := []
 
 def Trials.or (a b : Trials) : Trials where
   input := a.input <|> b.input
   same := max a.same b.same
   late := max a.late b.late
+  lateInput := a.lateInput <|> b.lateInput
   longest := (a.longest ++ b.longest).eraseDups
 
 def Question.find (q : Question) (start : Values) (milliseconds : Nat) : IO Trials := do
   let began ← IO.monoMsNow
   let go (limit deadline : Nat) : IO Trials := do
     let same ← IO.mkRef 0
-    let late ← IO.mkRef 0
+    let late ← IO.mkRef (0, none)
     let left ← IO.mkRef (0, #[])
     let right ← IO.mkRef (0, #[])
     let found ← q.search start deadline fun values => do
@@ -105,19 +108,20 @@ def Question.find (q : Question) (start : Values) (milliseconds : Nat) : IO Tria
         same.modify (· + 1)
         if (← left.get).1 < m then left.set (m, values)
         if (← right.get).1 < n then right.set (n, values)
-      | .late => late.modify (· + 1)
+      | .late => late.modify fun (count, input) => (count + 1, input <|> some values)
       | .nothing => pure ()
       return false
     return {
       input := found.bind q.simplify
       same := ← same.get
-      late := ← late.get
+      late := (← late.get).1
+      lateInput := (← late.get).2
       longest := ([← left.get, ← right.get].filterMap fun (steps, values) =>
         if steps = 0 then none else some values).eraseDups }
   let deadline := began + milliseconds
   if q.straight then return ← go searchStepLimit deadline
   let first ← go 256 (began + milliseconds / 2)
   if first.input.isSome then return first
-  return { first with late := 0 }.or (← go searchStepLimit deadline)
+  return { first with late := 0, lateInput := none }.or (← go searchStepLimit deadline)
 
 end Matchmark.Prove.Search

@@ -90,6 +90,9 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   ("a return address that is not a multiple of four", misaligned, fun t => t.same > 1000),
   ("a loop that only one input leaves", endless, fun t => t.same > 0 && t.late > 0),
   ("a loop with one step too many", oneStepTooMany, fun t => t.same == 0 && t.late > 0),
+  -- `beqz a0, 8; mul a0, a0, a1` against itself
+  ("an instruction that the model does not cover, but for one input",
+    claim [0x00050463#32, 0x02b50533#32] [0x00050463#32, 0x02b50533#32], fun t => t.same > 0 && t.late > 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
     t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
     t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]
@@ -170,8 +173,13 @@ def suite : Suite where
         | .error e => return check s!"{label} is proved: {e}" false
     let notFound := same.map fun (label, c, right) => do
       let trials ← Different.find c 300
-      return check s!"{label} is no difference: {repr trials.input}. {trials.text}"
-        (trials.input.isNone && right trials)
+      -- if there are runs without an end, the input of one of them is there, and it really has none
+      let late := match trials.lateInput with
+        | none => trials.late == 0
+        | some input => trials.late > 0 && [c.left, c.right].any fun code =>
+          (runFor code searchStepLimit 0 ⟨input.regs, fun _ => 0#8⟩).isNone
+      return check s!"{label} is no difference: {repr trials.input}. {trials.text} {repr trials.lateInput}"
+        (trials.input.isNone && right trials && late)
     let refused := [(orAdd, []), (misaligned, [(1#5, 2#32)])].map fun (c, input) => do
       IO.FS.withTempDir fun dir => do
         let answer ← Different.prove (← Workshop.setUp dir c) input 120
@@ -193,6 +201,9 @@ def suite : Suite where
       check "two searches together have the longest runs of both" <|
         (({ longest := [[(10, 1)], []] } : Different.Trials).or { longest := [[], [(10, 2)]] }).longest ==
           [[(10, 1)], [], [(10, 2)]],
+      check "two searches together have the input without an end from either one" <|
+        [(some [(10, 1)], none), (none, some [(10, 1)])].all fun (a, b) =>
+          (({ lateInput := a } : Different.Trials).or { lateInput := b }).lateInput == some [(10, 1)],
       madeUp,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"

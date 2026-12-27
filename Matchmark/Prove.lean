@@ -45,10 +45,9 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   -- most differences show up at once
   let first ← Different.find claim (min 1000 (← left))
   if let some input := first.input then return ← different input
-  let reason ← if first.late > 0 then
-      pure <| "Matchmark can prove that two pieces of code do the same only if both return within " ++
-        s!"{searchStepLimit} steps for every input that counts."
-    else match ← Equivalent.prove workshop ((← left) / 1000) first.longest with
+  -- if some input takes too many steps, there cannot be a proof, and the reason names that input
+  let inputs := first.lateInput.toList ++ first.longest
+  let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported
     | .solved reason => return .none <|
       s!"{first.text} A SAT solver found that no input can differ, but that is not yet a proof that " ++
