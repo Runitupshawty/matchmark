@@ -63,10 +63,12 @@ class SkillsTest(unittest.TestCase):
         row = '| Tests | [write tests](Tests/.agents/skills/write-tests/SKILL.md) |\n'
         agents.write_text('## Skills\n')
         self.assertIn('listed 0 times', self.problems())
-        agents.write_text('## Skills\n' + row * 2)
+        agents.write_text('## Skills\n| Job | Skill |\n|---|---|\n' + row * 2)
         self.assertIn('listed 2 times', self.problems())
-        agents.write_text('## Skills\n| [extra](missing/SKILL.md) |\n')
+        agents.write_text('## Skills\n| Job | Skill |\n|---|---|\n| [extra](missing/SKILL.md) |\n')
         self.assertIn('unexpected skill link', self.problems())
+        agents.write_text('## Skills\n| Job | Skill |\n|---|---|\n| Extra | no link |\n')
+        self.assertIn('each skills table row', self.problems())
 
     def test_repository(self):
         self.assertEqual(skills.check(skills.ROOT), [])

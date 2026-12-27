@@ -80,8 +80,11 @@ def check(root, write=False):
     agents = root / 'AGENTS.md'
     text = agents.read_text(encoding='utf-8') if agents.is_file() else ''
     match = re.search(r'^## Skills\s*$([\s\S]*?)(?=^## |\Z)', text, re.M)
-    table = '\n'.join(line for line in match[1].splitlines() if line.lstrip().startswith('|')) if match else ''
-    links = LINK.findall(table)
+    rows = [line for line in match[1].splitlines() if line.lstrip().startswith('|')] if match else []
+    for row in rows[2:]:
+        if len(LINK.findall(row)) != 1:
+            problems.append('AGENTS.md: each skills table row must have one link')
+    links = LINK.findall('\n'.join(rows[2:]))
     targets = [(root / link).resolve() for link in links]
     for file in files:
         count = targets.count(file.resolve())
