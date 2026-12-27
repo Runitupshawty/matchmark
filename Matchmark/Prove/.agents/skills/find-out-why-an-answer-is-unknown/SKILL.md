@@ -32,6 +32,7 @@ A malformed claim may give `error` rather than `unknown`; [ClaimFile.lean](../..
 
 - Cut instructions from both sides while the same reason remains.
 - Fix an input with an assumption, or allow other registers to differ so only the relevant result is compared.
+- For claim-file syntax, see [claim-file.md](../../../../../docs/claim-file.md); an equality uses `register` and `equals`.
 - Use `--fresh` and the same `--seconds` on every comparison.
 
 ## 4. Measure the stages
