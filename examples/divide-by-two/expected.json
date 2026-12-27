@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "today": "unknown",
+  "description": "Signed division by two agrees with a corrected arithmetic shift.",
+  "evidence": "Z3 5.5.0 found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py."
+}
