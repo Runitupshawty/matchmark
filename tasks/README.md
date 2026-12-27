@@ -19,7 +19,9 @@ with `_` and this README are not tasks. Fill in every header field:
 - `check`: one command that verifies the change.
 
 An open task is **ready** when its prerequisites are done and no remote
-`task/<id>` branch exists. That branch means it is **taken**. An open task
+`task/<id>` branch exists. That branch means it is **taken**. So does an open
+pull request from a branch of that name in a fork, and the oldest one counts
+if there are several. An open task
 whose prerequisites are unfinished is **waiting**. A taken task is
 **finished** when its own branch marks it as done. If it changes trusted code,
 it then waits for [a reader](../AGENTS.md#reading-trusted-code) who did not
@@ -54,6 +56,11 @@ A reading that brought no result within a day is offered again. A claim whose
 last commit is more than a day old has probably been abandoned.
 Free it by switching to its branch and releasing it from there:
 `git fetch && git switch task/<id> && python3 tools/tasks.py release <id>`.
+
+In a clone of [a fork](../CONTRIBUTING.md#from-a-fork), the remote `upstream` has
+the queue. The tool reads tasks, claims and attempts from there and makes its
+own branches in the fork. It asks GitHub for the pull requests from forks, which
+needs no login. If GitHub does not answer, it says so and goes on without them.
 
 Exit codes are 0 for success, 1 for an unavailable action or empty queue, 2
 for bad usage or task files, and 3 for a lost claim race. `--here` cannot

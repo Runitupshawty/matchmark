@@ -4,7 +4,8 @@
 
 Tasks are files in [`tasks/`](../../tasks/README.md), one for each, and `tools/tasks.py` hands them
 out. A worker takes a task by pushing the branch `task/<id>`. GitHub's issues are for reports and
-questions from people.
+questions from people. Some tasks that suit newcomers also have an issue, because people look for
+work there. It only points to the task file.
 
 ## Why
 
@@ -17,6 +18,10 @@ questions from people.
 ## What it costs
 
 People who are used to issues have to learn one small tool. The README of the folder explains it.
+
+Somebody who may not push here cannot make a branch here either. For them an open pull request from a
+fork is the claim, and the tool asks GitHub for these. Two people can open one at the same moment, and
+then the older one counts.
 
 ## What would change the decision
 

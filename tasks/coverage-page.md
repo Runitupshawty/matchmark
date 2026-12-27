@@ -29,3 +29,6 @@ more than there is.
 
 The numbers are in `Tests/data/`, `examples/*/expected.json` and `benchmarks/arithmetic/results.md`. The script
 should count them there, not repeat them.
+
+People find this task through [issue 75](https://github.com/Runitupshawty/matchmark/issues/75). Write `Closes #75`
+in the pull request.

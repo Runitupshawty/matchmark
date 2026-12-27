@@ -1,12 +1,20 @@
 #!/usr/bin/env python3
-"""A small Git-backed queue. The remote branch is the claim lock."""
+"""A small Git-backed queue. The remote branch is the claim lock.
+
+In a clone of a fork, the remote `upstream` has the queue. The branch is then made in the fork, and an open
+pull request from it is the claim that others see.
+"""
 import argparse
+import functools
 import json
+import os
 import re
 import secrets
+import shlex
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 import readings
@@ -35,6 +43,34 @@ def git(*args, check=True):
     if check and p.returncode:
         raise Unavailable(p.stderr.strip() or 'git command failed')
     return p
+
+
+@functools.cache
+def home():
+    """The remote with the queue. In a clone of a fork it is not `origin`, to which the work is pushed."""
+    return 'upstream' if 'upstream' in git('remote').stdout.split() else 'origin'
+
+
+def claims_from_forks():
+    """The tasks that have an open pull request from a fork, each with the number of the pull request."""
+    url = git('config', f'remote.{home()}.url', check=False).stdout.strip()
+    found = re.search(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$', url)
+    if not found:
+        return {}
+    api = os.environ.get('GITHUB_API_URL', 'https://api.github.com')
+    try:
+        with urllib.request.urlopen(f'{api}/repos/{found[1]}/pulls?state=open&per_page=100', timeout=10) as answer:
+            pulls = json.load(answer)
+    except (OSError, ValueError) as error:
+        print(f'GitHub did not say which tasks are taken in a fork: {error}', file=sys.stderr)
+        return {}
+    claims = {}
+    for pull in pulls:
+        # the newest comes first, so the oldest one for a task counts; a deleted fork has no name
+        branch, fork = pull['head']['ref'], (pull['head']['repo'] or {}).get('full_name', '')
+        if branch.startswith('task/') and fork.lower() != found[1].lower():
+            claims[branch.removeprefix('task/')] = pull['number']
+    return claims
 
 
 def parse(name, text):
@@ -84,12 +120,12 @@ def load(here):
             if path.name != 'README.md' and not path.name.startswith('_'):
                 files[path.stem] = path.read_text(encoding='utf-8')
     else:
-        git('fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main')
-        paths = git('ls-tree', '-r', '--name-only', 'origin/main', '--', 'tasks').stdout.splitlines()
+        git('fetch', '--quiet', home(), f'+refs/heads/main:refs/remotes/{home()}/main')
+        paths = git('ls-tree', '-r', '--name-only', f'{home()}/main', '--', 'tasks').stdout.splitlines()
         for path in paths:
             p = Path(path)
             if p.parent.as_posix() == 'tasks' and p.suffix == '.md' and p.name != 'README.md' and not p.name.startswith('_'):
-                files[p.stem] = git('show', 'origin/main:' + path).stdout
+                files[p.stem] = git('show', f'{home()}/main:{path}').stdout
     tasks = {name: parse(name, text) for name, text in files.items()}
     seen, visiting = set(), set()
     def visit(name):
@@ -112,15 +148,15 @@ def load(here):
     return tasks
 
 
-def remote_refs():
+def remote_refs(remote='origin'):
     refs = {}
-    for line in git('ls-remote', '--heads', 'origin', 'task/*', 'attempt/*').stdout.splitlines():
+    for line in git('ls-remote', '--heads', remote, 'task/*', 'attempt/*').stdout.splitlines():
         sha, ref = line.split('\t')
         refs[ref[len('refs/heads/'):]] = sha
     return refs
 
 
-def decorate(tasks, refs):
+def decorate(tasks, refs, forks):
     for task in tasks.values():
         task['attempts'] = sorted(x for x in refs if re.fullmatch(r'attempt/' + re.escape(task['id']) + r'-[0-9]+', x))
         task['waiting'] = [x for x in task['needs'] if tasks[x]['status'] != 'done']
@@ -128,6 +164,9 @@ def decorate(tasks, refs):
             task['state'] = task['status']
         elif 'task/' + task['id'] in refs:
             task['state'] = 'taken'
+        elif task['id'] in forks:
+            task['state'] = 'taken'
+            task['pull_request'] = forks[task['id']]
         elif task['waiting']:
             task['state'] = 'waiting'
         else:
@@ -155,13 +194,23 @@ def look(task, sha):
         task['state'] = 'unread'
 
 
+def in_words(task):
+    """The state of a task as `list` shows it."""
+    if task['state'] == 'waiting':
+        return 'waiting: ' + ', '.join(task['waiting'])
+    if 'pull_request' in task:
+        return f"taken in a fork, pull request {task['pull_request']}"
+    state = 'finished, ' + FINISHED[task['state']] if task['state'] in FINISHED else task['state']
+    return state + (', last commit ' + task['last_commit_age'] if 'last_commit_age' in task else '')
+
+
 def show_attempts(task):
     """For each earlier attempt the command that shows what it learned."""
     if task['attempts']:
-        git('fetch', '--quiet', 'origin',
-            *(f'+refs/heads/{branch}:refs/remotes/origin/{branch}' for branch in task['attempts']))
+        git('fetch', '--quiet', home(),
+            *(f'+refs/heads/{branch}:refs/remotes/{home()}/{branch}' for branch in task['attempts']))
     for branch in task['attempts']:
-        print(f"Earlier attempt: git show origin/{branch}:tasks/{task['id']}.md")
+        print(f"Earlier attempt: git show {home()}/{branch}:tasks/{task['id']}.md")
 
 
 def display(task):
@@ -210,13 +259,14 @@ def main():
         return 0
     here = getattr(args, 'here', False)
     tasks = load(here)
-    refs = remote_refs() if not here or args.command == 'claim' else {}
-    ordered = decorate(tasks, refs)
-    if args.command in ('list', 'next', 'read') and any(t['state'] == 'taken' for t in ordered):
-        git('fetch', '--quiet', 'origin', '+refs/heads/task/*:refs/remotes/origin/task/*')
-        for task in ordered:
-            if task['state'] == 'taken':
-                look(task, refs['task/' + task['id']])
+    remote = not here or args.command == 'claim'
+    refs = remote_refs(home()) if remote else {}
+    ordered = decorate(tasks, refs, claims_from_forks() if remote else {})
+    taken = [t for t in ordered if t['state'] == 'taken' and 'pull_request' not in t]
+    if args.command in ('list', 'next', 'read') and taken:
+        git('fetch', '--quiet', home(), f'+refs/heads/task/*:refs/remotes/{home()}/task/*')
+        for task in taken:
+            look(task, refs['task/' + task['id']])
     if args.command == 'list':
         if args.json:
             print(json.dumps(ordered, indent=2))
@@ -225,11 +275,7 @@ def main():
                 group = [t for t in ordered if t['milestone'] == milestone]
                 print(f"Milestone {milestone}: {sum(t['state'] == 'done' for t in group)} of {len(group)} done")
                 for t in group:
-                    suffix = ': ' + ', '.join(t['waiting']) if t['state'] == 'waiting' else ''
-                    if 'last_commit_age' in t:
-                        suffix = ', last commit ' + t['last_commit_age']
-                    state = 'finished, ' + FINISHED[t['state']] if t['state'] in FINISHED else t['state']
-                    print(f"  {t['id']}: {t['title']} [{state}{suffix}]")
+                    print(f"  {t['id']}: {t['title']} [{in_words(t)}]")
         return 0
     if args.command == 'next':
         wanted = ['ready'] if args.no_reading else ['unread', 'ready']
@@ -252,15 +298,29 @@ def main():
         display(task)
         return 0
     if args.command == 'read':
+        if home() != 'origin':
+            raise Unavailable('A reading is a commit on that branch, and you cannot push to it from a fork. Say in a\n'
+                              'review of its pull request on GitHub what you checked and tried.')
         if task['state'] != 'unread':
             raise Unavailable(f"{args.id} does not wait for a reader: "
                               + FINISHED.get(task['state'], task['state']))
         read(args.id, refs)
         return 0
     if task['state'] != 'ready':
-        raise Unavailable(f"{args.id} is {task['state']}" + (': ' + ', '.join(task['waiting']) if task['waiting'] else ''))
+        raise Unavailable(f'{args.id} is {in_words(task)}')
     show_attempts(task)
+    if home() != 'origin':
+        refs = remote_refs()
+        if 'task/' + args.id in refs:
+            raise Unavailable(f'Your fork has the branch task/{args.id} already. Go on there, or delete it first:\n'
+                              f'  git push origin --delete task/{args.id}')
+        # a fork keeps the branches of merged pull requests
+        refs = {branch: sha for branch, sha in refs.items()
+                if tasks.get(branch.removeprefix('task/'), task)['status'] != 'done'}
     claim(args.id, refs)
+    if home() != 'origin':
+        print('Only your fork knows that so far. Open a draft pull request now, so that others see it:\n'
+              f'  gh pr create --draft --title {shlex.quote(task["title"])} --body "This is tasks/{args.id}.md."')
     return 0
 
 
@@ -271,7 +331,7 @@ def free_folder(refs, wanted):
     if theirs in refs and theirs != wanted:
         raise Unavailable(f'This folder is on {current}, which is not merged yet. If somebody else works here, '
                           'use a copy of your own.\nIf it is yours and you are done with it: '
-                          'git switch --detach origin/main')
+                          f'git switch --detach {home()}/main')
     if git('status', '--porcelain').stdout.strip():
         raise Unavailable('Working tree must be clean: commit your changes. If they are not yours, somebody '
                           'else works in this folder; use a copy of your own.')
@@ -284,12 +344,12 @@ def claim(name, refs):
     back = [current] if current else ['--detach', git('rev-parse', 'HEAD').stdout.strip()]
     created = current != branch
     if created:
-        # a branch that an earlier attempt left here is replaced if its commits are on origin too
+        # a branch that an earlier attempt left here is replaced if its commits are on a remote too
         left = git('rev-parse', '--quiet', '--verify', 'refs/heads/' + branch, check=False).stdout.strip()
         if left and not git('branch', '--remotes', '--contains', left).stdout.strip():
             raise Unavailable(f'The local branch {branch} has commits that are nowhere else. '
                               'Push them to another branch or delete it.')
-        if git('switch', '--no-track', '-C', branch, 'origin/main', check=False).returncode:
+        if git('switch', '--no-track', '-C', branch, home() + '/main', check=False).returncode:
             print(f'Another worktree here is on {branch}.', file=sys.stderr)
             raise SystemExit(3)
     old = git('rev-parse', 'HEAD').stdout.strip()
@@ -305,7 +365,8 @@ def claim(name, refs):
             print('Someone else claimed ' + name + ' first.', file=sys.stderr)
             return_code = 3
         else:
-            print(result.stderr.strip() or 'Push failed.', file=sys.stderr)
+            print((result.stderr.strip() or 'Push failed.') + '\nIf you may not push here, work from a fork: '
+                  'see "From a fork" in CONTRIBUTING.md.', file=sys.stderr)
             return_code = 1
         raise SystemExit(return_code)
     print('Claimed ' + name)
@@ -362,9 +423,11 @@ def release(name):
     result = git('push', '--porcelain', '--force-with-lease=refs/heads/' + branch + ':' + sha, 'origin', ':refs/heads/' + branch, check=False)
     if result.returncode:
         raise Unavailable('Saved ' + attempt + ', but the claim changed; it was not deleted.')
-    git('switch', '--quiet', '--detach', 'origin/main')
+    git('switch', '--quiet', '--detach', home() + '/main')
     git('branch', '--quiet', '-D', branch)
     print('Saved ' + attempt + ' and released ' + branch)
+    if home() != 'origin':
+        print('Both are in your fork. That closed your pull request: say in it what you learned.')
 
 
 if __name__ == '__main__':
