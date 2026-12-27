@@ -3,9 +3,9 @@ title: Add Arm high-register arithmetic
 milestone: 4
 order: 160
 status: open
-needs: 
+needs: arm-model-mistakes
 size: medium
-touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Prove/Sat, Tests, tools, docs/design/cortex-m.md
+touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs
 check: tools/check.sh
 ---
 
@@ -16,10 +16,13 @@ Add Arm high-register arithmetic. See the [instruction table](../docs/design/cor
 
 ## Done when
 
-- Cover mov and add with r0 through r14 and nop through the model, search, checks and examples.
-- Independent objdump and QEMU records cover the new encodings and behavior; tests try to obtain a wrong verdict.
-- The instruction table and model-check counts describe what is covered.
+- Matchmark covers `mov` and `add` with r0 to r14, and `nop`, in the model, in both searches and in an example.
+- The records of objdump and QEMU (`tools/arm_decode_check.py`, `tools/arm_model_check.py`) cover the new
+  instructions. For each of them the tests have a claim that must never get `equivalent`, and
+  `tools/plant_mistakes.py` has mistakes for them that are all noticed.
+- The table of instructions and the numbers in [how the model is checked](../docs/model-check.md) say what is covered.
 
 ## Notes
 
-These leave flags alone. Exclude pc. A write to sp clears its lowest two bits; lr can change, so exec_lr in the SAT translation is no longer true.
+They leave the flags alone. `pc` stays out. A write to `sp` clears its lowest two bits. `lr` can change now, so
+`exec_lr` in `Matchmark/Prove/Sat/Arm.lean`, "no instruction changes `lr`", is no longer true.

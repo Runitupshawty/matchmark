@@ -3,9 +3,9 @@ title: Add Arm sums with constants
 milestone: 4
 order: 100
 status: open
-needs: 
+needs: arm-model-mistakes
 size: small
-touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Prove/Sat, Tests, tools, docs/design/cortex-m.md
+touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs
 check: tools/check.sh
 ---
 
@@ -16,10 +16,14 @@ Add Arm sums with constants. See the [instruction table](../docs/design/cortex-m
 
 ## Done when
 
-- Cover adds and subs with 3-bit and 8-bit constants, and rsbs with zero, from decoding through proof search and examples.
-- Independent objdump and QEMU records cover the new encodings and behavior; tests try to obtain a wrong verdict.
-- The instruction table and model-check counts describe what is covered.
+- Matchmark covers `adds` and `subs` with constants of 3 and of 8 bits, and `rsbs` with zero, in the model, in
+  both searches and in an example.
+- The records of objdump and QEMU (`tools/arm_decode_check.py`, `tools/arm_model_check.py`) cover the new
+  instructions. For each of them the tests have a claim that must never get `equivalent`, and
+  `tools/plant_mistakes.py` has mistakes for them that are all noticed.
+- The table of instructions and the numbers in [how the model is checked](../docs/model-check.md) say what is covered.
 
 ## Notes
 
-The 3-bit form has distinct source and destination registers; the 8-bit form reads its destination. Subtraction carry means no borrow.
+The 3-bit form has a destination of its own. The 8-bit form reads its destination. After a
+subtraction C means that nothing was borrowed.

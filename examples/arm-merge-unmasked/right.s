@@ -1,5 +1,5 @@
 .syntax unified
 .thumb
-eors r1, r0
-eors r0, r1
+bics r0, r2
+orrs r0, r1
 bx lr

@@ -3,9 +3,9 @@ title: Add Arm shifts by constants
 milestone: 4
 order: 110
 status: open
-needs: 
+needs: arm-model-mistakes
 size: small
-touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Prove/Sat, Tests, tools, docs/design/cortex-m.md
+touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs
 check: tools/check.sh
 ---
 
@@ -16,10 +16,14 @@ Add Arm shifts by constants. See the [instruction table](../docs/design/cortex-m
 
 ## Done when
 
-- Cover lsls, lsrs and asrs by a constant, including movs register, through the model, search, checks and examples.
-- Independent objdump and QEMU records cover the new encodings and behavior; tests try to obtain a wrong verdict.
-- The instruction table and model-check counts describe what is covered.
+- Matchmark covers `lsls`, `lsrs` and `asrs` by a constant, with `movs Rd, Rm`, in the model, in both searches
+  and in an example.
+- The records of objdump and QEMU (`tools/arm_decode_check.py`, `tools/arm_model_check.py`) cover the new
+  instructions. For each of them the tests have a claim that must never get `equivalent`, and
+  `tools/plant_mistakes.py` has mistakes for them that are all noticed.
+- The table of instructions and the numbers in [how the model is checked](../docs/model-check.md) say what is covered.
 
 ## Notes
 
-The zero field means 32 for lsrs and asrs; lsls by zero leaves carry alone and is movs register.
+The amount 0 means 32 for `lsrs` and `asrs`. `lsls` by 0 leaves C alone and is also written
+`movs Rd, Rm`.

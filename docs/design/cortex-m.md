@@ -35,10 +35,10 @@ registers from r0 to r7, and `i` is a constant that is never negative.
 | `0100000101mmmddd` | `adcs Rd, Rm` | add with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
 | `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
 | `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
-| `0100001000mmmddd` | `tst Rd, Rm` | test bits | N Z | [arm-comparisons](../../tasks/arm-comparisons.md) |
-| `0100001001mmmddd` | `rsbs Rd, Rm, #0` | subtract from zero | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
-| `0100001010mmmddd` | `cmp Rd, Rm` | compare | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
-| `0100001011mmmddd` | `cmn Rd, Rm` | compare negative | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001000mmmnnn` | `tst Rn, Rm` | test bits | N Z | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001001nnnddd` | `rsbs Rd, Rn, #0` | subtract from zero | N Z C V | [arm-constant-sums](../../tasks/arm-constant-sums.md) |
+| `0100001010mmmnnn` | `cmp Rn, Rm` | compare | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001011mmmnnn` | `cmn Rn, Rm` | compare negative | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
 | `0100001100mmmddd` | `orrs Rd, Rm` | or | N Z | covered |
 | `0100001101mmmddd` | `muls Rd, Rm` | multiply | N Z | [arm-multiply](../../tasks/arm-multiply.md) |
 | `0100001110mmmddd` | `bics Rd, Rm` | clear bits | N Z | covered |

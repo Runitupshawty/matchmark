@@ -132,9 +132,9 @@ recordings. It needs GNU Arm assembler and linker and `qemu-system-arm`. Each QE
 invocation has a 30-second limit. The recording was made with QEMU 11.2.0 and GNU
 Arm binutils 2.47.20260726.
 
-The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands` and
-`lsrs`, `eors`, `orrs`, `bics` and `mvns`. Each instruction starts with all 16 flag combinations. The inputs include
-zero, one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256
+The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`,
+`lsrs`, `eors`, `orrs`, `bics` and `mvns`. Each instruction starts with all 16
+flag combinations. The inputs include zero, one, the signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256
 and 257, random values, and overlapping source and destination registers. The
 harness records all fifteen registers and the four flags immediately after each
 instruction. The Lean test reads the results without QEMU or the Arm tools.
