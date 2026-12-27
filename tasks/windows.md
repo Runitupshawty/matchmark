@@ -2,7 +2,7 @@
 title: Run on Windows
 milestone: 5
 order: 90
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Trusted/Project.lean, Matchmark/Prove, Tests, .github/workflows/check.yml, README.md
