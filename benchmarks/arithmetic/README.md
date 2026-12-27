@@ -22,6 +22,8 @@ python3 tools/pairs.py build easy
 
 Use `python3 tools/stages.py --seconds 120 -- <command>` to inspect long-running comparison stages.
 
+Use `lake env lean --run tools/clauses.lean CLAIM.json OUT.cnf` to export a solver question.
+
 The builder uses `-march=rv32i -mabi=ilp32 -ffreestanding -ffunction-sections -mno-relax`
 and optimization levels `-O1`, `-O2`, `-O3` and `-Os`. It rejects relocations, unsupported
 instructions, calls and control flow outside the function. Compiler versions can change the words

@@ -57,6 +57,7 @@ Read the skill before starting its job. If it is wrong or misses something that 
 | Find why an answer is unknown | [find-out-why-an-answer-is-unknown](Matchmark/Prove/.agents/skills/find-out-why-an-answer-is-unknown/SKILL.md) |
 
 For a processor that is missing, [adding a processor](docs/adding-a-processor.md) has the steps.
+| Extend proof search | [extend-the-proof-search](Matchmark/Prove/.agents/skills/extend-the-proof-search/SKILL.md) |
 
 ## Commands
 
