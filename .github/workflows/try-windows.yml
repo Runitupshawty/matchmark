@@ -25,6 +25,9 @@ jobs:
       - name: examples
         if: always()
         run: export PATH="$HOME/.elan/bin:$PATH"; python tools/examples.py check
+      - name: other checks
+        if: always()
+        run: export PATH="$HOME/.elan/bin:$PATH"; tools/check.sh audit kernel tools links tasks readings
       - name: tests
         if: always()
         run: export PATH="$HOME/.elan/bin:$PATH"; lake test
