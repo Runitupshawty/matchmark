@@ -2,8 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.Claim
-import Tests.NoVerdict
+import Matchmark.Trusted.Challenge
 
 open Matchmark Matchmark.RV32
 
@@ -35,8 +34,24 @@ example : (Part.region ⟨2#5, 0#32, 4, .write⟩ regs).base =
     (Part.region ⟨0#5, 100#32, 4, .scratch⟩ regs).base := by decide
 
 
+private def store : Word := 0x40b02023#32
+private def ret : Word := 0x00008067#32
+
+private theorem stuck {code : List Word} {parts : List Region} {index : Nat}
+    (h : ∀ state, step code parts index state = none) (e : Exit) (state : State) :
+    ¬ Returns code parts e index state := by
+  intro returns
+  cases returns with
+  | ret h' => rw [h] at h'; cases h'
+  | step h' _ => rw [h] at h'; cases h'
+
+private theorem leftStuck {c : Claim} (h : ∀ e state, ¬ Returns c.left (c.parts state.regs) e 0 state) :
+    ¬ c.Equivalent ∧ ¬ c.Different :=
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ ha,
+    fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
+
 private def storeClaim (p : Part) : Claim :=
-  ⟨[Tests.NoVerdict.store, Tests.NoVerdict.ret], [Tests.NoVerdict.ret], [], [], [p]⟩
+  ⟨[store, ret], [ret], [], [], [p]⟩
 
 set_option maxRecDepth 4096 in
 private theorem noStore (p : Part)
@@ -44,9 +59,9 @@ private theorem noStore (p : Part)
       p = ⟨0#5, 1024#32, 0, .write⟩) :
     ¬ (storeClaim p).Equivalent ∧ ¬ (storeClaim p).Different := by
   rcases h with rfl | rfl | rfl <;>
-    apply Tests.NoVerdict.leftStuck <;> intro e state <;>
-    apply Tests.NoVerdict.stuck (fun _ => ?_) <;>
-    simp [storeClaim, Tests.NoVerdict.store, Tests.NoVerdict.ret, Claim.parts, Part.region,
+    apply leftStuck <;> intro e state <;>
+    apply stuck (fun _ => ?_) <;>
+    simp [storeClaim, store, ret, Claim.parts, Part.region,
       step, decode, allowed, Region.Has, RV32.read, Store.size]
 
 example : ¬ (storeClaim ⟨0#5, 1024#32, 4, .read⟩).Equivalent ∧
@@ -55,3 +70,30 @@ example : ¬ (storeClaim ⟨0#5, 1020#32, 4, .write⟩).Equivalent ∧
     ¬ (storeClaim ⟨0#5, 1020#32, 4, .write⟩).Different := noStore _ (Or.inr (Or.inl rfl))
 example : ¬ (storeClaim ⟨0#5, 1024#32, 0, .write⟩).Equivalent ∧
     ¬ (storeClaim ⟨0#5, 1024#32, 0, .write⟩).Different := noStore _ (Or.inr (Or.inr rfl))
+
+private def zeroExit : Exit := ⟨0#32, regs, fun _ => 0#8⟩
+private def changedExit : Exit := ⟨0#32, regs, fun a => if a = 4#32 then 1#8 else 0#8⟩
+example : ¬ (claim []).Agree regs zeroExit changedExit := by
+  intro h
+  have bad := h.2.2 4#32 (by simp [Claim.mayDifferAt, claim])
+  simp [zeroExit, changedExit] at bad
+example : ¬ (claim [w, s]).Agree regs zeroExit changedExit := by
+  intro h
+  have bad := h.2.2 4#32 (by simp [Claim.mayDifferAt, claim, w, s, Part.region, Region.Has, RV32.read])
+  simp [zeroExit, changedExit] at bad
+example : (claim [s]).Agree regs zeroExit changedExit := by
+  refine ⟨rfl, (fun _ _ => rfl), ?_⟩
+  intro address outside
+  have h : address ≠ 4#32 := by
+    intro eq
+    subst address
+    exact outside (by simp [Claim.mayDifferAt, claim, s, Part.region, Region.Has, RV32.read])
+  simp [zeroExit, changedExit, h]
+
+#guard (Challenge.header (claim [w, s])).contains "  memory := [⟨0#5, 0x00000004#32, 4, .write⟩, ⟨0#5, 0x00000004#32, 4, .scratch⟩]"
+
+/-- Both runs use the parts fixed by the registers on entry. -/
+example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows initial.regs) :
+    ∃ a b, Returns c.left (c.parts initial.regs) a 0 initial ∧
+      Returns c.right (c.parts initial.regs) b 0 initial ∧ c.Agree initial.regs a b :=
+  h.sameResult initial allowed
