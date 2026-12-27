@@ -8,17 +8,22 @@ jobs:
   windows:
     runs-on: windows-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ee2eca9
       - uses: leanprover/lean-action@841eaf6e2f0625d0822542fb7d8c2ebde453927c
         with:
           auto-config: false
           use-github-cache: false
       - name: build
-        run: lake build --wfail Matchmark matchmark Tests tests
+        run: export PATH="$HOME/.elan/bin:$PATH"; lake build --wfail Matchmark matchmark Tests tests
       - name: tests
         if: always()
-        run: lake test
+        run: export PATH="$HOME/.elan/bin:$PATH"; lake test
       - name: compare average
         if: always()
-        run: .lake/build/bin/matchmark compare examples/average/claim.json
+        run: export PATH="$HOME/.elan/bin:$PATH"; .lake/build/bin/matchmark compare examples/average/claim.json
