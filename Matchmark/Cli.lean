@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Elf
 import Matchmark.Certificate
 import Matchmark.Prove
+import Matchmark.Prove.Kept
 import Matchmark.Show
 import Matchmark.Trusted.Judge
 
@@ -29,10 +30,11 @@ def help : String :=
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
 
-  matchmark compare CLAIM [--certificate DIR] [--seconds N] [--json]
+  matchmark compare CLAIM [--certificate DIR] [--seconds N] [--fresh] [--json]
       Compares the two pieces of code in a claim file.
       --certificate DIR   keep the verdict and its proof in this new or empty folder
       --seconds N         search for a proof for about N seconds (60 if not given)
+      --fresh             search even if a proof was kept, and do not keep the new one
 
   matchmark recheck DIR [--claim FILE] [--json]
       Checks a certificate again, without searching.
@@ -57,7 +59,7 @@ The first line of an answer is one of these words. --json prints a JSON object i
 /-- What the user asked for. -/
 inductive Command
   | claim (left right : FilePath) (name : String)
-  | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat)
+  | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat) (fresh : Bool)
   | recheck (certificate : FilePath) (claim : Option FilePath)
   | show (claim : FilePath)
   | help
@@ -86,14 +88,14 @@ def command : List String → Except String Command
     let some name := options.lookup "--function" | throw "claim needs --function NAME"
     return .claim left right name
   | "compare" :: rest => do
-    let ([claim], options) ← sort ["--certificate", "--seconds"] rest
+    let ([claim], options) ← sort ["--certificate", "--seconds"] (rest.filter (· ≠ "--fresh"))
       | throw "compare needs one claim file"
     let seconds ← match options.lookup "--seconds" with
       | none => pure 60
       | some text => match ClaimFile.digits 10 text with
         | some (n + 1) => pure (n + 1)
         | _ => throw s!"--seconds needs a whole number above 0, not '{text}'"
-    return .compare claim ((options.lookup "--certificate").map .mk) seconds
+    return .compare claim ((options.lookup "--certificate").map .mk) seconds (rest.contains "--fresh")
   | "recheck" :: rest => do
     let ([certificate], options) ← sort ["--claim"] rest
       | throw "recheck needs one certificate folder"
@@ -193,36 +195,58 @@ abbrev Search := Challenge.AnyClaim → FilePath → Nat → IO Proposal
 def needJudge : IO Unit := do
   if let some reason ← Judge.ready then throw <| IO.userError reason
 
-def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (search : Search) :
-    IO Answer := do
+/--
+Has a proposed proof judged. Every verdict of `compare` comes from here, no matter if the proof was just
+found or kept from an earlier run. If there is none, the result is the reason.
+-/
+def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
+    IO (Except String (Certificate × List String × FilePath)) := do
+  let (verdict, input, armInput, exported) ← match proposal with
+    | .none reason => return .error reason
+    | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
+    | .different input exported => pure (Verdict.different, some input, none, exported)
+    | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
+  match ← Judge.judgeFor claimAny verdict exported with
+  | .rejected reason =>
+    return .error s!"The search came up with a proof, but {reason}"
+  | .notJudged reason =>
+    return .error s!"The search came up with a proof that was not judged: {reason}"
+  | .accepted checkers =>
+    let c : Certificate := { claim := claimAny, verdict, input, armInput, madeBy := Certificate.thisProgram }
+    let noDifference := match claimAny with
+      | .rv32 claim => input.elim true (differences claim · |>.isEmpty)
+      | .armv6m claim => armInput.elim true (armDifferences claim · |>.isEmpty)
+    if verdict == .different && noDifference then
+      return .error s!"The proposed input does not show a difference within {Prove.searchStepLimit} steps."
+    return .ok (c, checkers, exported)
+
+/-- `answers` is the folder with the proofs of earlier runs, if one is to be used. -/
+def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (answers : Option FilePath)
+    (search : Search) : IO Answer := do
   let claimAny ← ClaimFile.loadAny path
   certificate.forM Certificate.checkFree
   needJudge
-  IO.FS.withTempDir fun dir => do
-    let (verdict, input, armInput, exported) ← match ← search claimAny dir seconds with
-      | .none reason => return .without "unknown" 2 reason
-      | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
-      | .different input exported => pure (Verdict.different, some input, none, exported)
-      | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
-    match ← Judge.judgeFor claimAny verdict exported with
-    | .rejected reason =>
-      return .without "unknown" 2 s!"The search came up with a proof, but {reason}"
-    | .notJudged reason =>
-      return .without "unknown" 2 s!"The search came up with a proof that was not judged: {reason}"
-    | .accepted checkers =>
-      let c : Certificate := { claim := claimAny, verdict, input, armInput, madeBy := Certificate.thisProgram }
-      let noDifference := match claimAny with
-        | .rv32 claim => input.elim true (differences claim · |>.isEmpty)
-        | .armv6m claim => armInput.elim true (armDifferences claim · |>.isEmpty)
-      if verdict == .different && noDifference then
-        return .without "unknown" 2
-          s!"The proposed input does not show a difference within {Prove.searchStepLimit} steps."
-      let answer := Answer.verdict c checkers
-      let some dir := certificate | return answer
-      Certificate.write dir c checkers exported
-      return { answer with
-        text := answer.text ++ [s!"Certificate: {dir}"]
-        fields := answer.fields ++ [("certificate", toJson dir.toString)] }
+  IO.FS.withTempDir fun keptDir => IO.FS.withTempDir fun dir => do
+    -- whatever is wrong with a kept proof, even an error, only means that the search starts
+    let kept ← (do
+      let some answers := answers | return .error ""
+      judged claimAny (← Prove.Kept.find answers claimAny keptDir)).toBaseIO
+    let (c, checkers, exported, isKept) ← match kept with
+      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true)
+      | _ => match ← judged claimAny (← search claimAny dir seconds) with
+        | .error reason => return .without "unknown" 2 reason
+        | .ok (c, checkers, exported) =>
+          answers.forM (Prove.Kept.keep · c checkers exported)
+          pure (c, checkers, exported, false)
+    let answer := Answer.verdict c checkers
+    let answer := if !isKept then answer else { answer with
+      text := answer.text ++ ["Used a kept proof, which was checked again now. --fresh searches anew."]
+      fields := answer.fields ++ [("keptProof", toJson true)] }
+    let some dir := certificate | return answer
+    Certificate.write dir c checkers exported
+    return { answer with
+      text := answer.text ++ [s!"Certificate: {dir}"]
+      fields := answer.fields ++ [("certificate", toJson dir.toString)] }
 
 def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
   unless ← dir.isDir do throw <| IO.userError s!"there is no folder {dir}"
@@ -251,8 +275,9 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
       let code := match c.claim with | .rv32 claim => Show.code claim | .armv6m claim => Show.armCode claim
       return { answer with text := code :: answer.text }
 
-/-- What the command prints, and its exit code. -/
-def respond (args : List String) (search : Search := Prove.propose) : IO (String × UInt32) := do
+/-- What the command prints, and its exit code. Without the folder `answers` no proofs are kept. -/
+def respond (args : List String) (search : Search := Prove.propose) (answers : Option FilePath := none) :
+    IO (String × UInt32) := do
   let json := args.contains "--json"
   let write (a : Answer) : String × UInt32 :=
     (if json then (Json.mkObj (("answer", toJson a.word) :: a.fields)).compress ++ "\n"
@@ -266,8 +291,8 @@ def respond (args : List String) (search : Search := Prove.propose) : IO (String
       if json then return write (.without "error" 3 "claim does not accept --json")
       return (← Elf.claim left right name, 0)
     | .ok (.show path) => return (Show.claimAny (← ClaimFile.loadAny path), 0)
-    | .ok (.compare path certificate seconds) =>
-      return write (← compare path certificate seconds search)
+    | .ok (.compare path certificate seconds fresh) =>
+      return write (← compare path certificate seconds (if fresh then none else answers) search)
     | .ok (.recheck dir claim) => return write (← recheck dir claim)
   catch e => return write (.without "error" 3 e.toString)
 
@@ -276,7 +301,7 @@ Prints what the command line asks for and returns the exit code. The output of `
 file, so its errors go to standard error, where they are seen.
 -/
 def run (args : List String) : IO UInt32 := do
-  let (text, code) ← respond args
+  let (text, code) ← respond args (answers := ← Prove.Kept.folder)
   let isClaim := (args.filter (· ≠ "--json")).head? == some "claim"
   if isClaim && code != 0 then IO.eprint text else IO.print text
   return code

@@ -16,6 +16,7 @@ import Tests.Elf
 import Tests.Equivalent
 import Tests.Input
 import Tests.Judge
+import Tests.Kept
 import Tests.Load
 import Tests.Memory
 import Tests.ModelCheck
@@ -42,6 +43,7 @@ def suites : List Suite := [
   Equivalent.suite,
   Input.suite,
   Judge.suite,
+  Kept.suite,
   Load.suite,
   Memory.suite,
   ModelCheck.suite,

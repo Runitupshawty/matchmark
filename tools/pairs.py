@@ -212,7 +212,7 @@ def run(args):
     pairs = [p for source in sources(args.names) for p in json.loads(source.with_suffix('.json').read_text())]
     if args.command is None:
         subprocess.run(['lake', 'build'], cwd=ROOT, check=True)
-        args.command = shlex.quote(str(ROOT / '.lake/build/bin/matchmark')) + ' compare --seconds 120'
+        args.command = shlex.quote(str(ROOT / '.lake/build/bin/matchmark')) + ' compare --fresh --seconds 120'
     if args.only:
         pairs = [p for p in pairs if p['name'] == args.only]
         if not pairs:
