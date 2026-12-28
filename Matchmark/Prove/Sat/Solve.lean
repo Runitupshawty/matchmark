@@ -246,7 +246,7 @@ def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) : IO Answer := d
     let proof ← Std.Tactic.BVDecide.LRAT.loadLRATProof (dir / "problem.lrat")
     match derivations cnf proof with
     | some found => return .contradiction (cnf.steps found)
-    | none => return .failed "The SAT solver's proof uses a step that is not covered yet."
+    | none => return .failed "The SAT solver's proof uses a step that Matchmark does not cover."
   | _ => return .failed s!"The SAT solver stopped: {answer.out}{answer.err}"
 
 end Matchmark.Prove.Sat

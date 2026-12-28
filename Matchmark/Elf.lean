@@ -174,7 +174,7 @@ def machineOf (b : ByteArray) : Parse Nat := do
 /-- The guide for adding a processor, on GitHub. -/
 def processorGuide := "https://github.com/Runitupshawty/matchmark/blob/main/docs/adding-a-processor.md"
 
-/-- Why `claim` cannot read this file: the processor it is for, and what can be read today. -/
+/-- Why `claim` cannot read this file: the processor it is for, and what `claim` reads. -/
 def whyNotReadable (b : ByteArray) : Parse String := do
   let elfClass ← number b 4 1
   let data ← number b 5 1
@@ -189,7 +189,7 @@ def whyNotReadable (b : ByteArray) : Parse String := do
   let mut msg := s!"this file is for {name}"
   unless elfClass == 1 do msg := msg ++ "; it is 64-bit"
   unless data == 1 do msg := msg ++ "; it stores the highest byte of a number first"
-  return msg ++ "; matchmark claim reads 32-bit little-endian RISC-V files today; see " ++
+  return msg ++ "; matchmark claim reads 32-bit little-endian RISC-V files; see " ++
     s!"{processorGuide} to add your processor"
 
 /-- List all defined, sized function symbols and their instruction words. -/

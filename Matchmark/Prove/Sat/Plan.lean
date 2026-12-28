@@ -62,7 +62,7 @@ private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (run : R
       -- inside the code all other calculations go on, and so do these if both numbers are the same in every run
       if word.needsM && run.index + 1 < code.length then
         "which multiplies or divides numbers that depend on the input. " ++
-          "Matchmark cannot prove yet that such code does the same"
+          "Matchmark cannot prove that such code does the same"
       -- perhaps this run stays in the code, but a branch has two ways
       else "which can lead out of the code"
   s!"With {Show.input run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
