@@ -21,6 +21,8 @@ that a store through one pointer is known to leave the other buffer alone.
 - A function that copies four words one after another, and one that loads all four before it stores the first, are
   `equivalent` if the claim says that the buffers are apart. An example shows it.
 - Without this condition the same pair is not `equivalent`.
+- With three buffers of which the claim keeps only two apart, a store that may reach the third one does not get
+  `equivalent`.
 - Code that only loads through its two pointers needs no such condition.
 - With a buffer to write to and a stack in one claim, saved registers do not count if the two are apart. Without
   this condition the reason says what is missing.

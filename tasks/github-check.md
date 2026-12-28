@@ -20,9 +20,14 @@ that installs Matchmark and compares a list of claim files.
 - A project adds one step with the paths of its claim files. The step fails if an answer is not the one that
   the project expects, and the summary shows every answer.
 - `unknown` fails unless the project allows it for this claim by name.
+- The action keeps the folder with [kept proofs](../docs/how-it-works.md#kept-proofs) from run to run, so a claim
+  that did not change and has a kept proof is checked again but not searched for again.
 - This repository uses the action on two of its own examples.
 - `docs/github-check.md` has a complete example that somebody can copy.
 
 ## Notes
 
 The action must not run anything from the project that uses it except the claim files.
+
+[`actions/cache`](https://github.com/actions/cache) keeps a folder between runs. The judge checks every kept
+proof, so a damaged folder cannot give a wrong verdict.
