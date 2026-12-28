@@ -2,7 +2,7 @@
 title: Prove claims about bytes and halves in memory
 milestone: 3
 order: 124
-status: open
+status: done
 needs: prove-memory
 size: medium
 touches: Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Equivalent.lean, docs/how-it-works.md, examples

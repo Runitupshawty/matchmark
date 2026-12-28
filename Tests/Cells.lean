@@ -515,6 +515,9 @@ private def cellsOf : List (String × Claim × List Cell) := [
     [byteAt a1 0, byteAt a1 1, byteAt a1 2, byteAt a1 3, wordAt a1 4] ++
     [byteAt a1 8, byteAt a1 9, byteAt a1 10, byteAt a1 11, wordAt a1 12])]
 
+/-- Stores a byte, loads it again, and starts from the beginning if it is another one. -/
+private def copyOnce : List Word := [lbu t0 0 a0, sb t0 1 a0, lbu t1 1 a0, bne t0 t1 (-12)]
+
 /-- Code that loads from the address in a word, if that is not zero. No proof of equivalence follows that load. -/
 private def loadsThere : Claim :=
   let code := [lw a1 0 a0, beq a1 zero 8, lw a1 0 a1]
@@ -598,6 +601,9 @@ def suite : Suite where
       .all <| cellsOf.map fun (label, c, right) =>
         let found := (Input.meeting c.assume).bind fun input => Sat.plans c [input]
         check s!"cells for {label}: {repr found}" ((found.toOption.map (·.cells)) == some right),
+      let copied := Sat.plans (inMemory [⟨a0, 0, 2, .write⟩] copyOnce copyOnce) [{}]
+      check s!"a byte that is loaded after a store: {repr copied}" <|
+        copied.toOption.map (fun plans => (plans.left, plans.right)) == some ([5], [5]),
       check "a run with a word that is zero has a plan" (withAddress [] == none),
       check s!"a run with another word has a reason: {withAddress [4, 16]}" <| withAddress [4, 16] == some
         ("With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = 04 10, all other memory 0, " ++
