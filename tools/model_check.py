@@ -360,6 +360,17 @@ def edge_cases(decoded):
     return result
 
 
+def branch_word(funct3, rs1, rs2, offset):
+    """Encode a 32-bit branch or a jump without a link register."""
+    if funct3 is None:
+        imm = offset & 0x1fffff
+        word = 0x6f | ((imm >> 20) & 1) << 31 | ((imm >> 1) & 0x3ff) << 21
+        return word | ((imm >> 11) & 1) << 20 | ((imm >> 12) & 0xff) << 12
+    imm = offset & 0x1fff
+    word = 0x63 | funct3 << 12 | rs1 << 15 | rs2 << 20
+    return word | ((imm >> 12) & 1) << 31 | ((imm >> 5) & 0x3f) << 25 | ((imm >> 1) & 0xf) << 8 | ((imm >> 11) & 1) << 7
+
+
 def branch_cases():
     """Independent fixed-seed branch cases: word, source registers, and input values."""
     rng = random.Random(SEED + 2)
@@ -394,16 +405,8 @@ def branch_cases():
                 y = x
             offset = [-4096, 4092, -16, -8, 8, 12, 16, 24][i % 8]
             if funct3 is None:
-                # JAL immediate: 20 | 10:1 | 11 | 19:12.
-                imm = offset & 0x1fffff
-                word = 0x6f | ((imm >> 20) & 1) << 31 | ((imm >> 1) & 0x3ff) << 21
-                word |= ((imm >> 11) & 1) << 20 | ((imm >> 12) & 0xff) << 12
                 rs1 = rs2 = 0
-            else:
-                imm = offset & 0x1fff
-                word = 0x63 | funct3 << 12 | rs1 << 15 | rs2 << 20
-                word |= ((imm >> 12) & 1) << 31 | ((imm >> 5) & 0x3f) << 25
-                word |= ((imm >> 1) & 0xf) << 8 | ((imm >> 11) & 1) << 7
+            word = branch_word(funct3, rs1, rs2, offset)
             result.append((word, rs1, rs2, x, y, offset))
     return result
 
@@ -588,7 +591,9 @@ def record_half_runs():
         folder = Path(name)
         executed = execute_halves(half_cases(folder), folder)
         memory = execute_half_memory(half_memory_cases(folder), folder)
+        branches = execute_half_branches(half_branch_cases(folder), folder)
     return {"halves-execute.txt": text(executed), "halves-memory.txt": text(memory),
+            "halves-branches.txt": text(branches),
             "halves-versions.txt": "\n".join([*tool_versions(), ""])}
 
 
@@ -698,6 +703,130 @@ def execute_half_memory(all_cases, folder):
         memory = sent[i * block + HALF_BLOCK:(i + 1) * block]
         lines.append([half, window, base, value, int.from_bytes(before, "little"),
                       int.from_bytes(memory, "little"), 0 if store else after[reg], after[32]])
+    return lines
+
+
+
+def half_branch_cases(folder):
+    """Choose mixed-width pieces and branch inputs with both outcomes and directions."""
+    rng = random.Random(SEED + 7)
+    lookup = {}
+    for half, kind, op, _, rs1, last in halves(folder):
+        if kind == BRANCH and op in (0, 1):
+            lookup[(op, rs1, last >> 5)] = half
+        elif kind == JUMP:
+            lookup[(None, 0, last)] = half
+    result = []
+    kinds = ['c.beqz', 'c.bnez', 'c.j', 0, 1, 4, 5, 6, 7, None]
+    corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+    for kind in kinds:
+        for i in range(96):
+            length = rng.randrange(8, 25)
+            index = rng.randrange(3, length - 3)
+            forward = i % 2 == 0
+            target = rng.randrange(index + 2, length) if forward else rng.randrange(index - 1)
+            code = [rng.choice([0x9002, 0x00100073]) for _ in range(length)]
+            code[index - 1], code[index + 1] = 0x9002, 0x00100073
+            size = 2 if isinstance(kind, str) else 4
+            sizes = [2 if word == 0x9002 else 4 for word in code]
+            sizes[index] = size
+            starts = [sum(sizes[:n]) for n in range(length)]
+            offset = starts[target] - starts[index]
+            compressed = isinstance(kind, str)
+            jump = kind in ('c.j', None)
+            rs1 = (8 + i % 8) if compressed and not jump else (0 if jump else rng.randrange(1, 32))
+            rs2 = 0 if compressed or jump else rng.randrange(1, 32)
+            if not compressed and not jump and rs1 == rs2:
+                rs2 = rs1 % 31 + 1
+            want = (i // 2) % 2 == 0
+            if not compressed and not jump:
+                if i % 12 == 0:
+                    rs1 = 0
+                elif i % 12 == 1 and not (kind == 6 and want or kind == 7 and not want):
+                    rs2 = 0
+                elif i % 12 in (2, 3) and want == (kind in (0, 5, 7)):
+                    rs2 = rs1
+            if jump:
+                x = y = 0
+            elif compressed:
+                x = 0 if want == (kind == 'c.beqz') else rng.choice(corners[1:])
+                y = 0
+            else:
+                attempts = 0
+                while True:
+                    attempts += 1
+                    if attempts > 10000:
+                        sys.exit(f"cannot choose inputs for {kind}, case {i}")
+                    x, y = ((rng.choice(corners), rng.choice(corners)) if i < 40
+                            else (rng.getrandbits(32), rng.getrandbits(32)))
+                    if i % 8 == 4 and attempts < 20:
+                        y = x ^ (1 << (i % 32))
+                    if rs1 == 0:
+                        x = 0
+                    if rs2 == 0:
+                        y = 0
+                    if rs1 == 0 and ((kind == 6 and not want) or (kind == 7 and want)):
+                        y = 0
+                    if rs1 == rs2 or (kind in (0, 1) and want == (kind == 0)):
+                        if rs1 == 0:
+                            y = 0
+                        elif rs2 == 0:
+                            x = 0
+                        else:
+                            y = x
+                    sx, sy = signed(x), signed(y)
+                    taken = {0: x == y, 1: x != y, 4: sx < sy, 5: sx >= sy, 6: x < y, 7: x >= y}[kind]
+                    if taken == want:
+                        break
+            if compressed:
+                op = None if jump else (0 if kind == 'c.beqz' else 1)
+                code[index] = lookup[(op, rs1, offset % 2**32)]
+            else:
+                code[index] = branch_word(kind, rs1, rs2, offset)
+            result.append((code, index, rs1, rs2, x, y))
+    return result
+
+
+def half_branch_program(all_cases):
+    """Run each mixed-width piece and record the breakpoint and registers."""
+    lines = ['.option norvc', '.option norelax', '.globl _start', '_start:']
+    for i, (code, index, rs1, rs2, x, y) in enumerate(all_cases):
+        start = memory_start(rs1, rs2, True, x, y)
+        lines += [f'la x31, after{i}', 'csrw mtvec, x31']
+        lines += [f'li x{r}, {start[r]}' for r in range(1, 32)]
+        lines += [f'j branch{i}', '.balign 4', f'piece{i}:']
+        for j, word in enumerate(code):
+            if j == index:
+                lines.append(f'branch{i}:')
+            lines.append(f'.2byte {word}' if word & 3 != 3 else f'.4byte {word}')
+        lines += ['.balign 4', f'after{i}:', 'csrw mscratch, x31', f'li x31, {RESULTS + i * HALF_BLOCK}']
+        lines += [f'sw x{r}, {r * 4}(x31)' for r in range(31)]
+        lines += ['csrr x30, mscratch', 'sw x30, 124(x31)', 'csrr x30, mepc', f'la x29, piece{i}',
+                  'sub x30, x30, x29', 'sw x30, 128(x31)', 'csrr x30, mcause', 'sw x30, 132(x31)']
+    lines += [f'li x5, {RESULTS}', f'li x6, {len(all_cases) * HALF_BLOCK}', f'li x7, {SERIAL_PORT}',
+              '1: lbu x8, 0(x5)', 'sb x8, 0(x7)', 'addi x5, x5, 1', 'addi x6, x6, -1', 'bnez x6, 1b',
+              f'li x5, {POWER_OFF}', 'li x6, 0x5555', 'sw x6, 0(x5)', '2: j 2b', '']
+    return '\n'.join(lines)
+
+
+def execute_half_branches(all_cases, folder):
+    """Record branch landing bytes and reject register changes or unexpected traps."""
+    source, binary = folder / 'half-branches.S', folder / 'half-branches.elf'
+    source.write_text(half_branch_program(all_cases))
+    output(['riscv64-elf-gcc', '-march=rv32imc_zicsr', '-mabi=ilp32', '-nostdlib', '-nostartfiles',
+            f'-Wl,-Ttext={RAM:#x}', '-Wl,--no-relax', str(source), '-o', str(binary)])
+    machine = ['-M', 'virt', '-bios', 'none', '-nographic', '-monitor', 'none', '-serial', 'stdio']
+    sent = subprocess.run(['qemu-system-riscv32', *machine, '-kernel', str(binary)],
+                          check=True, capture_output=True, timeout=120).stdout
+    if len(sent) != len(all_cases) * HALF_BLOCK:
+        sys.exit('QEMU sent an unexpected number of bytes for compressed branches')
+    lines = []
+    for i, (code, index, rs1, rs2, x, y) in enumerate(all_cases):
+        after = struct.unpack_from('<34I', sent, i * HALF_BLOCK)
+        starts = [sum(2 if word & 3 != 3 else 4 for word in code[:n]) for n in range(len(code))]
+        if after[33] != 3 or after[32] not in starts or list(after[:32]) != memory_start(rs1, rs2, True, x, y):
+            sys.exit(f'branch case {i} changed registers or trapped at an unexpected address')
+        lines.append([index, x, y, after[32], *code])
     return lines
 
 
