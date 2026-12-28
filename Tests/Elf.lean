@@ -38,7 +38,8 @@ def suite : Suite := ⟨"Elf", do
     | .ok words => words == (want.toList.map fun n => .word (BitVec.ofNat 32 n))
     | .error _ => false
   let answer ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example"]
-  let jsonClaim ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example", "--json"]
+  let jsonClaim ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o",
+    "--function", "example", "--json"]
   let mixed ← Elf.claim "Tests/data/elf-compressed.o" "Tests/data/elf-left.o" "example"
   let mixedReverse ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-compressed.o" "example"
   let plain ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-right.o" "example"
@@ -123,7 +124,8 @@ def suite : Suite := ⟨"Elf", do
     check "plain claim names rv32i" (plain.contains "rv32i" && !(plain.contains "rv32ic") && plainRead),
     check "compressed truncation" compressedTruncated,
     check "compressed bit changes" compressedChanged,
-    check "compressed instructions match objdump" ((Elf.select compressed "example").toOption == some compressedExpected),
+    check "compressed instructions match objdump"
+      ((Elf.select compressed "example").toOption == some compressedExpected),
     check "even address" ((Elf.select compressedEdge "even").toOption == some [.half 0x8082#16]),
     check "odd address" (match Elf.select compressedEdge "odd" with
       | .error e => e.startsWith "function odd starts at an invalid address"
@@ -131,7 +133,8 @@ def suite : Suite := ⟨"Elf", do
     check "incomplete instruction" (match Elf.select compressedEdge "incomplete" with
       | .error e => e.startsWith "function incomplete: the code ends in the middle"
       | _ => false),
-    check "compressed relocation before function" ((Elf.select compressedEdge "after").toOption == some [.half 0x8082#16]),
+    check "compressed relocation before function"
+      ((Elf.select compressedEdge "after").toOption == some [.half 0x8082#16]),
     check "compressed relocation inside function" (!(Elf.select compressedEdge "before").isOk),
     check "object words match objdump" (matchesWords object),
     check "right C example words match objdump" (wordsAre right expectedRight),
@@ -163,7 +166,8 @@ def suite : Suite := ⟨"Elf", do
     check "unresolved relocation" relocation,
     check "preceding single-instruction relocation does not overlap" adjacentWords,
     check "preceding call relocation overlaps" (!(Elf.select overlap "next").isOk),
-    check "claim rejects --json" (jsonClaim.2 == 3 && jsonClaim.1.contains "error" && !(jsonClaim.1.contains "mayDiffer")),
+    check "claim rejects --json"
+      (jsonClaim.2 == 3 && jsonClaim.1.contains "error" && !(jsonClaim.1.contains "mayDiffer")),
     check "claim command produces JSON" (answer.2 == 0 && answer.1.contains "00155793"),
     check "truncation never changes accepted words" truncatedOk,
     check "single-bit changes preserve the declared word count" changedOk]⟩

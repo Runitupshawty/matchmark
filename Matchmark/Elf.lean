@@ -107,7 +107,8 @@ def whyNotReadable (b : ByteArray) : Parse String := do
   let mut msg := s!"this file is for {name}"
   unless elfClass == 1 do msg := msg ++ "; it is 64-bit"
   unless data == 1 do msg := msg ++ "; it stores the highest byte of a number first"
-  return msg ++ s!"; matchmark claim reads 32-bit little-endian RISC-V files today; see {processorGuide} to add your processor"
+  return msg ++ "; matchmark claim reads 32-bit little-endian RISC-V files today; see " ++
+    s!"{processorGuide} to add your processor"
 
 /-- List all defined, sized function symbols and their instruction words. -/
 def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
@@ -144,7 +145,8 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
         if info % 16 == 2 && idx != 0 && wanted == name then
           let size ← number b (p+8) 4
           if size == 0 then throw s!"function {name} has no size"
-          unless size % (if compressed then 2 else 4) == 0 do throw s!"function {name} has a size that is not a whole number of instructions"
+          unless size % (if compressed then 2 else 4) == 0 do
+            throw s!"function {name} has a size that is not a whole number of instructions"
           let some code := sections[idx]? | throw "invalid function section"
           unless code.kind == 1 do throw "function is not in a code section"
           let value ← number b (p+4) 4
@@ -167,7 +169,8 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
                 let width := if kind == 18 || kind == 19 then 8 else if kind == 44 || kind == 45 then 2 else 4
                 let pos := if typ == 1 then addr else addr - base
                 if addr ≥ (if typ == 1 then 0 else base) && pos + width > rel && pos < rel + size then
-                  throw s!"function {name} has code that needs relocation by the linker; compile with -mno-relax or use a linked program"
+                  throw (s!"function {name} has code that needs relocation by the linker; " ++
+                    "compile with -mno-relax or use a linked program")
           let mut words := #[]
           if compressed then
             let mut halves := #[]
@@ -195,7 +198,8 @@ def claim (left right : System.FilePath) (name : String) : IO String := do
     return (words.toArray.map RV32.Encoded.toHex, compressed)
   let a ← read left
   let b ← read right
-  return (Lean.Json.mkObj [("format", Lean.toJson (1 : Nat)), ("processor", Lean.toJson (if a.2 || b.2 then "rv32ic" else "rv32i")),
+  let processor := if a.2 || b.2 then "rv32ic" else "rv32i"
+  return (Lean.Json.mkObj [("format", Lean.toJson (1 : Nat)), ("processor", Lean.toJson processor),
     ("left", Lean.toJson a.1), ("right", Lean.toJson b.1),
     ("mayDiffer", Lean.toJson #["a1-a7", "t0-t6"])]).pretty ++ "\n"
 
