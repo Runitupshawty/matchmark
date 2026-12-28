@@ -89,7 +89,8 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
 - [ ] The other instructions that calculate: shifts by a constant, shifts by a register except `lsrs`, comparisons, sums
   with a carry, bytes, high registers and multiplication
-- [ ] Branches, loops and memory, as on RISC-V
+- [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
+- [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 
 **Done when**
 
@@ -104,6 +105,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] Take a function out of a compiled program (an ELF file) by its name
 - [x] Keep proofs, so that the same question is not searched for twice. The judge looks at a kept proof each time
 - [x] Cover the 16-bit instructions of RISC-V in claims and in compiled files
+- [ ] Take [Armv6-M functions](../tasks/arm-functions-from-elf.md) out of compiled programs
 - [x] Find differences in code that multiplies or divides
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
 - [ ] Functions that call others. A call is an [event](design/README.md#events)
