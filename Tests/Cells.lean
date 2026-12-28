@@ -501,6 +501,8 @@ private def cellsOf : List (String × Claim × List Cell) := [
   ("a halfword", inMemory (pair .read) [lhu a1 2 a0] [], [byteAt a0 2, byteAt a0 3]),
   ("a word and one of its bytes", inMemory (pair .read) [lw a1 0 a0, lw a2 4 a0, lbu a3 6 a0] [],
     wordAt a0 0 :: (List.range 4).map fun (k : Nat) => byteAt a0 (4 + .ofNat 32 k)),
+  ("a word, one of its bytes and a byte of another word", inMemory (pair .read) [lw a1 4 a0, lbu a2 6 a0, lbu a3 1 a0] [],
+    byteAt a0 1 :: (List.range 4).map fun (k : Nat) => byteAt a0 (4 + .ofNat 32 k)),
   ("bytes on one side and words on the other", copy16
     [addi a5 a1 16, lw t0 0 a1, sw t0 0 a0, addi a1 a1 4, addi a0 a0 4, bne a1 a5 (-16)]
     [lbu t0 0 a1, sb t0 0 a0, lbu t0 9 a1],
