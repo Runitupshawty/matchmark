@@ -91,10 +91,12 @@ way `objdump` prints them, and may stand next to 32-bit ones:
 "right": ["00b50533", "00008067"]
 ```
 
-The lowest two bits of an instruction say how long it is. An entry whose length does not fit them is an
-error, and so is a binary file that ends in the middle of an instruction. A binary file is read from its
-start, so there must be no data between the instructions. A branch into the middle of a 32-bit instruction
-is not covered: code that gets there has no verdict.
+The lowest two bits of an instruction say how long it is. With these two names, an entry whose length does
+not fit them is an error, and so is a binary file that ends in the middle of an instruction. With `"rv32i"`
+and `"rv32im"` every entry has eight digits, and one whose lowest two bits do not fit is an instruction that
+the model does not cover. A binary file is read from its start, so there must be no data between the
+instructions. A branch into the middle of a 32-bit instruction is not covered: code that gets there has no
+verdict.
 
 ### Processors that multiply and divide
 
