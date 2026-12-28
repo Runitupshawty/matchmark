@@ -25,8 +25,8 @@ ANSWERS = VERDICTS + ('unknown',)  # in the order of their exit codes
 INTRODUCTION = '''# Examples
 
 Pairs of small programs for which the right answer is known. **Truth** is that answer, and
-`expected.json` in each folder says how it was found out. **Answer** is what Matchmark answers, as recorded in
-the `today` field of that file. `tools/examples.py record` writes this table.
+`expected.json` in each folder says how it was found out. **Answer** is what Matchmark answers.
+`tools/examples.py record` writes it to that file and to this table.
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
@@ -58,7 +58,7 @@ def table():
         expected = read(path / 'expected.json')
         processor = read(path / 'claim.json')['processor']
         processor = {'armv6-m': 'Armv6-M'}.get(processor, processor.upper())
-        rows.append(f'| [{path.name}]({path.name}/) | {processor} | {expected["truth"]} | {expected["today"]} | '
+        rows.append(f'| [{path.name}]({path.name}/) | {processor} | {expected["truth"]} | {expected["answer"]} | '
                     f'{expected["description"]} |\n')
     return INTRODUCTION + ''.join(rows)
 
@@ -89,8 +89,8 @@ def compare(command, limit, jobs, record):
             failed.append(f'{path.name}: {error}')
         elif answer in VERDICTS and answer != expected['truth']:
             failed.append(f'{path.name}: WRONG VERDICT {answer}, the truth is {expected["truth"]}')
-        elif answer != expected['today']:
-            changed.append(f'{path.name}: {answer}, the recorded answer is {expected["today"]}')
+        elif answer != expected['answer']:
+            changed.append(f'{path.name}: {answer}, the recorded answer is {expected["answer"]}')
         settled += answer in VERDICTS
     print(f'{len(paths)} examples, {settled} settled, {len(failed)} failed, {len(changed)} changed')
     for line in failed + changed:
@@ -99,7 +99,7 @@ def compare(command, limit, jobs, record):
         return 1
     if record:
         for path, (answer, _) in zip(paths, answers):
-            expected = {**read(path / 'expected.json'), 'today': answer}
+            expected = {**read(path / 'expected.json'), 'answer': answer}
             write(path / 'expected.json', json.dumps(expected, indent=2) + '\n')
         write(EXAMPLES / 'README.md', table())
         return 0
