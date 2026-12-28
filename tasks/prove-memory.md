@@ -2,7 +2,7 @@
 title: Prove claims about code that loads and stores whole words
 milestone: 3
 order: 120
-status: open
+status: done
 needs: memory-in-claim-files, prove-branches, unused-memory, conditions-about-addresses, sums-with-one-base
 size: medium
 touches: Matchmark/Prove/Memory.lean, Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Step.lean, Matchmark/Prove/Sat/Place.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Plan.lean, Matchmark/Prove/Library.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Input.lean, Matchmark/Prove/Different.lean, Tests/Cells.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/claim-file.md, docs/design/beyond-straight-line.md, examples

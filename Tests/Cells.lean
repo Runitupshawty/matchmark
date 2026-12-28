@@ -121,22 +121,26 @@ private def uses : List (Claim × Word × Bool × Bool × Bool) := [
 private def grids : List (List Cell × Bool) := [
   ([], true), ([⟨a0, 0⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, -4⟩], true), ([⟨zero, 0x1000⟩, ⟨zero, 0x1008⟩], true),
   ([⟨a0, 2⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩], false), ([⟨a0, 4⟩, ⟨a0, 0⟩], false), ([⟨a0, 4⟩, ⟨a0, 4⟩], false),
-  ([⟨a0, 0⟩, ⟨a1, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 8⟩], false)]
+  ([⟨a0, 0⟩, ⟨a1, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 8⟩], false),
+  ([⟨a0, 2⟩, ⟨a0, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩, ⟨a0, 12⟩], false)]
 
-/-- The cells of `threeParts`, which have different numbers, and neighbours that have none. -/
+/-- Cells of `threeParts` and one behind them. They have different numbers, and their neighbours have none. -/
 private def found : List Result :=
-  let cells : List Cell := [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, 8⟩, ⟨a0, 12⟩]
+  let cells : List Cell := [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, 8⟩, ⟨a0, 12⟩, ⟨a0, 20⟩]
   let l := layout threeParts cells
   -- a store is allowed only if no other cell can have the same bytes
   let mixed := layout threeParts [⟨a0, 0⟩, ⟨a1, 0⟩]
-  [check "the number of registers and cells" (l.width == 36),
+  [check "the number of registers and cells" (l.width == 37),
     .all <| cells.zipIdx.map fun (cell, j) =>
       let slot := l.find cell.reg.toNat cell.offset
       check s!"cell {cell.text} is found" <| slot.any fun slot =>
-        slot.cell == cell && slot.number == 32 + j && slot.load && slot.store == cell.allowed threeParts true,
+        slot.cell == cell && slot.number == 32 + j && slot.load == (j < 4) &&
+          slot.store == cell.allowed threeParts true,
     -- some of these have the same key as `a0`
     .all <| [(a0, 16), (a0, -4), (a0, 1), (a1, -4), (a1, 0), (9, 4), (zero, 40)].map fun ((reg, plus) : Reg × Word) =>
       check s!"no cell is at {(⟨reg, plus⟩ : Cell).text}" (l.find reg.toNat plus).isNone,
+    -- an address can start from any row, and this one has the same key as `a0`, too
+    check "no cell is at the number in row 266" (l.find 266 0).isNone,
     check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store]
 
 private def texts : List (Cell × String) :=
@@ -224,6 +228,10 @@ private def inMemory (memory : List Part) (left right : List Word) (mayDiffer : 
 private def pair (access : Access := .write) : List Part := [⟨a0, 0, 8, access⟩]
 
 private def stack (access : Access) : List Part := [⟨sp, -16, 16, access⟩]
+
+/-- Whether a proof can follow this load or store, if it names the cell at `a0` plus `offset`. -/
+private def follows (word : Word) (offset : Int := 0) : Bool :=
+  (Sat.problem (inMemory (pair .write) [word] [word]) [⟨a0, .ofInt 32 offset⟩] [2] [2]).isSome
 
 /-- `a0 + a1 + a2`, once with two registers that the code saves in a stack frame and takes back -/
 private def frame (access : Access) : Claim := inMemory (stack access)
@@ -402,6 +410,14 @@ def suite : Suite where
         check s!"{cell.text} in {repr c.memory}: {found}" (found == (load, store, scratch)),
       .all <| grids.map fun (cells, right) => check s!"{repr cells} is a grid: {!right}" (grid cells == right),
       .all found,
+      -- the search only names cells that the claim allows, but a proof can name others
+      check "a load from the second word of a part is not followed" (follows (lw a1 4 a0) 4),
+      check "a load from the word behind a part is followed" !follows (lw a1 8 a0) 8,
+      check "a store to the second word of a part is not followed" (follows (sw a1 4 a0) 4),
+      check "a store to the word behind a part is followed" !follows (sw a1 8 a0) 8,
+      -- `lbu a1, 0(a0)` and `sh a1, 0(a0)`
+      check "a load of a byte is followed" !follows 0x00054583#32,
+      check "a store of a halfword is followed" !follows 0x00b51023#32,
       .all <| texts.map fun (cell, text) => check s!"{cell.text} is {text}" (cell.text == text),
       .all <| (List.range 400).map fun seed =>
         let found := wrong seed
