@@ -113,7 +113,10 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Take [Armv6-M functions](../tasks/arm-functions-from-elf.md) out of compiled programs
 - [x] Find differences in code that multiplies or divides
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
-- [ ] Functions that call others. A call is an [event](design/README.md#events)
+- [ ] Functions that call others. [A call is an event](design/calls.md): in
+  [claim files](../tasks/calls-in-claim-files.md), with [differences](../tasks/find-call-differences.md),
+  [proofs](../tasks/prove-calls.md), and [claims from compiled programs](../tasks/calls-from-elf.md)
+- [ ] Code whose [global variables moved](../tasks/moved-variables.md) to other addresses
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [ ] [Answer for each of them](../tasks/builds-claims.md)
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),

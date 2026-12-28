@@ -1,7 +1,7 @@
 # Design
 
-What Matchmark's answers mean, what they rest on and how its parts fit together. Two pages have the details of
-one part each: [branches, memory and loops](beyond-straight-line.md) and [Armv6-M](cortex-m.md).
+What Matchmark's answers mean, what they rest on and how its parts fit together. Three pages have the details of
+one part each: [branches, memory and loops](beyond-straight-line.md), [calls](calls.md) and [Armv6-M](cortex-m.md).
 
 ## Answers
 
@@ -103,16 +103,14 @@ An *event* is a call to a function that the claim names, or a read or write of m
 with the same results.
 
 - **Calls.** If the code of the called function is part of the claim, the run goes through it. If the claim only names
-  the function, the call is an event: the same function, with the same arguments and the same memory. Scratch memory
-  can differ between the two sides, so the claim names the scratch memory that the function uses: arguments on the
-  stack, and a number of bytes behind a pointer, as when a call gets the address of a local variable. These bytes
-  belong to the event. If the code gives away an address in scratch memory that the claim does not name, the answer is
-  `unknown`. After the event both sides go on with the same unknown values in the registers and the memory that the
-  function may change. The function can overwrite its arguments on the stack and everything below the stack pointer, so
-  what is there afterwards is unknown and can differ between the sides. Functions are matched by their names and not by
-  their addresses. The answer lists for each function that is only named what it takes for granted: the function
-  returns, keeps the registers that the calling convention protects, and uses no other scratch memory of its caller. A
-  call into a shared library is such a call.
+  the function, the call is an event: the same function, with the same arguments and the same memory. After it both
+  sides go on with the same unknown values in what the function returns and in the memory that it may change. Each side
+  has a stack of its own, so the claim names the parts of its stack that a caller gives away: arguments on the stack,
+  and the bytes behind the address of a local variable. If the code gives away an address in the stack without them,
+  the answer is `unknown`. Functions are matched by their names and not by their addresses. The answer lists for each
+  function that is only named what it takes for granted, such as that the function returns and keeps the registers
+  that the calling convention protects. A call into a shared library is such a call. [Calls](calls.md) has the exact
+  definitions and examples.
 - **Devices.** A `shared` part of memory can change at any time, so a read of it may give any value that the conditions
   of the claim allow. Reads and writes of it have the same address, size and value on both sides, in the same order. A
   read that is left out makes a difference, and so do two writes that are joined. A claim can say that a device

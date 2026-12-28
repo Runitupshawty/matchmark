@@ -48,7 +48,7 @@ There is no limit on the number of steps in these definitions. The limit is a ma
   step is not covered. [A place in the code](README.md#places-in-the-code) counts instructions, not bytes.
 - **Several `ret`s** are fine, and so is code that is never reached.
 - **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to know at which
-  address the code is. Calls as [events](README.md#events) are [planned](../../tasks/meaning-of-calls.md).
+  address the code is. Code with calls has [definitions of its own](calls.md).
 
 ## Memory
 
