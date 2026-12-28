@@ -171,7 +171,7 @@ them. Two details differ from what one may expect:
   just that.
 - `lsrs` uses the lowest eight bits of the amount, and RISC-V only five. So another comparison finds amounts
   from 32 on, for which the result is zero. C is the last bit that was shifted out. It stays as it was if the
-  amount is 0, and it is zero from 33 on.
+  amount is 0, and it is zero from 33 on. For constant right shifts, an encoded zero means 32.
 
 `bx lr` returns only if the lowest bit of `lr` is one. So the last clause also says that this bit could be
 zero, and the clauses contradict each other only if the conditions of the claim rule that out. If that is all

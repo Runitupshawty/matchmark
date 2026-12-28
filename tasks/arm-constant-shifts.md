@@ -2,7 +2,7 @@
 title: Add Arm shifts by constants
 milestone: 4
 order: 110
-status: open
+status: done
 needs: arm-model-mistakes
 size: small
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs

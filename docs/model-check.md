@@ -157,8 +157,8 @@ does not prove the model correct or rule out other errors.
 one of the supported forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
-combination and every 8-bit constant. The record has 8,647 lines, including the six reserved return
-encodings described below, and omits unrelated disassemblies.
+combination, every 8-bit constant and every encoded constant shift amount. The record has 14,791 lines,
+including the six reserved return encodings described below, and omits unrelated disassemblies.
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
@@ -174,8 +174,10 @@ invocation has a 30-second limit. The recording was made with QEMU 11.2.0 and GN
 Arm binutils 2.47.20260726.
 
 The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
-`bics` and `mvns`, and of each of the five sums with a constant: 2,912 runs in all. The sums with a
-constant include numbers around each constant, and the same register as source and destination. Each
+`bics` and `mvns`, of each of the five sums with a constant, and of each of the three shifts with a
+constant: 3,536 runs in all. The sums with a constant include numbers around each constant. The constant
+shifts cover every encoded amount, both carry inputs at zero, and values with the outgoing bit set or clear.
+The samples include the same register as source and destination. Each
 instruction starts with all 16 flag combinations. The inputs include zero, one, the signed and unsigned
 extremes, shift amounts 31, 32, 33, 255, 256 and 257, random values, and overlapping source and
 destination registers. The harness records all fifteen registers and the four flags immediately after
