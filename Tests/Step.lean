@@ -84,6 +84,35 @@ private def one (op : Op) (a b : Word) : List Result :=
     test "the second in the instruction" (.imm op 3#5 1#5 b) [] false true,
     test "the first known, the second in the instruction" (.imm op 3#5 1#5 b) [1] true true]
 
+/-- Shifts by a number in the instruction, also by numbers that are too large. -/
+private def shifts : List Result :=
+  check "a shift by a number in the instruction takes a row for the number and one for the result"
+      (([.sll, .srl, .sra] : List Op).all fun op =>
+        (step { Sat.start 32 [] with next := 32 } (.imm op 11#5 10#5 7#32)).any (·.next == 34)) ::
+    (([.sll, .srl, .sra] : List Op).flatMap fun op => (List.range 70).flatMap fun n =>
+      [0x80000001#32, 0x7ffffffe#32, 0xdeadbeef#32].map fun a =>
+        let amount := BitVec.ofNat 32 n
+        let same := if n % 32 = 0 then some 1 else none
+        let found := wrong (.imm op 3#5 1#5 amount) a 6#32 (op.eval a amount) [] same false
+        check s!"{repr op} of {a.toNat} by {n}: {found.getD ""}" found.isNone)
+
+/-- After a shift or a mask by a known number it is known which bits are zero. -/
+private def zeroBits : List Result :=
+  let zeros (i : Instr) (sure : Option (Nat × Word)) : Option Word := do
+    let before := { Sat.start 32 [] with next := 32 }
+    let after ← step (sure.elim before fun (q, value) => before.knowing q value) i
+    some (((after.known.filter (·.row == after.row 3)).map (·.zeros)).foldl (· ||| ·) 0#32)
+  [check "the lowest bits after a shift to the left" (zeros (.imm .sll 3#5 1#5 12#32) none == some 0xfff#32),
+    check "the highest bits after a shift to the right" (zeros (.imm .srl 3#5 1#5 12#32) none == some 0xfff00000#32),
+    check "no bits after a shift that repeats the highest bit" (zeros (.imm .sra 3#5 1#5 12#32) none == some 0#32),
+    check "the bits outside a mask in the instruction"
+      (zeros (.imm .and 3#5 1#5 0xff#32) none == some 0xffffff00#32),
+    check "the bits outside a mask in the first register"
+      (zeros (.reg .and 3#5 1#5 2#5) (some (1, 0xff00#32)) == some 0xffff00ff#32),
+    check "the bits outside a mask in the second register"
+      (zeros (.reg .and 3#5 1#5 2#5) (some (2, 0xff00#32)) == some 0xffff00ff#32),
+    check "no bits after a mask that is not known" (zeros (.reg .and 3#5 1#5 2#5) none == some 0#32)]
+
 /-- Whoever looks for something should not have to go through many other things. -/
 private def shortLists : Result :=
   let filled := (List.range 1024).foldl (fun t n => t.add n n) Index.empty
@@ -250,7 +279,7 @@ def suite : Suite where
       check s!"{repr op} same row stays" (match short op 1 1 none none with | some (.row n) => n == 1 | _ => false),
     check "remainder of zero by itself is zero" (Op.eval .rem 0#32 0#32 == 0#32 && Op.eval .remu 0#32 0#32 == 0#32),
     check "different rows are not simplified" ((short .xor 1 2 none none).isNone)] ++
-    shortLists :: origins :: sums ++ places ++
+    shortLists :: origins :: sums ++ places ++ shifts ++ zeroBits ++
     ([Branch.eq, .ne, .lt, .ge, .ltu, .geu].flatMap fun c => special.flatMap fun a => special.map (decided c a)) ++
     ((List.range 1000).map fun seed =>
       let found := wrongSums seed

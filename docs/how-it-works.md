@@ -112,10 +112,13 @@ Some numbers are the same in every run: those in the instructions, `x0`, and a r
 condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
 number together take no clauses, and copying a register or adding zero only says that two registers are
 in the same row. If a condition says that a register is a multiple of 4, its lowest two bits are known to be
-zero, and the same goes for every other power of two. An operation on the same row twice can also simplify
-without knowing its value: XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A
-branch comparing a row with itself has one way. A branch that compares two known numbers also has one way and
-not two.
+zero, and the same goes for every other power of two. The bits that a shift or a known mask clears are known
+to be zero too. An operation on the same row twice can also simplify without knowing its value: XOR,
+subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing a row with
+itself has one way. A branch that compares two known numbers also has one way and not two.
+
+A shift by a constant takes one row: each bit of the result is a bit of the other number, or it is known. A
+shift by a register takes a row for each of the five bits of the amount.
 
 Of each sum the search remembers which rows it adds up, how many times each of them, and a constant. This is
 its *total*. A row that is a sum itself does not appear there, only the rows that it adds up. So the same sum

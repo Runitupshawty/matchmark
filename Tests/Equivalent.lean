@@ -16,6 +16,7 @@ open Matchmark Matchmark.Prove Samples
 example : (Sat.opFamilies .sll 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .srl 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
+example : ([.sll, .srl, .sra] : List RV32.Op).all (Sat.immFamilies · 0 1 2 7#32 |>.isSome) = true := by decide
 
 -- A cached calculation changes only the destination row and the reserved row count.
 def cached : Sat.State :=
