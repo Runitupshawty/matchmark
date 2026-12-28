@@ -222,7 +222,8 @@ the clauses, the reuse of earlier results and the comparison at the end. A theor
 calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
 `r0` to `lr`, one for each flag, and some for numbers on the way.
 
-Comparisons calculate flags without writing an Arm register.
+Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
+bits of the amount and calculate the carry flag from the last bit shifted out.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that

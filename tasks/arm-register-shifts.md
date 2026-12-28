@@ -2,7 +2,7 @@
 title: Cover the Armv6-M shifts and rotation by a register
 milestone: 4
 order: 130
-status: open
+status: done
 needs: arm-model-mistakes
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs

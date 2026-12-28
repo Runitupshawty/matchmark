@@ -176,7 +176,7 @@ marks `covered`. The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
 combination, every 8-bit constant, every encoded constant shift amount and each covered high-register
-comparison. The record has 17,256 lines, including the reserved encodings described below.
+comparison. The record has 17,448 lines, including the reserved encodings described below.
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
@@ -194,7 +194,8 @@ Arm binutils 2.47.20260726.
 
 The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
 `bics` and `mvns`, of each of the five sums with a constant, and of each of the three shifts with a
-constant, and of each of the five comparison forms: 4,576 runs in all. The comparisons include all 161
+constant, each of the five comparison forms, and each of `lsls`, `asrs` and `rors` by a register:
+5,200 runs in all. Register shifts cover boundary amounts, random high amount bits and register aliases. The comparisons include all 161
 covered high-register pairs, equal values, borrows, carries and signed overflow. The sums with a constant
 include numbers around each constant. The shifts with a
 constant include every amount, the amount 0 with the C flag set and clear, and numbers whose last bit to go
