@@ -164,4 +164,17 @@ def Comparison.text (c : Comparison) : String := Id.run do
     | .error reason => "data not compared: " ++ reason
   return String.intercalate "\n" (lines ++ [dataLine]) ++ "\n"
 
+/-- Reads two files and returns their comparison text and exit code. -/
+def list (old new : System.FilePath) : IO (String × UInt32) := do
+  let read (path : System.FilePath) := do
+    let bytes ← IO.FS.readBinFile path
+    let file ← IO.ofExcept <| (Elf.File.read bytes).mapError fun e => IO.userError s!"{path}: {e}"
+    return file
+  let a ← read old
+  let b ← read new
+  let fs ← IO.ofExcept <| functions a b |>.mapError IO.userError
+  let ds ← IO.ofExcept <| data a b |>.mapError IO.userError
+  let c : Comparison := ⟨fs, ds⟩
+  return (c.text, c.code)
+
 end Matchmark.Builds

@@ -259,3 +259,24 @@ and division extensions. A file without that section does not add multiplication
 code of such a file multiplies or divides, change the name to `"rv32im"` or `"rv32imc"`.
 The code may contain instructions that the model does not cover. If an input gets to one, the answer
 cannot be `equivalent`. Inspect the claim with `show` before relying on the answer.
+
+## Two builds of a program
+
+`matchmark builds old.elf new.elf` lists named functions and compares loaded data:
+
+```text
+changed                     calculate
+same code                   lookup
+data differs: .rodata, variables
+```
+
+`same code` means the instructions match and are covered; it is not a proof. `changed` means the
+instructions differ. `only in old` and `only in new` identify missing names. `duplicate` means a name
+is defined more than once. `unreadable` gives the reason a function cannot be read. `same words but
+not covered` identifies equal instructions whose meaning may depend on their location or is not covered.
+
+`data differs` can mean a changed table number, another variable at an address used by code, or data
+that moved. Compiler-generated names such as `f.constprop.0` can have another number in another build.
+Code without a function symbol is not listed. Data in an object file is not compared if the linker
+still changes it. The exit code is 0 only for the same covered code and data, 2 for other comparisons,
+and 3 for an error.
