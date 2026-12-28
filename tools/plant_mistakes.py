@@ -161,6 +161,15 @@ MISTAKES = [
     ('compressed jump offset pieces swapped', "(h.extractLsb' 6 1) ++\n        (h.extractLsb' 7 1)", "(h.extractLsb' 7 1) ++\n        (h.extractLsb' 6 1)"),
     ('compressed branch offset pieces swapped', "(h.extractLsb' 10 2) ++\n        (h.extractLsb' 3 2)", "(h.extractLsb' 3 2) ++\n        (h.extractLsb' 10 2)"),
     ('compressed branches mixed up', '.branch (if funct3 = 6#3 then .eq else .ne)', '.branch (if funct3 = 6#3 then .ne else .eq)'),
+    ('compressed lw offset pieces swapped', 'some (.load .word rs2Short rdShort offset)',
+     "some (.load .word rs2Short rdShort (((h.extractLsb' 6 1) ++ (h.extractLsb' 10 3) ++ "
+     "(h.extractLsb' 5 1) ++ 0#2).setWidth 32))"),
+    ('compressed sw offset pieces swapped', 'some (.store .word rdShort rs2Short offset)',
+     "some (.store .word rdShort rs2Short (((h.extractLsb' 6 1) ++ (h.extractLsb' 10 3) ++ "
+     "(h.extractLsb' 5 1) ++ 0#2).setWidth 32))"),
+    ('compressed stack load offset pieces swapped',
+     "((h.extractLsb' 2 2) ++ bit12 ++ (h.extractLsb' 4 3) ++ 0#2)",
+     "((h.extractLsb' 4 2) ++ bit12 ++ (h.extractLsb' 2 3) ++ 0#2)"),
     ('compressed stack load into x0', 'funct3 = 2#3 ∧ rd ≠ 0#5', 'funct3 = 2#3'),
     ('compressed stack store offset shifted', "((h.extractLsb' 7 2) ++ (h.extractLsb' 9 4) ++ 0#2)", "((h.extractLsb' 11 2) ++ (h.extractLsb' 7 4) ++ 0#2)"),
     ('compressed jump to a register is a sum', 'else if rs2 = 0#5 then none', 'else if false then none'),
@@ -356,6 +365,7 @@ def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 28488 checkDecode
   let halves ← halvesFile
   let halfRuns ← halfRunsFile
+  let halfMemory ← halfMemoryFile
   let execute ← file "Tests/data/execute.txt" 6688 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 6688 checkExecute
   let branch ← branchFile
@@ -363,6 +373,7 @@ def main : IO UInt32 := do
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !halves.failures.isEmpty then IO.println "NOTICED: objdump comparison of halfwords"
   if !halfRuns.failures.isEmpty then IO.println "NOTICED: QEMU comparison of halfwords"
+  if !halfMemory.failures.isEmpty then IO.println "NOTICED: QEMU comparison of compressed memory"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"
