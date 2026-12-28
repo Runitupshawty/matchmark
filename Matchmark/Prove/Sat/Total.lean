@@ -59,7 +59,7 @@ def more (a k b : Nat) : Nat :=
 
 /-- The total of the number in row `x`. It is `none` if there is no place for this row. -/
 def ofRow (sums : Index Summed) (x : Nat) : Option Nat :=
-  match (sums.get x).find? fun s => s.row.beq x with
+  match Index.first (fun s => s.row.beq x) (sums.get x) with
   | some s => some s.total
   | none => bif x.blt 4095 then some (18446744073709551616 ^ (x + 1)) else none
 
@@ -106,7 +106,7 @@ def key (t : Nat) : Nat := t % 251
 
 /-- A row that holds the number with this total. The table has only sums, and a single row is no sum. -/
 def find (sums : Index Summed) (t : Nat) : Option Nat :=
-  match (sums.get (key t)).find? fun s => s.total.beq t with
+  match Index.first (fun s => s.total.beq t) (sums.get (key t)) with
   | some s => some s.row
   | none =>
     -- the total of a single row is a power of two
@@ -273,9 +273,9 @@ theorem ofRow_holds (h : ∀ s ∈ sums, s.Holds rows) {x t : Nat} (ht : ofRow s
   split at ht
   · rename_i s hf
     cases ht
-    have same := List.find?_some hf
+    have ⟨same, there⟩ := Index.of_first hf
     have same : s.row = x := Nat.eq_of_beq_eq_true same
-    exact same ▸ h s (Index.mem_of_mem_get (List.mem_of_find?_eq_some hf))
+    exact same ▸ h s (Index.mem_of_mem_get there)
   · cases hx : x.blt 4095 <;> rw [hx] at ht <;> cases ht
     have hx : x < 4095 := by simpa using hx
     exact (sumOf_place (counted rows) (Nat.succ_lt_succ hx)).symm
@@ -333,9 +333,9 @@ theorem find_holds (h : ∀ s ∈ sums, s.Holds rows) {t z : Nat} (hz : find sum
   split at hz
   · rename_i s hs
     cases hz
-    have same := List.find?_some hs
+    have ⟨same, there⟩ := Index.of_first hs
     have same : s.total = t := Nat.eq_of_beq_eq_true same
-    exact same ▸ h s (Index.mem_of_mem_get (List.mem_of_find?_eq_some hs))
+    exact same ▸ h s (Index.mem_of_mem_get there)
   · cases ht : (t % 18446744073709551616).beq 0 && (t &&& (t - 1)).beq 0 <;> rw [ht] at hz
     · cases hz
     · simp only [Bool.and_eq_true] at ht
