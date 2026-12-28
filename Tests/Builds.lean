@@ -11,6 +11,8 @@ open Matchmark
 def suite : Suite := ⟨"builds", do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
   let newBytes ← IO.FS.readBinFile "Tests/data/elf-builds-new.elf"
+  let tableBytes ← IO.FS.readBinFile "Tests/data/elf-table.elf"
+  let dataReloc ← IO.FS.readBinFile "Tests/data/elf-data-reloc.o"
   let object ← IO.FS.readBinFile "Tests/data/elf-left.o"
   let compressed ← IO.FS.readBinFile "Tests/data/elf-compressed.o"
   let reloc ← IO.FS.readBinFile "Tests/data/elf-reloc.o"
@@ -44,7 +46,59 @@ def suite : Suite := ⟨"builds", do
       | .unreadable _ => true
       | _ => false
     | .error _ => false
+  let tableFile ← IO.ofExcept (Elf.File.read tableBytes |>.mapError IO.userError)
+  let some rodata := tableFile.sections.find? (fun sec => (tableFile.sectionName sec).toOption == some ".rodata")
+    | throw <| IO.userError "missing rodata"
+  let some bss := tableFile.sections.find? (fun sec => (tableFile.sectionName sec).toOption == some ".bss")
+    | throw <| IO.userError "missing bss"
+  let some symtab := tableFile.sections.find? (·.kind == 2) | throw <| IO.userError "missing symbols"
+  let some strings := tableFile.sections[symtab.link]? | throw <| IO.userError "missing strings"
+  let mut valuePos := 0
+  let mut valueNamePos := 0
+  for i in [0:symtab.size / symtab.entry] do
+    let p := symtab.offset + i * symtab.entry
+    if let .ok offset := Elf.number tableBytes p 4 then
+      if (Elf.stringAt tableBytes strings offset).toOption == some "value" then
+        valuePos := p
+        valueNamePos := strings.offset + offset
+  if valuePos == 0 then throw <| IO.userError "missing value"
+  let shStart ← IO.ofExcept (Elf.number tableBytes 32 4 |>.mapError IO.userError)
+  let shStride ← IO.ofExcept (Elf.number tableBytes 46 2 |>.mapError IO.userError)
+  let bssIdx := tableFile.sections.toList.zipIdx.find? (fun (sec, _) => sec.addr == bss.addr && sec.kind == 8)
+  let some (_, bssIndex) := bssIdx | throw <| IO.userError "missing bss index"
+  let changedTable := tableBytes.set! rodata.offset 3
+  let changedSize := tableBytes.set! (valuePos + 8) 5
+  let changedName := tableBytes.set! valueNamePos 119
+  let changedBss := tableBytes.set! (shStart + shStride * bssIndex + 12) 0xb8
+  let changedAs expected bytes := match Builds.compare tableBytes bytes with
+    | .ok c => c.code == 2 && c.functions.all (fun (_, state) => state == .same) &&
+      c.text.endsWith ("data differs: " ++ expected ++ "\n")
+    | .error _ => false
+  let tableSame := match Builds.compare tableBytes tableBytes with
+    | .ok c => c.code == 0 && c.text.endsWith "data is the same\n"
+    | .error _ => false
+  let relocatedData := match Builds.compare dataReloc dataReloc with
+    | .ok c => c.text.endsWith "data not compared: the linker still changes .data\n" && c.code == 2
+    | .error _ => false
+  let fullText := "same words but not covered  address: the model does not cover instruction 1, 00000517\n" ++
+    "same words but not covered  calls: the model does not cover instruction 1, fe5ff0ef\n" ++
+    "changed                     changed\n" ++
+    "same words but not covered  leaves: instruction 1, fddff06f, leads out of the function\n" ++
+    "only in new                 only_new\nonly in old                 only_old\n" ++
+    "same words but not covered  runs_on: the code runs on past its last instruction\n" ++
+    "same code                   same\nduplicate                   twice\n" ++
+    "unreadable                  unsized: old: function unsized has no size\n" ++
+    "data differs: .rodata\n"
   return .all [
+    check "table against itself" tableSame,
+    check "table number changed" (changedAs ".rodata" changedTable),
+    check "variable size changed" (changedAs "variables" changedSize),
+    check "variable name changed" (changedAs "variables" changedName),
+    check "bss address changed" (changedAs ".bss" changedBss),
+    check "data relocation" relocatedData,
+    check "full comparison text" (match Builds.compare oldBytes newBytes with
+      | .ok c => c.text == fullText
+      | .error _ => false),
     check "function comparison" ((compare oldBytes newBytes).toOption == some expected),
     check "identical files have no changed or missing functions" identical,
     check "stripped program is rejected" (match compare stripped stripped with

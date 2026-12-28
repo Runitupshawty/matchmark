@@ -145,10 +145,72 @@ only_old:
 .size only_old,.-only_old
 .endif
 
+.section .rodata
+.globl table
+.type table,@object
+table:
+.if NEW
+.word 2
+.else
+.word 1
+.endif
+.size table,.-table
+
 # Second source
 .text
 .type twice,@function
 twice:
   ret
 .size twice,.-twice
+```
+
+`elf-table.elf` is linked with `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib`
+and `-Wl,-e,add_table` from:
+
+```asm
+.text
+.globl add_table
+.type add_table,@function
+add_table:
+  lui a0,%hi(table)
+  lw a1,%lo(table)(a0)
+  lw a0,%lo(table+4)(a0)
+  add a0,a0,a1
+  ret
+.size add_table,.-add_table
+.section .rodata
+.globl table
+.type table,@object
+table:
+.word 1,2
+.size table,.-table
+.data
+.globl value
+.type value,@object
+value:
+.word 3
+.size value,.-value
+.bss
+.globl buffer
+.type buffer,@object
+buffer:
+.zero 4
+.size buffer,.-buffer
+```
+
+`elf-data-reloc.o` is assembled with `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -c` from:
+
+```asm
+.text
+.globl example
+.type example,@function
+example:
+  ret
+.size example,.-example
+.data
+.globl pointer
+.type pointer,@object
+pointer:
+.word example
+.size pointer,.-pointer
 ```

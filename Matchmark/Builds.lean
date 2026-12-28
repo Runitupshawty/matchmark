@@ -71,4 +71,97 @@ def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
         | _, _ => .unreadable "missing symbol"
     return (name, state)
 
+/-- A loaded data section, including its location and file contents. -/
+private structure DataSection where
+  name : String
+  address : Nat
+  size : Nat
+  bytes : Array UInt8
+  deriving BEq, Repr
+
+/-- A defined variable and the section containing it. -/
+private structure Variable where
+  name : String
+  «section» : String
+  address : Nat
+  size : Nat
+  deriving BEq, Repr
+
+/-- Reads loaded data sections, refusing bytes that still need relocation. -/
+private def dataSections (f : Elf.File) : Elf.Parse (Except String (List DataSection)) := do
+  let mut result := []
+  for (s, idx) in f.sections.toList.zipIdx do
+    if s.flags / 2 % 2 == 1 && s.flags / 4 % 2 == 0 && s.size > 0 then
+      let name ← f.sectionName s
+      if !f.linked && f.sections.any (fun r => (r.kind == 4 || r.kind == 9) && r.info == idx) then
+        return .error s!"the linker still changes {name}"
+      let bytes ← if s.kind == 8 then pure ByteArray.empty else do
+        Elf.bounded f.bytes s.offset s.size
+        pure (f.bytes.extract s.offset (s.offset + s.size))
+      result := ⟨name, s.addr, s.size, bytes.data⟩ :: result
+  return .ok result
+
+/-- Reads defined variables with the names of their sections. -/
+private def variables (f : Elf.File) : Elf.Parse (List Variable) := do
+  let mut result := []
+  for s in (← f.symbols 1) do
+    let name ← if s.«section» ≥ 0xff00 then pure (toString s.«section») else do
+      let some sec := f.sections[s.«section»]? | throw "invalid variable section"
+      f.sectionName sec
+    result := ⟨s.name, name, s.address, s.size⟩ :: result
+  return result
+
+/-- Lists changed data section names and records changed variables. -/
+def data (old new : Elf.File) : Elf.Parse (Except String (List String)) := do
+  let left ← dataSections old
+  let right ← dataSections new
+  let (.ok a, .ok b) := (left, right) | return .error <| match left, right with
+    | .error e, _ => e
+    | _, .error e => e
+    | _, _ => "data cannot be compared"
+  let names := ((a ++ b).map (·.name)).eraseDups.mergeSort (· ≤ ·)
+  let changed := names.filter fun name =>
+    let sort (xs : List DataSection) := xs.mergeSort (fun x y => reprStr x ≤ reprStr y)
+    sort (a.filter (·.name == name)) != sort (b.filter (·.name == name))
+  let x ← variables old
+  let y ← variables new
+  let sortVars (xs : List Variable) := xs.mergeSort (fun x y => reprStr x ≤ reprStr y)
+  return .ok (if sortVars x == sortVars y then changed else changed ++ ["variables"])
+
+/-- A comparison of function instructions and loaded data. -/
+structure Comparison where
+  functions : List (String × State)
+  data : Except String (List String)
+
+/-- Compares the functions and data of two ELF files. -/
+def compare (old new : ByteArray) : Elf.Parse Comparison := do
+  let a ← Elf.File.read old
+  let b ← Elf.File.read new
+  return ⟨← functions a b, ← data a b⟩
+
+/-- Returns zero only for identical covered functions and identical data. -/
+def Comparison.code (c : Comparison) : UInt32 :=
+  if c.functions.all (fun (_, state) => state == .same) &&
+      (match c.data with | .ok [] => true | _ => false) then 0 else 2
+
+/-- Formats a comparison for a person. -/
+def Comparison.text (c : Comparison) : String := Id.run do
+  let mut lines := []
+  for (name, state) in c.functions do
+    let (label, detail) := match state with
+      | .onlyOld => ("only in old", "")
+      | .onlyNew => ("only in new", "")
+      | .same => ("same code", "")
+      | .uncovered reason => ("same words but not covered", s!": {reason}")
+      | .changed => ("changed", "")
+      | .duplicate => ("duplicate", "")
+      | .unreadable reason => ("unreadable", s!": {reason}")
+    let padding := String.ofList (List.replicate (28 - label.length) ' ')
+    lines := lines ++ [label ++ padding ++ name ++ detail]
+  let dataLine := match c.data with
+    | .ok [] => "data is the same"
+    | .ok names => "data differs: " ++ String.intercalate ", " names
+    | .error reason => "data not compared: " ++ reason
+  return String.intercalate "\n" (lines ++ [dataLine]) ++ "\n"
+
 end Matchmark.Builds
