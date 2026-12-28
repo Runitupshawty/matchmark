@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0xfffdffff, x11=0x00020000, x12=0xfffdffff (all other registers zero); x10 is 0xfffdffff on the left and 0x00020000 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "A bug in a compiler: a choice between three values before and after a wrong optimization."
+}

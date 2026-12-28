@@ -227,6 +227,14 @@ and `t0-t6` to differ, as for an ordinary function that returns one 32-bit value
 calling convention (ILP32). For a 64-bit return, remove `a1` from `mayDiffer`; for a function that returns
 nothing, you may add `a0` to it. Edit the claim for a different calling convention or assumptions.
 
+An argument with fewer than 32 bits arrives in a register of 32 bits, and the caller
+[fills the rest](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention):
+with zeros for `unsigned char`, `unsigned short` and plain `char`, and with copies of the sign bit for `signed char`
+and `short`. The generated claim does not know these types, so an answer `different` can name an input that no caller
+passes. For an unsigned argument, add a condition: `{"register": "a0", "below": "0x100"}` for 8 bits, with `"0x10000"`
+for 16 bits and `"2"` for `bool` ([example](../examples/byte-argument/)). There is no such condition for a signed
+argument.
+
 The generated claim says `"rv32ic"` if either file enables 16-bit instructions, and `"rv32i"` otherwise. If the
 code multiplies or divides, change this to `"rv32imc"` or `"rv32im"`. The code may contain instructions that the
 model does not cover. If an input gets to one, the answer cannot be `equivalent`. Inspect the claim with `show`

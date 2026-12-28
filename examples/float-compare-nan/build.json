@@ -1,0 +1,16 @@
+{
+  "left": {
+    "source": "compare.c",
+    "flags": [
+      "-O2",
+      "-DUNORDERED=1"
+    ]
+  },
+  "right": {
+    "source": "compare.c",
+    "flags": [
+      "-O2",
+      "-DUNORDERED=-1"
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x7f800001, x11=0x7f800000 (all other registers zero); x10 is 0x00000001 on the left and 0xffffffff on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "Two comparisons of floating-point numbers that differ only when one of them is not a number (NaN)."
+}
