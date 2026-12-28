@@ -105,6 +105,18 @@ private def wrong (code : List Word) : Option String :=
         some s!"{other} is between {next} and {start}"
       else none
 
+/--
+What is wrong with the order of the indices. A jump back is at the end of a loop, and nothing behind the jump is in
+the same loop.
+-/
+private def wrongInOrder (code : List Word) : Option String :=
+  let ways := Sat.ways code
+  (List.range code.length).findSome? fun last => (ways[last]!.filter (· ≤ last)).findSome? fun first =>
+    if !(leadsTo ways (fun index => first ≤ index && index ≤ last) first).contains last then
+      some s!"{first} does not lead to {last}"
+    else (leadsTo ways (first ≤ ·) first).findSome? fun other =>
+      if last < other && (leadsTo ways (first ≤ ·) other).contains first then some s!"{other} is behind {last}" else none
+
 /-- Loops are followed to their end, although only the counter or the address says how many rounds there are. -/
 private def rounds : Result :=
   let followed (memory : List Part) (code : List Word) (input : Input) (steps : Nat) : Result :=
@@ -126,7 +138,7 @@ def suite : Suite where
   name := "whose turn it is"
   run _ :=
     let made := (List.range 2000).map madeUp
-    let others := made.filter fun (code : List Word) => !(Sat.turns code).isEmpty
+    let (asTheyAre, others) := made.partition fun (code : List Word) => (Sat.turns code).isEmpty
     return .all <|
       (turned.map fun (name, code, order) =>
         let turns := Sat.turns code
@@ -137,6 +149,9 @@ def suite : Suite where
       (others.map fun (code : List Word) =>
         let found := wrong code
         check s!"{code.map (·.toHex)}: {found.getD ""}" found.isNone) ++
+      (asTheyAre.map fun (code : List Word) =>
+        let found := wrongInOrder code
+        check s!"{code.map (·.toHex)} without turns: {found.getD ""}" found.isNone) ++
       [check s!"only {others.length} times an order of its own" (500 ≤ others.length), rounds,
         check "a long loop" (Sat.turns long == (many + 3) :: List.range (many + 3) ++ [many + 4])]
 

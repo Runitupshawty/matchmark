@@ -49,8 +49,7 @@ private def leadsTo (ways : Array (List Nat)) (first last : Nat) : Bool := Id.ru
   let mut reached := (Array.replicate ways.size false).set! first true
   for index in [first:last] do
     if reached[index]! then
-      for next in ways[index]! do
-        if index < next then reached := reached.set! next true
+      for next in ways[index]! do reached := reached.set! next true
   return reached[last]!
 
 /--
