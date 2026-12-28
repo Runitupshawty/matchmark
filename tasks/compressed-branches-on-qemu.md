@@ -2,7 +2,7 @@
 title: Compare branches in mixed 16-bit and 32-bit RISC-V code with QEMU
 milestone: 5
 order: 84
-status: open
+status: done
 needs: compressed-on-qemu
 size: small
 touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, docs/model-check.md
