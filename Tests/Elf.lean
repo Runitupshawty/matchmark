@@ -8,7 +8,19 @@ import Tests.Suite
 namespace Tests.Elf
 open Matchmark
 
+def handAttributes (file : ByteArray) (arch : String) : ByteArray := Id.run do
+  let text := arch.toUTF8.data
+  let subSize := text.size + 7
+  let partSize := subSize + 10
+  let bytes : Array UInt8 := #[65, UInt8.ofNat partSize, 0, 0, 0, 114, 105, 115, 99, 118, 0,
+    1, UInt8.ofNat subSize, 0, 0, 0, 5] ++ text ++ #[0]
+  let mut result := file.set! 0x2f0 (UInt8.ofNat bytes.size)
+  for i in [0:bytes.size] do
+    result := result.set! (0x9f + i) bytes[i]!
+  return result
+
 def suite : Suite := ⟨"Elf", do
+  let fileM ← IO.FS.readBinFile "Tests/data/elf-m.o"
   let compressed ← IO.FS.readBinFile "Tests/data/elf-compressed.o"
   let compressedEdge ← IO.FS.readBinFile "Tests/data/elf-compressed-edge.o"
   let object ← IO.FS.readBinFile "Tests/data/elf-left.o"
@@ -51,6 +63,53 @@ def suite : Suite := ⟨"Elf", do
   let mixedRead ← readClaim mixed
   let reverseRead ← readClaim mixedReverse
   let plainRead ← readClaim plain
+  let headerBeforeAttributes ← IO.FS.withTempDir fun dir => do
+    let path := dir / "unsupported.o"
+    let unsupported := fileM.set! 18 40
+    IO.FS.writeBinFile path unsupported
+    let good ← Cli.respond ["claim", path.toString, "Tests/data/elf-left.o", "--function", "example"]
+    IO.FS.writeBinFile path (unsupported.set! 0x9f 0)
+    let broken ← Cli.respond ["claim", path.toString, "Tests/data/elf-left.o", "--function", "example"]
+    return good == broken && good.1.contains "Arm (ELF machine 40)"
+  let claimM ← Elf.claim "Tests/data/elf-m.o" "Tests/data/elf-left.o" "example"
+  let claimMReverse ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-m.o" "example"
+  let noSection ← IO.FS.withTempDir fun dir => do
+    let path := dir / "no-attributes.o"
+    IO.FS.writeBinFile path (fileM.set! 0x2e0 0)
+    Elf.claim path "Tests/data/elf-left.o" "example"
+  let claimMac ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-mac.o" "example"
+  let claimMacReverse ← Elf.claim "Tests/data/elf-mac.o" "Tests/data/elf-left.o" "example"
+  let handM := handAttributes fileM "rv32im"
+  let handZ := handAttributes fileM "rv32i_zmmul"
+  let handPlain := handAttributes fileM "rv32i"
+  let damaged (b : ByteArray) := match Elf.attributesMultiply b with
+    | .error e => e.startsWith "damaged .riscv.attributes section"
+    | .ok _ => false
+  let duplicateAttrs := (((fileM.set! 0x2b8 3).set! 0x2b9 0).set! 0x2ba 0).set! 0x2bb 0x70
+  let unterminatedNumber := ((handM.set! 0x2f0 12).set! 0xa0 11).set! 0xaa 128
+  let unterminatedText := handM.set! (0x9f + 23) 65
+  let longNumber := Id.run do
+    let mut b := handZ
+    for i in [0:11] do b := b.set! (0xaa + i) 128
+    return b
+  let rightError ← IO.FS.withTempDir fun dir => do
+    let path := dir / "right-damaged.o"
+    IO.FS.writeBinFile path (fileM.set! 0x9f 0)
+    let answer ← Cli.respond ["claim", "Tests/data/elf-left.o", path.toString, "--function", "example"]
+    return answer.1.contains s!"{path}: damaged .riscv.attributes section"
+  let badArch := handAttributes fileM "badarch"
+  let mut cutsOk := true
+  let mut bitsOk := true
+  for n in [0:24] do
+    let cut := handM.set! 0x2f0 (UInt8.ofNat n)
+    if n != 1 && !damaged cut then cutsOk := false
+    for bit in [0:8] do
+      let b := handM[0x9f + n]!
+      let changed := handM.set! (0x9f + n) (b ^^^ (1 <<< bit).toUInt8)
+      match Elf.attributesMultiply changed with
+      | .ok _ => pure ()
+      | .error e =>
+        unless e.startsWith "damaged .riscv.attributes section" do bitsOk := false
   let adjacentWords := match Elf.select adjacent "next" with
     | .ok words => words == [.word 0x00008067#32]
     | .error _ => false
@@ -119,6 +178,23 @@ def suite : Suite := ⟨"Elf", do
     | .error e => e.contains "no function"
     | .ok _ => false
   return .all [
+    check "header error precedes damaged attributes" headerBeforeAttributes,
+    check "attributes m" ((Elf.attributesMultiply handM).toOption == some true),
+    check "attributes zmmul" ((Elf.attributesMultiply handZ).toOption == some true),
+    check "attributes without m" ((Elf.attributesMultiply handPlain).toOption == some false),
+    check "attributes vendor length" (damaged (handM.set! 0xa0 1)),
+    check "attributes duplicate" (damaged duplicateAttrs),
+    check "attributes number exceeds ten bytes" (damaged longNumber),
+    check "damaged right file is named" rightError,
+    check "attributes unterminated number" (damaged unterminatedNumber),
+    check "attributes unterminated text" (damaged unterminatedText),
+    check "attributes invalid architecture" (damaged badArch),
+    check "attributes absent" (noSection.contains "rv32i" && !(noSection.contains "rv32im")),
+    check "attributes bad marker" (damaged (handM.set! 0x9f 0)),
+    check "attributes truncated" cutsOk,
+    check "attributes changed bits" bitsOk,
+    check "fixture rv32im" (claimM.contains "rv32im" && claimMReverse.contains "rv32im"),
+    check "fixture rv32imac" (claimMac.contains "rv32imc" && claimMacReverse.contains "rv32imc"),
     check "mixed claim names rv32ic" (mixed.contains "rv32ic" && mixedRead),
     check "reversed mixed claim names rv32ic" (mixedReverse.contains "rv32ic" && reverseRead),
     check "plain claim names rv32i" (plain.contains "rv32i" && !(plain.contains "rv32ic") && plainRead),
