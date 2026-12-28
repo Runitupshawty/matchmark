@@ -20,6 +20,16 @@ def num(x):
     return z3.BitVecVal(x & MASK, 32)
 
 
+def meets(condition, regs):
+    """What a condition of a claim about a RISC-V register says."""
+    value = regs[NAMES[condition['register']]]
+    if 'below' in condition:
+        return z3.ULT(value, num(int(condition['below'], 0)))
+    if 'multipleOf' in condition:
+        return z3.URem(value, num(condition['multipleOf'])) == num(0)
+    return value == num(int(condition['equals'], 0))
+
+
 def execute(code, initial, seconds=120):
     words, starts = layout(code)
     paths = [(0, initial[:], z3.BoolVal(True), 0)]
@@ -232,11 +242,7 @@ def main():
             solver = z3.Solver()
             solver.set(timeout=args.seconds * 1000)
             for condition in claim.get('assume', []):
-                value = regs[NAMES[condition['register']]]
-                if 'below' in condition:
-                    solver.add(z3.ULT(value, num(int(condition['below'], 0))))
-                else:
-                    solver.add(value == num(int(condition['equals'], 0)))
+                solver.add(meets(condition, regs))
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
                       'a1-a7': set(range(11, 18))}

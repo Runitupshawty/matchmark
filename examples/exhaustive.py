@@ -2,9 +2,9 @@
 """Exhaustively check one-input equivalences natively; requires a C compiler.
 
 Translate the actual RV32I words, and the 16-bit instructions of the C extension,
-into C unsigned-word operations, then execute all 2^32 values, or those below the
-claim's limit. This can take a long time. Multi-input and difference evidence is in
-evidence.py. Arithmetic right shift is expressed without signed C overflow.
+into C unsigned-word operations, then execute all 2^32 values, or those that the
+claim's conditions allow. This can take a long time. Multi-input and difference evidence
+is in evidence.py. Arithmetic right shift is expressed without signed C overflow.
 """
 import argparse
 import json
@@ -15,7 +15,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit-count-loop', 'byte-argument',
          'byte-swap', 'clear-low-bit', 'complement', 'compressed-bit-count', 'crc32-loop', 'double', 'early-return',
-         'isolate-low-bit', 'leading-zeros', 'negate', 'nonzero', 'round-power-two', 'same-branch', 'sign', 'zero']
+         'isolate-low-bit', 'leading-zeros', 'multiple-of-four', 'negate', 'nonzero', 'round-power-two', 'same-branch',
+         'sign', 'zero']
 
 
 def branch_offset(w):
@@ -171,14 +172,19 @@ def translate(code, name):
     return '\n'.join(lines)
 
 
-def limit(claim):
-    """How many inputs the claim allows. Its only conditions may be that a0 is below a number."""
-    below = 2**32
+def allowed(claim):
+    """The inputs that the claim allows. Its only conditions may be that a0 is below a number or a multiple of
+    a power of two."""
+    below, step = 2**32, 1
     for condition in claim.get('assume', []):
-        if set(condition) != {'register', 'below'} or condition['register'] != 'a0':
+        kind = set(condition) - {'register'}
+        if condition.get('register') != 'a0' or kind not in ({'below'}, {'multipleOf'}):
             raise ValueError(f'unsupported condition {condition}')
-        below = min(below, int(condition['below'], 0))
-    return below
+        if kind == {'below'}:
+            below = min(below, int(condition['below'], 0))
+        else:
+            step = max(step, condition['multipleOf'])
+    return range(0, below, step)
 
 
 def main():
@@ -192,23 +198,26 @@ def main():
     code = ['#include <stdint.h>', '#include <stdio.h>',
             'static inline uint32_t asr(uint32_t x, unsigned n) {return n ? ((x >> n) | ((0u - (x >> 31)) << (32-n))) : x;}',
             'volatile uint32_t input;']
-    limits = []
+    inputs = []
     for i, name in enumerate(cases):
         claim = json.loads((ROOT/name/'claim.json').read_text())
         assert claim['mayDiffer'] == ['t0-t6']
-        limits.append(limit(claim))
+        inputs.append(allowed(claim))
         for side in ('left', 'right'):
             # These claims write only a0 and ignored temporaries.
             for w in layout(claim[side])[0]:
                 assert w & 127 == 0x63 or (w >> 7) & 31 in (0, 5, 6, 7, 10, 28, 29, 30, 31)
             code.append(translate(claim[side], '{}{}'.format(side, i)))
     code.append('int main(void) { uint32_t diff[%d] = {0};' % len(cases))
-    code.append('for (uint64_t i=0; i<UINT64_C(%d); ++i) { input=(uint32_t)i; uint32_t x=input;' % max(limits))
-    for i, count in enumerate(limits):
-        guard = '' if count == max(limits) else 'if (i < UINT64_C({})) '.format(count)
+    most = max(values.stop for values in inputs)
+    code.append('for (uint64_t i=0; i<UINT64_C(%d); ++i) { input=(uint32_t)i; uint32_t x=input;' % most)
+    for i, values in enumerate(inputs):
+        guard = '' if values.stop == most else 'if (i < UINT64_C({})) '.format(values.stop)
+        guard += '' if values.step == 1 else 'if (i % {} == 0) '.format(values.step)
         code.append(guard + 'diff[{0}] |= left{0}(x) ^ right{0}(x);'.format(i))
     code.append('} int failed=0;')
-    for i, (name, count) in enumerate(zip(cases, limits)):
+    for i, (name, values) in enumerate(zip(cases, inputs)):
+        count = len(values)
         agree = 'all {} inputs agree'.format(count if count == 2**32 else '{} allowed'.format(count))
         code.append('printf("{}: %s\\n", diff[{}] ? "DIFFERENT" : "{}"); failed |= diff[{}] != 0;'.format(name, i, agree, i))
     code.append('return failed; }')

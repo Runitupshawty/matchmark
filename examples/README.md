@@ -64,6 +64,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [max-unsigned](max-unsigned/) | RV32I | equivalent | equivalent | Unsigned maximum using masks. |
 | [min-signed](min-signed/) | RV32I | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | RV32I | unknown | unknown | Neither instruction sequence returns in the model. |
+| [multiple-of-four](multiple-of-four/) | RV32I | equivalent | equivalent | The lowest two bits of a multiple of 4. |
 | [negate](negate/) | RV32I | equivalent | equivalent | Two ways to negate a word. |
 | [nonzero](nonzero/) | RV32I | equivalent | equivalent | Test whether a word is nonzero. |
 | [off-by-one](off-by-one/) | RV32I | different | different | One added versus two. |
