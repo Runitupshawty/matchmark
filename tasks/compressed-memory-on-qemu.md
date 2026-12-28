@@ -2,7 +2,7 @@
 title: Run the 16-bit loads and stores of RISC-V on QEMU
 milestone: 5
 order: 83
-status: open
+status: done
 needs: compressed-on-qemu
 size: small
 touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, docs/model-check.md
