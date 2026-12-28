@@ -1,7 +1,8 @@
 # Contributing
 
 People and AI agents are welcome, and the same rules hold for both. [AGENTS.md](AGENTS.md) has them: the layout, the
-commands, the task queue and what a verdict rests on.
+commands, the task queue and what a verdict rests on. The [code of conduct](CODE_OF_CONDUCT.md) says how people treat
+each other here.
 
 ## Things that help a lot
 
