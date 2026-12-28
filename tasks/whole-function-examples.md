@@ -11,8 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-[Milestone 3](../docs/roadmap.md#3-whole-functions) names four pairs that have to get a verdict. Add the
-first three as examples, and write tasks for what stands in their way.
+[Milestone 3](../docs/roadmap.md#3-whole-functions) lists pairs that have to get a verdict. Add the first three
+of them as examples, and write tasks for what stands in their way.
 
 ## Done when
 

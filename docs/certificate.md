@@ -16,7 +16,7 @@ the question in the folder, and you have to compare that question with yours by 
 |---|---|
 | `claim.json` | The [claim](claim-file.md), with all code written out |
 | `certificate.json` | The verdict and what goes with it |
-| `proof.export` | The proof, in the format read by the proof checkers of Lean, the language Matchmark is written in. Usually 4 to 8 MB |
+| `proof.export` | The proof, in the format read by the proof checkers of Lean, the language Matchmark is written in. About 8 to 9 MB for `different`, and 25 MB or more for `equivalent` |
 
 `certificate.json` has these keys:
 
@@ -43,29 +43,27 @@ results](design/cortex-m.md#state-and-results).
 
 ## Check by hand with Lean
 
-This example checks an `equivalent` certificate for [add-commutes](../examples/add-commutes/claim.json).
-Obtain its certificate from the person who made it, and set `CERTIFICATE` to the absolute path of
-that folder. The instructions below start in an empty working directory on macOS or Linux. They need
-Git, Python 3 and [Lean installed with elan](https://github.com/leanprover/elan); elan installs the
-pinned Lean version if necessary. Run them in Bash. They do not run Matchmark.
+This example checks an `equivalent` certificate for [add-commutes](../examples/add-commutes/claim.json)
+without running Matchmark. It needs macOS or Linux, Bash, Git, Python 3 and
+[Lean installed with elan](https://github.com/leanprover/elan). elan installs the pinned Lean version if
+necessary.
 
-The commands check out one source revision and work for a certificate made with it. A certificate is checked
-with the source revision and the Lean version that made it. For another certificate, obtain both and verify
-them independently, because a changed processor model changes the statement. Review the two trusted files
-before using them. The example's claim has no input conditions, and registers 5, 6, 7 and 28–31 (t0–t6) may
-differ. The instruction words and the `Equivalent` verdict in `Challenge.lean` are written out below: compare
-them with your own claim and desired verdict, not merely with the certificate. For a different claim, write
-its own statement; use `claim.Different` for a different verdict. The `sorry` leaves the statement open; the
-exported proof must still prove it and pass the axiom check.
+A certificate is checked with the source of the version that made it, because a changed processor model
+changes the statement. Read the two trusted files before using them. The example's claim has no input
+conditions, and registers 5, 6, 7 and 28–31 (t0–t6) may differ. The instruction words and the `Equivalent`
+verdict in `Challenge.lean` are written out below: compare them with your own claim and the verdict you
+expect, not only with the certificate. For another claim, write its own statement; use `claim.Different` for
+the verdict `different`. The `sorry` leaves the statement open; the exported proof must still prove it and pass
+the axiom check.
 
-Set `CERTIFICATE` in your shell, then run:
+In an empty folder, set `CERTIFICATE` to the absolute path of the certificate and `VERSION` to the version of
+Matchmark in its `madeBy`, such as `0.1.0`. Then run:
 
 ```bash
 set -eu
 mkdir check-certificate
 cd check-certificate
-git clone -q https://github.com/Runitupshawty/matchmark.git source
-git -C source checkout -q 10914e52f74996a8ca2ecf90a7642f470e778735
+git clone -q --branch "v$VERSION" https://github.com/Runitupshawty/matchmark.git source
 mkdir -p judge/Matchmark/Trusted
 cp source/lean-toolchain judge/
 cp source/Matchmark/Trusted/{RV32,Claim}.lean judge/Matchmark/Trusted/

@@ -52,8 +52,8 @@ claim and has the proof judged. Nothing from the folder is ever built or run.
 
 - A certificate is checked with the versions of Matchmark and Lean that made it. The processor model is part of the
   statement, and Lean's library is part of the proof.
-- A proof takes 4 to 8 megabytes for a handful of instructions, because it contains everything from Lean's library
-  that it uses.
+- A proof takes about 8 to 9 megabytes for `different` and 25 megabytes or more for `equivalent`, because it contains
+  everything from Lean's library that it uses.
 
 ## Language and dependencies
 
@@ -74,7 +74,9 @@ A processor model says what the bits of an instruction mean, what one instructio
 
 - **Models are written from the processor's manual**, by a person or an AI agent, and
   [compared with other tools](../model-check.md): a disassembler, an emulator and, where there is one, a formal model
-  by others. No program translates a model from another project's description.
+  by others. No program translates a model from another project's description. Comparisons with
+  [Ghidra's descriptions of processors](../../tasks/draft-from-sleigh.md) and with
+  [a real board](../../tasks/compare-with-a-board.md) are part of milestone 6.
 - **Each processor has its own statement** of what the answers mean, in the same form:
   [`Claim.lean`](../../Matchmark/Trusted/Claim.lean) and [`ArmClaim.lean`](../../Matchmark/Trusted/ArmClaim.lean).
 - **Floating-point and vector instructions** are outside of the models. Code with one of them gets `unknown`, and the

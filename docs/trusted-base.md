@@ -24,9 +24,9 @@ To take this over to a real processor you have to believe four things:
 
 The judge is `lake comparator`, a part of Lean. It gets the statement and the proof, makes sure that the proof
 is about this statement and uses no axioms (statements taken without proof) but Lean's three standard ones,
-and has the whole proof gone through by six checkers: Lean's own kernel in two modes, `con-leche`, `con-ron`,
-`lean4lean` and `nanoda`. They were written by several people in three programming languages. If one of them
-says no, there is no verdict.
+and has the whole proof gone through by six checkers: Lean's own kernel in two modes, which is written in C++,
+`con-leche` and `lean4lean`, written in Lean, and `con-ron` and `nanoda`, written in Rust. If one of them says
+no, there is no verdict. [Design](design/README.md#proofs) links to each of them.
 
 The proof is handed over as data. Nothing from the search is ever built or run by the judge.
 

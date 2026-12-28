@@ -67,8 +67,8 @@ long.
 
 ### 16-bit instructions
 
-Nearly all RISC-V firmware has 16-bit instructions. They belong to the
-[C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) of the processor, and only
+The 16-bit instructions of RISC-V belong to the
+[C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) of the processor. Only
 `"processor": "rv32ic"` and `"rv32imc"` accept them. Each is written as four hexadecimal digits, again the
 way `objdump` prints them, and may stand next to 32-bit ones:
 

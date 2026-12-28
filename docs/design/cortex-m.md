@@ -132,8 +132,7 @@ verdicts. `ClaimFile`, `Challenge` and `Project` look at the processor that the 
 
 The statement for Arm has the same form as the one for RISC-V.
 [Milestone 6](../roadmap.md#6-a-frame-for-every-processor) brings both together in one statement that takes
-the processor model as its parameter. State of the common statement: designed; see
-[one-frame](../../tasks/one-frame.md).
+the processor model as its parameter. The task [one-frame](../../tasks/one-frame.md) covers its design.
 
 Outside of `Matchmark/Trusted/`, the design is for code to exist once, with what differs passed in. The
 searches have Arm files of their own, such as `ArmDifferent.lean` and `ArmEquivalent.lean` in

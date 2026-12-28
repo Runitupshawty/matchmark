@@ -5,7 +5,7 @@ order: 10
 status: open
 needs: memory-in-claims
 size: medium
-touches: docs/design/devices.md, tasks
+touches: docs/design/devices.md, docs/design/README.md, tasks
 check: tools/check.sh links tasks
 ---
 

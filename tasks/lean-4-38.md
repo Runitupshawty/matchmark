@@ -1,11 +1,11 @@
 ---
 title: Move to Lean 4.38 and require its four proof checkers
-milestone: 2
+milestone: 5
 order: 120
 status: blocked
 needs:
 size: medium
-touches: lean-toolchain, Matchmark/Trusted/Judge.lean, Matchmark/Cli.lean, docs/trusted-base.md, docs/research/prior-art.md
+touches: lean-toolchain, Matchmark/Trusted/Judge.lean, Matchmark/Cli.lean, docs/trusted-base.md, docs/design/README.md, README.md
 check: tools/check.sh
 ---
 
@@ -19,7 +19,8 @@ come with it. Move to Lean 4.38, and have the judge ask the four.
 
 - Everything builds and passes with the new version, and the version numbers in the documents are right.
 - `Judge.read` in `Matchmark/Trusted/Judge.lean` accepts a report only if all four checkers are in it by name.
-- `docs/trusted-base.md` names the four checkers, and no document counts six.
+- `docs/trusted-base.md`, `docs/design/README.md` and the example in `README.md` name the four checkers, and no
+  document counts six.
 - Old certificates either still pass `matchmark recheck`, or the answer says clearly that they were made
   with another version.
 

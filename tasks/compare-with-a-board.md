@@ -5,7 +5,7 @@ order: 40
 status: open
 needs:
 size: medium
-touches: tools, docs/model-check.md, Tests
+touches: docs/model-check.md, tools, Tests
 check: tools/check.sh
 ---
 
