@@ -10,25 +10,31 @@ set_option autoImplicit false
 namespace Matchmark.Prove.Sat
 open RV32
 
-theorem ult_carry (a b : Word) :
-    a.ult b = BitVec.carry 32 (a - b) b false := by
-  have ha := a.isLt
-  have hb := b.isLt
+private theorem lt_carry (m a b : Nat) (ha : a < m) (hb : b < m) :
+    a < b ↔ m ≤ (m - b + a) % m + b := by
+  by_cases h : a < b
+  · have hlt : m - b + a < m := by
+      have := Nat.add_lt_add_left h (m - b)
+      rwa [Nat.sub_add_cancel (Nat.le_of_lt hb)] at this
+    rw [Nat.mod_eq_of_lt hlt]
+    have he : m - b + a + b = m + a := by
+      rw [Nat.add_right_comm, Nat.sub_add_cancel (Nat.le_of_lt hb)]
+    rw [he]
+    exact ⟨fun _ => Nat.le_add_right m a, fun _ => h⟩
+  · have hab : b ≤ a := Nat.le_of_not_gt h
+    have he : m - b + a = m + (a - b) := by
+      rw [← Nat.sub_add_comm (Nat.le_of_lt hb), Nat.add_sub_assoc hab]
+    have hlt : a - b < m := Nat.lt_of_le_of_lt (Nat.sub_le a b) ha
+    rw [he, Nat.add_mod_left, Nat.mod_eq_of_lt hlt, Nat.sub_add_cancel hab]
+    exact ⟨fun hn => False.elim (h hn), fun hn => False.elim (Nat.not_le_of_gt ha hn)⟩
+theorem ult_carry (a b : Word) : a.ult b = BitVec.carry 32 (a - b) b false := by
   have hd := (a - b).isLt
+  have hb := b.isLt
   have hsub := BitVec.toNat_sub a b
   simp only [BitVec.ult, BitVec.carry, Bool.toNat_false, Nat.add_zero,
     Nat.mod_eq_of_lt hd, Nat.mod_eq_of_lt hb, decide_eq_decide]
-  by_cases h : a.toNat < b.toNat
-  · have he : (2 ^ 32 - b.toNat + a.toNat) < 2 ^ 32 := by omega
-    rw [Nat.mod_eq_of_lt he] at hsub
-    omega
-  · have he : 2 ^ 32 ≤ 2 ^ 32 - b.toNat + a.toNat := by omega
-    have he' : 2 ^ 32 - b.toNat + a.toNat < 2 * 2 ^ 32 := by omega
-    have hm : (2 ^ 32 - b.toNat + a.toNat) % 2 ^ 32 = a.toNat - b.toNat := by
-      have : 2 ^ 32 - b.toNat + a.toNat = 2 ^ 32 + (a.toNat - b.toNat) := by omega
-      rw [this, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hm] at hsub
-    omega
+  rw [hsub]
+  exact lt_carry _ _ _ a.isLt b.isLt
 
 theorem ult_bits (a b : Word) :
     a.ult b = Bool.atLeastTwo ((a - b).getLsbD 31) (b.getLsbD 31)
