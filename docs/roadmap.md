@@ -70,8 +70,9 @@ outside of what the claim names gets no verdict.
 - [x] Loops with a known largest number of rounds, up to 4,096 steps
 - [x] Parts of memory in the model and in claim files
 - [x] Proofs about loads and stores of whole words at a register's first value plus a constant
-- [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md), [several buffers](../tasks/separate-buffers.md)
-  and [calculated addresses](../tasks/calculated-addresses.md)
+- [x] Stores to several buffers that the claim keeps apart
+- [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md) and
+  [calculated addresses](../tasks/calculated-addresses.md)
 - [ ] Loads and stores in the [search for differences](../tasks/try-inputs-with-memory.md)
 - [ ] Loops without a known limit
 

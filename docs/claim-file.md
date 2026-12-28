@@ -157,22 +157,23 @@ claim has to say what the code relies on:
   `scratch`.
 - `assume` has `multipleOf` for the register, with 4 or a larger number. An access at an address that is not a
   multiple of its size has no verdict.
-- If the code stores anything, all parts that it uses have the same register
-  ([planned](../tasks/separate-buffers.md): several).
+- `assume` has an `apart` condition for each part that the code stores to and each other part that it uses,
+  unless the two are at the same register. For two buffers and a stack, these are three conditions.
 
-The examples [`c-without-optimization`](../examples/c-without-optimization/),
-[`clear-ten-words`](../examples/clear-ten-words/) and [`sum-ten-words`](../examples/sum-ten-words/) have such
-claims. For [bytes and halfwords](../tasks/bytes-in-memory.md) and for
-[addresses that are calculated](../tasks/calculated-addresses.md) in another way, proofs are planned. A
-difference is found only with an input for which the code gets to no load or store
-([planned](../tasks/try-inputs-with-memory.md): all others). In all other cases the answer is `unknown`, and the
-reason names the instruction. The judge, the part of Matchmark that has a proof checked, can check a proof
-about any load or store that is supplied separately.
+The examples [`clear-ten-words`](../examples/clear-ten-words/),
+[`copy-four-words`](../examples/copy-four-words/) and
+[`reverse-four-words`](../examples/reverse-four-words/) have such claims, for one buffer, for two, and for
+two with a stack. For [bytes and halfwords](../tasks/bytes-in-memory.md) and for [addresses that are
+calculated](../tasks/calculated-addresses.md) in another way, proofs are planned. A difference is found only
+with an input for which the code gets to no load or store ([planned](../tasks/try-inputs-with-memory.md):
+all others). In all other cases the answer is `unknown`, and the reason names the instruction. The judge,
+the part of Matchmark that has a proof checked, can check a proof about any load or store that is supplied
+separately.
 
 `multipleOf` also counts for code that uses no memory: `andi a0, a0, 3` and `li a0, 0` are
-[`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof does not use `apart`: if the
-results are the same just because two parts are apart, the answer is `unknown`, and the reason names the
-condition.
+[`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof uses `apart` only for
+loads and stores. If code compares two addresses, and the results are the same just because the parts there
+are apart, the answer is `unknown`, and the reason names the condition.
 
 ## Armv6-M claims
 
