@@ -1,6 +1,6 @@
 {
   "truth": "different",
-  "answer": "unknown",
-  "evidence": "Concrete input: x10=0x080003dc (all other registers zero), 0x01 in the byte at 0x08000400; at the end the byte at 0x08000400 is 0x00 on the left and 0x01 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x00000004 (all other registers zero), 01 in memory from 0x0000002a on; at the end the byte at 0x0000002a is 0x00 on the left and 0x01 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
   "description": "One side sets ten words of memory to zero, the other one only nine."
 }

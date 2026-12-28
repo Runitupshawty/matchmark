@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x11=0x03000000, x12=0x08000000, x13=0x00000007 (all other registers zero), 08 02 20 00 02 02 80 in memory from 0x03000000 on; x10 is 0x00000004 on the left and 0x00000000 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "A copy that ends after a given byte, with an argument that is cut to a byte on one side only."
+}
