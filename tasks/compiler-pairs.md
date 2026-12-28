@@ -28,7 +28,7 @@ write the tool that measures it.
   seconds for each. `--only NAME` asks about one.
 - A workflow runs it once a week and by hand, and keeps the table as an artifact. It is not part of
   `tools/check.sh`, but `tools/test_pairs.py` is, and checks the tool without a compiler.
-- The table of today is in the repository, with how many get a verdict.
+- The table is in the repository, with how many get a verdict.
 
 ## Notes
 

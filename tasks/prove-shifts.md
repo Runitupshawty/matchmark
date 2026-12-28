@@ -47,10 +47,10 @@ To prove that the five stages together are the shift: `(b &&& 31#32).toNat` is t
 bits `k < 5` that are one in `b`, and Lean's library has `BitVec.shiftLeft_add` and similar lemmas. Going
 through all 32 amounts is fine too.
 
-`Samples.absolute` is a sample for "holds, but there is no proof yet" in `Tests/Equivalent.lean` and
-`Tests/Cli.lean`. Now it is proved, so move it to `proved`. For the test of the command line use code
-that the model does not cover, such as `mul a0, a0, a1` (`0x02b50533`). For the group `solved`, use a
-claim with a condition `.below` that the tactics cannot prove, or drop the group if there is none.
+`Samples.absolute` is a sample for "holds, but there is no proof" in `Tests/Equivalent.lean` and `Tests/Cli.lean`. With
+this task it is proved, so move it to `proved`. For the test of the command line use code that the model does not cover,
+such as `mul a0, a0, a1` (`0x02b50533`). For the group `solved`, use a claim with a condition `.below` that the tactics
+cannot prove, or drop the group if there is none.
 
 Put the clauses and their proof in a new file `Matchmark/Prove/Sat/Shift.lean` and add it to `files` in
 `Matchmark/Prove/Library.lean`. The task `prove-comparisons` adds comparisons to the same tables in
