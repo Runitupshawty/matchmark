@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "processor": "armv6-m",
+  "left": [
+    "41c8",
+    "4770"
+  ],
+  "right": [
+    "2220",
+    "1a52",
+    "0003",
+    "4093",
+    "40c8",
+    "4318",
+    "4770"
+  ],
+  "assume": [
+    {
+      "register": "lr",
+      "bit": 0,
+      "equals": 1
+    },
+    {
+      "register": "r1",
+      "below": "0x00000021"
+    }
+  ],
+  "mayDiffer": [
+    "r2",
+    "r3"
+  ],
+  "compareFlags": false
+}
