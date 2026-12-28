@@ -23,7 +23,9 @@ def bounded (b : ByteArray) (pos size : Nat) : Parse Unit := do
   unless pos ≤ b.size && size ≤ b.size - pos do throw "section extends past end of ELF file"
 
 structure Section where
+  name : Nat
   kind : Nat
+  flags : Nat
   addr : Nat
   offset : Nat
   size : Nat
@@ -33,7 +35,8 @@ structure Section where
 
 def readSection (b : ByteArray) (pos : Nat) : Parse Section := do
   bounded b pos 40
-  return ⟨← number b (pos+4) 4, ← number b (pos+12) 4, ← number b (pos+16) 4,
+  return ⟨← number b pos 4, ← number b (pos+4) 4, ← number b (pos+8) 4,
+    ← number b (pos+12) 4, ← number b (pos+16) 4,
     ← number b (pos+20) 4, ← number b (pos+24) 4, ← number b (pos+28) 4,
     ← number b (pos+36) 4⟩
 
@@ -198,8 +201,25 @@ def whyNotReadable (b : ByteArray) : Parse String := do
   return msg ++ "; matchmark claim reads 32-bit little-endian RISC-V files; see " ++
     s!"{processorGuide} to add your processor"
 
-/-- List all defined, sized function symbols and their instruction words. -/
-def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
+/-- A supported ELF file and its sections. -/
+structure File where
+  bytes : ByteArray
+  /-- Linked addresses count from the start of memory. -/
+  linked : Bool
+  /-- The code has 16-bit instructions. -/
+  compressed : Bool
+  sections : Array Section
+
+/-- A function or a variable defined in a file. -/
+structure Symbol where
+  name : String
+  address : Nat
+  size : Nat
+  /-- The number of its section. -/
+  «section» : Nat
+
+/-- Checks the header and reads the section table. -/
+def File.read (b : ByteArray) : Parse File := do
   bounded b 0 52
   unless (← number b 0 4) == 0x464c457f do throw "not an ELF file"
   unless (← number b 4 1) == 1 do throw (← whyNotReadable b)
@@ -217,59 +237,84 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
   let mut sections := #[]
   for i in [0:count] do
     sections := sections.push (← readSection b (start + i * stride))
+  return ⟨b, typ != 1, compressed, sections⟩
+
+/-- Reads defined symbols of the requested kind. -/
+def File.symbols (f : File) (kind : Nat) : Parse (Array Symbol) := do
+  let b := f.bytes
   let mut result := #[]
-  let hasSymtab := sections.any (·.kind == 2)
-  for sym in sections do
+  let hasSymtab := f.sections.any (·.kind == 2)
+  for sym in f.sections do
     if sym.kind == 2 || (sym.kind == 11 && !hasSymtab) then
       unless sym.entry ≥ 16 && sym.size % sym.entry == 0 do throw "invalid symbol table"
       bounded b sym.offset sym.size
-      let some strings := sections[sym.link]? | throw "invalid symbol string table"
+      let some strings := f.sections[sym.link]? | throw "invalid symbol string table"
       unless strings.kind == 3 do throw "invalid symbol string table"
       for i in [0:sym.size / sym.entry] do
         let p := sym.offset + i * sym.entry
         let info ← number b (p+12) 1
         let idx ← number b (p+14) 2
-        let name ← if info % 16 == 2 && idx != 0 then stringAt b strings (← number b p 4) else pure ""
-        if info % 16 == 2 && idx != 0 && wanted == name then
-          let size ← number b (p+8) 4
-          if size == 0 then throw s!"function {name} has no size"
-          unless size % (if compressed then 2 else 4) == 0 do
-            throw s!"function {name} has a size that is not a whole number of instructions"
-          let some code := sections[idx]? | throw "invalid function section"
-          unless code.kind == 1 do throw "function is not in a code section"
-          let value ← number b (p+4) 4
-          let base := if typ == 1 then 0 else code.addr
-          unless value ≥ base do throw "function address is before its section"
-          unless value % (if compressed then 2 else 4) == 0 do
-            throw s!"function {name} starts at an invalid address {value}"
-          let rel := value - base
-          unless rel ≤ code.size && size ≤ code.size - rel do throw "function extends past its section"
-          bounded b code.offset code.size
-          for reloc in sections do
-            if (reloc.kind == 4 || reloc.kind == 9) &&
-                (reloc.info == idx || (typ != 1 && reloc.info == 0)) then
-              let min := if reloc.kind == 4 then 12 else 8
-              unless reloc.entry ≥ min && reloc.size % reloc.entry == 0 do throw "invalid relocation table"
-              bounded b reloc.offset reloc.size
-              for j in [0:reloc.size / reloc.entry] do
-                let addr ← number b (reloc.offset + j * reloc.entry) 4
-                let kind ← number b (reloc.offset + j * reloc.entry + 4) 1
-                let width := if kind == 18 || kind == 19 then 8 else if kind == 44 || kind == 45 then 2 else 4
-                let pos := if typ == 1 then addr else addr - base
-                if addr ≥ (if typ == 1 then 0 else base) && pos + width > rel && pos < rel + size then
-                  throw (s!"function {name} has code that needs relocation by the linker; " ++
-                    "compile with -mno-relax or use a linked program")
-          let mut words := #[]
-          if compressed then
-            let mut halves := #[]
-            for j in [0:size / 2] do
-              halves := halves.push (BitVec.ofNat 16 (← number b (code.offset + rel + j*2) 2))
-            words := (← (ClaimFile.split halves.toList).mapError fun e => s!"function {name}: {e}").toArray
-          else
-            for j in [0:size / 4] do
-              words := words.push (.word (BitVec.ofNat 32 (← number b (code.offset + rel + j*4) 4)))
-          result := result.push ⟨name, words.toList⟩
+        if info % 16 == kind && idx != 0 then
+          let name ← stringAt b strings (← number b p 4)
+          result := result.push ⟨name, ← number b (p+4) 4, ← number b (p+8) 4, idx⟩
   return result
+
+/-- Reads and checks one function's instructions. -/
+def File.code (f : File) (s : Symbol) : Parse (List RV32.Encoded) := do
+  let b := f.bytes
+  let name := s.name
+  let size := s.size
+  let compressed := f.compressed
+  if size == 0 then throw s!"function {name} has no size"
+  unless size % (if compressed then 2 else 4) == 0 do
+    throw s!"function {name} has a size that is not a whole number of instructions"
+  let some code := f.sections[s.«section»]? | throw "invalid function section"
+  unless code.kind == 1 do throw "function is not in a code section"
+  let value := s.address
+  let base := if f.linked then code.addr else 0
+  unless value ≥ base do throw "function address is before its section"
+  unless value % (if compressed then 2 else 4) == 0 do
+    throw s!"function {name} starts at an invalid address {value}"
+  let rel := value - base
+  unless rel ≤ code.size && size ≤ code.size - rel do throw "function extends past its section"
+  bounded b code.offset code.size
+  for reloc in f.sections do
+    if (reloc.kind == 4 || reloc.kind == 9) &&
+        (reloc.info == s.«section» || (f.linked && reloc.info == 0)) then
+      let min := if reloc.kind == 4 then 12 else 8
+      unless reloc.entry ≥ min && reloc.size % reloc.entry == 0 do throw "invalid relocation table"
+      bounded b reloc.offset reloc.size
+      for j in [0:reloc.size / reloc.entry] do
+        let addr ← number b (reloc.offset + j * reloc.entry) 4
+        let kind ← number b (reloc.offset + j * reloc.entry + 4) 1
+        let width := if kind == 18 || kind == 19 then 8 else if kind == 44 || kind == 45 then 2 else 4
+        let pos := if !f.linked then addr else addr - base
+        if addr ≥ (if !f.linked then 0 else base) && pos + width > rel && pos < rel + size then
+          throw (s!"function {name} has code that needs relocation by the linker; " ++
+            "compile with -mno-relax or use a linked program")
+  let mut words := #[]
+  if compressed then
+    let mut halves := #[]
+    for j in [0:size / 2] do
+      halves := halves.push (BitVec.ofNat 16 (← number b (code.offset + rel + j*2) 2))
+    words := (← (ClaimFile.split halves.toList).mapError fun e => s!"function {name}: {e}").toArray
+  else
+    for j in [0:size / 4] do
+      words := words.push (.word (BitVec.ofNat 32 (← number b (code.offset + rel + j*4) 4)))
+  return words.toList
+
+/-- Reads a section name from the section-name string table. -/
+def File.sectionName (f : File) (s : Section) : Parse String := do
+  let idx ← number f.bytes 50 2
+  let some names := f.sections[idx]? | throw "invalid section name table"
+  unless names.kind == 3 do throw "invalid section name table"
+  stringAt f.bytes names s.name
+
+/-- Lists the functions with a given name. -/
+def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
+  let f ← File.read b
+  let syms := (← f.symbols 2).filter (·.name == wanted)
+  syms.mapM fun s => return ⟨s.name, ← f.code s⟩
 
 def select (b : ByteArray) (name : String) : Parse (List RV32.Encoded) := do
   let found := (← functions b name).filter (·.name == name)

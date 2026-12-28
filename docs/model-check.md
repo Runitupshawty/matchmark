@@ -12,6 +12,7 @@ So `lake test` compares each model with tools that were written by other people 
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 6,688 runs each, at least 200 for each operation |
 | What does a 16-bit calculation do, and where is the next instruction? | QEMU | 2,400 runs |
 | What does a 16-bit load or store do to registers and memory? | QEMU | 640 runs |
+| Where does a branch in mixed-width code lead? | QEMU | 960 runs |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 | What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
 
@@ -103,10 +104,12 @@ place, the smallest and largest offsets, and each offset bit. They include a loa
 a store of its base register, and stack stores of `x0` and `x2`. The test compares all registers,
 the 16-byte memory window, the eight bytes on each side, and the next instruction address.
 
-Not checked: 16-bit branches and jumps are not run on QEMU, and no 16-bit instruction is run on Sail.
-Where branches lead in code of both sizes is not compared with another tool. Direct tests go through every
-offset in a piece of code of both sizes, and [proofs](../Tests/Compressed.lean) show that a branch leads
-to the start of an instruction or nowhere.
+QEMU runs 96 each of `c.beqz`, `c.bnez`, `c.j`, `beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` and
+`jal x0` in pieces with 16-bit and 32-bit instructions. Each kind branches forward and backward;
+conditional branches take both paths in each direction. The test compares the landing instruction and
+all registers. Branches into the middle of an instruction are covered by direct tests, not QEMU runs.
+
+Not checked: Sail does not run 16-bit instructions.
 
 ## Recording again
 
@@ -122,7 +125,8 @@ python3 tools/model_check.py record    # replace the files
 binutils.
 
 `verify-half-runs` and `record-half-runs` do it for 16-bit calculations in `halves-execute.txt` and
-loads and stores in `halves-memory.txt`, with their own versions in `halves-versions.txt`.
+loads and stores in `halves-memory.txt`, and branches in `halves-branches.txt`. Their tool versions
+are in `halves-versions.txt`.
 
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.

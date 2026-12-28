@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Elf
+import Matchmark.Builds
 import Matchmark.Certificate
 import Matchmark.Prove
 import Matchmark.Prove.Kept
@@ -29,6 +30,10 @@ def help : String :=
 
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
+
+  matchmark builds OLD.elf NEW.elf
+      Lists which functions of two programs have the same code, and whether their data is the same.
+      The exit code is 0 only if all of it is the same, and 2 if not. This is no proof.
 
   matchmark compare CLAIM [--certificate DIR] [--seconds N] [--fresh]
                           [--json | --markdown]
@@ -61,6 +66,7 @@ The first line of an answer is one of these words. --json prints a JSON object i
 /-- What the user asked for. -/
 inductive Command
   | claim (left right : FilePath) (name : String)
+  | builds (old new : FilePath)
   | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat) (fresh : Bool)
   | recheck (certificate : FilePath) (claim : Option FilePath)
   | show (claim : FilePath)
@@ -89,6 +95,9 @@ def command : List String → Except String Command
       | throw "claim needs two ELF files"
     let some name := options.lookup "--function" | throw "claim needs --function NAME"
     return .claim left right name
+  | "builds" :: rest => do
+    let ([old, new], _) ← sort [] rest | throw "builds needs two ELF files"
+    return .builds old new
   | "compare" :: rest => do
     let ([claim], options) ← sort ["--certificate", "--seconds"] (rest.filter (· ≠ "--fresh"))
       | throw "compare needs one claim file"
@@ -313,6 +322,9 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       if json then return write (.without "error" 3 "claim does not accept --json")
       if markdown then return write (.without "error" 3 "claim does not accept --markdown")
       return (← Elf.claim left right name, 0)
+    | .ok (.builds old new) =>
+      if json || markdown then return write (.without "error" 3 "builds does not accept --json or --markdown")
+      Builds.list old new
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")
       return (Show.loaded (← ClaimFile.loadAny path), 0)

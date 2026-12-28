@@ -109,6 +109,7 @@ matchmark compare claim.json --certificate proof
 
 - `claim` writes a [claim file](docs/claim-file.md): both pieces of code, which inputs count and which results have to
   be the same. [Compiled functions](docs/claim-file.md#from-compiled-functions) says which files it reads.
+- `builds` lists functions and data that differ between two compiled programs.
 - `show` says in words how the claim is understood.
 - `compare` gives the answer. With `--certificate` it keeps the proof in a folder.
 

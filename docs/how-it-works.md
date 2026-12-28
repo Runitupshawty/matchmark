@@ -279,6 +279,18 @@ checkers as much time as several resolutions. The comments in `Resolution.lean` 
 this is done. The solver is told to look for a short proof, because checking one takes much longer than
 finding it.
 
+The checkers also work out the clauses themselves, by running the functions in the files above. Each time
+they replace the name of a definition by what it stands for, that takes time and memory. So a function that
+runs at every step, such as a search in one of the tables, is written with the recursors that Lean makes for
+every data type, such as `List.rec` and `Bool.rec`, and with functions for numbers that the checkers have
+built in, such as `Nat.beq` and `Nat.mod`. A level of a table then takes two replacements. With `match`, `if`,
+`%` and `==` it takes ten. Lean does not compile recursors, so such a function has a second definition for
+compiled code, and a theorem marked `@[csimp]` says that both are equal. `Index.lean` has examples.
+
+Long code has many clauses, and a proof often uses few of them. So the checkers work out the table of all
+clauses (`Families.ofList` in `Rows.lean`) only where a step of the proof asks for a clause. What they have
+worked out once, they find again.
+
 To cover another RISC-V instruction, put its clauses and their proof in a file of its own, next to
 `Sum.lean`, and add that file to `files` in `Matchmark/Prove/Library.lean`. Then add the instruction to
 `opRows`, `opSize` and `opFamilies` in `Operations.lean` and extend the two proofs about them. Nothing

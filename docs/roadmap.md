@@ -113,8 +113,8 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] Find differences in code that multiplies or divides
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
 - [ ] Functions that call others. A call is an [event](design/README.md#events)
-- [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
-  [answer for each of them](../tasks/builds-claims.md)
+- [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
+- [ ] [Answer for each of them](../tasks/builds-claims.md)
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree

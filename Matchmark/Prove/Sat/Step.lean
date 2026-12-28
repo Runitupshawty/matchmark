@@ -172,7 +172,7 @@ def State.holding (s : State) (value : Word) : Option Nat := Total.find s.sums v
 
 /-- The row with the result of this operation, if it was calculated before and is no sum. -/
 def State.calculated (s : State) (op : Op) (x y : Nat) : Option Nat :=
-  ((s.results.get (x + y)).find? fun d => decide (d.Matches op x y)).map (·.z)
+  (Index.first (fun d => decide (d.Matches op x y)) (s.results.get (x + y))).map (·.z)
 
 /--
 The result of an operation on the numbers in rows `x` and `y`: what it is without clauses, or else its total, if it is
@@ -285,8 +285,8 @@ theorem State.Fits.calculated {s : State} {rows : Nat → Word} {r : Regs} (fits
     {op : Op} {x y z : Nat} (h : s.calculated op x y = some z) : rows z = op.eval (rows x) (rows y) := by
   simp only [State.calculated, Option.map_eq_some_iff] at h
   obtain ⟨d, hd, rfl⟩ := h
-  have same : d.Matches op x y := by simpa using List.find?_some hd
-  exact same.holds (fits.results d (Index.mem_of_mem_get (List.mem_of_find?_eq_some hd)))
+  have ⟨same, there⟩ := Index.of_first hd
+  exact (of_decide_eq_true same).holds (fits.results d (Index.mem_of_mem_get there))
 
 theorem State.Fits.short {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
     {x y : Nat} {a b : Option Nat} (ha : ∀ t, a = some t → rows x = Total.value rows t)

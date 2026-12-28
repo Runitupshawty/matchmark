@@ -423,6 +423,7 @@ def main : IO UInt32 := do
   let halves ← halvesFile
   let halfRuns ← halfRunsFile
   let halfMemory ← halfMemoryFile
+  let halfBranch ← halfBranchFile
   let execute ← file "Tests/data/execute.txt" 6688 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 6688 checkExecute
   let branch ← branchFile
@@ -431,6 +432,7 @@ def main : IO UInt32 := do
   if !halves.failures.isEmpty then IO.println "NOTICED: objdump comparison of halfwords"
   if !halfRuns.failures.isEmpty then IO.println "NOTICED: QEMU comparison of halfwords"
   if !halfMemory.failures.isEmpty then IO.println "NOTICED: QEMU comparison of compressed memory"
+  if !halfBranch.failures.isEmpty then IO.println "NOTICED: QEMU comparison of branches in mixed code"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"

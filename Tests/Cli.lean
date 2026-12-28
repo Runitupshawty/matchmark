@@ -264,6 +264,24 @@ def certificates (dir same differs : FilePath) : IO Result := do
       recheck "no certificate" [path "nowhere"] "error" 3 "there is no folder ",
       otherVersion, alias] ++ tampered]
 
+/-- Checks build-comparison command outputs and exit codes. -/
+def buildCommands : IO Result := do
+  let table := "Tests/data/elf-table.elf"
+  let old := "Tests/data/elf-builds-old.elf"
+  let new := "Tests/data/elf-builds-new.elf"
+  let cases : List (List String × UInt32 × String) := [
+    (["builds", table, table], 0, "same code"),
+    (["builds", old, new], 2, "changed"),
+    (["builds", "missing-file", new], 3, "error\n"),
+    (["builds", old], 3, "error\n"),
+    (["builds", old, new], 2, "only in old                 only_old\n"),
+    (["builds", old, new, "--json"], 3, "builds does not accept --json or --markdown"),
+    (["builds", old, new, "--markdown"], 3, "builds does not accept --json or --markdown")]
+  let checks ← cases.mapM fun (args, want, expected) => do
+    let (text, code) ← respond args
+    return check s!"builds {args}" (code == want && text.contains expected && !(text.contains "equivalent"))
+  return .all checks
+
 def suite : Suite where
   name := "command"
   run := IO.FS.withTempDir fun dir => do
@@ -516,7 +534,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      outputs dir,
+      buildCommands, outputs dir,
       certificates dir same differs, markdown dir same differs] ++ refused
 
 end Tests.Cli
