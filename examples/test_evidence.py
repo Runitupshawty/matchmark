@@ -38,6 +38,24 @@ class ArmEvidenceTest(unittest.TestCase):
             regs, flags, returned = self.run_arm(['40c8'], [0x80000001, amount], (False, False, True, False))
             self.assertEqual((regs[0], flags[2], returned), (value, carry, True))
 
+    def test_register_shifts_and_rotation(self):
+        x = 0x80000001
+        for amount in (0, 1, 31, 32, 33, 64, 255):
+            for word in ('4088', '4108', '41c8'):
+                with self.subTest(word=word, amount=amount):
+                    regs, flags, returned = self.run_arm([word], [x, amount], (False, False, True, True))
+                    if word == '4088':
+                        value = (x << amount) & 0xffffffff
+                        carry = bool((x >> (32 - amount)) & 1) if 0 < amount <= 32 else amount == 0
+                    elif word == '4108':
+                        value = ((x - (1 << 32)) >> amount) & 0xffffffff
+                        carry = bool((x >> (min(amount, 32) - 1)) & 1) if amount else True
+                    else:
+                        n = amount % 32
+                        value = ((x >> n) | (x << (32 - n))) & 0xffffffff
+                        carry = bool(value >> 31) if amount else True
+                    self.assertEqual((regs[0], flags[2], flags[3], returned), (value, carry, True, True))
+
     def test_constant_shifts(self):
         cases = [('0008', [0, 0x80000001], (True, False, True, True), 0x80000001, True),
                  ('0048', [0, 0x80000001], (False, False, False, True), 2, True),

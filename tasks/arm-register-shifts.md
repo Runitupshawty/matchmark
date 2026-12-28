@@ -2,7 +2,7 @@
 title: Cover the Armv6-M shifts and rotation by a register
 milestone: 4
 order: 130
-status: open
+status: done
 needs: arm-model-mistakes
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs
@@ -28,3 +28,4 @@ the
 
 Only the lowest eight bits of the amount count. `asrs` by 32 or more fills the result and the C flag with the
 sign. `rors` by a multiple of 32 other than 0 keeps the number and sets C to its bit 31.
+

@@ -26,7 +26,7 @@ structure Flags where
   v : Bool
   deriving DecidableEq, Repr
 
-/-- The encodings below use only r0 through r7. -/
+/-- Most instruction operands use r0 through r7; register CMP can also use r8 through r14. -/
 abbrev LowReg := BitVec 3
 
 /-- Convert a low register number to a register in the full bank. -/
@@ -41,7 +41,10 @@ inductive Instr
   | orrs (rd rm : LowReg)
   | bics (rd rm : LowReg)
   | mvns (rd rm : LowReg)
+  | lsls (rd rm : LowReg)
   | lsrs (rd rm : LowReg)
+  | asrs (rd rm : LowReg)
+  | rors (rd rm : LowReg)
   | addsConst (rd rn : LowReg) (value : BitVec 8)
   | subsConst (rd rn : LowReg) (value : BitVec 8)
   | rsbs (rd rn : LowReg)
@@ -90,8 +93,11 @@ def decode (w : BitVec 16) : Option Instr :=
   else if w.extractLsb' 6 10 = 0x10c#10 then some (.orrs rd rn)
   else if w.extractLsb' 6 10 = 0x10e#10 then some (.bics rd rn)
   else if w.extractLsb' 6 10 = 0x10f#10 then some (.mvns rd rn)
-  -- LSRS Rdn, Rm: A5.2 and A6.7 LSR (register), encoding T1.
+  -- LSL, LSR, ASR and ROR (register): A5.2 and A6.7, encoding T1.
+  else if w.extractLsb' 6 10 = 0x102#10 then some (.lsls rd rn)
   else if w.extractLsb' 6 10 = 0x103#10 then some (.lsrs rd rn)
+  else if w.extractLsb' 6 10 = 0x104#10 then some (.asrs rd rn)
+  else if w.extractLsb' 6 10 = 0x107#10 then some (.rors rd rn)
   -- CMP (immediate), A5.2 and A6.7, encoding T1.
   else if w.extractLsb' 11 5 = 0x05#5 then
     some (.cmpConst (w.extractLsb' 8 3) (w.extractLsb' 0 8))
@@ -132,24 +138,30 @@ def arithmetic (f : Flags) (a b : Word) (subtract : Bool) : Word × Flags :=
                   else (sa == sb) && (sr != sa)
   (result, { nz f result with c := carry, v := overflow })
 
-/-- The ways to shift. `signed` fills up with copies of the highest bit. -/
-inductive Shift | left | right | signed
+/-- The ways to shift. `signed` fills with the highest bit; `rotate` wraps bits around. -/
+inductive Shift | left | right | signed | rotate
   deriving DecidableEq, Repr
 
-/-- Shift by `n` bits. C gets the last bit that goes out, and a shift by 0 leaves it alone. -/
+/-- Shift by `n` bits. C gets the last bit shifted out; rotation gives C bit 31 of the result,
+including at nonzero multiples of 32. An amount of 0 leaves C alone. -/
 def shift (kind : Shift) (f : Flags) (value : Word) (n : Nat) : Word × Flags :=
   let result := match kind with
     | .left => value <<< n
     | .right => value >>> n
     | .signed => value.sshiftRight n
+    | .rotate => value.rotateRight n
   let last := match kind with
     | .left => if n ≤ 32 then value.getLsbD (32 - n) else false
     | .right => if n ≤ 32 then value.getLsbD (n - 1) else false
     | .signed => value.getLsbD (min n 32 - 1)
+    | .rotate => result.getLsbD 31
   (result, { nz f result with c := if n = 0 then f.c else last })
 
 /-- The amount of a shift to the right by a constant: 0 means 32. -/
 def rightAmount (amount : BitVec 5) : Nat := if amount = 0#5 then 32 else amount.toNat
+
+/-- The amount of a shift by a register: only its lowest eight bits count. -/
+def registerAmount (v : Word) : Nat := (v.extractLsb' 0 8).toNat
 
 /-- Execute a decoded calculation, reading every input before writing the destination. -/
 def exec (s : State) : Instr → State
@@ -177,8 +189,17 @@ def exec (s : State) : Instr → State
   | .mvns d m =>
     let v := ~~~(s.regs (low m))
     ⟨write s.regs (low d) v, nz s.flags v⟩
+  | .lsls d m =>
+    let (v, f) := shift .left s.flags (s.regs (low d)) (registerAmount (s.regs (low m)))
+    ⟨write s.regs (low d) v, f⟩
   | .lsrs d m =>
-    let (v, f) := shift .right s.flags (s.regs (low d)) ((s.regs (low m)).extractLsb' 0 8).toNat
+    let (v, f) := shift .right s.flags (s.regs (low d)) (registerAmount (s.regs (low m)))
+    ⟨write s.regs (low d) v, f⟩
+  | .asrs d m =>
+    let (v, f) := shift .signed s.flags (s.regs (low d)) (registerAmount (s.regs (low m)))
+    ⟨write s.regs (low d) v, f⟩
+  | .rors d m =>
+    let (v, f) := shift .rotate s.flags (s.regs (low d)) (registerAmount (s.regs (low m)))
     ⟨write s.regs (low d) v, f⟩
   | .addsConst d n i =>
     let (v, f) := arithmetic s.flags (s.regs (low n)) (i.setWidth 32) false
