@@ -140,6 +140,29 @@ def halvesFile : IO Result := do
   return .all [readable, check s!"halves.txt covers {covered} halfwords" (covered == 26713),
     { count := 65536, failures := problems.take 20 }]
 
+/-- Compare each compressed calculation with QEMU, using objdump's recorded instruction. -/
+def halfRunsFile : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/halves.txt"
+  let meanings := lines.toList.filterMap fun line => do
+    recorded (← (line.splitOn " ").mapM String.toNat?)
+  let expected := meanings.foldl (init := Array.replicate 65536 none) fun all (h, i) => all.set! h.toNat i
+  file "Tests/data/halves-execute.txt" 2400 fun line => do
+    let [half, x, y, result, next] := line | some s!"unreadable half run {line}"
+    if half >= 65536 then some s!"invalid halfword {half}" else do
+      let some i := expected[half]! | some s!"halfword {half} has no recorded meaning"
+      let h : BitVec 16 := .ofNat 16 half
+      let start := before i (.ofNat 32 x) (.ofNat 32 y)
+      let wanted := write start (destination i) (.ofNat 32 result)
+      if (Encoded.half h).size != next then some s!"halfword {half}: wrong next address {next}"
+      else
+        let some (.at 1 after) := step [.half h, .half 0x9002#16] [] 0 ⟨start, fun _ => 0#8⟩
+          | some s!"halfword {half} did not step to the next instruction"
+        if let some n := (List.range 32).find? fun n =>
+            read after.regs (.ofNat 5 n) != read wanted (.ofNat 5 n) then
+          some s!"halfword {half} with {x} and {y}: x{n} is {read after.regs (.ofNat 5 n)} in the model \
+            and {read wanted (.ofNat 5 n)} in the recording"
+        else none
+
 /-- Check the memory decoding sample still covers each instruction and offset bit. -/
 def decodeFile : IO Result := do
   let lines ← IO.FS.lines "Tests/data/decode.txt"
@@ -435,6 +458,7 @@ def suite : Suite where
   run := return .all [
     ← decodeFile,
     ← halvesFile,
+    ← halfRunsFile,
     ← file "Tests/data/execute.txt" 5800 checkExecute,
     ← file "Tests/data/execute-sail.txt" 5800 checkExecute,
     ← multiplyAndDivideSample,

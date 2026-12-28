@@ -12,8 +12,8 @@ check: tools/check.sh
 ## Goal
 
 Proofs about code with branches need three more kinds of clauses ([the
-design](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches)): a number that is one of two others, depending on a bit, and
-"and" and "or" of single bits. Write them and prove them, without using them yet.
+design](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches)): a number that is one of two others,
+depending on a bit, and "and" and "or" of single bits. Write them and prove them. Using them is not part of this task.
 
 ## Done when
 

@@ -23,8 +23,8 @@ the decoding of the six instructions in [the plan](../docs/design/cortex-m.md#fi
 
 ## Notes
 
-The first task has no `step` yet. Keep the file as easy to read as `Matchmark/Trusted/RV32.lean`: a short
-comment for each instruction with its assembly form, and the section of the manual.
+[arm-step](arm-step.md) adds `step`. Keep the file as easy to read as `Matchmark/Trusted/RV32.lean`: a
+short comment for each instruction with its assembly form, and the section of the manual.
 
 Source: the [Armv6-M Architecture Reference Manual](https://developer.arm.com/documentation/ddi0419/latest).
 Do not copy text or pseudocode from it.
