@@ -16,7 +16,7 @@ What a cell may be used for follows from the claim alone:
 
 - A load needs the cell inside one of the claim's parts, and a condition by which its address is a multiple
   of four.
-- A store needs a part that may be written as well, and that no two cells have a byte in common.
+- A store needs a part that may be written as well, and that no other cell has a byte in common with this one.
 - A cell counts at the end, unless every byte of it may differ by the claim.
 
 Where the claim does not say enough, the answer is no, and there is no proof.
