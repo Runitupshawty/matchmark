@@ -47,8 +47,10 @@ inductive Fact where
 
 /-- Where things stand when code is followed along all its ways. -/
 structure Paths where
-  /-- the open places, the one with the smallest index first, and no two with the same index -/
+  /-- the open places in the order of their turns, and no two with the same index -/
   places : List Place
+  /-- when an instruction has its turn, if that is not in the order of the indices -/
+  turns : Index (Nat × Nat)
   /-- the number of rows so far -/
   next : Nat
   families : List Family

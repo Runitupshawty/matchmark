@@ -81,12 +81,20 @@ def ownBytes : List Nat → Index Fact → Index Fact
   | [], facts => facts
   | z :: rest, facts => (facts.add (.byte z 0 z) z).ready (ownBytes rest)
 
+/-- How to follow one side. -/
+structure Plan where
+  /-- the numbers of steps for `Paths.along` -/
+  steps : List Nat
+  /-- when each instruction has its turn, or nothing if that is in the order of the indices -/
+  turns : List Nat
+  deriving DecidableEq, Repr
+
 /-- Follows one side by a plan, from the rows of `t`. -/
-def side (code : List Encoded) (layout : Layout) (plan : List Nat) (t : State) (facts : Index Fact) :
+def side (code : List Encoded) (layout : Layout) (plan : Plan) (t : State) (facts : Index Fact) :
     Option Paths :=
-  match Paths.start code t facts with
+  match Paths.start code t facts plan.turns with
   | none => none
-  | some s => s.along code (lines code) layout plan
+  | some s => s.along code (lines code) layout plan.steps
 
 /-- The place behind the last instruction, and all others, from which the code still has to go on. -/
 def Paths.ended (code : List Encoded) (s : Paths) : Option (Place × List Place) :=
@@ -135,7 +143,7 @@ def counts (c : Claim) (cells : List Cell) (i : Nat) : Bool :=
     | none => true
 
 /-- The clauses for a claim, with these cells of memory and each side followed by its plan. -/
-def problem (c : Claim) (cells : List Cell) (left right : List Nat) : Option Problem :=
+def problem (c : Claim) (cells : List Cell) (left right : Plan) : Option Problem :=
   let layout := layout c cells
   let bytes := byteRows 32 cells
   let s := start layout.width c.assume bytes
@@ -339,7 +347,7 @@ theorem ownBytes_hold {vs : List Word} {bytes : List Nat} {facts : Index Fact}
     · exact holds d hd
 
 theorem side_fits {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)} {layout : Layout}
-    {start : RV32.State} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths} {vs : List Word}
+    {start : RV32.State} {plan : Plan} {t : State} {facts : Index Fact} {s : Paths} {vs : List Word}
     (h : side code layout plan t facts = some s) (began : Began layout parts cells start vs)
     (next : t.next = vs.length) (fits : ∀ rows, Starts vs rows → t.Fits rows start.regs)
     (row : ∀ i < 32 + cells.length, Puts vs (t.row i) (held cells start i)) (holds : ∀ d ∈ facts, d.Holds vs) :
@@ -494,7 +502,7 @@ The theorem behind every proof made here: if the empty clause follows from the c
 claim, and some input counts, then both pieces of code do the same.
 -/
 theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : Regs) (allowed : c.Allows input)
-    (left right : List Nat) (room : Nat)
+    (left right : Plan) (room : Nat)
     (last : Derived (clauses (problem c cells left right) room) (knownFalse (problem c cells left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
   refine ⟨⟨input, allowed⟩, fun s hr => ?_⟩
