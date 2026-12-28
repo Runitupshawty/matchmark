@@ -137,6 +137,16 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (s : Paths) 
           (s.having t).arrive { p with index := p.index + 1, row := t.row }
       else none
 
+/-- `go s`, with the tables worked out first. A table can stay the same for many steps, and each step reads it. -/
+def Paths.ready {α : Type} (s : Paths) (go : Paths → α) : α :=
+  s.results.ready fun results =>
+  s.constants.ready fun constants =>
+  s.sums.ready fun sums =>
+  s.facts.ready fun facts => go { s with results, constants, sums, facts }
+
+theorem Paths.ready_eq {α : Type} (s : Paths) (go : Paths → α) : s.ready go = go s := by
+  simp only [Paths.ready, Index.ready_eq]
+
 /-- Goes on until nothing but the place behind the last instruction is open, for at most `limit` steps. -/
 def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) : Nat → Paths → Option Paths
   | 0, s => some s
@@ -148,7 +158,7 @@ def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) : Nat → 
       else
         match s.step code at' with
         | none => none
-        | some s => follow code at' limit s
+        | some s => s.ready (follow code at' limit)
 
 /--
 Gives up the first of the open places, if it is in the code. It moves to an index that no run gets to, behind
@@ -640,6 +650,7 @@ theorem Paths.follow_fits {code : List Encoded} {parts : List Region} {start : R
       · split at h
         · cases h
         · rename_i s1 hs
+          rw [Paths.ready_eq] at h
           obtain ⟨vs1, le1, sound, one⟩ := step_holds fits.sound hs
           obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
           exact ⟨vs2, le1.trans le2, fits'⟩

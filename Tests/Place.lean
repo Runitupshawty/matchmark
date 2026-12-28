@@ -50,15 +50,17 @@ def satisfied (s : Paths) (all : Array Word) : Bool :=
   s.known.all fun k => rows k.row &&& k.zeros == 0#32 && rows k.row &&& k.ones == k.ones
 
 /--
-The rows made for a fact in which no clause notices a changed bit. There should be none, because the solver
-could put a wrong number there. `pick` says which bit is changed.
+The rows made for a constant, a result or a fact in which no clause notices a changed bit. There should be
+none, because the solver could put a wrong number there. `pick` says which bit is changed.
 -/
 def loose (s : Paths) (all : Array Word) (pick : Nat) : List Nat :=
-  let rows := s.facts.all.flatMap fun
+  let facts := s.facts.all.flatMap fun
     -- where a row says yes or no, only its lowest bit means something
     | .equal _ _ z => [(z - 1, 32), (z, 1)]
     | .both _ _ out => [(out.row, 1)]
     | .choice _ _ _ w => [(w, 32)]
+  let numbers := s.constants.all.map (·.row) ++ s.results.all.map (·.z)
+  let rows := numbers.eraseDups.map (·, 32) ++ facts
   let changed (q bits : Nat) := all.set! q (all.getD q 0#32 ^^^ 1#32 <<< (pick % bits))
   (rows.filter fun (q, bits) => satisfied s (changed q bits)).map (·.1)
 
