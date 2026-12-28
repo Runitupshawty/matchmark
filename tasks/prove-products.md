@@ -11,8 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Prove what is easy to prove about code that multiplies or divides, without describing a multiplier to the
-SAT solver.
+Matchmark should prove what is easy to prove about code that multiplies or divides, without describing a multiplier
+to the SAT solver.
 
 ## Done when
 
@@ -21,14 +21,13 @@ SAT solver.
 - A multiplication by a constant and the same with shifts and sums are `equivalent`, or a new task says what
   is missing.
 - A test with two different products does not get `equivalent`.
-- `docs/roadmap.md` says which products are still `unknown`.
+- `docs/roadmap.md` says which products are `unknown`.
 
 ## Notes
 
-`reuse-equal-results` gives the same calculation with the same rows only one row. If a product adds such an
-entry and no clauses, the solver knows nothing about its number. That is safe: it can only make a proof
-fail. It is enough if both sides multiply the same rows.
+[reuse-equal-results](reuse-equal-results.md) gives the same calculation with the same rows only one row. If a
+product adds such an entry and no clauses, the solver knows nothing about its number. That is safe: it can only
+make a proof fail. It is enough if both sides multiply the same rows.
 
-A multiplication by a constant is a sum of shifted numbers, so it can be written as the rows of `sll` and
-`add` that are already there. The product of two unknown numbers is hard for a SAT solver. Do not try to
-settle it here.
+A multiplication by a constant is a sum of shifted numbers, so it can be written with the rows of `sll` and
+`add`. The product of two unknown numbers is hard for a SAT solver, and is not part of this task.

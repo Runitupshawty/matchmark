@@ -1,7 +1,7 @@
 # How it works
 
-This is the way of a question through Matchmark. Only the steps in bold can make a verdict wrong.
-[What you have to trust](trusted-base.md) goes into that.
+A question takes this path through Matchmark. Only the numbered steps in bold can make a verdict wrong.
+[What you have to trust](trusted-base.md) lists what a verdict rests on.
 
 ```mermaid
 flowchart LR
@@ -14,12 +14,12 @@ flowchart LR
   search -->|nothing found| unknown
 ```
 
-If the same claim got a verdict before, its [kept proof](#kept-proofs) goes to the judge first, and the
-search starts only if the judge refuses it.
+The *judge* is the part that has a proposed proof checked. If the same claim got a verdict before, its
+[kept proof](#kept-proofs) goes to the judge first, and the search starts only if the judge refuses it.
 
 1. **The claim file is read** (`Trusted/ClaimFile.lean`). The result is a `Claim`: two lists of
    instruction words, conditions on the inputs and the registers that may differ.
-2. The search looks for a proof (`Prove.lean`), in a throwaway folder with the few files that a
+2. The search looks for a proof (`Prove.lean`) in a temporary folder with the few files that a
    proof needs:
    1. It runs both pieces of code on many inputs for a second (`Prove/Different.lean`): zeros, small
       numbers, powers of two, the numbers in the code and their neighbours, then random ones. If the
@@ -28,7 +28,7 @@ search starts only if the judge refuses it.
       which either side does not return within the limit cannot show a difference.
    2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`), and
       [unrolls loops](#loops) for that. It asks a *SAT solver*, a program that searches for a solution to a
-      huge puzzle of true and false. The puzzle is made so that a solution is an input that shows a
+      large puzzle of true and false. The puzzle is made so that a solution is an input that shows a
       difference, and such an input is then proved as in the first step. If there is no solution, the
       solver writes down why, and Lean can [check that](#proofs-from-a-sat-solver).
 
@@ -37,8 +37,8 @@ search starts only if the judge refuses it.
    compares.
 
    If there is no proof, the answer is `unknown` and says what was in the way. The solver may have found no
-   answer in the time that there was, or it found one and Lean did not get through its steps in time. Or the
-   code gets to an instruction that the model does not cover, or to one that multiplies or divides. It is then
+   answer in the time allowed, or it found one and Lean did not get through its steps in time. Or the code
+   gets to an instruction that the model does not cover, or to one that multiplies or divides. It is then
    named with an input that leads there.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
@@ -77,13 +77,13 @@ def Claim.Different (c : Claim) : Prop :=
     Returns c.right (c.parts s.regs) b 0 s ∧ a.Aligned ∧ b.Aligned ∧ ¬ c.Agree s.regs a b
 ```
 
-`s` holds the registers and memory when the code is entered, and `Allows` checks the register
-conditions. `c.parts s.regs` fixes the allowed memory parts from those starting registers.
-`Returns` says that a side starts at instruction 0, follows covered steps and gets to a `ret`.
-Code that runs past its end or reaches an unsupported instruction does not return in this sense.
-`Agree` compares the return address, selected registers, and all memory bytes except those covered
-only by scratch parts. Both sides start with the same memory. Claim files can name parts of memory,
-but the searches do not follow loads and stores yet. The judge can check a proof about them.
+`s` holds the registers and memory when the code is entered, and `Allows` checks the register conditions.
+`c.parts s.regs` fixes the allowed memory parts from those starting registers. `Returns` says that a side
+starts at instruction 0, follows covered steps and gets to a `ret`. Code that runs past its end or reaches an
+unsupported instruction does not return in this sense. `Agree` compares the return address, selected
+registers, and all memory bytes except those covered only by scratch parts. Both sides start with the same
+memory. Claim files can name parts of memory, but the searches do not follow loads and stores
+([planned](../tasks/prove-memory.md)). The judge can check a proof about them.
 
 `a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
 those without compressed instructions can jump to no other address. So a difference that Matchmark
@@ -100,10 +100,10 @@ number that turns up on the way: rows 0 to 31 are the registers at the start, an
 adds the rows for its result and its carries. One more clause says that the results differ
 somewhere.
 
-When a calculation has the same input rows as one already made, the search reuses the earlier
-result row. It also shares constant rows, and recognizes swapped inputs for addition, XOR, AND and
-OR. The facts about reused rows are part of the proof checked by Lean. If the two runs end in the
-same rows for every compared register, there is no need to ask the solver.
+When a calculation has the same input rows as an earlier one, the search uses the result row of the earlier
+one again. It also shares constant rows, and recognizes swapped inputs for addition, XOR, AND and OR. The
+facts about reused rows are part of the proof checked by Lean. If the two runs end in the same rows for every
+compared register, there is no need to ask the solver.
 
 Some numbers are the same in every run: those in the instructions, `x0`, and a register for which a
 condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
@@ -111,8 +111,9 @@ number together take no clauses, and copying a register or adding zero only says
 in the same row. An operation on the same row twice can also simplify without knowing its value:
 XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing
 a row with itself has one way. A branch that compares two known numbers also has one way and not two.
-For now, calculating with numbers known in every run is the only way past an instruction that
-multiplies or divides: there are no clauses for these eight yet.
+There are no clauses for the eight instructions that multiply or divide. The search gets past one only
+if it can calculate the result right away from numbers that are the same in every run
+([planned](../tasks/prove-products.md): proofs for the simple cases).
 
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register
@@ -134,7 +135,7 @@ further, and goes on with the others. The way remains part of the clause about t
 to show that no input needs another round. If one does, there is no proof, whatever number of rounds was
 chosen. That is why a loop that never ends for some input cannot get `equivalent`.
 
-How many rounds are enough, the search learns from test runs. They start with the inputs that took the most
+The search learns from test runs how many rounds are enough. They start with the inputs that took the most
 steps in the first search, and a loop is followed as long as one of them is in it. If another input needs more
 rounds, the solver names it. It becomes a test run too, and the search starts again.
 
@@ -142,12 +143,14 @@ The same goes for a way that leads to an instruction that the model does not cov
 divides, or to one that could lead out of the code. If no test run takes it, it is given up, and the solver
 has to show that no input takes it.
 
-There are two limits. For every input, each side has to return within 4,096 steps, or the answer is `unknown`
-and names an input that needs more. All ways through one side together may take four times as many steps.
+There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
+If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
+through one side together may take four times as many steps. Proofs for loops without a limit are
+[planned](../tasks/loops-without-a-limit.md).
 
 ### Using decisions again
 
-Decisions are used again as well. The search remembers by which condition it chose between which two rows,
+The search remembers by which condition it chose between which two rows,
 and it recognizes the same choice turned around: `if (a < b) x = c; else x = d;` and
 `if (a >= b) x = d; else x = c;` leave `x` in the same row. Two ways that parted at one branch get back the
 guard from before the branch when they meet, so the code behind an `if` is no harder than the code before it.
@@ -156,7 +159,7 @@ matter how many branches they have.
 
 ### Arm code
 
-Arm code gets no clauses of its own. Each Arm instruction is written down as a few of the calculations that
+Arm code has no clauses of its own. Each Arm instruction is written down as a few of the calculations that
 RISC-V has, one for its result and some for the flags, and from then on everything is the same: the rows,
 the clauses, the reuse of earlier results and the comparison at the end. A theorem says that these
 calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
@@ -165,7 +168,7 @@ calculations end with exactly what the Arm model returns with. They need 32 regi
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
 they can be compared like any other register. If the claim does not compare flags, nothing is calculated for
-them. Two details differ from what one may expect:
+them. Two details of the flags:
 
 - C after `subs` says that nothing was borrowed. The clauses take `a - b` as `a + ~b + 1`, whose carry says
   just that.
@@ -233,8 +236,8 @@ The search stops after a minute, or after the time you give with `--seconds`.
 
 If the proof was [kept](#kept-proofs), the answer takes about as long as a recheck.
 
-The first search of a new version takes a few seconds more. It compiles the lemmas that proofs use
-and keeps them in `$XDG_CACHE_HOME/matchmark` if that setting is present. Otherwise it uses
+The first search of a new version takes a few seconds more. It compiles the lemmas (small theorems) that
+proofs use and keeps them in `$XDG_CACHE_HOME/matchmark` if that setting is present. Otherwise it uses
 `~/.cache/matchmark` on Linux and macOS, or `%LOCALAPPDATA%\matchmark` on Windows. If no cache
 folder is available, the lemmas are compiled for that run alone.
 
@@ -244,12 +247,12 @@ folder is available, the lemmas are compiled for that run alone.
 [cache folder](#how-long-it-takes). When the same claim comes again, it needs no search, and the answer says
 that a kept proof was used (`Prove/Kept.lean`).
 
-**The judge checks a kept proof every time**, together with the claim that you ask about now. It makes
+**The judge checks a kept proof every time**, together with the claim that you ask about. It makes
 no difference to the judge where a proof comes from. So files that were damaged, mixed up or replaced on
 purpose cannot lead to a wrong verdict. They are refused and the search starts.
 
 - `--fresh` searches in any case. It does not look at the kept proofs and adds nothing to them.
-- `unknown` is not kept, because more time or a newer version may settle the claim.
+- `unknown` is not kept. The same claim is searched again, and more time or a newer version can settle it.
 - The name of an entry is a hash, a number calculated from the claim, the version of Matchmark and Lean, and
   the files that give a verdict its meaning. The same code with other conditions is another claim, and so is
   the same claim after a change to the processor model.

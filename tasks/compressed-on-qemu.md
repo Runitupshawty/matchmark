@@ -11,10 +11,10 @@ check: tools/check.sh
 
 ## Goal
 
-The model reads a 16-bit instruction as the 32-bit one that it stands for. [The check](../docs/model-check.md)
-compares this with objdump and with the GNU assembler, but no 16-bit instruction was ever run on another
-tool. A run would also show two things that no list of names can: that the next instruction starts two bytes
-later, and where a branch leads in code of both sizes.
+The 16-bit instructions of RISC-V should be compared with QEMU. The model reads a 16-bit instruction as the
+32-bit one that it stands for. [The check](../docs/model-check.md) compares this reading with objdump and with
+the GNU assembler, but runs no 16-bit instruction. Only a run shows two things that no list of names can: that
+the next instruction starts two bytes later, and where a branch leads in code of both sizes.
 
 ## Done when
 
@@ -36,4 +36,4 @@ and the assembler must not shorten or replace anything by itself: write the inst
 `.4byte`.
 
 `c.lwsp`, `c.swsp` and `c.addi16sp` use the stack pointer, so the program cannot use it for anything else
-around them. The same runs on Sail are welcome, but not needed.
+around them. Runs on the Sail model are welcome, but not needed.

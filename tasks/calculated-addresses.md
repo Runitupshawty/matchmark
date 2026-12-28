@@ -11,9 +11,10 @@ check: tools/check.sh
 
 ## Goal
 
-In `table[x & 15]` the address depends on the input. It can be that of any
-[cell](../docs/design/beyond-straight-line.md#smaller-and-calculated-addresses) of the table, but no other one. Cover
-loads and stores at such addresses in parts of a known size.
+Code with table lookups should get `equivalent` when both sides do the same. In `table[x & 15]` the address
+depends on the input. It can be that of any
+[cell](../docs/design/beyond-straight-line.md#smaller-and-calculated-addresses) (four bytes) of the table, but
+no other one. Cover loads and stores at such addresses in parts of a known size.
 
 ## Done when
 
@@ -31,6 +32,5 @@ A load chooses between the cells of its part, with one condition for each: the a
 gives each cell a choice between what it held and the new number. A place at the index `code.length + 1` gets the case
 that the address is none of them, and the solver has to show that no run is there.
 
-What a table holds is another question. Two versions of a checksum, one with a table and one without, are the same only
-because the table has the right numbers. A claim cannot say that yet, see
-[whole-function-examples](whole-function-examples.md).
+A claim cannot say what a table holds. Two versions of a checksum, one with a table and one without, are the same
+only because the table has the right numbers. [whole-function-examples](whole-function-examples.md) covers that.

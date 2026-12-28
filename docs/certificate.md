@@ -16,7 +16,7 @@ the question in the folder, and you have to compare that question with yours by 
 |---|---|
 | `claim.json` | The [claim](claim-file.md), with all code written out |
 | `certificate.json` | The verdict and what goes with it |
-| `proof.export` | The proof, in the format that Lean's proof checkers read. Usually 4 to 8 MB |
+| `proof.export` | The proof, in the format read by the proof checkers of Lean, the language Matchmark is written in. Usually 4 to 8 MB |
 
 `certificate.json` has these keys:
 
@@ -26,7 +26,7 @@ the question in the folder, and you have to compare that question with yours by 
 | `verdict` | `equivalent` or `different` |
 | `input` | Only with `different`: register values that show a difference. All others are 0; Arm inputs also include boolean `N`, `Z`, `C`, `V` flags |
 | `madeBy` | The version of Matchmark, and the version of Lean it was built with |
-| `proofCheckers` | The programs that accepted the proof back then |
+| `proofCheckers` | The programs that accepted the proof when the certificate was written |
 | `axioms` | What the proof may take for granted in mathematics: Lean's three standard axioms |
 | `takesForGranted` | What has to be true about the real world for the verdict to hold there |
 | `doesNotSay` | What the verdict leaves open |
@@ -34,12 +34,12 @@ the question in the folder, and you have to compare that question with yours by 
 `recheck` believes none of this. It reads the claim, the verdict and the proof, writes the exact
 statement down itself and has the proof judged again.
 
-A claim with memory includes its parts and conditions in `claim.json`, and `takesForGranted`
+For a claim with memory, `claim.json` includes its parts and conditions, and `takesForGranted`
 records that memory is plain memory without devices, other threads, interrupts or self-modifying code.
-The certificate format remains 1.
 
-Arm certificates name the Arm processor model and assume entry in Thumb state. Exception return is
-not modeled; see [State and results](design/cortex-m.md#state-and-results).
+Arm certificates name the Arm processor model and assume entry in Thumb state, the only instruction set
+state that Arm Cortex-M processors have. Exception return is not modeled; see [State and
+results](design/cortex-m.md#state-and-results).
 
 ## Check by hand with Lean
 
@@ -49,14 +49,14 @@ that folder. The instructions below start in an empty working directory on macOS
 Git, Python 3 and [Lean installed with elan](https://github.com/leanprover/elan); elan installs the
 pinned Lean version if necessary. Run them in Bash. They do not run Matchmark.
 
-The source revision below is the one used for this example. For another certificate, obtain and
-independently verify the exact source revision and Lean version used to make it; a changed processor
-model changes the statement. Review the two trusted files before using them. The example's claim
-has no input conditions, and registers 5, 6, 7 and 28–31 (t0–t6) may differ. The instruction words
-and the `Equivalent` verdict in `Challenge.lean` are written out below: compare them with your own
-claim and desired verdict, not merely with the certificate. For a different claim, write its own
-statement; use `claim.Different` for a different verdict. The `sorry` leaves the statement open;
-the exported proof must still prove it and pass the axiom check.
+The commands check out one source revision and work for a certificate made with it. A certificate is checked
+with the source revision and the Lean version that made it. For another certificate, obtain both and verify
+them independently, because a changed processor model changes the statement. Review the two trusted files
+before using them. The example's claim has no input conditions, and registers 5, 6, 7 and 28–31 (t0–t6) may
+differ. The instruction words and the `Equivalent` verdict in `Challenge.lean` are written out below: compare
+them with your own claim and desired verdict, not merely with the certificate. For a different claim, write
+its own statement; use `claim.Different` for a different verdict. The `sorry` leaves the statement open; the
+exported proof must still prove it and pass the axiom check.
 
 Set `CERTIFICATE` in your shell, then run:
 
@@ -116,7 +116,8 @@ successful checker names. A nonzero command, a failed assertion, a missing check
 report is not an accepted verdict. The Python check requires success from every reported checker and
 Lean's default kernel, as well as the statement comparison and axiom check. The comparator checks
 that the definitions used by the proof match the ones in the independently written statement. The
-sandbox is disabled because the solution is imported as data, not built as Lean source.
+sandbox, which confines the building of Lean source, is off because the solution is imported as data
+and not built.
 
 This still trusts the selected trusted model and claim definitions, Lean and its checkers, the
 operating system and hardware, and your reading of the statement and machine code. It does not
@@ -128,6 +129,7 @@ establish that the model covers every real processor behavior. See [what you hav
 other axiom, if a proof checker refuses it, or if a file is missing or not as Matchmark writes it. It
 never builds or runs anything from the folder.
 
-A certificate belongs to one version of Matchmark, because the proof is about that version's
-processor model. After a change to the model the proof has to be made again. `recheck` then rejects
-the old one; it names both versions only when their version numbers differ.
+A certificate is checked with the versions of Matchmark and Lean that made it, because the proof is
+about that version's processor model. After a change to the model the proof has to be made again, and
+`recheck` rejects the old one. The reason names the program that made the certificate and the one that
+checks it only if their version of Matchmark or of Lean differs.

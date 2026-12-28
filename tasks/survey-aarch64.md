@@ -1,5 +1,5 @@
 ---
-title: Survey 64-bit Arm
+title: Survey what a model of 64-bit Arm can build on
 milestone: 7
 order: 20
 status: open
@@ -11,15 +11,14 @@ check: tools/check.sh links tasks
 
 ## Goal
 
-Find out what there is to build on for 64-bit Arm (AArch64).
-The [roadmap](../docs/roadmap.md#7-the-common-processors) says what it is for.
+A research page should say what there is to build on for 64-bit Arm (AArch64), one of the
+[common processors](../docs/roadmap.md#7-the-common-processors).
 
 ## Done when
 
 - `docs/research/aarch64.md` answers the questions in [how to survey a
   processor](../docs/research/survey-a-processor.md).
-- It was tried out that a program which adds two numbers runs, or the page says what was tried and why it did not
-  work.
+- A program that adds two numbers runs, or the page says what was tried and why it did not work.
 
 ## Notes
 
@@ -27,6 +26,3 @@ There are formal models: [sail-arm](https://github.com/rems-project/sail-arm), m
 description, and [LNSym](https://github.com/leanprover/LNSym) in Lean. Say what could be used from them, and
 under which terms. Look closely at register 31, which is the stack pointer in some instructions and zero in
 others, and at instructions that write only the lower half of a register.
-
-People find this task through [issue 77](https://github.com/Runitupshawty/matchmark/issues/77). Write `Closes #77`
-in the pull request.

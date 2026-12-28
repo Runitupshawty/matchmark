@@ -1,5 +1,5 @@
 ---
-title: Compare all functions of two builds
+title: Add a command that compares all functions of two ELF files
 milestone: 5
 order: 60
 status: open
@@ -11,8 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-After an update of the compiler or a change of its options, one question is: which functions changed, and do
-they still do the same? Add a command that goes through all functions of two ELF files.
+After an update of the compiler or a change of its options, the question is which functions changed, and whether
+they still do the same. A command should answer it: it goes through all functions of two ELF files
+(compiled programs).
 
 ## Done when
 
@@ -22,9 +23,9 @@ they still do the same? Add a command that goes through all functions of two ELF
   their own.
 - Functions with the same code but different addresses in it are not called the same without a proof.
 - The answers can be written as Markdown and as JSON.
-- It was tried on two builds of a real open-source firmware, and the pull request says how many functions got a
+- It is run on two builds of a real open-source firmware, and the pull request says how many functions got a
   verdict, and why the others did not.
 
 ## Notes
 
-The last point decides what to work on next. Write tasks for the most frequent reasons.
+Write a new task for each of the most frequent reasons why a function gets no verdict.
