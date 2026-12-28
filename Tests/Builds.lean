@@ -109,6 +109,17 @@ def suite : Suite := ⟨"builds", do
       tableBytes.extract i (i + 9) == "add_table".toUTF8)
     | throw <| IO.userError "missing function name"
   let forgedName := tableBytes.set! (functionName + 3) 10
+  -- every function symbol of this object gets the size 0, so the linker changes code outside them
+  let unsizedReloc := Id.run do
+    let number pos len := (Elf.number reloc pos len).toOption.getD 0
+    let mut bytes := reloc
+    for i in [0:number 48 2] do
+      let header := number 32 4 + number 46 2 * i
+      if number (header + 4) 4 == 2 then
+        for j in [0:number (header + 20) 4 / 16] do
+          let symbol := number (header + 16) 4 + 16 * j
+          if number (symbol + 12) 1 % 16 == 2 then bytes := bytes.set! (symbol + 8) 0
+    return bytes
   return .all [
     check "entry address changed" (textOf tableBytes otherEntry ==
       some (2, "same code                   add_table\ndata is the same\nentry address differs\n")),
@@ -117,6 +128,10 @@ def suite : Suite := ⟨"builds", do
         "data is the same\nthere is code outside the functions, and these sections differ: .text\n"),
     check "a change inside a function is not other code" (textOf tableBytes (tableBytes.set! (text.offset + 18) 1) ==
       some (2, "changed                     add_table\ndata is the same\n")),
+    check "code past a symbol only in the new file" ((textOf tableBytes changedTail).any fun (_, out) =>
+      out.endsWith "there is code outside the functions, and these sections differ: .text\n"),
+    check "linker changes code outside the functions" ((textOf unsizedReloc unsizedReloc).any fun (code, out) =>
+      code == 2 && out.endsWith "code outside the functions not compared: the linker still changes .text\n"),
     check "section permissions changed" ((textOf tableBytes writableData).any fun (code, out) =>
       code == 2 && out.endsWith "data differs: .bss\n"),
     check "a name cannot start a line" ((textOf forgedName forgedName).any fun (_, out) =>

@@ -274,7 +274,9 @@ def buildCommands : IO Result := do
     (["builds", old, new], 2, "changed"),
     (["builds", "missing-file", new], 3, "error\n"),
     (["builds", old], 3, "error\n"),
-    (["builds", old, new, "--json"], 3, "error")]
+    (["builds", old, new], 2, "only in old                 only_old\n"),
+    (["builds", old, new, "--json"], 3, "builds does not accept --json or --markdown"),
+    (["builds", old, new, "--markdown"], 3, "builds does not accept --json or --markdown")]
   let checks ← cases.mapM fun (args, want, expected) => do
     let (text, code) ← respond args
     return check s!"builds {args}" (code == want && text.contains expected && !(text.contains "equivalent"))
