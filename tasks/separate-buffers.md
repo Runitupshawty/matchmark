@@ -2,7 +2,7 @@
 title: Prove claims about separate buffers
 milestone: 3
 order: 122
-status: open
+status: done
 needs: prove-memory
 size: small
 touches: Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/claim-file.md, examples
