@@ -133,23 +133,17 @@ noncomputable def clause (fs : Families) (f i : Nat) : Nat :=
       (Nat.blt i count).rec always (Nat.lor fixed (Nat.shiftLeft moving i)))
     (fun k _ _ l r => (Nat.blt f k).rec r l)
 
-/-- Goes on with families after computing the first node. -/
-noncomputable def force {α : Type} (fs : Families) (go : Families → α) : α :=
-  fs.rec (fun count fixed moving => go (.leaf count fixed moving)) (fun k l r _ _ => go (.node k l r))
-
-theorem force_eq {α : Type} (fs : Families) (go : Families → α) : fs.force go = go fs := by
-  cases fs <;> rfl
-
-/-- The first `2 ^ depth` families of a list, numbered from `start`. -/
+/--
+The first `2 ^ depth` families of a list, numbered from `start`. The kernel works out a half, and the clauses of
+a family, when a proof asks for them, and then finds the same term again: the clauses of a long loop are many,
+and a proof often needs few of them.
+-/
 noncomputable def ofList (depth : Nat) : (start : Nat) → List Family → Families :=
   depth.rec
-    (fun _ fs => fs.rec (.leaf 0 0 0) fun f _ _ =>
-      Sat.force f.count fun count => Sat.force (Sat.clause f.fixed) fun fixed =>
-        Sat.force (Sat.clause f.moving) fun moving => .leaf count fixed moving)
+    (fun _ fs => fs.rec (.leaf 0 0 0) fun f _ _ => .leaf f.count (Sat.clause f.fixed) (Sat.clause f.moving))
     (fun depth half start fs =>
-      (half start fs).force fun l =>
-        (half (Nat.add start (Nat.pow 2 depth)) (fs.drop (Nat.pow 2 depth))).force fun r =>
-          .node (Nat.add start (Nat.pow 2 depth)) l r)
+      .node (Nat.add start (Nat.pow 2 depth)) (half start fs)
+        (half (Nat.add start (Nat.pow 2 depth)) (fs.drop (Nat.pow 2 depth))))
 
 theorem holds_ofList {rows : Nat → BitVec 32} (depth start : Nat) {fs : List Family}
     (h : ∀ f ∈ fs, f.Holds rows) (f i : Nat) :
@@ -159,20 +153,12 @@ theorem holds_ofList {rows : Nat → BitVec 32} (depth start : Nat) {fs : List F
     cases fs with
     | nil => exact holds_always _
     | cons a rest =>
-      show Sat.Holds _ (Families.clause (Sat.force a.count fun count =>
-        Sat.force (Sat.clause a.fixed) fun fixed =>
-          Sat.force (Sat.clause a.moving) fun moving => .leaf count fixed moving) f i)
-      simp only [Sat.force_eq]
       show Sat.Holds _ ((Nat.blt i a.count).rec always
         (Sat.clause a.fixed ||| (Sat.clause a.moving <<< i)))
       cases hi : Nat.blt i a.count
       · exact holds_always _
       · exact (h a (.head _)).clause (by simpa using hi)
   | succ depth ih =>
-    show Sat.Holds _ (Families.clause ((ofList depth start fs).force fun l =>
-      (ofList depth (start + 2 ^ depth) (fs.drop (2 ^ depth))).force fun r =>
-        .node (start + 2 ^ depth) l r) f i)
-    simp only [Families.force_eq]
     show Sat.Holds _ ((Nat.blt f (start + 2 ^ depth)).rec _ _)
     cases Nat.blt f (start + 2 ^ depth)
     · exact ih _ fun f hf => h f (List.mem_of_mem_drop hf)
