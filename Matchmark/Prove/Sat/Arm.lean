@@ -311,6 +311,165 @@ theorem last_out (x y : Word) (h0 : (y.extractLsb' 0 8).toNat ≠ 0) (h : (y.ext
   rw [decide_eq_true (by decide : 31 < 32), decide_eq_false (by omega), Bool.not_false, Bool.true_and,
     Bool.true_and]
 
+/-- The last bit shifted out by a nonzero left shift of at most 32 bits. -/
+theorem left_out (x y : Word) (h0 : (y.extractLsb' 0 8).toNat ≠ 0)
+    (h : (y.extractLsb' 0 8).toNat ≤ 32) :
+    (x <<< (((y &&& 255#32) + 0xffffffff#32) &&& 31#32)).getLsbD 31 =
+      x.getLsbD (32 - (y.extractLsb' 0 8).toNat) := by
+  have hn := (y.extractLsb' 0 8).isLt
+  have e : 31 - ((y &&& 255#32) + 0xffffffff#32).toNat % 32 =
+      32 - (y.extractLsb' 0 8).toNat := by
+    rw [BitVec.toNat_add, amount_and]
+    simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at *
+    generalize (y.extractLsb' 0 8).toNat = n at *
+    have hsub : (n + 4294967295) % 4294967296 = n - 1 := by
+      rw [Nat.mod_eq_sub_mod (by omega : 4294967296 ≤ n + 4294967295)]
+      rw [Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [hsub, Nat.mod_eq_of_lt (by omega)]
+    omega
+  rw [BitVec.shiftLeft_eq', five_and, BitVec.getLsbD_shiftLeft, e]
+  have : ((y &&& 255#32) + 0xffffffff#32).toNat % 32 < 32 := Nat.mod_lt _ (by decide)
+  rw [decide_eq_true (by decide : 31 < 32), decide_eq_false (by omega), Bool.not_false, Bool.true_and,
+    Bool.true_and]
+
+/-- Shifting a signed word by 31 or more fills it with its sign. -/
+theorem signed_saturate (x : Word) (n : Nat) (h : 31 ≤ n) :
+    x.sshiftRight 31 = x.sshiftRight n := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i
+  simp only [BitVec.getLsbD_sshiftRight]
+  by_cases hi : i = 0
+  · subst i
+    simp only [Nat.add_zero]
+    by_cases hn : n = 31
+    · subst n; simp
+    · simp [show ¬ n < 32 by omega, BitVec.msb_eq_getLsbD_last]
+  · by_cases hb : 32 ≤ i
+    · simp [hb]
+    · simp [show ¬ 31 + i < 32 by omega, show ¬ n + i < 32 by omega]
+
+/-- A signed register shift uses the lowest eight amount bits and saturates at 31. -/
+theorem signed_result (x y : Word) :
+    x.sshiftRight' ((((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32) ||| y) &&&
+      31#32) = x.sshiftRight (y.extractLsb' 0 8).toNat := by
+  have hn := amount_mod y
+  rw [BitVec.ult, amount_and, BitVec.toNat_ofNat]
+  by_cases h : (y.extractLsb' 0 8).toNat < 32
+  · simp only [show 32 % 2 ^ 32 = 32 by decide, h, decide_true, ↓reduceIte]
+    rw [show 1#32 + 0xffffffff#32 = 0#32 by decide, BitVec.zero_or,
+      BitVec.sshiftRight_eq', five_and, hn]
+    congr 1
+    omega
+  · simp only [show 32 % 2 ^ 32 = 32 by decide, h, decide_false, Bool.false_eq_true, ↓reduceIte]
+    rw [show 0#32 + 0xffffffff#32 = BitVec.allOnes 32 by decide, BitVec.allOnes_or,
+      BitVec.sshiftRight_eq']
+    have he : (BitVec.allOnes 32 &&& 31#32).toNat = 31 := by decide
+    rw [he]
+    exact signed_saturate x _ (by omega)
+
+/-- The last bit shifted out by a nonzero signed shift. -/
+theorem signed_out (x y : Word) (h0 : (y.extractLsb' 0 8).toNat ≠ 0) :
+    (x.sshiftRight' ((((y &&& 255#32) + 0xffffffff#32) |||
+      ((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32)) &&& 31#32)).getLsbD 0 =
+      x.getLsbD (min (y.extractLsb' 0 8).toNat 32 - 1) := by
+  have hn := (y.extractLsb' 0 8).isLt
+  rw [BitVec.ult, amount_and, BitVec.toNat_ofNat]
+  by_cases h : (y.extractLsb' 0 8).toNat < 32
+  · simp only [show 32 % 2 ^ 32 = 32 by decide, h, decide_true, ↓reduceIte]
+    rw [show 1#32 + 0xffffffff#32 = 0#32 by decide, BitVec.or_zero,
+      BitVec.sshiftRight_eq', five_and, BitVec.getLsbD_sshiftRight]
+    have he : ((y &&& 255#32) + 0xffffffff#32).toNat % 32 =
+        (y.extractLsb' 0 8).toNat - 1 := by
+      rw [BitVec.toNat_add, amount_and]
+      simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod] at *
+      generalize (y.extractLsb' 0 8).toNat = n at *
+      rw [Nat.mod_eq_sub_mod (by omega : 4294967296 ≤ n + 4294967295),
+        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+      omega
+    rw [he]
+    simp only [Nat.add_zero, Nat.reduceLeDiff, decide_false, Bool.not_false, Bool.true_and]
+    rw [Nat.min_eq_left (by omega : (y.extractLsb' 0 8).toNat ≤ 32),
+      if_pos (by omega : (y.extractLsb' 0 8).toNat - 1 < 32)]
+  · simp only [show 32 % 2 ^ 32 = 32 by decide, h, decide_false, Bool.false_eq_true, ↓reduceIte]
+    rw [show 0#32 + 0xffffffff#32 = BitVec.allOnes 32 by decide, BitVec.or_allOnes,
+      BitVec.sshiftRight_eq']
+    have he : (BitVec.allOnes 32 &&& 31#32).toNat = 31 := by decide
+    rw [he, BitVec.getLsbD_sshiftRight]
+    simp only [Nat.add_zero, Nat.reduceLeDiff, decide_false, Bool.not_false, Bool.true_and,
+      Nat.reduceLT, ↓reduceIte]
+    rw [Nat.min_eq_right (by omega : 32 ≤ (y.extractLsb' 0 8).toNat)]
+
+/-- A register rotation uses the same low five amount bits as two opposite shifts. -/
+theorem rotate_result (x y : Word) :
+    x >>> (y &&& 31#32) ||| x <<< ((0#32 - y) &&& 31#32) =
+      x.rotateRight (y.extractLsb' 0 8).toNat := by
+  rw [BitVec.ushiftRight_eq', BitVec.shiftLeft_eq', five_and, five_and, amount_mod, BitVec.rotateRight_def]
+  have hy := y.isLt
+  have hr : y.toNat % 256 % 32 = y.toNat % 32 := by omega
+  rw [hr]
+  by_cases hz : y.toNat % 32 = 0
+  · have hs : (0#32 - y).toNat % 32 = 0 := by
+      rw [BitVec.toNat_sub]
+      simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.add_zero]
+      omega
+    rw [hs, hz]
+    simp [BitVec.shiftLeft_eq_zero]
+  · have hs : (0#32 - y).toNat % 32 = 32 - y.toNat % 32 := by
+      rw [BitVec.toNat_sub]
+      simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.add_zero]
+      omega
+    rw [hs]
+
+/-- Carry from a register left shift, preserving the old carry for a zero amount. -/
+theorem left_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
+    (((y &&& 255#32) + 0xffffffff#32) &&& c |||
+      (((y &&& 255#32) + 0xffffffff#32) ^^^ ((y &&& 255#32) + 0xffffffdf#32)) &&&
+        (x <<< (((y &&& 255#32) + 0xffffffff#32) &&& 31#32))).getLsbD 31 =
+      if (y.extractLsb' 0 8).toNat = 0 then old
+      else if (y.extractLsb' 0 8).toNat ≤ 32 then x.getLsbD (32 - (y.extractLsb' 0 8).toNat) else false := by
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, hc,
+    below_bit y 1 (by decide) 0xffffffff#32 (by decide) (by decide),
+    below_bit y 33 (by decide) 0xffffffdf#32 (by decide) (by decide)]
+  have last := left_out x y
+  generalize (y.extractLsb' 0 8).toNat = n at last ⊢
+  by_cases h0 : n = 0
+  · simp [h0]
+  · by_cases h : n ≤ 32
+    · rw [last h0 h]
+      simp [h0, h, show n < 33 by omega]
+    · simp [h0, h, show ¬ n < 33 by omega]
+
+/-- Carry from a register rotation. -/
+theorem rotate_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
+    (((y &&& 255#32) + 0xffffffff#32) &&& c |||
+      ~~~((y &&& 255#32) + 0xffffffff#32) &&&
+        (x >>> (y &&& 31#32) ||| x <<< ((0#32 - y) &&& 31#32))).getLsbD 31 =
+      if (y.extractLsb' 0 8).toNat = 0 then old else (x.rotateRight (y.extractLsb' 0 8).toNat).getLsbD 31 := by
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, hc,
+    below_bit y 1 (by decide) 0xffffffff#32 (by decide) (by decide), rotate_result]
+  generalize (y.extractLsb' 0 8).toNat = n
+  by_cases h : n = 0 <;> simp [h]
+
+/-- Carry from a register signed shift. -/
+theorem signed_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
+    (((y &&& 255#32) + 0xffffffff#32) &&& c |||
+      ~~~((y &&& 255#32) + 0xffffffff#32) &&&
+      ((x.sshiftRight' ((((y &&& 255#32) + 0xffffffff#32) |||
+        ((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32)) &&& 31#32)) <<< 31)).getLsbD 31 =
+      if (y.extractLsb' 0 8).toNat = 0 then old else x.getLsbD (min (y.extractLsb' 0 8).toNat 32 - 1) := by
+  rw [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_and, BitVec.getLsbD_not,
+    below_bit y 1 (by decide) 0xffffffff#32 (by decide) (by decide), hc]
+  have hs (v : Word) : (v <<< 31).getLsbD 31 = v.getLsbD 0 := by
+    simp [BitVec.getLsbD_shiftLeft]
+  rw [hs]
+  have last := signed_out x y
+  generalize (y.extractLsb' 0 8).toNat = n at last ⊢
+  by_cases h : n = 0
+  · simp [h]
+  · rw [last h]
+    simp [h]
+
 theorem shift_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
     (((y &&& 255#32) + 0xffffffff#32) &&& c |||
       (((y &&& 255#32) + 0xffffffff#32) ^^^ ((y &&& 255#32) + 0xffffffdf#32)) &&&
@@ -398,7 +557,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
   have regs := h.regs
   refine ⟨fun j => ?_, fun hf f => ?_⟩
   · cases flags <;> cases i <;> calculate <;>
-      simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, invert_word, Bool.false_eq_true, ↓reduceIte]
+      simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, left_result, signed_result, rotate_result, invert_word, Bool.false_eq_true, ↓reduceIte]
     case false.lslsConst d m n =>
       have hn := n.isLt
       simp only [const_left _ _ (by omega)]
@@ -422,7 +581,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
     have flag := h.flag rfl
     have carry := flag .c
     cases i <;> cases f <;> simp only [flagPlace, flagBit] <;> calculate <;>
-      simp only [regs, exec, arithmetic, shift, registerAmount, nz, Flag.read, shift_result, sltu_one,
+      simp only [regs, exec, arithmetic, shift, registerAmount, nz, Flag.read, shift_result, left_result, signed_result, rotate_result, sltu_one,
         Bool.false_eq_true, ↓reduceIte]
     case adds.c a b =>
       rw [carry_bit]
@@ -485,6 +644,10 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       generalize BitVec.getLsbD (_ + _) _ = c
       cases (s.regs (low n)).getLsbD 31 <;> cases (s.regs (low m)).getLsbD 31 <;> cases c <;> rfl
     case lsrs.c => exact shift_carry _ _ _ _ carry
+    case lsls.c => exact left_carry _ _ _ _ carry
+    case rors.c => exact rotate_carry _ _ _ _ carry
+    case asrs.c =>
+      simpa only [BitVec.reduceAnd, BitVec.shiftLeft_eq', BitVec.reduceToNat] using signed_carry _ _ _ _ carry
     case lslsConst.n d m n | lslsConst.z d m n | lslsConst.c d m n | lslsConst.v d m n =>
       have hn := n.isLt
       have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]

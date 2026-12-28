@@ -50,11 +50,24 @@ def oneFlag : List (String × Armv6M.Claim) := [
 def lessTheNegative (assume : List Armv6M.Cond) : Armv6M.Claim :=
   flags [0x1842] [0x2300, 0x1a5b, 0x1ac2] assume [3]
 
-/-- `lsrs r0, r1` and other code, if `r1` holds `amount` -/
-def shifted (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
-  flags [0x40c8] right (.eq 1 amount :: assume)
+/-- Compare code when `r1` holds `amount`. -/
+def shifted (left : List (BitVec 16)) (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
+  flags left right (.eq 1 amount :: assume)
 
 def proved : List (String × Armv6M.Claim) := [
+  ("register left shift by 4", flags [0x4088] [0x0100] [.eq 1 4]),
+  ("signed register shift by 32", flags [0x4108] [0x1000] [.eq 1 32]),
+  ("signed register shift by 255", flags [0x4108] [0x1000] [.eq 1 255]),
+  ("left shift by 0", flags [0x4088] [0x0000] [.eq 1 0]),
+  ("left shift by 256", flags [0x4088] [0x0000] [.eq 1 256]),
+  ("signed shift by 0", flags [0x4108] [0x0000] [.eq 1 0]),
+  ("signed shift by 256", flags [0x4108] [0x0000] [.eq 1 256]),
+  ("rotation by 0", flags [0x41c8] [0x0000] [.eq 1 0]),
+  ("rotation by 256", flags [0x41c8] [0x0000] [.eq 1 256]),
+  ("left shift by 33", flags [0x4088] [0x2000] [.eq 1 33, .flag .c false]),
+  ("rotation by 64 and 32", flags [0x41c8] [0x41d0] [.eq 1 64, .eq 2 32]),
+  ("two rotations by 8", flags [0x41c8, 0x41c8] [0x41d0] [.eq 1 8, .eq 2 16]),
+  ("rotation by 32 preserves registers", registers (flags [0x41c8] [] [.eq 1 32])),
   ("cmp and subtract", flags [0x4288] [0x1a42] [] [2]),
   ("cmn and add", flags [0x42c8] [0x1842] [] [2]),
   ("cmn commutes", flags [0x42c8] [0x42c1]),
@@ -66,8 +79,8 @@ def proved : List (String × Armv6M.Claim) := [
   ("cmp preserves registers", registers (flags [0x4288] [])),
   ("cmn preserves registers", registers (flags [0x42c8] [])),
   ("tst preserves registers", registers (flags [0x4208] [])),
-  ("constant lsrs 3", shifted 3 [0x08c0]),
-  ("constant lsrs 32", shifted 32 [0x0800]),
+  ("constant lsrs 3", shifted [0x40c8] 3 [0x08c0]),
+  ("constant lsrs 32", shifted [0x40c8] 32 [0x0800]),
   ("register move and add zero", flags [0x0008] [0x1c08] [.flag .c false, .flag .v false]),
   ("two constant left shifts", flags [0x0040, 0x0040] [0x0080]),
   ("two constant signed shifts", flags [0x1400, 0x1400] [0x1000]),
@@ -93,25 +106,25 @@ def proved : List (String × Armv6M.Claim) := [
   -- `subs r2, r0, r0` and `movs r2, #0`: no borrow
   ("the carry says that nothing was borrowed", flags [0x1a02] [0x2200] [.flag .c true, .flag .v false]),
   -- `ands r0, r0` keeps C and V
-  ("a shift by 0", shifted 0 [0x4000]),
-  ("a shift by 1", shifted 1 [0x2001] [.eq 0 2, .flag .c false]),
-  ("a shift by 31", shifted 31 [0x2001] [.eq 0 0x80000000, .flag .c false]),
+  ("a shift by 0", shifted [0x40c8] 0 [0x4000]),
+  ("a shift by 1", shifted [0x40c8] 1 [0x2001] [.eq 0 2, .flag .c false]),
+  ("a shift by 31", shifted [0x40c8] 31 [0x2001] [.eq 0 0x80000000, .flag .c false]),
   -- `subs r2, r0, r1` borrows; `ands r2, r2` keeps the initial carry and overflow.
   ("the carry says that a borrow occurred", flags [0x1a42] [0x4012]
     [.eq 0 0, .eq 1 1, .eq 2 0xffffffff, .flag .c false, .flag .v false]),
   -- `movs r0, #0`
-  ("a shift by 32, with a carry", shifted 32 [0x2000] [.bit 0 31 true, .flag .c true]),
-  ("a shift by 32, without a carry", shifted 32 [0x2000] [.bit 0 31 false, .flag .c false]),
-  ("a shift by 33", shifted 33 [0x2000] [.flag .c false]),
-  ("a shift by 255", shifted 255 [0x2000] [.flag .c false]),
-  ("a shift by 256", shifted 256 [0x4000]),
+  ("a shift by 32, with a carry", shifted [0x40c8] 32 [0x2000] [.bit 0 31 true, .flag .c true]),
+  ("a shift by 32, without a carry", shifted [0x40c8] 32 [0x2000] [.bit 0 31 false, .flag .c false]),
+  ("a shift by 33", shifted [0x40c8] 33 [0x2000] [.flag .c false]),
+  ("a shift by 255", shifted [0x40c8] 255 [0x2000] [.flag .c false]),
+  ("a shift by 256", shifted [0x40c8] 256 [0x4000]),
   -- `lsrs r0, r2`
-  ("a shift by 257", shifted 257 [0x40d0] [.eq 2 1]),
+  ("a shift by 257", shifted [0x40c8] 257 [0x40d0] [.eq 2 1]),
   -- `movs r2, #255; ands r2, r1; lsrs r0, r2`
   ("the lowest eight bits of any amount", flags [0x40c8] [0x22ff, 0x400a, 0x40d0] [] [2]),
   -- `lsrs r0, r1` twice and `lsrs r0, r2`
   ("two shifts by 1 and one by 2", flags [0x40c8, 0x40c8] [0x40d0] [.eq 1 1, .eq 2 2]),
-  ("a number below a limit", registers (shifted 3 [0x2000] [.below 0 8])),
+  ("a number below a limit", registers (shifted [0x40c8] 3 [0x2000] [.below 0 8])),
   -- `movs r3, #7`
   ("a register that may differ", registers (flags [0x2307] [] [] [3])),
   ("a return address that is given", { andsTwice with assume := [.eq 14 5] }),
@@ -121,6 +134,14 @@ def proved : List (String × Armv6M.Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
+  ("signed and unsigned right shift", flags [0x4108] [0x40c8] [.eq 1 1, .bit 0 31 true]),
+  ("left shift by 32 sets carry", flags [0x4088] [0x2000] [.eq 1 32, .bit 0 0 true, .flag .c false]),
+  ("left shift by 32 clears carry", flags [0x4088] [0x2000] [.eq 1 32, .bit 0 0 false, .flag .c true]),
+  ("signed and unsigned shift by 33", flags [0x4108] [0x40c8] [.eq 1 33, .bit 0 31 true]),
+  ("rotation by 32 changes carry", flags [0x41c8] [0x0000] [.eq 1 32, .bit 0 31 true, .flag .c false]),
+  ("left shift by zero changes flags", flags [0x4088] [] [.eq 1 0]),
+  ("signed shift by zero changes flags", flags [0x4108] [] [.eq 1 0]),
+  ("rotation by zero changes flags", flags [0x41c8] [] [.eq 1 0]),
   ("cmp reversed", flags [0x4281] [0x4288]),
   ("cmn differs from cmp", flags [0x42c8] [0x4288]),
   ("cmp different constants", flags [0x2805] [0x2806]),
@@ -149,13 +170,13 @@ def refuted : List (String × Armv6M.Claim) := [
   -- `movs r0, #0` and `movs r0, #1`
   ("another number", registers (flags [0x2000] [0x2001])),
   ("another number, without a condition on `lr`", ⟨[0x2000, ret], [0x2001, ret], [], [], false⟩),
-  ("a number that reaches the limit", registers (shifted 3 [0x2000] [.below 0 9])),
+  ("a number that reaches the limit", registers (shifted [0x40c8] 3 [0x2000] [.below 0 9])),
   ("the carry of 0", lessTheNegative [.bit 1 31 false]),
   ("the overflow of a single number", lessTheNegative [.bit 1 31 true]),
   -- `subs r0, r0, r0` sets C
-  ("a shift by 0 does not set the carry", shifted 0 [0x1a00] [.eq 0 0, .flag .v false]),
-  ("the carry of a shift by 32", shifted 32 [0x2000] [.flag .c false]),
-  ("no carry after a shift by 33", shifted 33 [0x2000] [.bit 0 31 true, .flag .c true]),
+  ("a shift by 0 does not set the carry", shifted [0x40c8] 0 [0x1a00] [.eq 0 0, .flag .v false]),
+  ("the carry of a shift by 32", shifted [0x40c8] 32 [0x2000] [.flag .c false]),
+  ("no carry after a shift by 33", shifted [0x40c8] 33 [0x2000] [.bit 0 31 true, .flag .c true]),
   -- `movs r2, #31; ands r2, r1; lsrs r0, r2`
   ("five bits of the amount are not enough", registers (flags [0x40c8] [0x221f, 0x400a, 0x40d0] [] [2])),
   -- `movs r2, #127` in the same place
