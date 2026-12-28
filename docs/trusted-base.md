@@ -69,9 +69,9 @@ for a limited number of steps. The search for a proof that both do the same unro
 number of steps. If some input needs more, there is no `equivalent`.
 
 In one point RISC-V processors differ. Those without compressed (16-bit) instructions can only jump to a
-multiple of four; for them a return to any other address is an error. In the model it works. The address
-that counts is the one that `ret` goes to: `ra` with its lowest bit cleared. So this is what the
-verdicts mean for these processors:
+multiple of four; for them a return to any other address is an error. In the model such a return succeeds.
+The address that counts is the one that `ret` goes to: `ra` with its lowest bit cleared. So this is what
+the verdicts mean for these processors:
 
 - `equivalent`: if the code returns to an address that is not a multiple of four, both sides end with
   this error, and with the same values in the compared registers.

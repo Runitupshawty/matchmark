@@ -18,7 +18,8 @@ one of the [common processors](../docs/roadmap.md#7-the-common-processors).
 
 - `docs/research/rv64.md` answers the questions in [how to survey a
   processor](../docs/research/survey-a-processor.md).
-- A program that adds two numbers runs, or the page says what was tried and why it did not work.
+- The page has the commands that run a program for this processor, one that adds two numbers, on an emulator or a
+  board, together with its output. Or it says what was tried and why it did not work.
 
 ## Notes
 

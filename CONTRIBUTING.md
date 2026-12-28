@@ -9,8 +9,8 @@ each other here.
 - **Real pairs of code.** Two versions of a small function for which Matchmark says `unknown` or takes too long.
   [Open an issue][unknown] with the claim file.
 - **Attempts to break it.** Please report a wrong `equivalent` or `different` [privately](SECURITY.md).
-- **A processor that is missing.** [Adding a processor](docs/adding-a-processor.md) has the steps. The first one is a
-  page about the processor, for which nobody has to know Lean.
+- **A processor that is missing.** [Adding a processor](docs/adding-a-processor.md) has the steps. It starts with a page
+  about the processor, which needs no knowledge of Lean.
 - **A task.** Each open one is an [issue][issues] under its [milestone][milestones]. The label
   [`status: ready`][ready] means that nothing is in its way and nobody works on it.
   [`good first issue`][first] marks tasks that need no Lean. Each is meant for one sitting, and you can take one
@@ -27,9 +27,10 @@ each other here.
 
 ## From a fork
 
-Everybody can take a task. It needs Git, Python 3 and [elan](https://github.com/leanprover/elan), which fetches Lean, as
-for [a build from the source](README.md#build-it-from-the-source). [GitHub's command `gh`](https://cli.github.com) makes
-a fork of the repository and a clone of the fork:
+Everybody can take a task. It needs Git, Python 3 as the command `python3`, and
+[elan](https://github.com/leanprover/elan), which fetches Lean, as for [a build from the
+source](README.md#build-it-from-the-source). On Windows, use Git Bash. [GitHub's command `gh`](https://cli.github.com)
+makes a fork of the repository and a clone of the fork:
 
 ```sh
 gh repo fork Runitupshawty/matchmark --clone
@@ -43,10 +44,12 @@ If you made the fork without `gh`, tell your clone where the queue is:
 
 1. `claim` prints a command that opens a draft pull request. Run it before you start, because the pull request is what
    tells others that the task is taken. If there are two for one task, the older one counts.
-2. Do the task as [AGENTS.md](AGENTS.md#do-the-next-task) describes it. An AI agent can do it for you: ask it to read
-   AGENTS.md and this file and to do the task.
-3. When it is done, push. Say in the pull request what changes and how you checked it, and mark it as ready for review
-   with `gh pr ready`.
+2. Do what the task file says, until `tools/check.sh` passes. If something is unclear, ask in the task's issue.
+   [AGENTS.md](AGENTS.md) has the layout of the code and the rules for code and text. An AI agent can do the task for
+   you: ask it to read AGENTS.md and this file.
+3. Mark the task as done with `python3 tools/tasks.py done <id>`, commit and push. Say in the pull request what changes
+   and how you checked it, and mark it as ready for review with `gh pr ready`. New work that you find becomes a new file
+   in `tasks/`.
 4. Somebody with the right to push looks at it, starts GitHub's checks if this is your first pull request here, and
    merges it.
 

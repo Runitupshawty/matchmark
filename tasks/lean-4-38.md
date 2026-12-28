@@ -22,8 +22,8 @@ candidate is not enough.
 - `Judge.read` in `Matchmark/Trusted/Judge.lean` accepts a report only if all four checkers are in it by name.
 - `docs/trusted-base.md`, `docs/design/README.md` and the example in `README.md` name the four checkers, and no
   document counts six.
-- Old certificates either still pass `matchmark recheck`, or the answer says clearly that they were made
-  with another version.
+- A certificate made with Lean 4.37.1 either passes `matchmark recheck`, or is rejected with a reason that names
+  both versions.
 
 ## Notes
 

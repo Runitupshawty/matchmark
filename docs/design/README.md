@@ -82,7 +82,7 @@ A processor model says what the bits of an instruction mean, what one instructio
 - **Floating-point and vector instructions** are outside of the models. Code with one of them gets `unknown`, and the
   reason names the instruction.
 
-When [milestone 6](../roadmap.md#6-a-frame-for-every-processor) is done, what processors have in common is in one place:
+[Milestone 6](../roadmap.md#6-a-frame-for-every-processor) puts what processors have in common in one place:
 
 - One statement for all processors takes the model as its parameter. A processor brings its registers and flags, how the
   bits of an instruction are read, what one instruction does, how a function gets its arguments and returns, and
