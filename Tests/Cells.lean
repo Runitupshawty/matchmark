@@ -293,6 +293,12 @@ private def refuted : List (String × Claim) := [
   ("a load before a store and behind it", inMemory (pair .write) [lw a2 0 a0, sw a1 0 a0] [sw a1 0 a0, lw a2 0 a0]),
   ("a copy from the wrong part", twoParts [lw a2 0 a1, sw a2 0 a0] [lw a2 0 a0, sw a2 0 a1] [a2]),
   ("a load from the next word", inMemory (pair .read) [lw a1 0 a0] [lw a1 4 a0]),
+  -- `xor t0, t0, t1; sltiu a0, t0, 1`: 1 if the word is 0x12345678
+  ("one word of all is another case", inMemory (pair .read)
+    [lw t0 0 a0, lui t1 0x12345000, addi t1 t1 0x678, 0x0062c2b3#32, 0x0012b513#32] [addi a0 zero 0] [t0, t1]),
+  -- `sub a0, t0, t1`: 0 as long as both registers have the same address
+  ("a difference between two words", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩]
+    [lw t0 0 a0, lw t1 0 a1, 0x40628533#32] [addi a0 zero 0] [t0, t1] [fourAt a0, fourAt a1]),
   ("the first of ten words twice and the last one not at all", tenWords
     [addi a5 a0 36, lw a4 0 a0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]),
   ("one word too few", inMemory [⟨a0, 0, 40, .write⟩] fill
@@ -365,6 +371,17 @@ private def cellsOf : List (String × Claim × List Cell) := [
     [⟨zero, 0x40010004⟩]),
   ("no memory", swapped, [])]
 
+/-- Code that loads a byte if the word before it is not zero. No proof of equivalence follows that load. -/
+private def loadsByte : Claim :=
+  let code := [lw a1 0 a0, beq a1 zero 8, lbu a1 0 a0]
+  inMemory (pair .read) code code
+
+/-- What is wrong with a plan for the code above, if this is the byte at 0x1002 -/
+private def withByte (byte : BitVec 8) : Option String :=
+  match Sat.plans loadsByte [{ registers := [(a0, 0x1000#32)], bytes := [(0x1002#32, byte)] }] with
+  | .error reason => reason
+  | .ok _ => none
+
 /-- The first question for the solver: whether both sides can end in different ways. -/
 private def question (c : Claim) : Option Sat.Problem := do
   let input ← (Input.meeting c.assume).toOption
@@ -427,6 +444,11 @@ def suite : Suite where
       .all <| cellsOf.map fun (label, c, right) =>
         let found := (Input.meeting c.assume).bind fun input => Sat.plans c [input]
         check s!"cells for {label}: {repr found}" ((found.toOption.map (·.cells)) == some right),
+      check "a run with a word that is zero has a plan" (withByte 0 == none),
+      check s!"a run with another word has a reason: {withByte 1}" <| withByte 1 == some
+        ("With a0 = 0x00001000, all other registers 0, memory at 0x00001002 = 01, all other memory 0, " ++
+          "the left code gets to instruction 3, 00054583, which loads a byte, and a proof of equivalence " ++
+          "covers only whole words."),
       .all <| settled.map fun (label, c) => check s!"{label}: the solver has something to do" <|
         (question c).any (·.cnf.clauses.any (·.isEmpty)),
       .all <| proved.map fun (label, c) => check s!"{label}: the solver has nothing to do" <|

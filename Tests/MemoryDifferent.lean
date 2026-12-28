@@ -289,11 +289,13 @@ private def misread : List (String × String) := [
   ("{\"memory\": \"01\"}", "object"),
   ("{\"memory\": {\"0x1000\": 1}}", "a string is needed")]
 
-/-- Inputs for a claim that stores `a1` or `a2` at `a0`, and whether they show the difference -/
+/-- Inputs for a claim that stores `a1` or `a2` at `a0`, with `a1` below 8, and whether they show the difference -/
 private def proposed : List (String × Input × Bool) := [
   ("another number", { registers := [(a0, 0x1000#32), (a1, 1#32)] }, true),
   ("the same number", { registers := [(a0, 0x1000#32), (a1, 1#32), (a2, 1#32)] }, false),
   ("a number that is there already", { registers := [(a0, 0x1000#32), (a1, 1#32)], bytes := [(0x1000#32, 1#8)] }, true),
+  ("the last number that the condition allows", { registers := [(a0, 0x1000#32), (a1, 7#32)] }, true),
+  ("a number that the condition does not allow", { registers := [(a0, 0x1000#32), (a1, 8#32)] }, false),
   ("a register twice", { registers := [(a0, 0x1000#32), (a1, 1#32), (a1, 2#32)] }, false),
   ("a byte twice", { registers := [(a0, 0x1000#32), (a1, 1#32)], bytes := [(0x1001#32, 1#8), (0x1001#32, 2#8)] },
     false),
@@ -326,7 +328,7 @@ def suite : Suite where
     -- `sb a2, 1(a0); sh a2, 2(a0)`
     let bytes := storedBy [sb a2 1 a0, sh a2 2 a0, ret] [⟨0x1000#32, 8, true⟩] 100 0
       ({ registers := [(a0, 0x1000#32)] } : Input).state
-    let c := inMemory (pair .write) [sw a1 0 a0] [sw a2 0 a0]
+    let c := inMemory (pair .write) [sw a1 0 a0] [sw a2 0 a0] [] [fourAt a0, .below a1 8#32]
     let far := MemoryDifferent.apart manyParts close
     let places := (manyParts.parts far.regs).map fun part => (part.base.toNat, part.base.toNat + part.size)
     return .all <| [
