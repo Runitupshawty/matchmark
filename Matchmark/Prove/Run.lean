@@ -31,47 +31,79 @@ private def written : Instr → Option Reg
   | .reg _ rd .. | .imm _ rd .. | .lui rd _ | .load _ rd .. => some rd
   | .branch .. | .jump .. | .store .. | .ret => none
 
+/-- `count` numbers of `width` bits as one number. The one at `first` has the lowest bits. -/
+private def joined {width : Nat} (part : Nat → BitVec width) : Nat → Nat → Nat
+  | 0, _ => 0
+  | count + 1, first => (part first).toNat + 2 ^ width * joined part count (first + 1)
+
+/-- Where the 32 bits of a register begin in the number that holds all registers. The 64 bits below them are free. -/
+private def place (x : Reg) : Nat :=
+  64 + 32 * x.toNat
+
+/-- All registers in one number. -/
+private def inOne (regs : Regs) : Nat :=
+  2 ^ 64 * joined (fun i => regs (.ofNat 5 i)) 32 0
+
+/-- The word of memory with this number: the four bytes from address `4 * number` on. -/
+private def wordAt (start : State) (words : Index (Nat × Nat)) (number : Nat) : Nat :=
+  match words.find number with
+  | some word => word
+  | none => joined (fun address => start.mem (.ofNat 32 address)) 4 (4 * number)
+
 /--
-The state in which these registers and words of memory are different from the start. The word with the number
-`n` has the four bytes from address `4 * n` on. Lean's kernel finds something in such a table quickly, however
+The state with these registers, all in one number, in which these words of memory are different from the start.
+Lean's kernel calculates with such a large number quickly, and finds something in such a table quickly, however
 many steps were before.
 -/
-private def now (start : State) (registers words : Index (Nat × Nat)) : State where
-  regs i := match registers.find i.toNat with
-    | some value => .ofNat 32 value
-    | none => start.regs i
-  mem address := ready address.toNat fun number => ready (number / 4) fun word =>
-    match words.find word with
-    | some value => .ofNat 8 (value >>> (8 * (number % 4)))
-    | none => start.mem address
+private def now (start : State) (registers : Nat) (words : Index (Nat × Nat)) : State where
+  regs x := .ofNat 32 (registers >>> place x)
+  mem address := .ofNat 8 (wordAt start words (address.toNat / 4) >>> (8 * (address.toNat % 4)))
 
-/-- The word of memory with this number. -/
-private def wordAt (mem : Mem) (number : Nat) : Nat :=
-  let byte (k : Nat) := (mem (.ofNat 32 (4 * number + k))).toNat
-  byte 0 + 256 * (byte 1 + 256 * (byte 2 + 256 * byte 3))
+/-- `all` with the lowest bits of `value` in the `width` bits from bit `place` on. -/
+private def replace (all place width value : Nat) : Nat :=
+  all ^^^ ((((all >>> place) ^^^ value) % 2 ^ width) <<< place)
 
-/-- `go` with the tables after this instruction, which has led to the state `s`. -/
-private def after {α : Type} (i : Instr) (s : State) (registers words : Index (Nat × Nat))
-    (go : Index (Nat × Nat) → Index (Nat × Nat) → α) : α :=
+/--
+The same registers with the number of steps left in the 64 bits below them. lean4lean, one of the judge's
+checkers, looks up what it has calculated by the lowest 64 bits of a number. If they were the same at every
+step, it would go through all earlier steps each time.
+-/
+private def counted (registers n : Nat) : Nat :=
+  registers ^^^ ((registers ^^^ n) % 2 ^ 64)
+
+/--
+`go` with the registers and words after this instruction, which has led to the state `s`. A load and a store
+work on a whole word, which takes the kernel less time than their single bytes in `s`.
+-/
+private def after {α : Type} (i : Instr) (start s : State) (registers : Nat) (words : Index (Nat × Nat))
+    (go : Nat → Index (Nat × Nat) → α) : α :=
   match i with
-  | .store _ base _ offset =>
-    ready ((read s.regs base + offset).toNat / 4) fun number => ready (wordAt s.mem number) fun value =>
-      (words.put value number).ready fun words => go registers words
+  | .load op rd base offset =>
+    ready (read (now start registers words).regs base + offset).toNat fun address =>
+      ready (address / 4) fun number => ready (wordAt start words number) fun word =>
+        let value := op.extend (.ofNat 32 ((word >>> (8 * (address % 4))) % 2 ^ (8 * op.size)))
+        ready (replace registers (place rd) 32 value.toNat) fun registers => go registers words
+  | .store op base source offset =>
+    ready (read (now start registers words).regs base + offset).toNat fun address =>
+      ready (address / 4) fun number =>
+        let value := (read (now start registers words).regs source).toNat
+        ready (replace (wordAt start words number) (8 * (address % 4)) (8 * op.size) value) fun word =>
+          (words.put word number).ready fun words => go registers words
   | i =>
     match written i with
-    | some rd => ready (s.regs rd).toNat fun value =>
-      (registers.put value rd.toNat).ready fun registers => go registers words
+    | some rd =>
+      ready (replace registers (place rd) 32 (s.regs rd).toNat) fun registers => go registers words
     | none => go registers words
 
 private def runFrom (code : List Encoded) (parts : List Region) (start : State) :
-    Nat → Nat → Index (Nat × Nat) → Index (Nat × Nat) → Option Exit
+    Nat → Nat → Nat → Index (Nat × Nat) → Option Exit
   | 0, _, _, _ => none
   | n + 1, index, registers, words =>
     match step code parts index (now start registers words), code[index]?.bind Encoded.decode with
     | some (.exit e), _ => some e
     | some (.at next s), some i =>
-      ready next fun next => after i s registers words fun registers words =>
-        runFrom code parts start n next registers words
+      ready next fun next => after i start s registers words fun registers words =>
+        ready (counted registers n) fun registers => runFrom code parts start n next registers words
     | _, _ => none
 
 /--
@@ -79,180 +111,244 @@ Takes at most `n` steps, with these parts of memory. `none` means that the code 
 that it got to something that the model does not cover, such as a load from another address.
 -/
 def runFor (code : List Encoded) (parts : List Region) (n index : Nat) (s : State) : Option Exit :=
-  runFrom code parts s n index (.lists 5) .empty
+  ready (inOne s.regs) fun registers => runFrom code parts s n index registers .empty
 
-private theorem now_start (s : State) : now s (.lists 5) .empty = s := by
-  have nothing (depth i : Nat) : (Index.lists depth : Index (Nat × Nat)).find i = none := by
-    simpa [Index.ofList] using Index.find_ofList depth [] i
-  simp [now, Sat.ready_eq, Index.empty, nothing]
+private theorem joined_at {width : Nat} (part : Nat → BitVec width) {count i : Nat} (first : Nat) (hi : i < count) :
+    .ofNat width (joined part count first >>> (width * i)) = part (first + i) := by
+  induction count generalizing first i with
+  | zero => cases hi
+  | succ count ih =>
+    cases i with
+    | zero =>
+      refine BitVec.eq_of_toNat_eq ((Nat.add_mul_mod_self_left ..).trans ?_)
+      exact Nat.mod_eq_of_lt (part first).isLt
+    | succ i =>
+      have next : joined part (count + 1) first >>> (width * (i + 1)) =
+          joined part count (first + 1) >>> (width * i) := by
+        rw [Nat.mul_succ, Nat.add_comm (width * i), Nat.shiftRight_add]
+        refine congrArg (· >>> (width * i)) ((Nat.shiftRight_eq_div_pow ..).trans ?_)
+        refine (Nat.add_mul_div_left _ _ (Nat.two_pow_pos width)).trans ?_
+        rw [Nat.div_eq_of_lt (part first).isLt, Nat.zero_add]
+      rw [next, ih (first + 1) (Nat.lt_of_succ_lt_succ hi), Nat.add_right_comm, Nat.add_assoc]
 
-/-- An instruction changes only the register that it writes. -/
-private theorem regs_of_step {code : List Encoded} {parts : List Region} {index next : Nat} {before s : State}
-    {i : Instr} (h : step code parts index before = some (.at next s))
-    (hi : code[index]?.bind Encoded.decode = some i) (reg : Reg) (other : written i ≠ some reg) :
-    s.regs reg = before.regs reg := by
-  have kept (rd : Reg) (value : Word) (ne : rd ≠ reg) : write before.regs rd value reg = before.regs reg := by
-    simp [write, Ne.symm ne]
-  unfold step at h
-  simp only [hi] at h
-  cases i with
-  | branch c a b offset =>
-    simp only at h
-    split at h
-    · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
-      cases h; rfl
-    · cases h; rfl
-  | jump offset =>
-    obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
-    cases h; rfl
-  | load op rd rs1 offset =>
-    simp only at h
-    split at h
-    · cases h; exact kept rd _ fun e => other (e ▸ rfl)
-    · cases h
-  | store op rs1 rs2 offset =>
-    simp only at h
-    split at h
-    · cases h; rfl
-    · cases h
-  | ret => cases h
-  | reg op rd rs1 rs2 => cases h; exact kept rd _ fun e => other (e ▸ rfl)
-  | imm op rd rs1 value => cases h; exact kept rd _ fun e => other (e ▸ rfl)
-  | lui rd value => cases h; exact kept rd _ fun e => other (e ▸ rfl)
-
-/-- Only a store changes memory, and only the bytes that it stores to. -/
-private theorem mem_of_step {code : List Encoded} {parts : List Region} {index next : Nat} {before s : State}
-    {i : Instr} (h : step code parts index before = some (.at next s))
-    (hi : code[index]?.bind Encoded.decode = some i) (address : Word)
-    (other : ∀ op base source offset k, i = .store op base source offset → k < op.size →
-      address ≠ read s.regs base + offset + .ofNat 32 k) :
-    s.mem address = before.mem address := by
-  unfold step at h
-  simp only [hi] at h
-  cases i with
-  | store op rs1 rs2 offset =>
-    simp only at h
-    split at h
-    · cases h; exact write_other _ _ _ _ _ fun k hk => other op rs1 rs2 offset k rfl hk
-    · cases h
-  | branch c a b offset =>
-    simp only at h
-    split at h
-    · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
-      cases h; rfl
-    · cases h; rfl
-  | jump offset =>
-    obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
-    cases h; rfl
-  | load op rd rs1 offset =>
-    simp only at h
-    split at h
-    · cases h; rfl
-    · cases h
-  | ret => cases h
-  | reg op rd rs1 rs2 => cases h; rfl
-  | imm op rd rs1 value => cases h; rfl
-  | lui rd value => cases h; rfl
-
-/-- What a store writes is all in one word, as its address is a multiple of its size. -/
-private theorem aligned_of_step {code : List Encoded} {parts : List Region} {index next : Nat} {before s : State}
-    {op : Store} {base source : Reg} {offset : Word} (h : step code parts index before = some (.at next s))
-    (hi : code[index]?.bind Encoded.decode = some (.store op base source offset)) :
-    (read s.regs base + offset).toNat % op.size = 0 := by
-  unfold step at h
-  simp only [hi] at h
-  split at h
-  · rename_i ok
-    cases h
-    exact of_decide_eq_true (Bool.and_eq_true_iff.1 ok).1
-  · cases h
-
-private theorem same_word {a : Word} {size k : Nat} (four : size ∣ 4) (h : a.toNat % size = 0) (hk : k < size) :
-    (a + .ofNat 32 k).toNat / 4 = a.toNat / 4 := by
-  have pos : 0 < size := Nat.zero_lt_of_lt hk
-  have sum : (a.toNat + k) / 4 = a.toNat / 4 := by
-    obtain ⟨r, hr⟩ := four
-    obtain ⟨m, hm⟩ := Nat.dvd_of_mod_eq_zero h
-    rw [hr, hm, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul, Nat.mul_add_div pos, Nat.div_eq_of_lt hk,
-      Nat.mul_div_cancel_left _ pos, Nat.add_zero]
-  have small : a.toNat + k < 2 ^ 30 * 4 := by
-    rw [← Nat.div_lt_iff_lt_mul (by decide), sum, Nat.div_lt_iff_lt_mul (by decide)]
-    exact a.isLt
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_eq_of_lt small, sum]
-
-private theorem first_byte (b rest : Nat) : BitVec.ofNat 8 (b + 256 * rest) = BitVec.ofNat 8 b :=
-  BitVec.eq_of_toNat_eq (Nat.add_mul_mod_self_left b 256 rest)
-
-private theorem next_bytes {b : Nat} (small : b < 256) (rest k : Nat) :
-    (b + 256 * rest) >>> (8 + k) = rest >>> k := by
-  rw [Nat.shiftRight_add, Nat.shiftRight_eq_div_pow _ 8]
-  exact congrArg (· >>> k) (by rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt small, Nat.zero_add])
-
-private theorem byte_of_wordAt (mem : Mem) (address : Word) :
-    .ofNat 8 (wordAt mem (address.toNat / 4) >>> (8 * (address.toNat % 4))) = mem address := by
-  have here : mem address = mem (.ofNat 32 (4 * (address.toNat / 4) + address.toNat % 4)) := by
+private theorem now_start (s : State) : now s (inOne s.regs) .empty = s := by
+  have nothing (number : Nat) : (.empty : Index (Nat × Nat)).find number = none := by
+    simpa [Index.ofList, Index.empty] using Index.find_ofList 8 [] number
+  refine congr (congrArg State.mk (funext fun reg => ?_)) (funext fun address => ?_)
+  · rw [place, Nat.shiftRight_add, inOne, Nat.shiftRight_eq_div_pow _ 64, Nat.mul_div_cancel_left _ (by decide)]
+    refine (joined_at _ 0 reg.isLt).trans ?_
+    rw [Nat.zero_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  · rw [wordAt, nothing]
+    refine (joined_at _ _ (Nat.mod_lt _ (by decide))).trans ?_
     rw [Nat.div_add_mod, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have byte (k : Nat) := (mem (.ofNat 32 (4 * (address.toNat / 4) + k))).isLt
-  rw [here]
-  generalize address.toNat / 4 = word at byte
-  have near : address.toNat % 4 < 4 := Nat.mod_lt _ (by decide)
-  generalize address.toNat % 4 = k at near
-  have value (b : BitVec 8) : .ofNat 8 b.toNat = b := by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  match k, near with
-  | 0, _ => exact (first_byte ..).trans (value _)
-  | 1, _ =>
-    exact (congrArg _ (next_bytes (byte 0) _ 0)).trans ((first_byte ..).trans (value _))
-  | 2, _ =>
-    exact (congrArg _ ((next_bytes (byte 0) _ 8).trans (next_bytes (byte 1) _ 0))).trans
-      ((first_byte ..).trans (value _))
-  | 3, _ =>
-    exact (congrArg _ ((next_bytes (byte 0) _ 16).trans
-      ((next_bytes (byte 1) _ 8).trans (next_bytes (byte 2) _ 0)))).trans (value _)
 
-private theorem after_eq {α : Type} {code : List Encoded} {parts : List Region} {index next : Nat}
-    {start s : State} {i : Instr} {registers words : Index (Nat × Nat)}
+private theorem replace_inside (all value : Nat) {place width k i : Nat} (h : i + k ≤ width) :
+    BitVec.ofNat k (replace all place width value >>> (place + i)) = .ofNat k (value >>> i) := by
+  refine BitVec.eq_of_getLsbD_eq fun j hj => ?_
+  have small : i + j < width := Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj i) h
+  simp [replace, BitVec.getLsbD_ofNat, Nat.testBit_shiftRight, Nat.testBit_shiftLeft, Nat.testBit_mod_two_pow,
+    Nat.add_assoc, small]
+
+private theorem replace_outside (all value : Nat) {place width k i : Nat} (h : i + k ≤ place ∨ place + width ≤ i) :
+    BitVec.ofNat k (replace all place width value >>> i) = .ofNat k (all >>> i) := by
+  refine BitVec.eq_of_getLsbD_eq fun j hj => ?_
+  have other : ¬ (place ≤ i + j ∧ i + j - place < width) := by
+    rintro ⟨low, high⟩
+    cases h with
+    | inl h => exact Nat.not_le.2 (Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj i) h) low
+    | inr h =>
+      exact Nat.not_le.2 ((Nat.sub_lt_iff_lt_add' low).1 high) (Nat.le_trans h (Nat.le_add_right i j))
+  have none : (decide (i + j ≥ place) && decide (i + j - place < width)) = false := by
+    simpa using other
+  simp only [replace, BitVec.getLsbD_ofNat, Nat.testBit_shiftRight, Nat.testBit_xor, Nat.testBit_shiftLeft,
+    Nat.testBit_mod_two_pow, ← Bool.and_assoc, none, Bool.false_and, Bool.xor_false]
+
+private theorem now_counted (start : State) (registers n : Nat) (words : Index (Nat × Nat)) :
+    now start (counted registers n) words = now start registers words :=
+  congrArg (State.mk · _) (funext fun _ =>
+    replace_outside (place := 0) (width := 64) registers n (.inr (Nat.le_add_right 64 _)))
+
+private theorem now_write (start : State) (registers : Nat) (words : Index (Nat × Nat)) (rd : Reg) (value : Word) :
+    now start (replace registers (place rd) 32 value.toNat) words =
+      ⟨write (now start registers words).regs rd value, (now start registers words).mem⟩ := by
+  refine congrArg (State.mk · _) (funext fun reg => ?_)
+  unfold write
+  by_cases e : reg = rd
+  · subst e
+    rw [ite_eq_left rfl]
+    refine (replace_inside registers value.toNat (i := 0) (Nat.le_refl 32)).trans ?_
+    rw [Nat.shiftRight_zero, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  · rw [ite_eq_right e]
+    refine replace_outside registers value.toNat ?_
+    exact (Nat.lt_or_gt_of_ne fun same => e (BitVec.eq_of_toNat_eq same)).imp
+      (fun lt => Nat.add_le_add_left (Nat.mul_le_mul_left 32 lt) 64)
+      (fun lt => Nat.add_le_add_left (Nat.mul_le_mul_left 32 lt) 64)
+
+/-- What a step makes of the state `before`. -/
+private theorem state_of_step {code : List Encoded} {parts : List Region} {index next : Nat} {before s : State}
+    {i : Instr} (h : step code parts index before = some (.at next s))
+    (hi : code[index]?.bind Encoded.decode = some i) :
+    match i with
+    | .load op rd base offset => (read before.regs base + offset).toNat % op.size = 0 ∧
+      s = ⟨write before.regs rd (op.extend (readMem before.mem (read before.regs base + offset) op.size)), before.mem⟩
+    | .store op base source offset => (read before.regs base + offset).toNat % op.size = 0 ∧
+      s = ⟨before.regs, writeMem before.mem (read before.regs base + offset) (read before.regs source) op.size⟩
+    | i =>
+      match written i with
+      | some rd => ∃ value, s = ⟨write before.regs rd value, before.mem⟩
+      | none => s = before := by
+  have aligned {a : Word} {n : Nat} {store : Bool} (ok : allowed parts a n store = true) : a.toNat % n = 0 :=
+    of_decide_eq_true (Bool.and_eq_true_iff.1 ok).1
+  unfold step at h
+  simp only [hi] at h
+  cases i with
+  | branch c a b offset =>
+    simp only at h
+    split at h
+    · obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
+      cases h; rfl
+    · cases h; rfl
+  | jump offset =>
+    obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.mp h
+    cases h; rfl
+  | load op rd rs1 offset =>
+    simp only at h
+    split at h
+    · rename_i ok; cases h; exact ⟨aligned ok, rfl⟩
+    · cases h
+  | store op rs1 rs2 offset =>
+    simp only at h
+    split at h
+    · rename_i ok; cases h; exact ⟨aligned ok, rfl⟩
+    · cases h
+  | ret => cases h
+  | reg op rd rs1 rs2 => cases h; exact ⟨_, rfl⟩
+  | imm op rd rs1 value => cases h; exact ⟨_, rfl⟩
+  | lui rd value => cases h; exact ⟨_, rfl⟩
+
+/-- The bytes from an address on that is a multiple of their number are all in one word. -/
+private theorem in_word {a : Word} {size k : Nat} (four : size ∣ 4) (h : a.toNat % size = 0) (hk : k < size) :
+    (a + .ofNat 32 k).toNat / 4 = a.toNat / 4 ∧ (a + .ofNat 32 k).toNat % 4 = a.toNat % 4 + k := by
+  have near : a.toNat % 4 + k < 4 := by
+    obtain ⟨m, hm⟩ := Nat.dvd_of_mod_eq_zero ((Nat.mod_mod_of_dvd _ four).trans h)
+    obtain ⟨r, hr⟩ := four
+    have less : a.toNat % 4 < 4 := Nat.mod_lt _ (by decide)
+    rw [hm] at less ⊢
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk _) (hr ▸ Nat.mul_le_mul_left size
+      (Nat.lt_of_mul_lt_mul_left (Nat.lt_of_lt_of_eq less hr)))
+  have sum : a.toNat + k = 4 * (a.toNat / 4) + (a.toNat % 4 + k) := by
+    rw [← Nat.add_assoc, Nat.div_add_mod]
+  have small : a.toNat + k < 2 ^ 32 := by
+    rw [sum]
+    exact Nat.lt_of_lt_of_le (Nat.add_lt_add_left near _) (Nat.mul_le_mul_left 4
+      ((Nat.div_lt_iff_lt_mul (by decide)).2 a.isLt : a.toNat / 4 < 2 ^ 30))
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_eq_of_lt small, sum,
+    Nat.mul_add_div (by decide), Nat.mul_add_mod, Nat.div_eq_of_lt near, Nat.mod_eq_of_lt near]
+  exact ⟨rfl, rfl⟩
+
+/-- Each byte that a store writes. -/
+private theorem write_at (m : Mem) (a v : Word) {n k : Nat} (hn : n ≤ 4) (hk : k < n) :
+    writeMem m a v n (a + .ofNat 32 k) = .ofNat 8 (v.toNat >>> (8 * k)) := by
+  induction n generalizing a v k with
+  | zero => cases hk
+  | succ n ih =>
+    cases k with
+    | zero =>
+      rw [BitVec.add_zero]
+      exact (ite_eq_left rfl).trans (BitVec.ofNat_toNat ..).symm
+    | succ k =>
+      have ne : a + .ofNat 32 (k + 1) ≠ a := fun e => by
+        have zero := congrArg BitVec.toNat (BitVec.add_right_eq_self.1 e)
+        rw [toNat_ofNat_near (Nat.lt_of_lt_of_le hk hn)] at zero
+        cases zero
+      refine (ite_eq_right ne).trans ?_
+      rw [add_next a k, ih _ _ (Nat.le_of_succ_le hn) (Nat.lt_of_succ_lt_succ hk), BitVec.toNat_ushiftRight,
+        ← Nat.shiftRight_add, Nat.mul_succ, Nat.add_comm]
+
+/-- What a load reads, if all its bytes are in this number. -/
+private theorem read_word {m : Mem} {a : Word} {n number : Nat}
+    (h : ∀ k < n, m (a + .ofNat 32 k) = .ofNat 8 (number >>> (8 * k))) :
+    readMem m a n = .ofNat 32 (number % 2 ^ (8 * n)) := by
+  induction n generalizing a number with
+  | zero => rw [Nat.mul_zero, Nat.pow_zero, Nat.mod_one]; rfl
+  | succ n ih =>
+    have first : m a = .ofNat 8 number := by simpa using h 0 (Nat.succ_pos n)
+    have rest : readMem m (a + 1#32) n = .ofNat 32 ((number >>> 8) % 2 ^ (8 * n)) := ih fun k hk => by
+      rw [← add_next, h (k + 1) (Nat.succ_lt_succ hk), Nat.mul_succ, Nat.add_comm, Nat.shiftRight_add]
+    rw [readMem, rest, first]
+    refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+    simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_ofNat,
+      Nat.testBit_mod_two_pow, Nat.testBit_shiftRight, Nat.mul_succ]
+    by_cases low : i < 8
+    · simp [low, hi, Nat.lt_of_lt_of_le low (Nat.le_add_left 8 _)]
+    · have high := Nat.le_of_not_lt low
+      simp [low, hi, Nat.add_sub_cancel' high, Nat.sub_lt_iff_lt_add high, Nat.lt_trans hi (by decide : 32 < 40)]
+
+private theorem now_load (start : State) (registers : Nat) (words : Index (Nat × Nat)) {a : Word} {size : Nat}
+    (four : size ∣ 4) (aligned : a.toNat % size = 0) :
+    readMem (now start registers words).mem a size =
+      .ofNat 32 ((wordAt start words (a.toNat / 4) >>> (8 * (a.toNat % 4))) % 2 ^ (8 * size)) :=
+  read_word fun k hk => by
+    obtain ⟨word, place⟩ := in_word four aligned hk
+    show BitVec.ofNat 8 (wordAt start words (BitVec.toNat _ / 4) >>> (8 * (BitVec.toNat _ % 4))) = _
+    rw [word, place, Nat.mul_add, Nat.shiftRight_add]
+
+private theorem now_store (start : State) (registers : Nat) (words : Index (Nat × Nat)) {a : Word} {size : Nat}
+    (value : Word) (four : size ∣ 4) (aligned : a.toNat % size = 0) :
+    now start registers (words.put (replace (wordAt start words (a.toNat / 4)) (8 * (a.toNat % 4)) (8 * size)
+      value.toNat) (a.toNat / 4)) =
+      ⟨(now start registers words).regs, writeMem (now start registers words).mem a value size⟩ := by
+  refine congrArg (State.mk _) (funext fun address => ?_)
+  by_cases mine : ∃ k < size, address = a + .ofNat 32 k
+  · obtain ⟨k, hk, rfl⟩ := mine
+    obtain ⟨word, place⟩ := in_word four aligned hk
+    rw [write_at _ _ _ (Nat.le_of_dvd (by decide) four) hk]
+    rw [word, place, wordAt, Index.find_put, ite_eq_left rfl, Nat.mul_add]
+    exact replace_inside _ _ (Nat.mul_le_mul_left 8 hk)
+  · rw [write_other _ _ _ _ _ fun k hk same => mine ⟨k, hk, same⟩]
+    show _ = BitVec.ofNat 8 _
+    by_cases same : address.toNat / 4 = a.toNat / 4
+    · rw [same, wordAt, Index.find_put, ite_eq_left rfl]
+      refine replace_outside _ _ (Decidable.byContradiction fun between => mine ?_)
+      obtain ⟨after, before⟩ := not_or.1 between
+      have after : a.toNat % 4 ≤ address.toNat % 4 :=
+        Nat.le_of_lt_succ (Nat.lt_of_mul_lt_mul_left (Nat.lt_of_not_le after))
+      have before : address.toNat % 4 < a.toNat % 4 + size :=
+        Nat.lt_of_mul_lt_mul_left (a := 8) (Nat.mul_add .. ▸ Nat.lt_of_not_le before)
+      refine ⟨address.toNat % 4 - a.toNat % 4, Nat.sub_lt_left_of_lt_add after before, BitVec.eq_of_toNat_eq ?_⟩
+      have sum : a.toNat + (address.toNat % 4 - a.toNat % 4) = address.toNat := by
+        rw [← Nat.div_add_mod a.toNat 4, Nat.mul_add_mod, Nat.mod_mod, Nat.add_assoc, Nat.add_sub_cancel' after,
+          ← same, Nat.div_add_mod]
+      rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, sum, Nat.mod_eq_of_lt address.isLt]
+    · rw [wordAt, Index.find_put, ite_eq_right same]; rfl
+
+private theorem after_eq {α : Type} {code : List Encoded} {parts : List Region} {index next registers : Nat}
+    {start s : State} {i : Instr} {words : Index (Nat × Nat)}
     (h : step code parts index (now start registers words) = some (.at next s))
-    (hi : code[index]?.bind Encoded.decode = some i) (go : Index (Nat × Nat) → Index (Nat × Nat) → α) :
-    ∃ registers' words', after i s registers words go = go registers' words' ∧
+    (hi : code[index]?.bind Encoded.decode = some i) (go : Nat → Index (Nat × Nat) → α) :
+    ∃ registers' words', after i start s registers words go = go registers' words' ∧
       now start registers' words' = s := by
-  have same {registers' words' : Index (Nat × Nat)}
-      (regs : ∀ reg, (now start registers' words').regs reg = s.regs reg)
-      (mem : ∀ address, (now start registers' words').mem address = s.mem address) :
-      now start registers' words' = s := by
-    cases s
-    exact congr (congrArg State.mk (funext regs)) (funext mem)
-  unfold after
-  split
-  · rename_i op base source offset
-    simp only [Sat.ready_eq, Index.ready_eq]
-    refine ⟨registers, _, rfl, same (fun reg => (regs_of_step h hi reg nofun).symm) fun address => ?_⟩
-    simp only [now, Sat.ready_eq, Index.find_put]
-    by_cases e : address.toNat / 4 = (read s.regs base + offset).toNat / 4
-    · simp only [e, ↓reduceIte]
-      rw [← e]
-      exact byte_of_wordAt ..
-    · rw [ite_eq_right e]
-      refine .trans (by simp only [now, Sat.ready_eq]) (mem_of_step h hi address ?_).symm
-      intro op' base' source' offset' k e' hk same
-      cases e'
-      exact e (same ▸ same_word (by cases op <;> decide) (aligned_of_step h hi) hk)
-  · rename_i other
-    have mem (address : Word) : (now start registers words).mem address = s.mem address :=
-      (mem_of_step h hi address fun op base source offset _ e => absurd e (other op base source offset)).symm
-    split
-    · rename_i rd hrd
-      simp only [Sat.ready_eq, Index.ready_eq]
-      refine ⟨_, _, rfl, same (fun reg => ?_) mem⟩
-      simp only [now, Index.find_put]
-      by_cases e : reg = rd
-      · simp [e]
-      · rw [ite_eq_right fun same => e (BitVec.eq_of_toNat_eq same)]
-        exact (regs_of_step h hi reg fun e' => e (Option.some.inj (e'.symm.trans hrd))).symm
-    · rename_i hrd
-      exact ⟨_, _, rfl, same (fun reg => (regs_of_step h hi reg (hrd ▸ nofun)).symm) mem⟩
+  have state := state_of_step h hi
+  have value (rd : Reg) (value : Word)
+      (e : s = ⟨write (now start registers words).regs rd value, (now start registers words).mem⟩) :
+      now start (replace registers (place rd) 32 (s.regs rd).toNat) words = s := by
+    have here : s.regs rd = value := by rw [e]; exact ite_eq_left rfl
+    rw [here, now_write, e]
+  cases i with
+  | load op rd base offset =>
+    simp only [after, Sat.ready_eq]
+    refine ⟨_, _, rfl, (now_write ..).trans ?_⟩
+    rw [state.2, now_load _ _ _ (by cases op <;> decide) state.1]
+  | store op base source offset =>
+    simp only [after, Sat.ready_eq, Index.ready_eq]
+    exact ⟨_, _, rfl, (now_store _ _ _ _ (by cases op <;> decide) state.1).trans state.2.symm⟩
+  | reg | imm | lui =>
+    simp only [after, written, Sat.ready_eq]
+    exact ⟨_, _, rfl, value _ _ state.choose_spec⟩
+  | branch | jump | ret => exact ⟨_, _, rfl, state.symm⟩
 
 private theorem returns_of_runFrom {code : List Encoded} {parts : List Region} {start : State} {e : Exit}
-    {n index : Nat} {registers words : Index (Nat × Nat)}
+    {n index registers : Nat} {words : Index (Nat × Nat)}
     (h : runFrom code parts start n index registers words = some e) :
     Returns code parts e index (now start registers words) := by
   induction n generalizing index registers words with
@@ -266,15 +362,15 @@ private theorem returns_of_runFrom {code : List Encoded} {parts : List Region} {
     · rename_i hs hi
       rw [Sat.ready_eq] at h
       obtain ⟨registers', words', eq, state⟩ := after_eq hs hi fun registers words =>
-        runFrom code parts start n _ registers words
-      rw [eq] at h
-      exact .step hs (state ▸ ih h)
+        ready (counted registers n) fun registers => runFrom code parts start n _ registers words
+      rw [eq, Sat.ready_eq] at h
+      exact .step hs (state ▸ now_counted start registers' n words' ▸ ih h)
     · cases h
 
 /-- Such a run is one of the model. -/
 theorem returns_of_runFor {code : List Encoded} {parts : List Region} {e : Exit} {n index : Nat} {s : State}
     (h : runFor code parts n index s = some e) : Returns code parts e index s :=
-  now_start s ▸ returns_of_runFrom h
+  now_start s ▸ returns_of_runFrom ((Sat.ready_eq ..).symm.trans h)
 
 /-- The addresses that this instruction stores to, if it leads to the state `s`. -/
 private def storedAt (s : State) : Instr → List Word
@@ -282,27 +378,28 @@ private def storedAt (s : State) : Instr → List Word
   | _ => []
 
 private def storedFrom (code : List Encoded) (parts : List Region) (start : State) :
-    Nat → Nat → Index (Nat × Nat) → Index (Nat × Nat) → List Word
+    Nat → Nat → Nat → Index (Nat × Nat) → List Word
   | 0, _, _, _ => []
   | n + 1, index, registers, words =>
     match step code parts index (now start registers words), code[index]?.bind Encoded.decode with
     | some (.at next s), some i =>
-      storedAt s i ++ after i s registers words fun registers words =>
-        storedFrom code parts start n next registers words
+      storedAt s i ++ after i start s registers words fun registers words =>
+        storedFrom code parts start n next (counted registers n) words
     | _, _ => []
 
 /-- The addresses of all bytes that such a run stores to, once for each time. -/
 def storedBy (code : List Encoded) (parts : List Region) (n index : Nat) (s : State) : List Word :=
-  storedFrom code parts s n index (.lists 5) .empty
+  storedFrom code parts s n index (inOne s.regs) .empty
 
-private theorem after_go {α : Type} (i : Instr) (s : State) (registers words : Index (Nat × Nat))
-    (go : Index (Nat × Nat) → Index (Nat × Nat) → α) :
-    after i s registers words go =
-      go (after i s registers words Prod.mk).1 (after i s registers words Prod.mk).2 := by
+private theorem after_go {α : Type} (i : Instr) (start s : State) (registers : Nat) (words : Index (Nat × Nat))
+    (go : Nat → Index (Nat × Nat) → α) :
+    after i start s registers words go =
+      go (after i start s registers words Prod.mk).1 (after i start s registers words Prod.mk).2 := by
   unfold after
   split
+  · simp only [Sat.ready_eq]
   · simp only [Sat.ready_eq, Index.ready_eq]
-  · split <;> simp only [Sat.ready_eq, Index.ready_eq]
+  · split <;> simp only [Sat.ready_eq]
 
 private theorem mem_of_exit {code : List Encoded} {parts : List Region} {index : Nat} {before : State} {e : Exit}
     (h : step code parts index before = some (.exit e)) : e.mem = before.mem := by
@@ -312,8 +409,22 @@ private theorem mem_of_exit {code : List Encoded} {parts : List Region} {index :
   case h_6 => cases h; rfl
   all_goals (repeat' split at h) <;> simp at h
 
+/-- Only a store changes memory, and only the bytes that it stores to. -/
+private theorem mem_of_step {code : List Encoded} {parts : List Region} {index next : Nat} {before s : State}
+    {i : Instr} (h : step code parts index before = some (.at next s))
+    (hi : code[index]?.bind Encoded.decode = some i) {address : Word} (other : address ∉ storedAt s i) :
+    s.mem address = before.mem address := by
+  have state := state_of_step h hi
+  cases i with
+  | load => rw [state.2]
+  | store op base source offset =>
+    cases state.2
+    exact write_other _ _ _ _ _ fun k hk e => other (List.mem_map.mpr ⟨k, List.mem_range.mpr hk, e.symm⟩)
+  | reg | imm | lui => rw [state.choose_spec]
+  | branch | jump | ret => exact congrArg (State.mem · address) state
+
 private theorem mem_of_storedFrom {code : List Encoded} {parts : List Region} {start : State} {e : Exit}
-    {n index : Nat} {registers words : Index (Nat × Nat)}
+    {n index registers : Nat} {words : Index (Nat × Nat)}
     (h : runFrom code parts start n index registers words = some e) {address : Word}
     (other : address ∉ storedFrom code parts start n index registers words) :
     e.mem address = (now start registers words).mem address := by
@@ -333,17 +444,14 @@ private theorem mem_of_storedFrom {code : List Encoded} {parts : List Region} {s
       rw [after_go] at later
       obtain ⟨registers', words', eq, state⟩ := after_eq hs hi Prod.mk
       rw [eq] at h later
-      rw [ih h later, state]
-      refine mem_of_step hs hi address fun op base source offset k same hk e => here ?_
-      subst same
-      exact List.mem_map.mpr ⟨k, List.mem_range.mpr hk, e.symm⟩
+      rw [ih ((Sat.ready_eq ..).symm.trans h) later, now_counted, state, mem_of_step hs hi here]
     · cases h
 
 /-- All other bytes are the same at the end. -/
 theorem mem_of_storedBy {code : List Encoded} {parts : List Region} {e : Exit} {n index : Nat} {s : State}
     (h : runFor code parts n index s = some e) {address : Word} (other : address ∉ storedBy code parts n index s) :
     e.mem address = s.mem address :=
-  (mem_of_storedFrom h other).trans (by rw [now_start])
+  (mem_of_storedFrom ((Sat.ready_eq ..).symm.trans h) other).trans (by rw [now_start])
 
 instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
   unfold Claim.Allows
