@@ -73,7 +73,8 @@ instructions are not covered. Neither is any 32-bit instruction. Planned are loa
 
 The state is r0 to r14 (r13 is the stack pointer `sp`, r14 the return address `lr`) and the four flags
 N, Z, C and V. The program counter is not a register here: it is the place in the code, as in the
-RISC-V model.
+RISC-V model. The model lets `sp` hold any number, although its bits 0 and 1 are always zero on a processor, so a
+`different` answer can name a value of `sp` that no processor can hold.
 
 A run has the [same shape](beyond-straight-line.md#what-a-run-is) as on RISC-V: `Next`, `step` and
 `Returns`. `bx lr` ends it. The lowest bit of `lr` has to be one, because that says that the caller
