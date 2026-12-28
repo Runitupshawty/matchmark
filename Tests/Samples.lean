@@ -19,6 +19,10 @@ def claim (left right : List Encoded) (assume : List Cond := []) (mayDiffer : Li
     Claim :=
   { left := left ++ [ret], right := right ++ [ret], assume, mayDiffer }
 
+/-- The same claim, and the code may use memory: four bytes from `a0`, and a stack frame of 32 bytes. -/
+def withMemory (c : Claim) : Claim :=
+  { c with memory := [⟨10#5, 0#32, 4, .write⟩, ⟨2#5, -32#32, 32, .scratch⟩] }
+
 /-- `add a0, a0, a1` against `add a0, a1, a0`. Both do the same. -/
 def swapped : Claim := claim [0x00b50533#32] [0x00a58533#32]
 

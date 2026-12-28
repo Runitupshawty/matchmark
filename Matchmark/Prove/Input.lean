@@ -35,8 +35,13 @@ def Input.meeting (conditions : List Cond) : Option Input :=
     | .below .. | .multipleOf .. | .apart .. => none
   if ∀ cond ∈ conditions, cond.Holds input.regs then some input else none
 
+/-- What is said about a load or a store that the code of this claim gets to. -/
+def usesMemory (c : Claim) : String :=
+  "uses memory, and " ++
+    if c.memory.isEmpty then "the claim names none" else "Matchmark does not follow loads and stores yet"
+
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/
-def codeObstacle (side : String) (code : List Encoded) : Option String := Id.run do
+def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option String := Id.run do
   let words := code.toArray
   let mut pending : List Nat := [0]
   let mut seen : List Nat := []
@@ -65,17 +70,16 @@ def codeObstacle (side : String) (code : List Encoded) : Option String := Id.run
     let some word := words[index]? | return none
     let instruction := s!"instruction {index + 1} of the {side} code, {word.toHex}"
     if word.decode.isNone then return some s!"the model does not cover {instruction}"
-    else return some s!"{instruction}, uses memory, and the claim names none"
+    else return some s!"{instruction}, {usesMemory c}"
   | [] =>
     if hasBranch then return some s!"the {side} code does not get to a `ret`"
     else return some s!"the {side} code does not end with `ret`"
 
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=
-  if !c.memory.isEmpty then some "memory claims are not searched yet" else
   if c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false) then
     some "multiple-of and apart conditions are not searched yet" else
-  codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
+  codeObstacle c "left" c.left <|> codeObstacle c "right" c.right <|>
     if (Input.meeting c.assume).isNone then some "no input meets the conditions" else none
 
 end Matchmark.Prove

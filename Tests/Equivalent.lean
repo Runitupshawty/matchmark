@@ -203,7 +203,10 @@ def withLoops : List (String × Claim) := [
   ("a multiplication where no input gets to",
     claim [0x00b56463#32, 0x02b50533#32] [] [.below 10#5 100#32, .eq 11#5 100#32]),
   ("a loop without an end where no input gets to",
-    claim [0x00b56463#32, 0x0000006f#32] [] [.below 10#5 100#32, .eq 11#5 100#32])]
+    claim [0x00b56463#32, 0x0000006f#32] [] [.below 10#5 100#32, .eq 11#5 100#32]),
+  -- `bltu a0, a1, 1f; lw a0, 0(a0); 1:`
+  ("a load where no input gets to, in memory that the claim names",
+    withMemory (claim [0x00b56463#32, 0x00052503#32] [] [.below 10#5 100#32, .eq 11#5 100#32]))]
 
 /-- Claims about code that also has 16-bit instructions. -/
 def mixed : List (String × Claim) := [
@@ -272,6 +275,7 @@ def proved : List (String × Claim) := [
   ("left shift ignores high amount bits", claim [0x00b51533#32]
     [0x02058293#32, 0x00551533#32] [] [5#5]),
   ("addition in the other order", swapped),
+  ("a claim that names memory", withMemory swapped),
   -- `li t0, 1`
   ("a register that may differ", claim [0x00100293#32] [] [] [5#5]),
   -- `neg a0, a0` against `not a0, a0; addi a0, a0, 1`
@@ -329,8 +333,18 @@ def refuted : List (String × Claim) := [
   ("a difference after four rounds", oneByOne [0x00357293#32, 0x005585b3#32, 0x00000513#32]),
   ("a difference only if there are eight rounds", lastRound)]
 
-/-- Loops that take too many steps for some input, or never end for it. The reason names such an input. -/
+/-- Code that some input does not get through, on the way that is followed. The reason names such an input. -/
 def tooLong : List (String × Claim × List String) := [
+  -- `lw a0, 0(a0)` against itself
+  ("a load in memory that the claim names", withMemory (claim [0x00052503#32] [0x00052503#32]),
+    ["With all registers 0", "the left code gets to instruction 1, 00052503, which uses memory, and Matchmark " ++
+      "does not follow loads and stores yet"]),
+  -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; bne t0, t1, 1f; sw a0, 0(a0); 1:` against itself: only one
+  -- input in four billion gets to the store, and the solver has to find it
+  ("a store for a rare input", withMemory (claim
+      [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00629463#32, 0x00a52023#32]
+      [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00629463#32, 0x00a52023#32]),
+    ["a0 = 0x", "the left code gets to instruction 5, 00a52023, which uses memory"]),
   -- `1: addi a0, a0, -1; bnez a0, 1b` against itself
   ("a loop with 2 ^ 32 rounds", claim [0xfff50513#32, 0xfe051ee3#32] [0xfff50513#32, 0xfe051ee3#32],
     ["With all registers 0", "the left code does not return within 4096 steps"]),

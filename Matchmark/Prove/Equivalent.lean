@@ -40,7 +40,7 @@ private def draft (start : Input) (left right : List Nat) (families : Nat) : Dra
 s!"load_steps last (Matchmark.Prove.Sat.problem claim {left} {right}) {room} \"steps.txt\"\n"
     proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim ({start.source})
-    (by decide +kernel) (by rfl) {left} {right} {room} last (by decide +kernel)" }
+    (by decide +kernel) {left} {right} {room} last (by decide +kernel)" }
 
 /--
 Looks for a proof for about this long at most. A loop is followed as far as one of the `inputs` needs it, so

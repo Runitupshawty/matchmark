@@ -5,7 +5,7 @@ order: 110
 status: open
 needs: memory-in-claim-files, try-inputs-with-branches, unused-memory, conditions-about-addresses
 size: medium
-touches: Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples
+touches: Matchmark/Prove/Run.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples
 check: tools/check.sh
 ---
 
@@ -24,6 +24,10 @@ memory that the claim names hold.
 - A proof for one input still takes a few seconds.
 
 ## Notes
+
+`runFor` in `Matchmark/Prove/Run.lean` runs without any parts of memory today, so it stops at every load and
+store. It needs the parts of the claim and the memory of the input. `differences` in `Matchmark/Cli.lean` runs
+the code in the same way and has to change with it.
 
 Memory in an input can be a short list of addresses and bytes, with zero everywhere else. For a difference in
 memory it is enough to name one address: the bytes differ there, and `Claim.mayDifferAt` does not hold.

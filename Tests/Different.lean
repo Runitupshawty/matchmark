@@ -59,6 +59,9 @@ def different : List (String × Claim) := [
     0x00100513#32] []),
   ("a branch outside the code on one path", claim [0x00050463#32, 0x0100006f#32,
     0x00100513#32] []),
+  ("a claim that names memory", withMemory orAdd),
+  ("a load on another path in memory that the claim names", withMemory (claim [0x00050463#32, 0x00052503#32,
+    0x00100513#32] [])),
   ("a register that only the left code writes", claim [0x00140413#32] []),
   -- `li a0, 0`: the left code reads nothing, but `a0` passes through it
   ("a register that only the right code writes", claim [] [0x00000513#32]),
@@ -133,6 +136,9 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- `beqz a0, 8; ecall` against itself
   ("an instruction that the model does not cover, but for one input",
     claim [0x00050463#32, 0x00000073#32] [0x00050463#32, 0x00000073#32], fun t => t.same > 0 && t.late > 0),
+  -- `lw a0, 0(a0)` against nothing: memory is not tried yet, so no run may count
+  ("a load in memory that the claim names", withMemory (claim [0x00052503#32] []),
+    fun t => t.same == 0 && t.late > 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
     t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
     t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]

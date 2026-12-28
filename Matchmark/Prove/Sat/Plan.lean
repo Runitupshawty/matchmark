@@ -53,11 +53,11 @@ private def heads (code : List Encoded) : List Nat :=
     | _ => none
 
 /-- Why the places cannot go on at the instruction that this run has got to. -/
-private def Run.stuck (side : String) (code : List Encoded) (run : Run) : String :=
+private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (run : Run) : String :=
   let word := code.getD run.index (.word 0#32)
   let why := match word.decode with
     | none => "which the model does not cover"
-    | some (.load ..) | some (.store ..) => "which uses memory, and the claim names none"
+    | some (.load ..) | some (.store ..) => "which " ++ usesMemory c
     | some _ =>
       -- inside the code all other calculations go on, and so do these if both numbers are the same in every run
       if word.needsM && run.index + 1 < code.length then
@@ -71,7 +71,7 @@ private def Run.stuck (side : String) (code : List Encoded) (run : Run) : String
 The plan for one side, and what comes out of following it. A place where no test run is any more is given up
 if it has come back to the start of a loop, or if the model does not cover what it does next.
 -/
-private def planFrom (side : String) (code : List Encoded) (began : Paths) (inputs : List Input) :
+private def planFrom (c : Claim) (side : String) (code : List Encoded) (began : Paths) (inputs : List Input) :
     Except String (List Nat × Paths) := do
   let at' := lines code
   let heads := heads code
@@ -89,7 +89,7 @@ private def planFrom (side : String) (code : List Encoded) (began : Paths) (inpu
     let (here, others) := runs.partition (·.index == index)
     match if here.isEmpty && seen.contains index then none else s.step code at' with
     | none =>
-      if let run :: _ := here then throw (run.stuck side code)
+      if let run :: _ := here then throw (run.stuck c side code)
       plan := count :: plan
       s := s.giveUp code
       count := 0
@@ -115,9 +115,9 @@ inputs have to meet the conditions.
 def plans (c : Claim) (inputs : List Input) : Except String (List Nat × List Nat) := do
   let s := start c.assume
   let some a := Paths.start c.left s .empty | throw "The left side is empty."
-  let (left, a) ← planFrom "left" c.left a inputs
+  let (left, a) ← planFrom c "left" c.left a inputs
   let some b := Paths.start c.right (a.state s.row) a.facts | throw "The right side is empty."
-  let (right, _) ← planFrom "right" c.right b inputs
+  let (right, _) ← planFrom c "right" c.right b inputs
   return (left, right)
 
 end Matchmark.Prove.Sat

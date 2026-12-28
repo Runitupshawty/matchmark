@@ -256,10 +256,10 @@ theorem start_rows {assume : List Cond} {r : Regs} (hr : ∀ cond ∈ assume, co
   rw [(began _ (starts_getD first)).2]
   simp [first]
 
-theorem side_fits {code : List Encoded} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths}
-    {vs : List Word} {r : Regs} (h : side code plan t facts = some s) (next : t.next = vs.length)
-    (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
-    ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
+theorem side_fits {code : List Encoded} {parts : List Region} {start : RV32.State} {plan : List Nat}
+    {t : State} {facts : Index Fact} {s : Paths} {vs : List Word} (h : side code plan t facts = some s)
+    (next : t.next = vs.length) (fits : ∀ rows, Starts vs rows → t.Fits rows start.regs)
+    (holds : ∀ d ∈ facts, d.Holds vs) : ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code parts start) := by
   unfold side at h
   split at h
   · cases h
@@ -270,26 +270,27 @@ theorem side_fits {code : List Encoded} {plan : List Nat} {t : State} {facts : I
 The place behind the last instruction has some registers in its rows. The code returns with them, or
 the run is still at one of the other places.
 -/
-theorem Paths.ended_fits {code : List Encoded} {s : Paths} {p : Place} {others : List Place}
-    {vs : List Word} {r : Regs} (h : s.ended code = some (p, others)) (fits : s.Fits vs (Gets code r)) :
-    ∃ r', (∀ i : Reg, Puts vs (p.row i.toNat) (read r' i)) ∧
-      ((∀ mem, Returns code [] ⟨read r' 1#5 &&& 0xfffffffe#32, r', mem⟩ 0 ⟨r, mem⟩) ∨
+theorem Paths.ended_fits {code : List Encoded} {parts : List Region} {start : RV32.State} {s : Paths}
+    {p : Place} {others : List Place} {vs : List Word} (h : s.ended code = some (p, others))
+    (fits : s.Fits vs (Gets code parts start)) :
+    ∃ r, (∀ i : Reg, Puts vs (p.row i.toNat) (read r i)) ∧
+      (Returns code parts ⟨read r 1#5 &&& 0xfffffffe#32, r, start.mem⟩ 0 start ∨
         ∃ q ∈ others, Settles vs q.guard true) := by
   unfold Paths.ended at h
   split at h
   · rename_i hs
     cases h
-    obtain ⟨q, hq, r', holds⟩ := fits.one
+    obtain ⟨q, hq, r, holds⟩ := fits.one
     by_cases hi : q.index = code.length
     · have mem : q ∈ s.places.filter (·.index == code.length) :=
         List.mem_filter.2 ⟨hq, by simpa using hi⟩
       rw [hs] at mem
       cases List.mem_singleton.1 mem
-      refine ⟨r', holds.row, .inl ?_⟩
+      refine ⟨r, holds.row, .inl ?_⟩
       simpa [Gets, hi] using holds.run rfl
     · have mem : p ∈ s.places.filter (·.index == code.length) := hs ▸ .head _
-      obtain ⟨_, r', there⟩ := fits.sound.places p (List.mem_filter.1 mem).1
-      exact ⟨r', there.row, .inr ⟨q, List.mem_filter.2 ⟨hq, by simpa using hi⟩, holds.guard⟩⟩
+      obtain ⟨_, r, there⟩ := fits.sound.places p (List.mem_filter.1 mem).1
+      exact ⟨r, there.row, .inr ⟨q, List.mem_filter.2 ⟨hq, by simpa using hi⟩, holds.guard⟩⟩
   · cases h
 
 theorem diffFamilies_hold {rows : Nat → Word} {a b : Nat → Nat} {next : Nat} {regs : List Nat}
@@ -391,11 +392,11 @@ theorem compare_same {counts : Nat → Bool} {others : List Lit} {a b : Nat → 
 The theorem behind every proof made here: if the empty clause follows from the clauses for the
 claim, and some input counts, then both pieces of code do the same.
 -/
-theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (empty : c.memory = [])
-    (left right : List Nat) (room : Nat)
+theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows input) (left right : List Nat)
+    (room : Nat)
     (last : Derived (clauses (problem c left right) room) (knownFalse (problem c left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
-  refine ⟨⟨input, allowed⟩, fun ⟨r, mem⟩ hr => ?_⟩
+  refine ⟨⟨input, allowed⟩, fun s hr => ?_⟩
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   unfold problem at hp
   simp only at hp
@@ -412,8 +413,8 @@ theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows inp
   -- the numbers in the rows: first the registers at the start, and the conditions
   obtain ⟨first, next, began⟩ := start_rows hr
   -- then what each side puts there
-  obtain ⟨va, lea, fa⟩ := side_fits ha next began (by simp)
-  obtain ⟨vb, leb, fb⟩ := side_fits hb fa.sound.next (fun rows hrows =>
+  obtain ⟨va, lea, fa⟩ := side_fits (parts := c.parts s.regs) ha next began (by simp)
+  obtain ⟨vb, leb, fb⟩ := side_fits (parts := c.parts s.regs) (start := s) hb fa.sound.next (fun rows hrows =>
     ⟨(began rows (hrows.of_prefix lea)).row, fa.sound.families rows hrows, fa.sound.known rows hrows,
       fa.sound.results rows hrows, fa.sound.constants rows hrows⟩) fa.sound.facts
   obtain ⟨ra, rowa, enda⟩ := Paths.ended_fits hleft fa
@@ -431,10 +432,7 @@ theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows inp
     · rfl
     · simp only [counts, Bool.or_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
       exact .inr fun reg hreg he => hi (BitVec.eq_of_toNat_eq he ▸ hreg)
-  have parts : c.parts r = [] := by simp [Claim.parts, empty]
-  refine ⟨_, _, parts ▸ enda mem, parts ▸ endb mem, ?_, (fun i hi => equal i (.inr hi)), ?_⟩
-  · rw [equal 1#5 (.inl rfl)]
-  · intro address _
-    rfl
+  refine ⟨_, _, enda, endb, ?_, (fun i hi => equal i (.inr hi)), fun _ _ => rfl⟩
+  rw [equal 1#5 (.inl rfl)]
 
 end Matchmark.Prove.Sat

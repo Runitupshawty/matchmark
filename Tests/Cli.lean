@@ -278,6 +278,9 @@ def suite : Suite where
     let claims := [("loop.json", loop), ("endless.json", endless), ("stuck.json", stuck),
       ("sometimes.json", claim times times), ("swapped.json", swapped),
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
+      ("named.json", withMemory swapped), ("named-differs.json", withMemory orAdd),
+      -- `beqz a0, 8; lw a0, 0(a0)`
+      ("loads.json", withMemory (claim [0x00050463#32, 0x00052503#32] [0x00050463#32, 0x00052503#32])),
       -- `c.add a0, a1; c.jr ra` against `add a0, a1, a0; ret`
       ("compressed.json", { swapped with left := [0x952e#16, 0x8082#16] }),
       -- `c.j` into the middle of a 32-bit instruction whose upper half is `c.jr ra`, against `c.jr ra`
@@ -309,7 +312,8 @@ def suite : Suite where
     Certificate.write (dir / "arm-diff-cert") armDiff [] armDiffProof
     let memoryChecks := .all [
       check "show describes memory" (memoryShown.2 == 0 && memoryShown.1.contains "4 bytes from a0"),
-      expect "memory search is not available" memoryUnknown "unknown" 2 "memory claims are not searched yet",
+      expect "conditions about addresses are not searched" memoryUnknown "unknown" 2
+        "multiple-of and apart conditions are not searched yet",
       check "memory certificate preserves its claim" (match memoryRead.claim with | .rv32 c => c == memoryClaim | _ => false),
       check "memory certificate names the assumptions" (memoryJson.contains "no devices, no other threads")]
     let armChecks := do
@@ -402,6 +406,13 @@ def suite : Suite where
         expect "16-bit instructions" made "equivalent" 0 "Certificate:",
         expect "a certificate for 16-bit instructions" (← respond ["recheck", folder.toString])
           "equivalent" 0 "8082      ret"]
+    -- the claim names memory, and the code does not use it
+    let named (claim word : String) (code : UInt32) := do
+      let folder := (dir / s!"{claim}-certificate").toString
+      let made ← respond ["compare", (dir / claim).toString, "--certificate", folder]
+      return .all [expect s!"a search for {claim}" made word code "Certificate:",
+        expect s!"a certificate for {claim}" (← respond ["recheck", folder]) word code
+          "\nMemory: the code may use these parts, with the registers as they are at the start:\n  4 bytes from a0"]
     let json := do
       let (text, code) ← respond ["compare", (dir / "orAdd.json").toString, "--json"]
         fun _ _ _ => return .different orAddInput differs
@@ -460,6 +471,9 @@ def suite : Suite where
         "the left code gets to instruction 2, 02b50533, which multiplies or divides numbers that depend on the " ++
         "input. Matchmark cannot prove yet that such code does the same.",
       real "product.json" "unknown" 2 "the left code gets to instruction 1, 02b50533, which multiplies or divides",
+      named "named.json" "equivalent" 0, named "named-differs.json" "different" 1,
+      real "loads.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, the left code gets to " ++
+        "instruction 2, 00052503, which uses memory, and Matchmark does not follow loads and stores yet.",
       real "quotients.json" "different" 1 " after the left code and ",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
       otherProcessor "quotients.json" "unsupported-quotients.json"

@@ -26,6 +26,11 @@ def multiply : Word := 0x02b50533#32
 def claim (left right : List Encoded) (assume : List Cond := []) : Claim :=
   { left, right, assume, mayDiffer := [] }
 
+/-- With four bytes of memory from `a0` that the code may use. -/
+def withMemory (c : Claim) : Claim := { c with memory := [⟨10#5, 0#32, 4, .write⟩] }
+
+def notFollowed : String := "and Matchmark does not follow loads and stores yet"
+
 def meets (conditions : List Cond) : Bool :=
   match Input.meeting conditions with
   | some input => decide (∀ cond ∈ conditions, cond.Holds input.regs)
@@ -42,6 +47,16 @@ def suite : Suite where
       some "instruction 2 of the right code, 00052503, uses memory, and the claim names none"),
     check "a store needs memory" (obstacle (claim [0x00a5a023#32, ret] [ret]) ==
       some "instruction 1 of the left code, 00a5a023, uses memory, and the claim names none"),
+    check "memory that the code does not use is no obstacle" (obstacle (withMemory (claim [add, ret] [ret])) == none),
+    check "a load is one, also in memory that the claim names" (obstacle (withMemory (claim [add, ret] [load, ret])) ==
+      some ("instruction 1 of the right code, 00052503, uses memory, " ++ notFollowed)),
+    check "a store is one too" (obstacle (withMemory (claim [add, 0x00a5a023#32, ret] [ret])) ==
+      some ("instruction 2 of the left code, 00a5a023, uses memory, " ++ notFollowed)),
+    check "a condition about a multiple" (obstacle (withMemory (claim [ret] [ret] [.multipleOf 10 4])) ==
+      some "multiple-of and apart conditions are not searched yet"),
+    check "a condition about two parts" (obstacle (withMemory
+      (claim [ret] [ret] [.apart ⟨10, 0, 4, .write⟩ ⟨11, 0, 4, .read⟩])) ==
+        some "multiple-of and apart conditions are not searched yet"),
     check "one branch reaches ret" (obstacle (claim [0x00b50463#32, ret] [ret]) == none),
     check "jump outside code cannot return" (obstacle (claim [ret] [0x0080006f#32, ret]) ==
       some "the right code does not get to a `ret`"),
@@ -49,6 +64,8 @@ def suite : Suite where
       (claim [0x00050463#32, unknown, ret] [ret]) == none),
     check "a load on one of two ways does not either" (obstacle
       (claim [0x00050463#32, load, ret] [ret]) == none),
+    check "nor does it in memory that the claim names" (obstacle
+      (withMemory (claim [0x00050463#32, load, ret] [ret])) == none),
     check "a loop with no exit cannot return" (obstacle (claim [0x0000006f#32] [ret]) ==
       some "the left code does not get to a `ret`"),
     check "code without ret" (obstacle (claim [add] [ret]) ==

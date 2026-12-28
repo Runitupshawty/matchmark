@@ -2,7 +2,7 @@
 title: Settle claims that name memory the code does not use
 milestone: 3
 order: 104
-status: open
+status: done
 needs: memory-in-claim-files, prove-branches
 size: small
 touches: Matchmark/Prove/Run.lean, Matchmark/Prove/Input.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Input.lean, Tests/Different.lean, Tests/Equivalent.lean, docs/claim-file.md

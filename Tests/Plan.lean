@@ -62,6 +62,9 @@ def planned : List (String × Claim × List Input × List Nat × List Nat) := [
   ("a loop that jumps back", claim jumpsBack [], [rounds 2], [9, 1], [1]),
   ("as many steps as there may be", claim long [], [[]], [4096], [1]),
   ("a way to an unknown instruction that no run takes", claim unknown [], [[(11#5, 1#32)]], [1, 1], [1]),
+  -- `bltu a0, a1, 1f; lw a0, 0(a0); 1:`
+  ("a way to a load that no run takes", withMemory (claim [0x00b56463#32, 0x00052503#32] []), [[(11#5, 1#32)]],
+    [1, 1], [1]),
   -- `mul a0, a0, a1`
   ("a product of two numbers that the claim fixes", claim [0x02b50533#32] [] [.eq 10#5 2#32, .eq 11#5 3#32],
     [[(10#5, 2#32), (11#5, 3#32)]], [2], [1])]
@@ -83,6 +86,9 @@ def refused : List (String × Claim × List Input × List String) := [
   -- `lw a0, 0(a0)`
   ("a run to a load", claim [] [0x00052503#32], [[]],
     ["the right code gets to instruction 1, 00052503, which uses memory, and the claim names none"]),
+  ("a run to a load in memory that the claim names", withMemory (claim [] [0x00052503#32]), [[]],
+    ["the right code gets to instruction 1, 00052503, which uses memory, and Matchmark does not follow loads " ++
+      "and stores yet"]),
   -- `mul a0, a0, a1`, where the claim fixes one of the two numbers
   ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [[(10#5, 2#32)]],
     ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),

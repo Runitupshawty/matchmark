@@ -55,7 +55,7 @@ initial value of its register plus an offset, even if the code changes that regi
 cannot authorize a store; `write` and `scratch` parts can. A byte is excluded from the final comparison
 only if it belongs to at least one part and every part containing it is scratch. All other bytes are
 compared, including bytes outside every part and bytes shared by scratch and read or write parts.
-Claim files can name memory parts, but search does not handle them yet. A manually
+Claim files can name memory parts, but the searches do not follow loads and stores yet. A manually
 written proof can be checked by the judge. Memory is plain memory: devices, other threads, interrupts,
 and code that changes itself are outside these verdicts.
 
