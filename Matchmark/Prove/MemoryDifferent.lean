@@ -26,7 +26,7 @@ private structure Cell where
   reg : Reg
   offset : Word
   size : Nat
-  deriving DecidableEq, Inhabited
+  deriving DecidableEq, Hashable, Inhabited
 
 /--
 A claim, prepared for trying many inputs. The values of an input are the 32 registers, then what each cell holds,
@@ -123,20 +123,20 @@ private def Question.accesses (q : Question) (limit : Nat) (values : Values) : A
   of (q.left.run limit values memory) ++ of (q.right.run limit values memory)
 
 /--
-The cells for these loads and stores, at most so many. If parts of memory at several registers have the bytes, the cell
-belongs to the first of them.
+The cells for these loads and stores, at most so many. If parts of memory at several registers have the bytes, each of
+them gets a cell. So a part that moves takes along what it holds.
 -/
 private def Question.cellsFor (q : Question) (values : Values) (most : Nat) (known : Array Cell)
     (accesses : Array Fast.Access) : Array Cell := Id.run do
   let parts := q.claim.memory.map fun part => (part.reg, part.region (regs values))
   let mut cells := known
-  let mut seen : Std.HashSet (Word × Nat) := {}
+  let mut seen := Std.HashSet.ofArray known
   for access in accesses do
-    if cells.size < most && !seen.contains (access.address, access.size) then
-      seen := seen.insert (access.address, access.size)
-      if let some (reg, _) := parts.find? fun (_, region) => region.Has access.address access.size then
-        let cell := ⟨reg, access.address - get values reg, access.size⟩
-        unless cells.contains cell do cells := cells.push cell
+    for (reg, region) in parts do
+      let cell := ⟨reg, access.address - get values reg, access.size⟩
+      if cells.size < most && region.Has access.address access.size && !seen.contains cell then
+        seen := seen.insert cell
+        cells := cells.push cell
   return cells
 
 /-- The same input with other cells. Bytes that were in a cell and are in none any more count with the rest. -/
@@ -216,13 +216,13 @@ private def mostCells : Nat := 64
 
 /--
 Inputs with which the search begins, and the question with the cells that they use. The parts of memory are far from
-each other, the other registers hold 1, 2, 3 and so on, and the simplest contents of memory come first.
+each other, the other registers hold 1, and the simplest contents of memory come first.
 -/
 private def Question.starts (q : Question) (start : Values) : Question × Array Values :=
   let placed := q.apart start
   let placed := if decide (q.claim.Allows (regs placed)) then placed else start
-  let numbered := (q.numbers.filter (· ≠ 1#5)).zipIdx.foldl (init := placed) fun values (reg, i) =>
-    values.set! reg.toNat (fit q.claim reg (.ofNat 32 (i + 1)))
+  let numbered := (q.numbers.filter (· ≠ 1#5)).foldl (init := placed) fun values reg =>
+    values.set! reg.toNat (fit q.claim reg 1#32)
   let starts := #[0#32, 1#32, 2#32].map numbered.push
   let cells := starts.foldl (init := #[]) fun cells values =>
     q.cellsFor values mostCells cells (q.accesses quickSteps values)
@@ -239,8 +239,7 @@ private def Question.candidates (q : Question) (start : Values) : Array (Array W
     ((q.cells.toList.filter (·.reg = reg)).map (·.offset) ++
       (c.memory.filter (·.reg = reg)).flatMap fun part => [part.offset, part.offset + .ofNat 32 part.size]).eraseDups
   let everywhere := (c.memory.map (·.reg)).eraseDups
-  let addresses (except : List Reg) := (everywhere.filter (· ∉ except)).flatMap fun reg =>
-    (spots reg).map (get start reg + ·)
+  let addresses := everywhere.flatMap fun reg => (spots reg).map (get start reg + ·)
   let mut all : Array (Array Word) := .replicate (q.rest + 1) #[]
   for reg in q.bases do
     -- a spot at this register on one at another register, those near the beginnings first
@@ -250,10 +249,10 @@ private def Question.candidates (q : Question) (start : Values) : Array (Array W
       fun a b => a.1 ≤ b.1
     all := all.set! reg.toNat (((pairs.take 1000).map (·.2) ++ numbers).map (fit c reg)).eraseDups.toArray
   for reg in q.numbers do
-    all := all.set! reg.toNat ((numbers ++ addresses []).map (fit c reg)).eraseDups.toArray
+    all := all.set! reg.toNat ((numbers ++ addresses).map (fit c reg)).eraseDups.toArray
   let contents (size : Nat) : Array Word :=
     let bits := if size = 4 then 0xffffffff#32 else (1#32 <<< (8 * size)) - 1#32
-    ((numbers ++ if size = 4 then addresses [] else []).map (· &&& bits)).eraseDups.toArray
+    ((numbers ++ addresses).map (· &&& bits)).eraseDups.toArray
   let ones := contents 1
   let twos := contents 2
   let fours := contents 4
@@ -299,13 +298,10 @@ private def Question.walk (q : Question) (starts : Array Values) (deadline : Nat
         seed := next seed
         let place := places[(seed >>> 8).toNat % places.size]!
         let number := (seed >>> 32).toNat
-        let value : Word := match (seed >>> 4).toNat % 4 with
-          | 0 | 1 =>
-            let known := candidates[place]!
-            if known.isEmpty then 0#32 else known[number % known.size]!
-          | 2 => values.getD places[number % places.size]! 0#32
-          | _ => .ofNat 32 (number % 2 ^ ((seed >>> 16).toNat % 33))
-        values := values.set! place (if place < 32 then fit q.claim (.ofNat 5 place) value else value)
+        let known := candidates[place]!
+        values := values.set! place <|
+          if (seed >>> 4) &&& 1 = 0 && !known.isEmpty then known[number % known.size]!
+          else .ofNat 32 (number % 2 ^ ((seed >>> 16).toNat % 33))
       if ← shows values then return some values
   return none
 
@@ -352,46 +348,41 @@ private def Question.explicit (q : Question) (values : Values) : Question × Val
   let (q, values) := q.withCells cells values
   (q, values.set! q.rest 0#32)
 
-/-- An input that shows a difference, made as simple as possible. -/
-private def Question.simplify (q : Question) (placed values : Values) : Option Input := do
-  unless q.outcome searchStepLimit values matches .difference do none
-  let limit := q.limit values
-  let (q, values) := q.explicit values
-  let numbers : Simplifying Unit := q.numbers.forM fun reg => q.reduce limit reg.toNat
-  let (values, left) := (numbers.run (values, 1000)).2
-  -- fewer rounds of a loop use fewer cells
-  let limit := q.limit values
-  let (q, values) := q.explicit values
-  let simpler : Simplifying Unit := do
-    let place (reg : Reg) (values : Values) := values.set! reg.toNat (get placed reg)
-    unless ← q.keep limit fun values => q.bases.foldl (fun values reg => place reg values) values do
-      -- the parts have to stay where they are for each other, but not where they are in memory
-      discard <| q.keep limit fun values =>
-        let lowest := (q.bases.map fun reg => (get values reg).toNat).foldl min (2 ^ 32)
-        let shift := 0x1000#32 - (.ofNat 32 lowest &&& 0xfffffff0#32)
-        q.bases.foldl (fun values reg => values.set! reg.toNat (get values reg + shift)) values
-      for reg in q.bases do discard <| q.keep limit (place reg)
-    q.clear limit
-    for k in [:q.cells.size] do q.reduce limit (32 + k)
-    for reg in q.numbers do q.reduce limit reg.toNat
-  let (values, _) := (simpler.run (values, left + 4000)).2
+/-- Smaller numbers in registers, the parts of memory in these places, and less in memory. -/
+private def Question.simpler (q : Question) (limit : Nat) (placed : Values) : Simplifying Unit := do
+  for reg in q.numbers do q.reduce limit reg.toNat
+  unless ← q.keep limit fun values =>
+      q.bases.foldl (fun values reg => values.set! reg.toNat (get placed reg)) values do
+    -- the parts have to stay where they are for each other, but not where they are in memory
+    discard <| q.keep limit fun values =>
+      let lowest := (q.bases.map fun reg => (get values reg).toNat).foldl min (2 ^ 32)
+      let shift := 0x1000#32 - (.ofNat 32 lowest &&& 0xfffffff0#32)
+      q.bases.foldl (fun values reg => values.set! reg.toNat (get values reg + shift)) values
+  q.clear limit
+  for k in [:q.cells.size] do q.reduce limit (32 + k)
+
+/--
+An input that shows a difference, made as simple as possible. Fewer rounds of a loop use fewer cells, and with less in
+memory more changes can show the difference. So a second round changes what the first one leaves.
+-/
+private def Question.simplify (q : Question) (placed values : Values) : Input := Id.run do
+  let mut (q, values, left) := (q, values, 2000)
+  for _ in [:2] do
+    (q, values) := q.explicit values
+    (values, left) := ((q.simpler (q.limit values) placed).run (values, left)).2
   return q.input values
 
 /--
 An input that shows a difference and is easier to read than this one, or the same one. `none` if this one does
-not show a difference, not even with a return address that is a multiple of four or with the parts of memory far
-from each other.
+not show a difference, not even with a return address that is a multiple of four.
 -/
 def simplify (c : Claim) (input : Input) : Option Input := do
   let q := Question.of c
   let placed := q.apart (Fast.valuesOf (← (Input.meeting c.assume).toOption))
   let (known, given) := q.withInput input
-  -- cells move with their registers
-  let (known, given) := known.explicit given
-  let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32),
-      q.bases.foldl (fun values reg => values.set! reg.toNat (get placed reg)) given].find? fun values =>
+  let values ← [given, given.set! 1 (get given 1#5 &&& 0xfffffffc#32)].find? fun values =>
     known.outcome searchStepLimit values matches .difference
-  known.simplify placed values
+  return known.simplify placed values
 
 /-- Tries inputs for about this long, or until one shows a difference. The first one has to meet the conditions. -/
 def find (c : Claim) (start : Input) (milliseconds : Nat) : IO (Trials Input) := do
@@ -400,6 +391,6 @@ def find (c : Claim) (start : Input) (milliseconds : Nat) : IO (Trials Input) :=
   let start := Fast.valuesOf start
   let (q, starts) := q.starts start
   let t ← Search.trials (q.walk starts deadline) (q.outcome searchStepLimit)
-  return { t.map q.input with input := t.input.bind (q.simplify (q.apart start)) }
+  return { t.map q.input with input := t.input.map (q.simplify (q.apart start)) }
 
 end Matchmark.Prove.MemoryDifferent

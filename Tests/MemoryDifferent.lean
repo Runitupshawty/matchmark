@@ -27,10 +27,26 @@ private def untilZeroByte (most : Int) : List Word :=
 private def largest (first : Word) : List Word :=
   [first, addi a5 a0 32, lw a2 0 a0, bge a1 a2 8, addi a1 a2 0, addi a0 a0 4, bne a0 a5 (-16)]
 
+/-- Adds up `a1` words from `a0` on, but leaves out so many of them at the end. -/
+private def sumWithout (last : Int) : List Word :=
+  [addi a2 zero 0, addi a1 a1 (-last), bge zero a1 24, lw a3 0 a0, add a2 a2 a3, addi a0 a0 4, addi a1 a1 (-1),
+    bne a1 zero (-16)]
+
+/-- Loads 3200 words from `a0` on, one after the other, sixteen in each round. -/
+private def manyLoads : List Word :=
+  [lui a5 0x3000, addi a5 a5 0x200, add a5 a5 a0] ++ (List.range 16).map (fun (k : Nat) => lw a3 (4 * k) a0) ++
+    [addi a0 a0 64, bne a0 a5 (-68)]
+
 private def readBoth : List Word := [lw a2 0 a1, lw a3 4 a1, sw a2 0 a0, sw a3 4 a0]
 private def inTurn : List Word := [lw a2 0 a1, sw a2 0 a0, lw a3 4 a1, sw a3 4 a0]
 
 private def wordAt (reg : Reg) : Part := ⟨reg, 0, 4, .write⟩
+
+/-- An input with these rows of bytes -/
+private def made (registers : List (Reg × Word)) (rows : List (Word × String)) : Input :=
+  { registers
+    bytes := rows.flatMap fun (first, row) =>
+      ((Certificate.rowBytes row).toOption.getD []).mapIdx fun i byte => (first + .ofNat 32 i, byte) }
 
 /--
 Claims with a difference, the registers and the bytes of memory that are not zero in the input that the search comes
@@ -104,7 +120,55 @@ private def different :
   ("eight words below zero", inMemory [⟨a0, 0, 32, .read⟩] (largest (lw a1 0 a0)) (largest (addi a1 zero 0)),
     [(a0, 0x1000)], [(0x1000, " ".intercalate (.replicate 8 "00 00 00 80"))], [("a1", "0x80000000", "0x00000000")]),
   ("a return address from memory", inMemory (stack .scratch) [lw ra (-4) sp] [] [ra] [.multipleOf sp 16],
-    [(sp, 0x1010)], [(0x100c, "00 00 00 01")], [("the return address", "0x01000000", "0x00000000")])]
+    [(sp, 0x1010)], [(0x100c, "00 00 00 01")], [("the return address", "0x01000000", "0x00000000")]),
+  ("a number that memory has to hold behind a zero", inMemory (pair .read)
+    [lw a1 0 a0, bne a1 zero 20, lw a1 4 a0, lui a2 0x12345000, bne a1 a2 8, addi a3 zero 1]
+    [lw a1 0 a0, bne a1 zero 12, lw a1 4 a0, lui a2 0x12345000],
+    [(a0, 0x1000)], [(0x1004, "00 50 34 12")], [("a3", "0x00000001", "0x00000000")]),
+  ("the first word that is not zero", inMemory [⟨a0, 0, 12, .read⟩]
+    [lw a1 0 a0, bne a1 zero 16, lw a1 4 a0, bne a1 zero 8, lw a1 8 a0] [addi a1 zero 0],
+    [(a0, 0x1000)], [(0x1000, "01 00 00 00")], [("a1", "0x00000001", "0x00000000")]),
+  ("a part at an address that the code names", inMemory (pair .read) [lui a1 0x40010000, bne a0 a1 8, addi a2 zero 1]
+    [lui a1 0x40010000], [(a0, 0x40010000)], [], [("a2", "0x00000001", "0x00000000")]),
+  ("a register that points behind a part", inMemory (pair .read)
+    [sub a2 a1 a0, addi a3 zero 8, bne a2 a3 8, addi a4 zero 1] [sub a2 a1 a0, addi a3 zero 8],
+    [(a0, 0x1000), (a1, 0x1008)], [], [("a4", "0x00000001", "0x00000000")]),
+  ("a word that points to another part", inMemory [⟨a0, 0, 4, .read⟩, ⟨zero, 0x20000000, 8, .read⟩]
+    [lw a1 0 a0, lw a2 4 a1] [lw a1 0 a0, lw a2 0 a1],
+    [(a0, 0x1000)], [(0x1000, "00 00 00 20"), (0x20000000, "01 00 00 00")], [("a2", "0x00000000", "0x00000001")])]
+
+/-- Claims with a difference, and how many inputs without one the search may try before -/
+private def soon : List (String × Claim × Nat) := [
+  ("ten words without the last one", tenWords
+    [addi a5 a0 36, addi a4 zero 0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0], 1),
+  -- the fifth word is in none of the first runs
+  ("the last word if there are five", inMemory [⟨a0, 0, 20, .read⟩]
+    [addi a3 zero 5, bne a1 a3 8, lw a2 16 a0] [addi a3 zero 5, bne a1 a3 8, addi a2 zero 0], 250)]
+
+/-- Claims, an input that shows a difference, and what it becomes -/
+private def simpler : List (String × Claim × Input × Input) := [
+  ("smaller numbers in registers and in memory",
+    inMemory [⟨a0, 0, 40, .read⟩] (sumWithout 0) (sumWithout 1) [a0, a1, a3],
+    made [(a0, 0x2340), (a1, 5)] [(0x2340, "07 00 00 00 08 00 00 00 09 00 00 00 0a 00 00 00 0b 00 00 00")],
+    made [(a0, 0x1000), (a1, 1)] [(0x1000, "01 00 00 00")]),
+  ("a number that can be smaller once memory holds less", inMemory (pair .read)
+    [lw a2 0 a0, bge a2 a1 8, addi a3 zero 1] [lw a2 0 a0],
+    made [(a0, 0x1000), (a1, 100)] [(0x1000, "32 00 00 00")], made [(a0, 0x1000), (a1, 1)] []),
+  ("parts that have to overlap", inMemory [⟨a0, 0, 8, .write⟩, ⟨a1, 0, 8, .read⟩] readBoth inTurn [a2, a3]
+      [fourAt a0, fourAt a1],
+    made [(a0, 0x5014), (a1, 0x5010)] [(0x5010, "01 00 00 00 02 00 00 00 03 00 00 00")],
+    made [(a0, 0x1004), (a1, 0x1000)] [(0x1004, "01 00 00 00")]),
+  ("parts that overlap and do not have to", inMemory [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .read⟩] [lw a2 0 a0, lw a3 0 a1]
+      [lw a2 0 a0, addi a3 zero 0] [] [fourAt a0, fourAt a1],
+    made [(a0, 0x1000), (a1, 0x1004)] [(0x1004, "07 00 00 00")],
+    made [(a0, 0x1000), (a1, 0x2000)] [(0x2000, "01 00 00 00")]),
+  ("a return address that is no multiple of four", inMemory (pair .read) [lw a2 0 a0] [addi a2 zero 0],
+    made [(ra, 0x80000002), (a0, 0x1000)] [(0x1000, "03 00 00 00")], made [(a0, 0x1000)] [(0x1000, "01 00 00 00")]),
+  ("3200 words of which the last one counts", inMemory [⟨a0, 0, 12800, .read⟩] manyLoads
+      (manyLoads ++ [addi a3 zero 0]) [a0, a5],
+    { registers := [(a0, 0x1000#32)],
+      bytes := (List.range 12800).map fun i => (0x1000#32 + .ofNat 32 i, .ofNat 8 (i ||| 1)) },
+    made [(a0, 0x1000)] [(0x41fc, "01 00 00 00")])]
 
 /-- Claims without a difference, and what is true of the runs -/
 private def same : List (String × Claim × (Search.Trials Input → Bool)) := [
@@ -305,13 +369,11 @@ def suite : Suite where
   name := "search for differences in memory"
   run _ := do
     let found := different.map fun (label, c, registers, rows, places) => do
-      let bytes := rows.flatMap fun (first, row) =>
-        ((Certificate.rowBytes row).toOption.getD []).mapIdx fun i byte => (first + .ofNat 32 i, byte)
       let some simple := (← Different.find c 10000).input | return check s!"{label} is found" false
       IO.FS.withTempDir fun dir => do
         let proof ← Different.prove (← Workshop.setUp dir c) simple 120
         return .all [
-          check s!"{label}: {Show.input c simple}" (simple == { registers, bytes }),
+          check s!"{label}: {Show.input c simple}" (simple == made registers rows),
           check s!"{label}: {repr (Cli.differences c simple)}" (Cli.differences c simple == places),
           check s!"{label} has a proof" (proof matches .ok _)]
     let notFound := same.map fun (label, c, right) => do
@@ -322,6 +384,10 @@ def suite : Suite where
       return check s!"{label} is no difference: {t.input.map (Show.input c)}. {Different.text t}"
         (t.input.isNone && t.same > 0 && right t && stuck && t.lateInput.isSome == (t.late > 0) &&
           t.outsideInput.isSome == (t.outside > 0))
+    let foundSoon := soon.map fun (label, c, most) => do
+      let t ← Different.find c 10000
+      return check s!"{label} is found after {t.same + t.outside} runs without a difference" <|
+        t.input.isSome && t.same + t.outside ≤ most
     let claims := ((List.range 400).mapM madeUp |>.run (mkStdGen 1)).1
     let ended := (claims.map (·.2.1)).sum
     let seen := (claims.map (·.2.2)).sum
@@ -340,7 +406,14 @@ def suite : Suite where
       check "parts stay where they are if a condition does not allow a place far from the others" <|
         MemoryDifferent.apart { manyParts with assume := .below a0 0x100 :: manyParts.assume } close == close,
       check s!"{ended} runs of made-up code and {seen} differences" (ended > 1000 && seen > 200),
-      ← sideBySide (found ++ notFound)] ++ claims.flatMap (·.1) ++
+      ← sideBySide (found ++ notFound ++ foundSoon),
+      check "an input without a difference does not become another one" <|
+        MemoryDifferent.simplify (inMemory (pair .read) [lw a2 0 a0] [addi a2 zero 0])
+          (made [(a0, 0x1000)] []) == none] ++
+      simpler.map (fun (label, c, input, right) =>
+        let simple := MemoryDifferent.simplify c input
+        check s!"{label}: {simple.map (Show.input c)}" (simple == some right)) ++
+      claims.flatMap (·.1) ++
       written.map (fun (input, text) => check s!"{text}: {(Certificate.inputJson input).compress}" <|
         (Certificate.inputJson input).compress == text &&
           ((Json.parse text).bind Certificate.readInput).toOption == some input) ++
