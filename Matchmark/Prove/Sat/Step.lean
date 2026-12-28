@@ -27,7 +27,7 @@ open RV32
 /-- The numbers that an instruction puts in new rows. -/
 def newRows (r : Regs) : Instr → List Word
   | .reg op _ rs1 rs2 => opRows op (read r rs1) (read r rs2)
-  | .imm op _ rs1 value => value :: opRows op (read r rs1) value
+  | .imm op _ rs1 value => value :: immRows op (read r rs1) value
   | .lui _ value => [value]
   | .branch .. | .jump .. | .load .. | .store .. | .ret => []
 
@@ -209,12 +209,12 @@ def State.take (s : State) (rd : Reg) (fresh next : Nat) : Short → State
     | none => { s.knowing fresh value with row := setRow s.row rd fresh, next }
 
 /--
-Register `rd` gets the result of an operation on the numbers in rows `x` and `y`. The result goes into row `z` and gets
-clauses. `next` is the number of rows from then on.
+Register `rd` gets a result that goes into row `z`, and `new` has the clauses for it. `next` is the number of rows from
+then on.
 -/
-def State.fresh (s : State) (op : Op) (rd : Reg) (x y z next : Nat) (results : Index Result) (sums : Index Summed) :
-    Option State :=
-  (opFamilies op x y z).map fun (fs, ks) =>
+def State.fresh (s : State) (rd : Reg) (z next : Nat) (results : Index Result) (sums : Index Summed)
+    (new : Option (List Family × List Known)) : Option State :=
+  new.map fun (fs, ks) =>
     { row := setRow s.row rd z
       next
       families := fs ++ s.families
@@ -222,14 +222,18 @@ def State.fresh (s : State) (op : Op) (rd : Reg) (x y z next : Nat) (results : I
       results
       sums }
 
-/-- The same, unless the result was calculated before. `total` is its total, if it is a sum that is in no row. -/
-def State.calculate (s : State) (op : Op) (rd : Reg) (x y : Nat) (total : Option Nat) (z next : Nat) : Option State :=
+/--
+Register `rd` gets the result of an operation on the numbers in rows `x` and `y`: the row where it is, if it was
+calculated before, and otherwise row `z`. `total` is its total, if it is a sum that is in no row.
+-/
+def State.calculate (s : State) (op : Op) (rd : Reg) (x y : Nat) (total : Option Nat) (z next : Nat)
+    (new : Option (List Family × List Known)) : Option State :=
   match total with
-  | some t => s.fresh op rd x y z next s.results (Total.learn s.sums z t)
+  | some t => s.fresh rd z next s.results (Total.learn s.sums z t) new
   | none =>
     match s.calculated op x y with
     | some z => some { s with row := setRow s.row rd z, next }
-    | none => s.fresh op rd x y z next (s.results.add ⟨op, x, y, z⟩ (x + y)) s.sums
+    | none => s.fresh rd z next (s.results.add ⟨op, x, y, z⟩ (x + y)) s.sums new
 
 def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
@@ -238,16 +242,17 @@ def step (s : State) : Instr → Option State
     let next := s.next + opSize op
     match s.short op x y (Total.ofRow s.sums x) (Total.ofRow s.sums y) with
     | .inl out => some (s.take rd s.next next out)
-    | .inr total => s.calculate op rd x y total s.next next
+    | .inr total => s.calculate op rd x y total s.next next (opFamilies op x y s.next)
   | .imm op rd rs1 value =>
     let x := s.row rs1.toNat
-    let next := s.next + (opSize op + 1)
+    let z := s.next + 1
+    let next := s.next + (immSize op + 1)
     match s.short op x s.next (Total.ofRow s.sums x) (some value.toNat) with
-    | .inl out => some (s.take rd (s.next + 1) next out)
+    | .inl out => some (s.take rd z next out)
     | .inr total =>
       match s.holding value with
-      | some y => s.calculate op rd x y total (s.next + 1) next
-      | none => (s.knowing s.next value).calculate op rd x s.next total (s.next + 1) next
+      | some y => s.calculate op rd x y total z next (immFamilies op x y z value)
+      | none => (s.knowing s.next value).calculate op rd x s.next total z next (immFamilies op x s.next z value)
   | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
   | .branch .. | .jump .. | .load .. | .store .. | .ret => none
 
@@ -338,34 +343,36 @@ theorem State.Fits.take {s : State} {rows : Nat → Word} {r : Regs} (fits : s.F
     · have fits := fits.knowing hf
       exact ⟨⟨setRow_fits fits.row hf, fits.families, fits.known, fits.results, fits.sums⟩, rfl⟩
 
-theorem State.Fits.fresh {s s' : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
-    {rd : Reg} {x y z next : Nat} {results : Index Result} {sums : Index Summed}
-    (h : s.fresh op rd x y z next results sums = some s')
-    (new : ∀ j < opSize op, rows (z + j) = (opRows op (rows x) (rows y)).getD j 0#32)
+/-- These clauses are true, and so is what they say about known bits. -/
+def Hold (rows : Nat → Word) (new : Option (List Family × List Known)) : Prop :=
+  ∀ fs ks, new = some (fs, ks) → (∀ f ∈ fs, f.Holds rows) ∧ ∀ k ∈ ks, k.Holds rows
+
+theorem State.Fits.fresh {s s' : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r)
+    {rd : Reg} {z next : Nat} {results : Index Result} {sums : Index Summed} {new : Option (List Family × List Known)}
+    {value : Word} (h : s.fresh rd z next results sums new = some s') (hz : rows z = value) (hold : Hold rows new)
     (hr : ∀ d ∈ results, d.Holds rows) (hs : ∀ d ∈ sums, d.Holds rows) :
-    s'.Fits rows (write r rd (op.eval (rows x) (rows y))) ∧ s'.next = next := by
+    s'.Fits rows (write r rd value) ∧ s'.next = next := by
   simp only [State.fresh, Option.map_eq_some_iff] at h
   obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
-  have ⟨h1, h2⟩ := opFamilies_hold hf new
-  have hz : rows z = op.eval (rows x) (rows y) := by simpa [opRows] using new 0 (by cases op <;> decide)
+  have ⟨h1, h2⟩ := hold fs ks hf
   refine ⟨⟨setRow_fits fits.row hz, ?_, ?_, hr, hs⟩, rfl⟩
   · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
   · exact fun k hk => (List.mem_append.1 hk).elim (h2 k) (fits.known k)
 
 theorem State.Fits.calculate {s s' : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
-    {rd : Reg} {x y z next : Nat} {total : Option Nat} (h : s.calculate op rd x y total z next = some s')
+    {rd : Reg} {x y z next : Nat} {total : Option Nat} {new : Option (List Family × List Known)}
+    (h : s.calculate op rd x y total z next new = some s')
     (sum : ∀ t, total = some t → op.eval (rows x) (rows y) = Total.value rows t)
-    (new : ∀ j < opSize op, rows (z + j) = (opRows op (rows x) (rows y)).getD j 0#32) :
+    (hz : rows z = op.eval (rows x) (rows y)) (hold : Hold rows new) :
     s'.Fits rows (write r rd (op.eval (rows x) (rows y))) ∧ s'.next = next := by
-  have hz : rows z = op.eval (rows x) (rows y) := by simpa [opRows] using new 0 (by cases op <;> decide)
   unfold State.calculate at h
   split at h
-  · exact fits.fresh h new fits.results (Total.learn_holds fits.sums (hz.trans (sum _ rfl)))
+  · exact fits.fresh h hz hold fits.results (Total.learn_holds fits.sums (hz.trans (sum _ rfl)))
   · split at h
     · rename_i z hz
       cases h
       exact ⟨⟨setRow_fits fits.row (fits.calculated hz), fits.families, fits.known, fits.results, fits.sums⟩, rfl⟩
-    · exact fits.fresh h new (fun d hd => (Index.mem_add hd).elim (fun e => e ▸ hz) (fits.results d)) fits.sums
+    · exact fits.fresh h hz hold (fun d hd => (Index.mem_add hd).elim (fun e => e ▸ hz) (fits.results d)) fits.sums
 
 theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     (h : step s i = some s') (fits : s.Fits rows r)
@@ -385,16 +392,18 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       exact fits.take (new 0 (by cases op <;> decide)) ho
     · rename_i total he
       rw [he] at ho
-      exact fits.calculate h ho new
+      exact fits.calculate h ho (new 0 (by cases op <;> decide)) fun _ _ hf => opFamilies_hold hf new
   | imm op rd rs1 value =>
     simp only [step] at h
-    simp only [newRows, List.length_cons, length_opRows] at new ⊢
+    simp only [newRows, List.length_cons, length_immRows] at new ⊢
     simp only [exec, ← fits.row rs1] at new ⊢
     have hv : rows s.next = value := new 0 (by omega)
-    have new : ∀ j < opSize op,
-        rows (s.next + 1 + j) = (opRows op (rows (s.row rs1.toNat)) value).getD j 0#32 := fun j hj => by
+    have new : ∀ j < immSize op,
+        rows (s.next + 1 + j) = (immRows op (rows (s.row rs1.toNat)) value).getD j 0#32 := fun j hj => by
       rw [Nat.add_assoc, Nat.add_comm 1 j]
       exact new (j + 1) (by omega)
+    have hz : rows (s.next + 1) = op.eval (rows (s.row rs1.toNat)) value :=
+      (new 0 (by cases op <;> decide)).trans (by cases op <;> rfl)
     have ho := fits.short (op := op) (x := s.row rs1.toNat) (y := s.next) (b := some value.toNat)
       (fun _ => Total.ofRow_holds fits.sums)
       fun _ h => Option.some.inj h ▸ hv.trans (Total.value_toNat value).symm
@@ -403,15 +412,15 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     · rename_i out he
       cases h
       rw [he] at ho
-      exact fits.take (new 0 (by cases op <;> decide)) ho
+      exact fits.take hz ho
     rename_i total he
     rw [he] at ho
     split at h
     · rename_i y hy
       have hy := fits.holding hy
-      have := fits.calculate h (hy.symm ▸ ho) (hy.symm ▸ new)
+      have := fits.calculate h (hy.symm ▸ ho) (hy.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hy new
       rwa [hy] at this
-    · have := (fits.knowing hv).calculate h (hv.symm ▸ ho) (hv.symm ▸ new)
+    · have := (fits.knowing hv).calculate h (hv.symm ▸ ho) (hv.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hv new
       rwa [hv] at this
   | lui rd value =>
     cases h
@@ -439,15 +448,16 @@ theorem State.take_behind (s : State) (rd : Reg) (fresh next : Nat) (out : Short
   · exact setRow_behind _ _ _ hk
   · split <;> exact setRow_behind _ _ _ hk
 
-theorem State.fresh_behind {s s' : State} {op : Op} {rd : Reg} {x y z next : Nat} {results : Index Result}
-    {sums : Index Summed} (h : s.fresh op rd x y z next results sums = some s') {k : Nat} (hk : 32 ≤ k) :
-    s'.row k = s.row k := by
+theorem State.fresh_behind {s s' : State} {rd : Reg} {z next : Nat} {results : Index Result} {sums : Index Summed}
+    {new : Option (List Family × List Known)} (h : s.fresh rd z next results sums new = some s') {k : Nat}
+    (hk : 32 ≤ k) : s'.row k = s.row k := by
   simp only [State.fresh, Option.map_eq_some_iff] at h
   obtain ⟨_, _, rfl⟩ := h
   exact setRow_behind _ _ _ hk
 
 theorem State.calculate_behind {s s' : State} {op : Op} {rd : Reg} {x y : Nat} {total : Option Nat}
-    {z next k : Nat} (h : s.calculate op rd x y total z next = some s') (hk : 32 ≤ k) :
+    {z next k : Nat} {new : Option (List Family × List Known)} (h : s.calculate op rd x y total z next new = some s')
+    (hk : 32 ≤ k) :
     s'.row k = s.row k := by
   unfold State.calculate at h
   split at h

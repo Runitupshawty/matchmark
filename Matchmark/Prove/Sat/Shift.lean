@@ -82,6 +82,49 @@ theorem selectedZero_hold {rows : Nat → BitVec 32} {selector bit z zb count : 
     exact ⟨⟨z, zb, false⟩, by simp, hzb, he⟩
   · cases hs' : (rows selector).getLsbD bit <;> simp_all [Lit.Holds]
 
+/-! ## Shifts by a number that is the same in every run -/
+
+/-- The bits of row `x` from `xb` on are the bits of row `z` from `zb` on. -/
+def sameBits (x xb z zb count : Nat) : List Family :=
+  [{ count, fixed := [], moving := [⟨x, xb, false⟩, ⟨z, zb, true⟩] },
+    { count, fixed := [], moving := [⟨x, xb, true⟩, ⟨z, zb, false⟩] }]
+
+theorem sameBits_hold {rows : Nat → BitVec 32} {x xb z zb count : Nat} (hx : xb + count ≤ 32) (hz : zb + count ≤ 32)
+    (h : ∀ i < count, (rows x).getLsbD (xb + i) = (rows z).getLsbD (zb + i)) :
+    ∀ f ∈ sameBits x xb z zb count, f.Holds rows := by
+  intro f hf
+  simp only [sameBits, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl
+  all_goals
+    intro i hi
+    change i < count at hi
+    have he := h i hi
+    have hxb : xb + i < 32 := by omega
+    have hzb : zb + i < 32 := by omega
+    simp only [Lit.Holds, List.mem_cons]
+    cases hxv : (rows x).getLsbD (xb + i) <;> simp_all
+
+/-- The `count` bits of row `z` from `zb` on are all the highest bit of row `x`. -/
+def signBits (x z zb count : Nat) : List Family :=
+  [{ count, fixed := [⟨x, 31, false⟩], moving := [⟨z, zb, true⟩] },
+    { count, fixed := [⟨x, 31, true⟩], moving := [⟨z, zb, false⟩] }]
+
+theorem signBits_hold {rows : Nat → BitVec 32} {x z zb count : Nat} (hz : zb + count ≤ 32)
+    (h : ∀ i < count, (rows z).getLsbD (zb + i) = (rows x).getLsbD 31) :
+    ∀ f ∈ signBits x z zb count, f.Holds rows := by
+  intro f hf
+  simp only [signBits, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl
+  all_goals
+    intro i hi
+    change i < count at hi
+    have he := h i hi
+    have hzb : zb + i < 32 := by omega
+    simp only [Lit.Holds, List.mem_cons]
+    cases hxv : (rows x).getLsbD 31 <;> simp_all
+
+/-! ## Shifts by any number -/
+
 /-- The five clause families for one left shift stage. -/
 def leftStage (amount k x z s : Nat) : List Family :=
   selectedEqual amount k false x 0 z 0 32 ++
