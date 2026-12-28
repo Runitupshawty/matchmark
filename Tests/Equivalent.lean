@@ -164,16 +164,26 @@ the number of one bits among the lowest four bits of `a0` -/
 def fourBits : List RV32.Word := [0x00400293#32, 0x00000593#32, 0x00157313#32, 0x006585b3#32, 0x00155513#32,
   0xfff28293#32, 0xfe0298e3#32]
 
+/--
+A loop with one to four rounds against no loop:
+`andi a1, a1, 3; addi a1, a1, 1; li a2, 0; 1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b; mv a0, a2`
+against `andi a1, a1, 3; mv a2, a0`, then three times `beqz a1, 1f; add a2, a2, a0` with `addi a1, a1, -1` in
+between, and `1: li a1, 0; mv a0, a2`.
+-/
+def upToFour : Claim := claim
+  [0x0035f593#32, 0x00158593#32, 0x00000613#32, 0x00a60633#32, 0xfff58593#32, 0xfe059ce3#32, 0x00060513#32]
+  [0x0035f593#32, 0x00050613#32, 0x02058063#32, 0x00a60633#32, 0xfff58593#32, 0x00058a63#32, 0x00a60633#32,
+    0xfff58593#32, 0x00058463#32, 0x00a60633#32, 0x00000593#32, 0x00060513#32]
+
+/-- The claim, only for inputs with two words at `a3` and at `a4` that are apart. -/
+def wordsApart (c : Claim) : Claim :=
+  { c with assume := .apart ⟨13#5, 0#32, 4, .read⟩ ⟨14#5, 0#32, 4, .read⟩ :: c.assume }
+
 /-- Loops in which the input decides about the number of rounds, or the way through a round. -/
 def withLoops : List (String × Claim) := [
-  -- `andi a1, a1, 3; addi a1, a1, 1; li a2, 0; 1: add a2, a2, a0; addi a1, a1, -1; bnez a1, 1b; mv a0, a2`
-  -- against `andi a1, a1, 3; mv a2, a0`, then three times `beqz a1, 1f; add a2, a2, a0` with
-  -- `addi a1, a1, -1` in between, and `1: li a1, 0; mv a0, a2`
-  ("one to four rounds against no loop",
-    claim [0x0035f593#32, 0x00158593#32, 0x00000613#32, 0x00a60633#32, 0xfff58593#32, 0xfe059ce3#32,
-      0x00060513#32]
-    [0x0035f593#32, 0x00050613#32, 0x02058063#32, 0x00a60633#32, 0xfff58593#32, 0x00058a63#32, 0x00a60633#32,
-      0xfff58593#32, 0x00058463#32, 0x00a60633#32, 0x00000593#32, 0x00060513#32]),
+  ("one to four rounds against no loop", upToFour),
+  -- the solver does not know the condition, so the inputs that it names have to change
+  ("one to four rounds, and two words that are apart", wordsApart upToFour),
   -- `li t0, 2; 1: andi t1, a1, 1; addi t1, t1, 1; 2: add a0, a0, a2; addi t1, t1, -1; bnez t1, 2b;`
   -- `addi t0, t0, -1; bnez t0, 1b` against the same with `t0` going up to `t2` and `bgez t1, 2b`
   ("a loop in a loop",
@@ -251,6 +261,9 @@ def proved : List (String × Claim) := [
     [.below 10#5 100#32, .below 11#5 10#32]),
   ("limit and fixed value", claim [0x06453513#32, 0x00a5b593#32] [0x00100513#32, 0x00100593#32]
     [.below 10#5 100#32, .eq 11#5 7#32]),
+  -- `andi a0, a0, 3` and `slli a0, a0, 1` against `li a0, 0`
+  ("the lowest bits of a multiple of four", claim [0x00357513#32] [0x00000513#32] [.multipleOf 10#5 4]),
+  ("twice a multiple of 2 ^ 31", claim [0x00151513#32] [0x00000513#32] [.multipleOf 10#5 0x80000000]),
   ("the absolute value", absolute),
   ("the larger of two numbers", larger),
   ("signed comparison with constant", claim [0x00b52533#32] [0x00752513#32] [.eq 11#5 7#32]),
@@ -325,6 +338,9 @@ def refuted : List (String × Claim) := [
   ("another return address", claim [0x00400093#32] [] [] [1#5]),
   ("limit includes the boundary", claim [0x06453513#32] [0x00100513#32] [.below 10#5 101#32]),
   ("another result below a limit", claim [0x06352513#32] [0x00100513#32] [.below 10#5 100#32]),
+  -- `andi a0, a0, 7` against `li a0, 0`
+  ("one more bit than a multiple of four leaves out", claim [0x00757513#32] [0x00000513#32] [.multipleOf 10#5 4]),
+  ("another result with two words that are apart", wordsApart (claim [0x00150513#32] [0x00250513#32])),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; xor t0, t0, t1; sltiu a0, t0, 1`
   -- against `li a0, 0`: a single input in four billion shows the difference
   ("a rare input", claim
@@ -434,7 +450,13 @@ def suite : Suite where
       group [("a return address that is not a multiple of four", misaligned)]
         (fun _ outcome => outcome matches .refuted _) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
-        (fun _ outcome => outcome matches .failed _) ++
+        (fun _ outcome => outcome matches .failed "No input meets the conditions.") ++
+      -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`: the same if the two words do not start at one place
+      group [("a condition that the solver does not know", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]
+          [.apart ⟨10#5, 0#32, 4, .read⟩ ⟨11#5, 0#32, 4, .read⟩])] (fun c outcome => match outcome with
+        | .refuted input => (Different.simplify c input).isNone &&
+          c.assume.any fun cond => !decide (cond.Holds input.regs)
+        | _ => false) ++
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
         | .failed reason => words.all (reason.contains ·)
         | _ => false) ++

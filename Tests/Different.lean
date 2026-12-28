@@ -71,6 +71,18 @@ def different : List (String × Claim) := [
   -- `sltiu a0, a0, 1` against `li a0, 0`
   ("a difference that the condition allows", claim [0x00153513#32] [0x00000513#32] [.eq 10 0]),
   ("a difference just below the limit", claim [0x06352513#32] [0x00100513#32] [.below 10 100]),
+  -- `andi a0, a0, 3` against `li a0, 0`
+  ("the lowest bits", claim [0x00357513#32] [0x00000513#32]),
+  -- `snez a0, a0` against `li a0, 0`
+  ("a multiple of 1024 that is not zero", claim [0x00a03533#32] [0x00000513#32] [.multipleOf 10 1024]),
+  ("another result with two words that are apart", claim [0x00150513#32] []
+    [.apart ⟨10, 0, 4, .read⟩ ⟨11, 0, 4, .read⟩]),
+  -- `slli a0, a0, 4; or a0, a0, a1; slli a0, a0, 4; or a0, a0, a2; or a0, a0, a3; lui t0, 0xa0001;`
+  -- `addi t0, t0, -1171; xor a0, a0, t0; sltiu a0, a0, 1` against `li a0, 0`. Only 11, 6, 13 and 0xa0000000 show
+  -- it, which is one of 65,536 inputs that meet the conditions.
+  ("a single input that meets the conditions", claim [0x00451513#32, 0x00b56533#32, 0x00451513#32,
+      0x00c56533#32, 0x00d56533#32, 0xa00012b7#32, 0xb6d28293#32, 0x00554533#32, 0x00153513#32]
+    [0x00000513#32] [.below 10 16, .below 11 16, .below 12 16, .multipleOf 13 (2 ^ 28)] [5]),
   -- `lui t0, 0x80000; xor t0, a0, t0; sltiu a0, t0, 1` against `li a0, 0`
   ("a single input", claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32] [0x00000513#32] []
     [5, 6, 7, 28, 29, 30, 31]),
@@ -102,6 +114,12 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- `sltu a0, a0, a1` against `li a0, 0`
   ("a difference that the condition rules out",
     claim [0x00b53533#32] [0x00000513#32] [.eq 11 0], fun t => t.same > 1000 && t.late == 0),
+  -- nearly all numbers are no such multiples
+  ("the lowest bits of a multiple of 2 ^ 20", claim [0x00357513#32] [0x00000513#32] [.multipleOf 10 (2 ^ 20)],
+    fun t => t.same > 1000),
+  -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
+  ("two words that are apart do not start at one place", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]
+    [.apart ⟨10, 0, 4, .read⟩ ⟨11, 0, 4, .read⟩], fun t => t.same > 1000),
   ("a register that may differ", claim [0x00128293#32] [] [] [5], fun t => t.same == 1),
   -- `addi x0, x0, 1`
   ("a write to `x0`", claim [0x00100013#32] [], fun t => t.same == 1),
@@ -207,6 +225,16 @@ def madeUp : Result := Id.run do
   return .all <| check s!"both sides return {returned} times and differ {differed} times"
     (50 ≤ differed && differed + 50 ≤ returned && returned + 50 ≤ 800) :: results
 
+/-- A search for two numbers, of which the second one has to be a multiple of four. -/
+def twoNumbers : Search.Question where
+  candidates := [1, 2, 3, 4, 5, 6]
+  sources := [0, 1]
+  ranges := [(0, 2 ^ 32), (1, 2 ^ 32)]
+  multipleOf := fun place => if place = 1 then 4 else 1
+  outcome := fun _ _ => .nothing
+  steps := fun _ _ => none
+  straight := true
+
 def suite : Suite where
   name := "search for differences"
   run := do
@@ -232,7 +260,12 @@ def suite : Suite where
         return check s!"{repr input} shows nothing and is not proved" (answer matches .error _)
     -- `beqz a0, 8; li s0, 0` against `li s0, 0`
     let preserved ← Different.find (claim [0x00050463#32, 0x00000413#32] [0x00000413#32]) 1000
+    let tried (wanted : Search.Values → Bool) : IO (Option Search.Values) := do
+      twoNumbers.search #[0, 0] ((← IO.monoMsNow) + 100) fun values => return wanted values
+    let other ← tried fun values => values[1]!.toNat % 4 != 0
     return .all [
+      check s!"the search tries only multiples where a number has to be one: {repr other}" other.isNone,
+      check "it tries other numbers in the other place" (← tried (· == #[3, 4])).isSome,
       check "a conditional write preserves an initial value" preserved.input.isSome,
       check "a difference in the last step that the limit allows" <|
         (← Different.find lastStep 100).input == some [] &&

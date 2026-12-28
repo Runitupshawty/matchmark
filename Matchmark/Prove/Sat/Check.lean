@@ -45,7 +45,10 @@ def conditionRows : List Cond → Regs → List Word
 /-- Add the clauses for the conditions to the initial state. -/
 def conditions : List Cond → State → State
   | [], s => s
-  | .multipleOf .. :: rest, s | .apart .. :: rest, s => conditions rest s
+  -- the solver does not learn which parts of memory are apart
+  | .apart .. :: rest, s => conditions rest s
+  | .multipleOf reg n :: rest, s =>
+    conditions rest { s with known := .multiple (s.row reg.toNat) n :: s.known }
   | .eq reg value :: rest, s =>
     conditions rest { s with
       known := .value (s.row reg.toNat) value :: s.known
@@ -174,9 +177,15 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
         · exact fits.known k hk
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
-    | multipleOf _ _ =>
+    | multipleOf reg n =>
       simp only [conditions, conditionRows]
-      exact ih fits (fun c hc => hr c (.tail _ hc)) new
+      apply ih
+      · refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.constants, fits.sums⟩
+        rcases List.mem_cons.1 hk with rfl | hk
+        · exact Known.multiple_holds (by rw [fits.row reg]; exact hr _ (.head _))
+        · exact fits.known k hk
+      · exact fun c hc => hr c (.tail _ hc)
+      · exact new
     | apart _ _ =>
       simp only [conditions, conditionRows]
       exact ih fits (fun c hc => hr c (.tail _ hc)) new

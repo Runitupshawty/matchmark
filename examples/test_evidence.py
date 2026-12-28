@@ -134,14 +134,33 @@ class RiscVEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'leads to byte 4, where no instruction starts'):
             result(['c111', '00150513', '050d', '8082'], 0)
 
-    def test_limit_of_a_claim(self):
+    def test_conditions(self):
+        cases = [({'below': '7'}, [0, 6], [7, 0x80000000]), ({'equals': '7'}, [7], [0, 6, 8]),
+                 ({'multipleOf': 1}, [0, 1, 0xffffffff], []),
+                 ({'multipleOf': 4}, [0, 4, 0xfffffffc], [1, 2, 3, 0xffffffff]),
+                 ({'multipleOf': 0x80000000}, [0, 0x80000000], [0x40000000, 0x80000001])]
+        for name, register in evidence.NAMES.items():
+            for condition, meeting, breaking in cases:
+                for value in meeting + breaking:
+                    with self.subTest(name=name, condition=condition, value=value):
+                        regs = [evidence.num(1)] * 32
+                        regs[register] = evidence.num(value)
+                        met = z3.simplify(evidence.meets({'register': name, **condition}, regs))
+                        self.assertTrue(z3.is_true(met) if value in meeting else z3.is_false(met))
+
+    def test_allowed_inputs_of_a_claim(self):
         below = lambda register, value: {'register': register, 'below': value}
-        for conditions, count in [([], 2**32), ([below('a0', '0x100')], 256),
-                                  ([below('a0', '7'), below('a0', '0x100')], 7)]:
-            self.assertEqual(exhaustive.limit({'assume': conditions}), count)
-        for condition in (below('a1', '7'), {'register': 'a0', 'equals': '7'}):
+        multiple = lambda register, value: {'register': register, 'multipleOf': value}
+        for conditions, inputs in [([], range(2**32)), ([below('a0', '0x100')], range(256)),
+                                   ([below('a0', '7'), below('a0', '0x100')], range(7)),
+                                   ([multiple('a0', 4)], range(0, 2**32, 4)),
+                                   ([multiple('a0', 8), below('a0', '17'), multiple('a0', 2)], [0, 8, 16])]:
+            allowed = exhaustive.allowed({'assume': conditions})
+            self.assertEqual((len(allowed), allowed[0], allowed[-1]), (len(inputs), inputs[0], inputs[-1]))
+        for condition in (below('a1', '7'), multiple('a1', 4), {'register': 'a0', 'equals': '7'},
+                          {'apart': ['p', 'q']}):
             with self.assertRaisesRegex(ValueError, 'unsupported condition'):
-                exhaustive.limit({'assume': [condition]})
+                exhaustive.allowed({'assume': [condition]})
 
     def test_unknown_example_names(self):
         for script in ('evidence.py', 'exhaustive.py'):

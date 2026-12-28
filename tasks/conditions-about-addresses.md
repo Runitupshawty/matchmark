@@ -2,10 +2,10 @@
 title: Use conditions about addresses in both searches
 milestone: 3
 order: 106
-status: open
+status: done
 needs: unused-memory
 size: small
-touches: Matchmark/Prove/Input.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove.lean, Tests/Input.lean, Tests/Different.lean, Tests/Equivalent.lean, docs/claim-file.md, examples
+touches: Matchmark/Prove/Input.lean, Matchmark/Prove/Search.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Sat, Matchmark/Prove.lean, Tests, tools/clauses.lean, docs, examples
 check: tools/check.sh
 ---
 

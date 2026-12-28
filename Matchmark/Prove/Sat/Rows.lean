@@ -206,6 +206,24 @@ theorem value_holds {rows : Nat → BitVec 32} {row : Nat} {v : BitVec 32} (h : 
     simpa [value] using hb.2
   · exact id
 
+/-- A row whose value is a multiple of `n`. If `n` is a power of two, the lowest bits are zero. -/
+def multiple (row n : Nat) : Known :=
+  { row, zeros := if n.isPowerOfTwo then .ofNat 32 (n - 1) else 0#32 }
+
+theorem multiple_holds {rows : Nat → BitVec 32} {row n : Nat} (h : (rows row).toNat % n = 0) :
+    (multiple row n).Holds rows := by
+  intro b
+  refine ⟨fun hb => ?_, fun hb => by simp [multiple] at hb⟩
+  by_cases power : n.isPowerOfTwo
+  · simp only [multiple, power, ↓reduceIte] at hb
+    obtain ⟨k, rfl⟩ := power
+    have hb : b < 32 ∧ b < k := by simpa [BitVec.getLsbD_ofNat] using hb
+    have low := congrArg (·.testBit b) h
+    have low : (rows row).toNat.testBit b = false := by
+      simpa [Nat.testBit_mod_two_pow, hb.2] using low
+    exact low
+  · simp [multiple, power] at hb
+
 /-- The literals that are false because of what is known. -/
 def falseLits (k : Known) : Nat :=
   Nat.shiftLeft (Nat.lor k.zeros.toNat (Nat.shiftLeft k.ones.toNat 32)) (Nat.mul 64 k.row)

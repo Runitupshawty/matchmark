@@ -275,6 +275,8 @@ def suite : Suite where
     let stuck := claim [] [0x00050463#32, 0x00000073#32]
     -- `beqz a0, 8; mul a0, a0, a1`
     let times := [0x00050463#32, 0x02b50533#32]
+    let memA : Part := ⟨10#5, 0#32, 4, .write⟩
+    let memB : Part := ⟨11#5, 0#32, 4, .write⟩
     let claims := [("loop.json", loop), ("endless.json", endless), ("stuck.json", stuck),
       ("sometimes.json", claim times times), ("swapped.json", swapped),
       ("orAdd.json", orAdd), ("withinLimit.json", withinLimit),
@@ -285,15 +287,15 @@ def suite : Suite where
       ("compressed.json", { swapped with left := [0x952e#16, 0x8082#16] }),
       -- `c.j` into the middle of a 32-bit instruction whose upper half is `c.jr ra`, against `c.jr ra`
       ("middle.json", ⟨[0xa011#16, 0x80828513#32], [0x8082#16], [], [], []⟩),
-      ("misaligned.json", misaligned), ("product.json", product), ("quotients.json", quotients)]
+      ("misaligned.json", misaligned), ("product.json", product), ("quotients.json", quotients),
+      -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
+      ("apart.json",
+        { claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32] [.apart memA memB] with memory := [memA, memB] })]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
-    let memA : Part := ⟨10#5, 0#32, 4, .write⟩
-    let memB : Part := ⟨11#5, 0#32, 4, .write⟩
     let memoryClaim := { swapped with memory := [memA, memB], assume := [.multipleOf 10#5 4, .apart memA memB] }
     let memoryPath := dir / "memory.json"
     IO.FS.writeFile memoryPath (ClaimFile.render memoryClaim)
     let memoryShown ← respond ["show", memoryPath.toString]
-    let memoryUnknown ← respond ["compare", memoryPath.toString]
     -- the same claims for a processor that cannot multiply
     for (name, c) in [("unsupported.json", product), ("unsupported-quotients.json", quotients)] do
       IO.FS.writeFile (dir / name) ((ClaimFile.render c).replace "rv32im" "rv32i")
@@ -312,8 +314,6 @@ def suite : Suite where
     Certificate.write (dir / "arm-diff-cert") armDiff [] armDiffProof
     let memoryChecks := .all [
       check "show describes memory" (memoryShown.2 == 0 && memoryShown.1.contains "4 bytes from a0"),
-      expect "conditions about addresses are not searched" memoryUnknown "unknown" 2
-        "the search does not cover multiple-of and apart conditions",
       check "memory certificate preserves its claim" (match memoryRead.claim with | .rv32 c => c == memoryClaim | _ => false),
       check "memory certificate names the assumptions" (memoryJson.contains "no devices, no other threads")]
     let armChecks := do
@@ -475,6 +475,10 @@ def suite : Suite where
       real "loads.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, the left code gets to " ++
         "instruction 2, 00052503, which uses memory, and Matchmark does not follow loads and stores.",
       real "quotients.json" "different" 1 " after the left code and ",
+      real "memory.json" "equivalent" 0 "every input with a0 a multiple of 4",
+      real "apart.json" "unknown" 2 <| "The claim is about every input with no byte in both the 4 bytes from a0 and " ++
+        "the 4 bytes from a1. Matchmark cannot use this condition in a proof, and the search for one ended with an " ++
+        "input that breaks it: ",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
       otherProcessor "quotients.json" "unsupported-quotients.json"
         (.different quotientsInput quotientsDiffer) "different" 1,

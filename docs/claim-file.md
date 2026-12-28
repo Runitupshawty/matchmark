@@ -152,10 +152,13 @@ This is plain memory: no devices, no other threads and no interrupts, and the co
 The search does not follow loads and stores. It proves that both sides do the same only if no input gets to
 one, and it finds a difference only with an input that gets to none. Otherwise the answer is `unknown`, and the
 reason names the instruction ([planned](../tasks/prove-memory.md): proofs, and
-[differences](../tasks/try-inputs-with-memory.md)). The search does not use the conditions `multipleOf` and
-`apart` either: a claim with one of them gets `unknown`, whatever the code does
-([planned](../tasks/conditions-about-addresses.md)). The judge, the part of Matchmark that has a proof
-checked, can check a proof of any such claim that is supplied separately.
+[differences](../tasks/try-inputs-with-memory.md)). The judge, the part of Matchmark that has a proof
+checked, can check a proof about loads and stores that is supplied separately.
+
+`multipleOf` also counts for code that uses no memory: `andi a0, a0, 3` and `li a0, 0` are
+[`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof does not use `apart`: if the
+results are the same just because two parts are apart, the answer is `unknown`, and the reason names the
+condition.
 
 ## Armv6-M claims
 
@@ -199,7 +202,8 @@ be listed too: the address that the code returns to is always compared by itself
 
 Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not
 fit or a range that runs backwards is an error, and so is a file that is missing. If no input meets
-the conditions, the answer is `unknown`: nothing can be said about code that is never run.
+the conditions, the answer is `unknown`: nothing can be said about code that is never run. The answer is also
+`unknown` if the search finds no input that meets them. The reason says which of the two it is.
 
 ## From compiled functions
 

@@ -52,8 +52,13 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
     | .proved exported => return .equivalent exported
     | .refuted input =>
       if let some input := Different.simplify claim input then return ← different input
-      pure <| s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
-        "address is not a multiple of four."
+      match claim.assume.find? fun c => !decide (c.Holds input.regs) with
+      | some broken =>
+        pure <| s!"The claim is about {Show.inputs { claim with assume := [broken] }}. Matchmark cannot use this " ++
+          s!"condition in a proof, and the search for one ended with an input that breaks it: {Show.input input}."
+      | none =>
+        pure <| s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
+          "address is not a multiple of four."
     | .failed reason => pure reason
   let trials := first.or (← Different.find claim (min 10000 (← left)))
   if let some input := trials.input then return ← different input
