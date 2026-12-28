@@ -46,8 +46,8 @@ Read [the task README](../../../README.md) for the fields and queue commands.
 - Name the page and what it says instead of writing a generic documentation or tests line.
 - Put in **Notes** the functions, files, measured numbers, manual sections, workable approaches and traps a
   worker needs.
-- State each decision and its reason in one sentence.
-- Use short sentences in the present tense.
+- State what is settled as a fact, in one sentence. Give a reason only where a worker needs it.
+- Use short sentences in the present tense. A task becomes a public issue: write it for a stranger.
 
 ## 5. Check the queue
 

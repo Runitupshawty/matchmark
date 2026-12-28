@@ -11,9 +11,10 @@ check: tools/check.sh
 
 ## Goal
 
-`lb`, `lbu`, `lh`, `lhu`, `sb` and `sh` use a piece of a
-[cell](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory). Turn them into shifts and masks, so that
-code that works on bytes can be `equivalent`, also to code that works on words.
+Code that works on bytes and halves (16 bits) should get `equivalent` when both sides do the same, also when
+the other side works on words. `lb`, `lbu`, `lh`, `lhu`, `sb` and `sh` each use a piece of a
+[cell](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory), four bytes of memory. Turn them
+into shifts and masks.
 
 ## Done when
 
@@ -28,8 +29,8 @@ code that works on bytes can be `equivalent`, also to code that works on words.
 
 The lowest byte of a word comes first. So the byte at place `k` of a cell is `(cell >> 8 * k) & 0xff`, and with its
 sign it is `cell << (24 - 8 * k)`, shifted back by 24 with `sra`. A stored byte gives
-`(cell & ~(0xff << 8 * k)) | ((value & 0xff) << 8 * k)`. There are clauses for all of these, so one instruction adds the
-rows of a few calculations.
+`(cell & ~(0xff << 8 * k)) | ((value & 0xff) << 8 * k)`. There are clauses for all of these, so one instruction
+adds the rows of a few calculations.
 
 The cells of a register can start at constants that are multiples of 4. The byte at `a0 + 6` is in the cell `a0 + 4`,
 whether or not `a0` is a multiple of 4. Only the access itself has to be inside its part and a multiple of its own

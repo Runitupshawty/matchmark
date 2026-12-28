@@ -1,5 +1,5 @@
 ---
-title: Add Arm comparisons
+title: Cover the Armv6-M comparisons cmp, cmn and tst
 milestone: 4
 order: 120
 status: open
@@ -11,7 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm comparisons. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M instructions that compare and only set flags. The encodings are in the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when
@@ -25,5 +26,5 @@ Add Arm comparisons. See the [instruction table](../docs/design/cortex-m.md#firs
 
 ## Notes
 
-They change only the flags. The encoding of `cmp` for high registers is UNPREDICTABLE if both
-registers are low ones, so it stays uncovered there.
+They change only the flags. The encoding of `cmp` for high registers (r8 and up) is UNPREDICTABLE if both
+registers are low ones (r0 to r7): the manual does not fix what happens. So that case stays uncovered.

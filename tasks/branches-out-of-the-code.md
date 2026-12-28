@@ -1,5 +1,5 @@
 ---
-title: Follow a branch that could lead out of the code
+title: Give a verdict when no input takes a branch out of the code
 milestone: 3
 order: 125
 status: open
@@ -11,9 +11,10 @@ check: tools/check.sh
 
 ## Goal
 
-A branch can go two ways. If one of them leads out of the code and an input gets to this branch, the answer is
-`unknown` today, even if no input ever goes that way. An instruction that the model does not cover does no harm in
-the same place. [Claim files](../docs/claim-file.md) have to explain this difference. Make it go away.
+A branch can go two ways, and one of them can lead out of the code. If no input goes that way, such code should
+get `equivalent`, in the same way as an instruction that the model does not cover does no harm where no input
+gets to it. Without this, the answer is `unknown` as soon as an input gets to the branch, even if no input ever
+goes that way. The page about [claim files](../docs/claim-file.md) describes this difference.
 
 ## Done when
 
@@ -21,7 +22,7 @@ the same place. [Claim files](../docs/claim-file.md) have to explain this differ
   input that counts goes that way. A test in `Tests/Equivalent.lean` has such a pair.
 - The same pair with a condition left out, so that an input does go that way, does not get `equivalent`.
 - If a test run leaves the code, the reason says so and names the input and the instruction.
-- `docs/claim-file.md` and `docs/how-it-works.md` say how it is now.
+- `docs/claim-file.md` and `docs/how-it-works.md` describe this behaviour.
 
 ## Notes
 

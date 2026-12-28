@@ -1,45 +1,49 @@
 # What you have to trust
 
-A verdict is a mathematical statement with a checked proof. It is only worth something if you trust
-what it is built on. This page lists all of that, and what you do not have to trust.
+A verdict (`equivalent` or `different`) is a mathematical statement with a proof that has been checked. It is
+only worth something if you trust what it is built on. This page lists all of that, and what you do not have
+to trust.
 
 ## In short
 
-If Matchmark says `equivalent`, then this is proved: for every input that meets your conditions,
-both pieces of code run to their end in the processor model, return to the same address, and leave
-the same values in all registers that you did not exclude, and the same memory bytes except those
-covered only by scratch parts. At least one input must meet the conditions. `different` means that
-one allowed input makes both sides return to aligned addresses and disagree on a compared result.
+If Matchmark says `equivalent`, then this is proved: for every input that meets your conditions, both pieces
+of code run to their end in the processor model, return to the same address, and leave the same values in all
+registers that you did not exclude, and the same memory bytes except those covered only by scratch parts
+(parts of memory that the claim marks as not compared). At least one input must meet the conditions.
+`different` means that one allowed input makes both sides return to aligned addresses and disagree on a
+compared result.
 
 To take this over to a real processor you have to believe four things:
 
-1. Lean's proof checkers do not all accept a false proof.
+1. The proof checkers of Lean, the language Matchmark is written in, do not all accept a false proof.
 2. The processor model says what your processor does.
 3. The files and lines listed below ask and answer the right question.
 4. The claim is the question you mean, and its code is the code you run.
 
 ## The proof checkers
 
-The judge is `lake comparator`, a part of Lean. It gets the statement and the proof, makes sure that
-the proof is about this statement and uses no axioms but Lean's three standard ones, and has the
-whole proof gone through by six checkers: Lean's own kernel in two modes, `con-leche`, `con-ron`,
-`lean4lean` and `nanoda`. They were written by several people in three programming languages. If one
-of them says no, there is no verdict.
+The judge is `lake comparator`, a part of Lean. It gets the statement and the proof, makes sure that the proof
+is about this statement and uses no axioms (statements taken without proof) but Lean's three standard ones,
+and has the whole proof gone through by six checkers: Lean's own kernel in two modes, which is written in C++,
+`con-leche` and `lean4lean`, written in Lean, and `con-ron` and `nanoda`, written in Rust. If one of them says
+no, there is no verdict. [Design](design/README.md#proofs) links to each of them.
 
 The proof is handed over as data. Nothing from the search is ever built or run by the judge.
 
 ## The processor model
 
 [`Matchmark/Trusted/RV32.lean`](../Matchmark/Trusted/RV32.lean) says in about 450 lines what each
-instruction does and when code returns. It was written from the RISC-V manual and is
-[compared with objdump, QEMU and the official Sail model](model-check.md) in every test run. That is
-testing, not proof. What loads and stores do is compared with QEMU, not yet with Sail. That a number that is
-stored comes back when it is read is proved in [`Memory.lean`](../Matchmark/Prove/Memory.lean).
+instruction does and when code returns. It is written from the RISC-V manual. Every test run
+[compares it with results recorded from objdump, QEMU and the official Sail model](model-check.md): objdump
+is a disassembler, QEMU an emulator and Sail a formal description of the processor. That is testing, not
+proof. Loads, stores and branches are compared with QEMU, not with Sail. That a number that is stored comes
+back when it is read is proved in [`Memory.lean`](../Matchmark/Prove/Memory.lean).
 
 The model leaves things out. Anything that would need them gets no verdict:
 
-- calls and system instructions,
-- floating point,
+- calls, `auipc` and system instructions,
+- jumps to an address in a register, except `ret`,
+- floating-point and vector instructions,
 - code that jumps into the middle of a 32-bit instruction.
 
 The model always has the instructions that multiply and divide, and the 16-bit instructions of the C
@@ -51,20 +55,20 @@ compared with objdump: 16,384 of them are lower halves of 32-bit instructions, a
 instructions. None is run on another model.
 
 The model has loads and stores, with the lowest byte first. It covers them only in parts of memory that the
-code may use, and only at an address that is a multiple of the access size. Each part starts at the
-initial value of its register plus an offset, even if the code changes that register. A `read` part
-cannot authorize a store; `write` and `scratch` parts can. A byte is excluded from the final comparison
-only if it belongs to at least one part and every part containing it is scratch. All other bytes are
-compared, including bytes outside every part and bytes shared by scratch and read or write parts.
-Claim files can name memory parts, but the searches do not follow loads and stores yet. A manually
-written proof can be checked by the judge. Memory is plain memory: devices, other threads, interrupts,
-and code that changes itself are outside these verdicts.
+code may use, and only at an address that is a multiple of the access size. Each part starts at the initial
+value of its register plus an offset, even if the code changes that register. A `read` part cannot authorize a
+store; `write` and `scratch` parts can. A byte is excluded from the final comparison only if it belongs to at
+least one part and every part containing it is scratch. All other bytes are compared, including bytes outside
+every part and bytes shared by scratch and read or write parts. Claim files can name memory parts, but the
+searches do not follow loads and stores ([planned](../tasks/prove-memory.md)). The judge can check a proof
+that is written by hand. Memory is plain memory: devices, other threads, interrupts, and code that changes
+itself are outside these verdicts.
 
 The model covers conditional branches and jumps without a link. The search for a difference follows them
 for a limited number of steps. The search for a proof that both do the same unrolls loops, also for a limited
-number of steps. If some input needs more, the answer is `unknown`.
+number of steps. If some input needs more, there is no `equivalent`.
 
-In one point RISC-V processors differ. Those without compressed instructions can only jump to a
+In one point RISC-V processors differ. Those without compressed (16-bit) instructions can only jump to a
 multiple of four; for them a return to any other address is an error. In the model it works. The address
 that counts is the one that `ret` goes to: `ra` with its lowest bit cleared. So this is what the
 verdicts mean for these processors:
@@ -82,7 +86,7 @@ And some things are outside of every verdict:
 
 ## Arm claims
 
-An Armv6-M claim names two lists of 16-bit instruction halfwords, conditions on the initial
+An Armv6-M claim names two lists of halfwords (16-bit values), conditions on the initial
 registers or flags, registers whose final values may differ, and whether to compare the final flags.
 Conditions can give an exact register value, an unsigned upper bound, one register bit, or one flag.
 `equivalent` requires at least one permitted initial state and, for every permitted state, both
@@ -91,9 +95,10 @@ requires one permitted state where both return and their results disagree. The t
 compared, even if the return register is excluded. The model does not return when the low bit of
 `lr` is zero; the claim must state any condition on that bit itself.
 
-The [Arm model](../Matchmark/Trusted/Armv6M.lean) covers only its listed calculation instructions and
-`bx lr`. Memory, branches, calls, interrupts, faults, timing, and exception return are not modeled.
-The claim-file reader, `show`, the search and certificate recheck accept Arm claims. Testing the model is not a proof that it matches hardware.
+The [Arm model](../Matchmark/Trusted/Armv6M.lean) covers only its listed calculation instructions and `bx lr`.
+Memory, branches, calls, interrupts, faults, timing, and exception return are not modeled. The claim-file
+reader, `show`, the search and certificate recheck accept Arm claims. Testing the model is not a proof that it
+matches hardware.
 
 ## The files and lines
 
@@ -110,14 +115,13 @@ The claim-file reader, `show`, the search and certificate recheck accept Arm cla
 | Parts of [`Cli.lean`](../Matchmark/Cli.lean) and [`Certificate.lean`](../Matchmark/Certificate.lean) | The wrong word is printed for what the judge decided |
 | [`Show.lean`](../Matchmark/Show.lean) | The answer names other inputs, registers or instructions than those it is about |
 
-In `Cli.lean` and
-`Certificate.lean` these definitions count: `Answer.verdict`, `judged`, `compare`, `recheck` and `respond`, and
-`verdictName` and `read`. `Show.lean` puts the question and the input into words. Whoever uses `--json`
-and a claim file of their own can do without it.
+In `Cli.lean` and `Certificate.lean` these definitions count: `Answer.verdict`, `judged`, `compare`,
+`recheck`, `respond`, `verdictName` and `read`. `Show.lean` puts the question and the input into words. A
+program that reads `--json` and brings its own claim file does not depend on it.
 
-[An audit](../tools/audit.lean) keeps out Lean features that could hide something, and every change is
-read by somebody who did not write it. [Readings](readings/README.md) says who that was and what they
-checked.
+[An audit](../tools/audit.lean) keeps out Lean features that could hide something, and every change to
+these files is read by a person or an AI agent who did not write it. [Readings](readings/README.md) says who
+that was and what they checked.
 
 ## The rest of the computer
 
@@ -129,20 +133,22 @@ Windows by itself would look for a program in the current folder first. Matchmar
 from the folders in your `PATH` setting that do not depend on the current one, so a `lake.exe` that came along
 with somebody's claim is not started.
 
-The project runner limits how long a program can run. On Linux and macOS it stops the process group;
-on Windows it uses [taskkill](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/taskkill)
-with `/T` to stop the process and its children. If Windows cannot stop a program that is still running,
-the runner reports an error instead of a verdict.
+`Trusted/Project.lean` limits how long a program that it runs may take. On Linux and macOS it stops the
+process group; on Windows it uses
+[taskkill](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/taskkill) with
+`/T` to stop the process and its children. If Windows cannot stop a program that is still running, Matchmark
+reports an error instead of a verdict.
 
 ## What you do not have to trust
 
 - **The search.** `Matchmark/Prove/` may be wrong in any way. The worst outcome is an `unknown`, or
   a proposed proof that the judge refuses.
-- **SAT solvers.** They only make suggestions.
-- **The compiled lemmas in the [cache folder](how-it-works.md#how-long-it-takes).** Only the search uses them. The judge gets the
-  lemmas as part of the proof and checks them again.
-- **The [kept proofs](how-it-works.md#kept-proofs) in the [cache folder](how-it-works.md#how-long-it-takes).** Each one goes through the
-  judge again, with the claim of the current call.
+- **SAT solvers**, programs that the search asks to solve large puzzles of true and false. They only make
+  suggestions.
+- **The compiled lemmas (small theorems) in the [cache folder](how-it-works.md#how-long-it-takes).** Only the
+  search uses them. The judge gets the lemmas as part of the proof and checks them again.
+- **The [kept proofs](how-it-works.md#kept-proofs) in the [cache folder](how-it-works.md#how-long-it-takes).**
+  Each one goes through the judge again, with the claim of the current call.
 - **Whoever made a certificate.** `recheck` reads only the claim, the verdict and the proof, and
   judges them again.
 - **Whoever wrote the code or this project's changes, human or AI.** What counts is the proof and the

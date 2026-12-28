@@ -1,5 +1,5 @@
 ---
-title: Use the conditions about addresses
+title: Use conditions about addresses in both searches
 milestone: 3
 order: 106
 status: open
@@ -11,9 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-A claim can say that a register is a multiple of a number, and that two parts of memory are `apart`. Nearly every
-claim about code with memory needs that. Today each claim with one of these conditions is `unknown`. Let both
-searches use them.
+A claim can say that a register is a multiple of a number, and that two parts of memory are `apart`. Nearly
+every claim about code with memory needs these conditions. Both searches should use them. Without that, a claim
+with one of them gets `unknown`.
 
 ## Done when
 
@@ -34,6 +34,6 @@ the next multiple above `k * 2^28`, with another `k` for each register, and chec
 `import Matchmark.Prove.Memory` for that: it has `apart_iff`. Without it Lean would try all 2^32 addresses.
 
 A multiple of `2^k` has zeros in its lowest `k` bits. A `Known` says that without a clause. What another
-multiple says about the bits can be left out: the proof can only fail then. `apart` needs no clauses. The
-[check for loads and stores](../docs/design/beyond-straight-line.md#two-cells-that-may-be-the-same) will
-calculate with it.
+multiple says about the bits can be left out: the proof can only fail then. `apart` needs no clauses. In the
+design, the [check for loads and stores](../docs/design/beyond-straight-line.md#two-cells-that-may-be-the-same)
+calculates with it.

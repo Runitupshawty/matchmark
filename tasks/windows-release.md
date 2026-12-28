@@ -1,5 +1,5 @@
 ---
-title: Release for Windows
+title: Release a Windows program with a one-command installer
 milestone: 5
 order: 95
 status: open
@@ -11,7 +11,7 @@ check: tools/check.sh
 
 ## Goal
 
-A release includes a Windows program and can be installed on Windows with one command.
+A release should include a Windows program that can be installed on Windows with one command.
 
 ## Done when
 
@@ -21,5 +21,5 @@ A release includes a Windows program and can be installed on Windows with one co
 
 ## Notes
 
-The existing installer covers Linux and macOS. Windows support needs its own installation path and a
-real test of the released program.
+[The install script](../tools/install.sh) covers Linux and macOS. Windows support needs its own installation path
+and a real test of the released program.

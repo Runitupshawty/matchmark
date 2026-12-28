@@ -1,8 +1,9 @@
 # Checking the processor model against other tools
 
-Every verdict is a statement about the processor model in `Matchmark/Trusted/RV32.lean`. If the
-model gets an instruction wrong, verdicts about that instruction are worthless. So `lake test`
-compares the model with three tools that were written by other people for other purposes:
+Every verdict is a statement about a processor model in `Matchmark/Trusted/`: `RV32.lean` for RISC-V and
+`Armv6M.lean` for Arm. If a model gets an instruction wrong, verdicts about that instruction are worthless.
+So `lake test` compares each model with tools that were written by other people for other purposes. For
+[Armv6-M](#armv6-m-decoding) these are objdump and QEMU. For RISC-V they are three:
 
 | Question | Compared with | Cases |
 |---|---|---|
@@ -86,12 +87,11 @@ those.
 Some covered halfwords are hints, such as an addition to `x0`. The manual lets a processor use them to run
 faster, but not to change a register. The model says that they change nothing.
 
-Not checked: no 16-bit instruction is run on QEMU or Sail. That the instruction it stands for does the right
-thing is checked for the 32-bit form only. Where branches lead in code of both sizes is not compared with
-another tool either. Direct tests go through every offset in a piece of code of both sizes, and
-[proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
-Three tasks add runs on QEMU: [calculations](../tasks/compressed-on-qemu.md),
-[loads and stores](../tasks/compressed-memory-on-qemu.md) and
+Not checked: no 16-bit instruction is run on QEMU or Sail. That the instruction it stands for does the right thing is
+checked for the 32-bit form only. Where branches lead in code of both sizes is not compared with another tool either.
+Direct tests go through every offset in a piece of code of both sizes, and [proofs](../Tests/Compressed.lean) show
+that a branch leads to the start of an instruction or nowhere. Runs on QEMU are planned for
+[calculations](../tasks/compressed-on-qemu.md), [loads and stores](../tasks/compressed-memory-on-qemu.md) and
 [branches](../tasks/compressed-branches-on-qemu.md).
 
 ## Recording again
@@ -127,9 +127,9 @@ python3 tools/model_check.py record-sail  # save results and version if all matc
 ```
 
 The Sail simulator runs the same generated RV32 program and records all 32 registers after
-each instruction. Its 5,800 cases produced no register differences from QEMU. The recorded
+each instruction. Its 5,800 cases show no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
-needing Sail. The test samples behavior, not a proof that the models always agree.
+needing Sail. This tests a sample of behavior. It does not prove that the models always agree.
 
 ## Planted mistakes
 
@@ -154,7 +154,8 @@ does not prove the model correct or rule out other errors.
 `python3 tools/arm_decode_check.py verify` compares the recorded file with GNU Arm objdump;
 `record` replaces it. The record was made with GNU objdump 2.47.20260726. It gives objdump all
 65,536 halfwords, each followed by a 16-bit padding instruction, and records every spelling matching
-one of the supported forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
+one of the forms that the model covers, which the [table of the Arm design](design/cortex-m.md#first-instructions)
+marks `covered`. The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
 combination and every 8-bit constant. The record has 8,647 lines, including the six reserved return
@@ -162,7 +163,7 @@ encodings described below, and omits unrelated disassemblies.
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
-BX encoding T1, shows zero in the low three bits, and the plan covers only `4770`. The record keeps
+BX encoding T1, shows zero in the low three bits, and the design covers only `4770`. The record keeps
 these six disagreements and the test checks that they are refused. This checks decoding only, not
 execution, processor behavior, 32-bit instructions, or instructions outside the selected forms.
 

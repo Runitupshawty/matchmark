@@ -33,7 +33,7 @@ description: Use when adding or changing a Matchmark example and independently c
 - Run `python3 examples/evidence.py <name>`; its Z3 result is evidence independent of Matchmark.
 - For RV32I with one input, also run `python3 examples/exhaustive.py <name>`.
 - Run `python3 tools/examples.py record` to update `today` and the table.
-- Keep `unknown` if that is today's answer; it can show missing support.
+- Keep `unknown` if that is Matchmark's answer; it can show missing support.
 
 ## If a check says `WRONG VERDICT`
 

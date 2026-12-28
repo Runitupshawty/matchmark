@@ -1,78 +1,56 @@
-# Matchmark
+<p align="center">
+  <img src="docs/images/logo.svg" width="112" alt="">
+</p>
 
-Do these two pieces of machine code do the same thing? Matchmark answers with a proof, with an
-input that shows the difference, or with an honest "unknown".
+<h1 align="center">Matchmark</h1>
 
-**Where this is going:** any function, of any program, for any processor. You point Matchmark at the old
-build and the new one, and it tells you about every function that changed. [The roadmap](docs/roadmap.md) is
-the way there, in steps that are each of use by themselves. [You can help](CONTRIBUTING.md) with all of them.
+<p align="center">
+  Proves that two pieces of machine code do the same, or shows an input where they differ.
+</p>
 
-**Status: early foundation.** It works for short pieces of RISC-V code (RV32I, also with the 16-bit
-instructions of the C extension) that calculate and branch: no memory access and no calls yet. Loops are
-unrolled round by round, so a proof needs a largest number of rounds, and not a big one. In code that
-multiplies or divides (RV32IM) it finds differences, but it can hardly ever prove yet that there are none.
-[The examples](examples/README.md) show what Matchmark settles today and what it does not. Of [120 pairs of
-C functions](benchmarks/arithmetic/README.md) that a compiler turned into code without loops, it settles 116
-within two minutes each.
+<p align="center">
+  <a href="https://github.com/Runitupshawty/matchmark/actions/workflows/check.yml"><img src="https://github.com/Runitupshawty/matchmark/actions/workflows/check.yml/badge.svg?branch=main" alt="check"></a>
+  <a href="https://lean-lang.org"><img src="https://img.shields.io/badge/proofs-Lean_4-blue" alt="proofs in Lean 4"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache_2.0-blue" alt="Apache License 2.0"></a>
+</p>
 
-For Armv6-M, Matchmark can give both answers for straight-line code that uses the modeled
-arithmetic instructions and `bx lr`. Other Arm instructions are not covered yet.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#what-it-covers">What it covers</a> ·
+  <a href="#documentation">Documentation</a> ·
+  <a href="docs/roadmap.md">Roadmap</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
+</p>
 
-Is your processor missing? [These steps](docs/adding-a-processor.md) lead to it, and an AI agent can do most of
-the work.
-
-## The three answers
+Matchmark compares two versions of a function in machine code, such as the one before and the one after a rewrite, an
+optimization or a compiler update. Tests try some inputs. Matchmark proves that both versions do the same for every
+input, or shows one where they differ. If it can do neither, it says so. [Lean](https://lean-lang.org), a language for
+writing and checking proofs, checks every proof.
 
 | Answer | What it means | What you get |
 |---|---|---|
-| `equivalent` | For every input you said matters, both pieces of code return to the same place with the same results | A proof you can recheck without trusting Matchmark |
-| `different` | There is an input on which they disagree | That input, and a proof that they disagree on it |
-| `unknown` | Neither was proved | The reason |
+| `equivalent` | For every input that counts, both versions return to the same place with the same results | A proof that anyone can check again |
+| `different` | There is an input for which both versions return and their results differ | That input, and a proof that they differ on it |
+| `unknown` | Neither of the two is proved | The reason |
 
-`equivalent` is never a guess and never "all our tests passed". Lean's proof checker has to accept
-a proof of the exact statement, or the answer is `unknown`.
+## Example
 
-## Install a release
+Both of these RISC-V functions calculate the average of two unsigned numbers:
 
-**There is no release yet**, so the command below does not work before the
-[first one](tasks/first-release.md) is made. Until then, [build it from the source](#try-it).
+| Left | Right |
+|---|---|
+| `add  a0, a0, a1` | `and  t0, a0, a1` |
+| `srli a0, a0, 1` | `xor  a0, a0, a1` |
+| `ret` | `srli a0, a0, 1` |
+| | `add  a0, a0, t0` |
+| | `ret` |
 
-```sh
-curl -sSfL https://raw.githubusercontent.com/Runitupshawty/matchmark/main/tools/install.sh | bash
-```
-
-[The script](tools/install.sh) is for x86-64 or Arm Linux and for macOS on Apple silicon. It puts the
-`matchmark` command in `~/.local/bin` and installs the Lean version that the release was built with,
-which takes about 3 GB. It uses [elan](https://github.com/leanprover/elan), the Lean version manager,
-and installs that too if you do not have it. It does not change your shell settings, and it says so if
-`~/.local/bin` is not on your `PATH`, the list of folders where your shell looks for commands. To remove
-Matchmark, delete `~/.local/bin/matchmark` and `~/.local/lib/matchmark`.
-
-A *checksum* is a short number computed from a file. The script installs nothing unless the download has
-the checksum that the release lists. That catches a broken download, but not a release in which somebody
-replaced both. A released program is also one that GitHub built: if you would rather not rely on that,
-build it yourself.
-
-The script's first lines say how to choose another folder or an older release. There is no Windows
-installer yet; on Windows, build from source.
-
-## Try it
-
-To build from source, you need Linux, macOS or Windows and [elan](https://github.com/leanprover/elan),
-the Lean version manager. It fetches the right Lean version by itself. On Windows, run the commands below
-in Git Bash. The test suite also needs Python 3.
-
-```sh
-git clone https://github.com/Runitupshawty/matchmark
-cd matchmark
-lake build
-```
-
-[This question](examples/overflow-average/claim.json) is about the average of two unsigned numbers.
-The left code adds them and halves the sum. The right code takes a detour that cannot overflow:
+The sum on the left can need more than 32 bits, and then its highest bit is lost. Matchmark finds two numbers for which
+that happens:
 
 ```console
-$ .lake/build/bin/matchmark compare examples/overflow-average/claim.json
+$ matchmark compare examples/overflow-average/claim.json
 different
 With a0 = 0x00000001, a1 = 0xffffffff, all other registers 0:
   a0 is 0x00000000 after the left code and 0x80000000 after the right code
@@ -81,66 +59,133 @@ Compared: the return address and all registers except t0-t6
 Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda
 ```
 
-[This one](examples/average/claim.json) compares two different detours, and keeps the proof:
+[Another example](examples/average/) compares the right function with a third one that never loses a bit either. The
+answer is `equivalent`. To run the examples, clone this repository: the install script does not bring them.
 
-```console
-$ .lake/build/bin/matchmark compare examples/average/claim.json --certificate out/average-proof
-equivalent
-Inputs: every input
-Compared: the return address and all registers except t0-t6
-Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda
-Certificate: out/average-proof
-```
+## Install
 
-Anyone can check that proof again without trusting whoever made it, or the search that found it:
+On Linux (x86-64 or Arm) and on macOS (Apple silicon):
 
 ```sh
-.lake/build/bin/matchmark recheck out/average-proof --claim examples/average/claim.json
+curl -sSfL https://raw.githubusercontent.com/Runitupshawty/matchmark/main/tools/install.sh | bash
 ```
 
-For a pull request or the summary of a GitHub run, `--markdown` writes an answer of `compare` or `recheck`
-as Markdown, with the instructions of both sides next to each other. Every instruction is in it, so long
-code makes a long text, and GitHub limits how long a comment may be.
+[The script](tools/install.sh) puts the `matchmark` command in `~/.local/bin`. It also installs the version of Lean that
+the release was built with, which takes about 3 GB, and [elan](https://github.com/leanprover/elan), the Lean version
+manager, if you do not have it. Shell settings stay as they are, and the script says so if `~/.local/bin` is not on your
+`PATH`, the list of folders where your shell looks for commands. The first lines of the script say how to choose another
+folder or another release.
+
+Nothing is installed unless the download has the *checksum* that the release lists, a short number computed from the
+file. That catches a broken download, but not a release in which somebody replaced both the file and its checksum. The
+programs of a release are built by GitHub.
+
+To remove Matchmark, delete `~/.local/bin/matchmark` and `~/.local/lib/matchmark`.
+
+### Build it from the source
+
+This works on Linux, macOS and Windows, and needs Git and [elan](https://github.com/leanprover/elan), which fetches the
+right version of Lean by itself. On Windows, use Git Bash. The test suite also needs Python 3.
 
 ```sh
-.lake/build/bin/matchmark compare examples/average/claim.json --markdown >> "$GITHUB_STEP_SUMMARY"
+git clone https://github.com/Runitupshawty/matchmark
+cd matchmark
+lake build
+.lake/build/bin/matchmark --help
 ```
 
-To make a claim from compiled RISC-V functions:
+Type `.lake/build/bin/matchmark` where the commands below say `matchmark`.
+
+## Quick start
+
+Take a function out of two compiled files (ELF) for 32-bit RISC-V, and compare the two versions. For Arm code, [write
+the claim file by hand](docs/claim-file.md#armv6-m-claims).
 
 ```sh
-.lake/build/bin/matchmark claim old.o new.o --function NAME > claim.json
+matchmark claim old.o new.o --function NAME > claim.json
+matchmark show claim.json
+matchmark compare claim.json --certificate proof
 ```
 
-See [claim files](docs/claim-file.md#from-compiled-functions) for the calling convention and limits.
+- `claim` writes a [claim file](docs/claim-file.md): both pieces of code, which inputs count and which results have to
+  be the same. [Compiled functions](docs/claim-file.md#from-compiled-functions) says which files it reads.
+- `show` says in words how the claim is understood.
+- `compare` gives the answer. With `--certificate` it keeps the proof in a folder.
 
-`.lake/build/bin/matchmark --help` lists everything else.
+Somebody else can check that proof with a claim file of their own, without trusting whoever made it or the search that
+found it:
 
-## Why
+```sh
+matchmark recheck proof --claim claim.json
+```
 
-Rewriting old firmware, optimizing a routine or changing compilers always raises the same question:
-does the new code still do exactly what the old code did? Testing can only try some inputs. A proof
-covers all of them.
+With `--markdown`, `compare` and `recheck` write an answer for a pull request or for the summary of a GitHub run, with
+the instructions of both versions next to each other. Long code makes a long text, and GitHub limits how long a comment
+may be.
 
-A *match mark* is the line a mechanic scribes across two parts before taking them apart, so that
-they go back together exactly as they were.
+```sh
+matchmark compare claim.json --markdown >> "$GITHUB_STEP_SUMMARY"
+```
 
-## Read more
+The [examples](examples/README.md) have claims to try, and `matchmark --help` lists all options.
 
-- [What Matchmark is for](docs/charter.md), what it promises and what it is not
-- [How it works](docs/how-it-works.md), from the question to the checked answer
-- [What you have to trust](docs/trusted-base.md), and what you do not
-- [Claim files](docs/claim-file.md) and [certificates](docs/certificate.md)
-- [Adding a processor](docs/adding-a-processor.md), from a page about it to the first answers
-- [Roadmap](docs/roadmap.md) with risks and open questions, and the [decisions](docs/decisions/README.md) so far
-- [Research](docs/research/README.md): similar tools, processor models, and Rattle
+## What it covers
 
-## Working on it
+| | RISC-V, 32 bits (RV32I) | Arm Cortex-M0 and M0+ (Armv6-M) |
+|---|---|---|
+| Calculations | All but `auipc` | The ones marked `covered` in [this table](docs/design/cortex-m.md#first-instructions) |
+| 16-bit instructions | Those of the [C extension](docs/claim-file.md#16-bit-instructions) that stand for a covered 32-bit one | All that are covered have 16 bits |
+| Multiplication and division | Matchmark finds differences, but does not prove that [there are none](docs/claim-file.md#processors-that-multiply-and-divide) | Not covered |
+| Branches and loops | Up to 4,096 steps for each input | Not covered |
+| Jumps to an address in a register | Only `ret` | Only `bx lr` |
+| Memory | Claims [can name parts of it](docs/claim-file.md#memory). The search does not follow loads and stores | Not covered |
+| Calls, interrupts, system instructions, floating point | Not covered | Not covered |
 
-People and AI agents are both welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), or go straight
-to [AGENTS.md](AGENTS.md): it explains the task queue, the one check command and which files a
-verdict rests on. If Matchmark ever gives you a wrong `equivalent`, please
-[report it privately](SECURITY.md).
+An input that gets to something that is not covered rules out `equivalent`, and the answer names the reason.
+
+A benchmark has [120 pairs of C functions](benchmarks/arithmetic/README.md) that a compiler turned into RV32I code
+without loops. Matchmark settles 116 of them within two minutes each.
+
+[Adding a processor](docs/adding-a-processor.md) has the steps for one that is missing.
+
+## How it works
+
+1. **The search** looks for an input that shows a difference, and for a proof that there is none. It uses test runs and
+   a *SAT solver*, a program that searches for a solution to a huge puzzle of true and false. What it finds is only a
+   proposal.
+2. **The judge** writes the exact statement down in Lean, from the claim and a model of the processor, and compares it
+   with the one that the proposed proof is about.
+3. **The proof checkers** that come with Lean all go through the proof. If one of them refuses it, the answer is `unknown`.
+
+A mistake in the search can cost an answer, but it cannot make one wrong. What an answer does rest on is
+[small enough to read](docs/trusted-base.md).
+
+## Documentation
+
+| | |
+|---|---|
+| **Use it** | [Claim files](docs/claim-file.md), [certificates](docs/certificate.md), [examples](examples/README.md) |
+| **Know what an answer is worth** | [What Matchmark is for](docs/charter.md), [what you have to trust](docs/trusted-base.md), [how the processor models are checked](docs/model-check.md) |
+| **Understand it** | [How it works](docs/how-it-works.md), [design](docs/design/README.md), [research](docs/research/README.md) on similar tools and processor models |
+| **Extend it** | [Adding a processor](docs/adding-a-processor.md), [contributing](CONTRIBUTING.md), [working in the code](AGENTS.md) |
+
+## Roadmap
+
+The goal is any function, of any program, for any processor. [The roadmap](docs/roadmap.md) leads there in nine
+[milestones](https://github.com/Runitupshawty/matchmark/milestones?state=all), and each open task is an
+[issue](https://github.com/Runitupshawty/matchmark/issues) under its milestone.
+
+## Contributing
+
+People and AI agents are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says what helps most and how to take a task. The ones
+under [good first issues](https://github.com/Runitupshawty/matchmark/contribute) need no Lean.
+
+If Matchmark ever gives a wrong `equivalent` or `different`, please [report it privately](SECURITY.md).
+
+## The name
+
+A *match mark* is the line that a mechanic scribes across two parts before taking them apart, so that they go back
+together exactly as they were.
 
 ## Licence
 
