@@ -17,12 +17,23 @@ namespace Matchmark.Prove
 
 open RV32
 
-/-- What some registers hold when the code is entered. All others hold zero. -/
-abbrev Input := List (Reg × Word)
+/-- What some registers and bytes of memory hold when the code is entered. All others hold zero. -/
+structure Input where
+  registers : List (Reg × Word) := []
+  /-- addresses, and the byte at each of them -/
+  bytes : List (Word × BitVec 8) := []
+  deriving DecidableEq, Repr
 
 /-- The registers for an input. -/
 def Input.regs (input : Input) : Regs :=
-  fun i => (input.lookup i).getD 0#32
+  fun i => (input.registers.lookup i).getD 0#32
+
+/-- Memory for an input. -/
+def Input.mem (input : Input) : Mem :=
+  fun address => (input.bytes.lookup address).getD 0#8
+
+/-- Registers and memory for an input. -/
+def Input.state (input : Input) : State := ⟨input.regs, input.mem⟩
 
 /-- What the value of a register has to be below. -/
 def limitOf (conditions : List Cond) (reg : Reg) : Nat :=
@@ -69,7 +80,7 @@ private def settle (conditions : List Cond) : (count : Nat) → (waiting : List 
       for value in places conditions input.regs waiting reg do
         if (← get) = 0 then return none
         modify (· - 1)
-        let input : Input := (reg, value) :: input.filter (·.1 ≠ reg)
+        let input := { input with registers := (reg, value) :: input.registers.filter (·.1 ≠ reg) }
         if conditions.all fun c => waiting.any (mentions · c) || decide (c.Holds input.regs) then
           if let some found ← settle conditions count waiting input then return some found
     return none
@@ -99,9 +110,9 @@ to equal, or else zero, which is a multiple of every number and below everything
 two parts at different registers, which have to be `apart`, can need other values.
 -/
 def Input.meeting (conditions : List Cond) : Except String Input :=
-  let input : Input := conditions.filterMap fun
+  let input : Input := { registers := conditions.filterMap fun
     | .eq reg value => some (reg, value)
-    | .below .. | .multipleOf .. | .apart .. => none
+    | .below .. | .multipleOf .. | .apart .. => none }
   -- whether this condition says the same about every input in which each register has the value it has to equal
   let settled : Cond → Bool
     | .apart a b => a.reg = b.reg || (a.reg ∈ fixed conditions && b.reg ∈ fixed conditions)
