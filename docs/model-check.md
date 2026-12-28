@@ -199,7 +199,8 @@ Arm binutils 2.47.20260726.
 The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
 `bics` and `mvns`, of each of the five sums with a constant, and of each of the three shifts with a
 constant, each of the five comparison forms, and each of `lsls`, `asrs` and `rors` by a register:
-5,200 runs in all. Register shifts cover boundary amounts, random high amount bits and register aliases. The comparisons include all 161
+5,200 runs in all. Register shifts cover boundary amounts, random high amount bits and register aliases.
+The comparisons include all 161
 covered high-register pairs, equal values, borrows, carries and signed overflow. The sums with a constant
 include numbers around each constant. The shifts with a
 constant include every amount, the amount 0 with the C flag set and clear, and numbers whose last bit to go
