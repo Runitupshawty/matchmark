@@ -13,7 +13,7 @@ Measure changes in `Matchmark/Prove/`, judge execution or the pairs; documents, 
 | Question | Run |
 |---|---|
 | Did a change lose a pair or slow it down? | Compare old and new programs on selected pairs on the same machine. |
-| How many pairs does a branch settle? | Run `gh workflow run benchmark.yml --ref BRANCH` and inspect its `arithmetic-results` artifact; allow about 20 minutes. |
+| How many pairs does a branch settle? | Run `gh workflow run benchmark.yml --ref BRANCH` and inspect its `arithmetic-results` artifact; allow about 20 minutes. It fails if a pair loses its recorded verdict. |
 
 From a fork, run the workflow there, or say in the pull request that it was not run.
 
@@ -39,6 +39,7 @@ The runner starts the command in the current checkout. A program copied to anoth
 - Record the commits, general machine type, concurrency, settled count, median and slowest time.
 - The target is at least 95 of 100 pairs of each kind within two minutes.
 - Let the tool write `results.md` from a whole run; do not edit it by hand or replace it with a partial run.
+  A run that misses a recorded verdict writes `results-new.md` instead.
 
 ## 4. Add a pair
 
