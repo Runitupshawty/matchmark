@@ -482,8 +482,8 @@ theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
   rcases from_list _ _ _ _ slot hs with hs | ⟨⟨cell, j⟩, hj, rfl⟩
   · exact absurd hs Index.not_mem_empty
   · have here : cells[j]? = some cell := List.mem_zipIdx_iff_getElem?.1 hj
-    refine ⟨Nat.le_add_right .., by simp [here, Cell.span], fun n hn le => cell.most_holds allows hn le, fun n hn le => ?_,
-      fun ok i a n hi ha => ?_⟩
+    refine ⟨Nat.le_add_right .., by simp [here, Cell.span], fun n hn le => cell.most_holds allows hn le,
+      fun n hn le => ?_, fun ok i a n hi ha => ?_⟩
     · cases both : grid 0 cells && isApart (apartSets c cells) (members (fun _ => true) cells) j with
       | true =>
         rw [both, Bool.cond_true] at le

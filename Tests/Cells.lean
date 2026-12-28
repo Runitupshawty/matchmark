@@ -264,7 +264,8 @@ private def wrong (cells : List Cell) (code : List Encoded) (seed most : Nat) : 
   for i in [0:32] do
     if rows (p.row i) != read e.regs (.ofNat 5 i) then return some s!"register {i} has another number"
   for (cell, j) in cells.zipIdx do
-    if rows (p.row (32 + j)) != readMem e.mem (cell.address r) cell.size then return some s!"{cell.text} has another number"
+    if rows (p.row (32 + j)) != readMem e.mem (cell.address r) cell.size then
+      return some s!"{cell.text} has another number"
   return none
 
 /-- Each load and each store that is possible in the two words in the middle -/
