@@ -2,7 +2,7 @@
 title: Make lookups in tables cheaper for Lean's kernel
 milestone: 3
 order: 127
-status: open
+status: done
 needs: sums-with-one-base
 size: small
 touches: Matchmark/Prove/Sat/Index.lean, Matchmark/Prove/Sat/Check.lean, docs/how-it-works.md
@@ -65,5 +65,5 @@ def size : Option Sat.Problem → Nat
 
 set_option diagnostics true
 set_option diagnostics.threshold 2000
-theorem evaluated : Nat.ble 1 (size (Sat.problem loop [5000] [5000])) = true := by decide +kernel
+theorem evaluated : Nat.ble 1 (size (Sat.problem loop [] [5000] [5000])) = true := by decide +kernel
 ```

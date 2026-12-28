@@ -302,6 +302,82 @@ def halfMemoryFile : IO Result := do
         checkMemory [.half h, .half 0x9002#16] access half window base value before after result
   return { checked with failures := failures ++ checked.failures }
 
+/-- The byte width recorded by an instruction's low bits. -/
+def recordedWidth (w : Nat) : Nat := if w % 4 == 3 then 4 else 2
+
+/-- Find an instruction beginning at a recorded byte without using the processor model. -/
+def recordedIndex (code : List Nat) (byte : Nat) : Option Nat :=
+  (code.zipIdx.find? fun (_, i) => ((code.take i).map recordedWidth).sum == byte).map Prod.snd
+
+/-- The branch kind, read from its encoding. -/
+def recordedBranchKind (w : Nat) : Option Nat :=
+  if w % 4 != 3 then
+    match w / 8192 % 8 with
+    | 6 => some 0 | 7 => some 1 | 5 => some 2 | _ => none
+  else if w % 128 == 111 then some 9
+  else if w % 128 == 99 then
+    match w / 4096 % 8 with
+    | 0 => some 3 | 1 => some 4 | 4 => some 5 | 5 => some 6 | 6 => some 7 | 7 => some 8 | _ => none
+  else none
+
+/-- The signed offset of a recorded compressed branch or jump. -/
+def compressedBranchOffset (w : Nat) (jump : Bool) : Int :=
+  let bit (n : Nat) := w / 2^n % 2
+  let v := if jump then bit 12 * 2048 + bit 11 * 16 + (w / 512 % 4) * 256 + bit 8 * 1024 +
+      bit 7 * 64 + bit 6 * 128 + (w / 8 % 8) * 2 + bit 2 * 32
+    else bit 12 * 256 + (w / 1024 % 4) * 8 + (w / 32 % 4) * 64 + (w / 8 % 4) * 2 + bit 2 * 32
+  let modulus := if jump then 4096 else 512
+  if v >= modulus / 2 then (v : Int) - modulus else v
+
+/-- Compare one mixed-width branch with the recorded trap location and registers. -/
+def checkHalfBranch : List Nat → Option String
+  | index :: x :: y :: byte :: code => do
+    let some w := code[index]? | some s!"branch index {index} is outside the piece"
+    let some kind := recordedBranchKind w | some s!"invalid recorded branch {w}"
+    let some expected := recordedIndex code byte | some s!"branch {w}: no instruction at byte {byte}"
+    let jump := kind == 2 || kind == 9
+    let rs1 := if jump then 0 else if kind < 2 then 8 + w / 128 % 8 else w / 32768 % 32
+    let rs2 := if kind < 3 || jump then 0 else w / 1048576 % 32
+    let start : Regs := fun r =>
+      if r.toNat == rs1 then .ofNat 32 x
+      else if r.toNat == rs2 && rs2 != 0 then .ofNat 32 y
+      else .ofNat 32 (0x5a000000 + r.toNat * 0x10101)
+    let instructions := code.map fun n => if n % 4 == 3 then Encoded.word (.ofNat 32 n)
+      else Encoded.half (.ofNat 16 n)
+    match step instructions [] index ⟨start, fun _ => 0#8⟩ with
+    | some (.at actual after) =>
+      if actual == expected && (List.range 32).all (fun n =>
+          read after.regs (.ofNat 5 n) == read start (.ofNat 5 n)) then none
+      else some s!"branch {w} with {x} and {y}: step {actual}, expected {expected}, or registers changed"
+    | _ => some s!"branch {w} with {x} and {y}: no step, expected {expected}"
+  | line => some s!"unreadable half branch line {line}"
+
+/-- Compare every run and check each branch kind, direction and conditional outcome. -/
+def halfBranchFile : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/halves-branches.txt"
+  let runs := lines.toList.filterMap fun line => (line.splitOn " ").mapM String.toNat?
+  let mut failures := []
+  for kind in List.range 10 do
+    let cases := runs.filterMap fun row => do
+      let index ← row[0]?
+      let byte ← row[3]?
+      let code := row.drop 4
+      let w ← code[index]?
+      if recordedBranchKind w != some kind then none else
+        let offset := if kind < 3 then compressedBranchOffset w (kind == 2) else branchOffset w
+        let next := ((code.take (index + 1)).map recordedWidth).sum
+        some (decide (offset < 0), byte != next)
+    if cases.length < 64 then failures := failures ++ [s!"branch kind {kind}: only {cases.length} runs"]
+    for backward in [false, true] do
+      let directed := cases.filter fun c => c.1 == backward
+      if directed.isEmpty then failures := failures ++ [s!"branch kind {kind}: missing direction {backward}"]
+      if kind != 2 && kind != 9 then
+        for taken in [false, true] do
+          unless directed.any (fun c => c.2 == taken) do
+            failures := failures ++ [s!"branch kind {kind}: direction {backward}, outcome {taken} missing"]
+  let checked ← file "Tests/data/halves-branches.txt" 960 checkHalfBranch
+  return { checked with failures := failures ++ checked.failures }
+
 /-- The same recorded instruction with its address moved off a multiple of its size. QEMU allows
 this and the model does not cover it, so these are not recorded and the model has to refuse them. -/
 def checkUnaligned : List Nat → Option String
@@ -550,6 +626,7 @@ def suite : Suite where
     ← halvesFile,
     ← halfRunsFile,
     ← halfMemoryFile,
+    ← halfBranchFile,
     ← file "Tests/data/execute.txt" 6688 checkExecute,
     ← file "Tests/data/execute-sail.txt" 6688 checkExecute,
     ← multiplyAndDivideSample,

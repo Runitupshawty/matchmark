@@ -141,8 +141,7 @@ def layout (c : Claim) (cells : List Cell) : Layout :=
 
 /-- The cell at the first value of register number `base`, plus this constant. -/
 def Layout.find (l : Layout) (base : Nat) (plus : Word) : Option Slot :=
-  (l.slots.get (key base plus)).find? fun slot =>
-    slot.cell.reg.toNat == base && slot.cell.offset == plus
+  Index.first (fun slot => slot.cell.reg.toNat == base && slot.cell.offset == plus) (l.slots.get (key base plus))
 
 /-! ## What this means for the addresses -/
 
@@ -340,9 +339,9 @@ structure Layout.Holds (l : Layout) (parts : List Region) (r : Regs) (cells : Li
 theorem Layout.Holds.find {l : Layout} {parts : List Region} {cells : List Word} {base : Nat} {plus : Word}
     {slot : Slot} (h : l.Holds parts r cells) (found : l.find base plus = some slot) :
     slot.Holds parts r cells ∧ slot.cell.reg.toNat = base ∧ slot.cell.offset = plus := by
-  have here := List.find?_some found
+  have ⟨here, there⟩ := Index.of_first found
   simp only [Bool.and_eq_true, beq_iff_eq] at here
-  exact ⟨h.slots _ (Index.mem_of_mem_get (List.mem_of_find?_eq_some found)), here⟩
+  exact ⟨h.slots _ (Index.mem_of_mem_get there), here⟩
 
 theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
     (layout c cells).Holds (c.parts r) r (cells.map (·.address r)) := by
