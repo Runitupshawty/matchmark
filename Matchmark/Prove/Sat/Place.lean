@@ -51,8 +51,7 @@ structure Paths where
   families : List Family
   known : List Known
   results : Index Result
-  constants : Index Constant
-  sums : Index Offset
+  sums : Index Summed
   /-- by the sum of the rows that they depend on, and those about two guards also by the row of `out` -/
   facts : Index Fact
 
@@ -259,7 +258,6 @@ structure Paths.Sound (s : Paths) (vs : List Word) (course : Course) : Prop wher
   families : ∀ rows, Starts vs rows → ∀ f ∈ s.families, f.Holds rows
   known : ∀ rows, Starts vs rows → ∀ k ∈ s.known, k.Holds rows
   results : ∀ rows, Starts vs rows → ∀ d ∈ s.results, d.Holds rows
-  constants : ∀ rows, Starts vs rows → ∀ c ∈ s.constants, c.Holds rows
   sums : ∀ rows, Starts vs rows → ∀ o ∈ s.sums, o.Holds rows
   facts : ∀ d ∈ s.facts, d.Holds vs
   places : ∀ p ∈ s.places, ∃ here now, p.Holds vs course here now
@@ -289,7 +287,6 @@ theorem Paths.Sound.add (sound : s.Sound vs course) {more : List Word} {fs : Lis
   have le : vs <+: vs ++ more := List.prefix_append ..
   refine ⟨by simp [sound.next], fun rows hr f hf => ?_, fun rows hr => sound.known rows (hr.of_prefix le),
     fun rows hr => sound.results rows (hr.of_prefix le),
-    fun rows hr => sound.constants rows (hr.of_prefix le),
     fun rows hr => sound.sums rows (hr.of_prefix le), fun d hd => ?_, fun p hp => ?_⟩
   · exact (List.mem_append.1 hf).elim (families rows hr f) (sound.families rows (hr.of_prefix le) f)
   · exact (new d hd).elim id fun hd => (sound.facts d hd).mono le

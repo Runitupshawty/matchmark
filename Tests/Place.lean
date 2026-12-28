@@ -8,8 +8,8 @@ import Tests.Suite
 /-!
 What `Paths` makes new rows for, and that it does not make them twice.
 
-What a row was made for says which number belongs there. With these numbers all clauses have to be true.
-With another number in just one of the rows, some clause has to be false.
+With numbers in the first rows, the clauses say bit by bit which numbers are in the others. There has to be just one
+number for each row, and it has to be the one that the row was made for.
 -/
 
 set_option autoImplicit false
@@ -18,61 +18,82 @@ namespace Tests.Place
 
 open Matchmark Matchmark.Prove.Sat RV32
 
-/-- New rows, and what belongs there if the rows before them hold certain numbers. -/
-private structure Made where
-  first : Nat
-  hold : (Nat → Word) → List Word
-
 private def bit (b : Bool) : Word := if b then 1#32 else 0#32
 
-/-- The numbers in all rows. Those in the first rows are given. -/
-def numbers (s : Paths) (start : Array Word) : Array Word := Id.run do
-  let made : List Made :=
-    s.constants.all.map (fun c => ⟨c.row, fun _ => [c.value]⟩) ++
-    s.results.all.map (fun d => ⟨d.z, fun rows => opRows d.op (rows d.x) (rows d.y)⟩) ++
-    s.facts.all.map fun
-      | .equal x y z => ⟨z - 1, fun rows => [rows x ^^^ rows y, bit (rows x == rows y)]⟩
-      | .both a b out => ⟨out.row, fun rows => [bit (a.eval rows && b.eval rows)]⟩
-      | .choice c x y w => ⟨w, fun rows => [if c.eval rows then rows x else rows y]⟩
-  let mut all := start ++ Array.replicate (s.next - start.size) 0#32
-  -- a row is made after those that it depends on
-  for m in made.mergeSort fun a b => a.first ≤ b.first do
-    for (v, j) in (m.hold (all.getD · 0#32)).zipIdx do
-      all := all.set! (m.first + j) v
-  return all
-
-/-- Whether all clauses are true of these numbers. -/
-def satisfied (s : Paths) (all : Array Word) : Bool :=
-  let rows (q : Nat) : Word := all.getD q 0#32
-  (s.families.all fun f => (List.range f.count).all fun i =>
-    f.fixed.any (·.eval rows) ||
-      f.moving.any fun l => l.bit + i < 32 && (rows l.row).getLsbD (l.bit + i) == l.value) &&
-  s.known.all fun k => rows k.row &&& k.zeros == 0#32 && rows k.row &&& k.ones == k.ones
+/-- What is known of the numbers in the rows: the bits that are one in `there`. `number` has their values. -/
+private structure Bits where
+  there : Array Word
+  number : Array Word
 
 /--
-The rows made for a constant, a result or a fact in which no clause notices a changed bit. There should be
-none, because the solver could put a wrong number there. `pick` says which bit is changed.
+For each `i`, what is known of the literal for clause `i` of a family: whether it is open, and whether it is true.
+Beyond the last bit of a row it is false.
 -/
-def loose (s : Paths) (all : Array Word) (pick : Nat) : List Nat :=
-  let facts := s.facts.all.flatMap fun
-    -- where a row says yes or no, only its lowest bit means something
-    | .equal _ _ z => [(z - 1, 32), (z, 1)]
-    | .both _ _ out => [(out.row, 1)]
-    | .choice _ _ _ w => [(w, 32)]
-  let numbers := s.constants.all.map (·.row) ++ s.results.all.map (·.z)
-  let rows := numbers.eraseDups.map (·, 32) ++ facts
-  let changed (q bits : Nat) := all.set! q (all.getD q 0#32 ^^^ 1#32 <<< (pick % bits))
-  (rows.filter fun (q, bits) => satisfied s (changed q bits)).map (·.1)
+private def Bits.look (s : Bits) (l : Lit) (moving : Bool) : Word × Word :=
+  let there := s.there.getD l.row 0#32
+  let number := s.number.getD l.row 0#32
+  let true' := there &&& if l.value then number else ~~~number
+  if moving then (~~~there >>> l.bit, true' >>> l.bit)
+  else (if there.getLsbD l.bit then 0#32 else 0xffffffff#32, if true'.getLsbD l.bit then 0xffffffff#32 else 0#32)
+
+/-- The clauses of a family in which no literal is true, and those with an open one, and with two. -/
+private def Bits.count (s : Bits) (f : Family) : Word × Word × Word :=
+  let all := f.fixed.map (s.look · false) ++ f.moving.map (s.look · true)
+  let (none', once, twice) := all.foldl (init := (0xffffffff#32 >>> (32 - f.count), 0#32, 0#32))
+    fun (none', once, twice) (open', true') => (none' &&& ~~~true', once ||| open', twice ||| once &&& open')
+  (none', once, twice)
+
+/-- Where all literals of a clause are false but one, that one has to be true. -/
+private def Bits.fill (s : Bits) (f : Family) : Bits := Id.run do
+  let (none', once, twice) := s.count f
+  let forced := none' &&& once &&& ~~~twice
+  if forced == 0#32 then return s
+  let mut s := s
+  for (l, moving) in f.fixed.map (·, false) ++ f.moving.map (·, true) do
+    let here := forced &&& (s.look l moving).1
+    if here != 0#32 then
+      let bits := if moving then here <<< l.bit else 1#32 <<< l.bit
+      s := { there := s.there.modify l.row (· ||| bits)
+             number := if l.value then s.number.modify l.row (· ||| bits) else s.number }
+  return s
+
+/--
+The numbers in all rows, worked out from the clauses alone. Those in the first rows are given. It is an error if a
+clause is false, or if a bit in a clause or in one of the rows `whole` could be zero or one: the solver could put a
+wrong number there.
+-/
+def numbers (s : Paths) (start : Array Word) (whole : List Nat) : Except String (Array Word) := do
+  let rest := Array.replicate (s.next - start.size) 0#32
+  let mut found : Bits := { there := start.map (fun _ => 0xffffffff#32) ++ rest, number := start ++ rest }
+  for k in s.known do
+    let there := found.there.getD k.row 0#32
+    let number := found.number.getD k.row 0#32
+    if there &&& (number &&& k.zeros ||| ~~~number &&& k.ones) != 0#32 then throw "a known number is another one"
+    found := { there := found.there.modify k.row (· ||| k.zeros ||| k.ones)
+               number := found.number.modify k.row (· ||| k.ones) }
+  -- the newest clauses come first, and each round gets a carry at least one bit further
+  let families := s.families.reverse
+  for _ in [0:32 * s.next] do
+    let next := families.foldl Bits.fill found
+    if next.there == found.there then break
+    found := next
+  for f in families do
+    let (none', once, _) := found.count f
+    if none' &&& ~~~once != 0#32 then throw "a clause is false"
+    if once &&& 0xffffffff#32 >>> (32 - f.count) != 0#32 then throw "a row can hold another number"
+  if whole.any (found.there.getD · 0#32 != 0xffffffff#32) then throw "nothing says which number a row holds"
+  return found.number
 
 /-- Nothing but the first rows, whose numbers are given. -/
 def fresh (rows : Nat) : Paths :=
-  { places := [], next := rows, families := [], known := [], results := .empty, constants := .empty,
-    sums := .empty, facts := .empty }
+  { places := [], next := rows, families := [], known := [], results := .empty, sums := .empty,
+    facts := .empty }
 
-/-- All clauses are true of the right numbers, and only of them. -/
-private def right (s : Paths) (start : Array Word) (pick : Nat) : Bool :=
-  let all := numbers s start
-  satisfied s all && (loose s all pick).isEmpty
+/-- The clauses leave one number for each row, and `holds` is true of these numbers. -/
+private def right (s : Paths) (start : Array Word) (holds : (Nat → Word) → Bool) : Bool :=
+  match numbers s start [] with
+  | .ok all => holds (all.getD · 0#32)
+  | .error _ => false
 
 /-- Asked twice: the same answer, and nothing new for it. -/
 private def again {α : Type} [BEq α] (first second : α × Paths) : Bool :=
@@ -88,8 +109,7 @@ private def equality (n : Nat) : Bool :=
     | _ => .ofNat 32 (n * 1234567 + 17)
   let first := (fresh 2).equal 0 1
   let (l, s) := first
-  right s #[x, y] n && l.eval ((numbers s #[x, y]).getD · 0#32) == (x == y) &&
-    again first (s.equal 0 1) && again first (s.equal 1 0)
+  right s #[x, y] (l.eval · == (x == y)) && again first (s.equal 0 1) && again first (s.equal 1 0)
 
 private def both (n : Nat) : Bool :=
   let a : Lit := ⟨0, 0, n.testBit 0⟩
@@ -97,8 +117,7 @@ private def both (n : Nat) : Bool :=
   let start := #[bit (n.testBit 2), bit (n.testBit 3)]
   let first := (fresh 2).both a b
   let (l, s) := first
-  let rows := ((numbers s start).getD · 0#32)
-  right s start n && l.eval rows == (a.eval rows && b.eval rows) &&
+  right s start (fun rows => l.eval rows == (a.eval rows && b.eval rows)) &&
     again first (s.both a b) && again first (s.both b a) && (s.both a b.flip).1 != l
 
 private def choice (n : Nat) : Bool :=
@@ -106,8 +125,7 @@ private def choice (n : Nat) : Bool :=
   let start := #[bit (n.testBit 1), .ofNat 32 (n * 2654435761), .ofNat 32 (n * 1234567 + 17)]
   let first := (fresh 3).choose c 1 2
   let (w, s) := first
-  let rows := ((numbers s start).getD · 0#32)
-  right s start n && rows w == rows (if c.eval rows then 1 else 2) &&
+  right s start (fun rows => rows w == rows (if c.eval rows then 1 else 2)) &&
     -- the condition turned around, and the two rows in the other order
     again first (s.choose c 1 2) && again first (s.choose c.flip 2 1) &&
     (s.choose c 2 1).1 != w &&
@@ -125,10 +143,9 @@ private def either (n : Nat) : Bool :=
   let meet (s : Paths) (g h : Lit) := match s.either g h with
     | (chosen, one, s) => ((chosen, one), s)
   let ((chosen, one), t) := meet s yes third
-  let rows := ((numbers t start).getD · 0#32)
   again ((c, guard), s) (meet s yes no) && again ((c.flip, guard), s) (meet s no yes) &&
-    right t start n && one.eval rows == (yes.eval rows || third.eval rows) &&
-    (!one.eval rows || (if chosen.eval rows then yes else third).eval rows) &&
+    right t start (fun rows => one.eval rows == (yes.eval rows || third.eval rows) &&
+      (!one.eval rows || (if chosen.eval rows then yes else third).eval rows)) &&
     again ((chosen.flip, one), t) (meet t third yes)
 
 def suite : Suite where

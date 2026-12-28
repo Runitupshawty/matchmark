@@ -203,9 +203,10 @@ private def wrong (seed : Nat) : Option String := Id.run do
   let start := (List.range 32).map fun i => if i = 0 then 0#32 else if i = 10 then number i <<< 2 else number i % 3#32
   let words := (List.range 4).map fun j => number (32 + j)
   let r : Regs := fun i => start.getD i.toNat 0#32
-  let all := numbers after (start ++ words).toArray
+  let all ← match numbers after (start ++ words).toArray ((List.range l.width).map p.row) with
+    | .ok all => pure all
+    | .error e => return some e
   let rows (q : Nat) : Word := all.getD q 0#32
-  if !satisfied after all then return some "a clause is false"
   if !p.guard.eval rows then return some "the place at the end has a guard that is zero"
   let mem := memoryWith r (cells.zip words)
   let some e := runWith code (fourWords.parts r) 100 0 ⟨r, mem⟩ | return some "the model does not return"
@@ -213,7 +214,6 @@ private def wrong (seed : Nat) : Option String := Id.run do
     if rows (p.row i) != read e.regs (.ofNat 5 i) then return some s!"register {i} has another number"
   for (cell, j) in cells.zipIdx do
     if rows (p.row (32 + j)) != readMem e.mem (cell.address r) 4 then return some s!"{cell.text} has another number"
-  if !(loose after all seed).isEmpty then return some "a row can hold another number"
   return none
 
 /-! ## The search -/
@@ -239,11 +239,10 @@ private def frame (access : Access) : Claim := inMemory (stack access)
     addi sp sp 16]
   [add a0 a0 a1, add a0 a0 a2] [] [.multipleOf sp 16]
 
-/-- Adds up ten words, once with a pointer that moves to their end, and once with an index. -/
-private def tenWords : Claim := inMemory [⟨a0, 0, 40, .read⟩]
+/-- Adds up ten words, with a pointer that moves to their end, against this code. -/
+private def tenWords (right : List Word) : Claim := inMemory [⟨a0, 0, 40, .read⟩]
   [addi a5 a0 40, addi a4 zero 0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]
-  [addi a5 zero 10, addi a4 zero 0, addi a2 zero 0, slli a3 a2 2, add a3 a0 a3, lw a3 0 a3, addi a2 a2 1,
-    add a4 a4 a3, bne a2 a5 (-20), addi a0 a4 0] [a2, a3, a4, a5]
+  right [a2, a3, a4, a5]
 
 /-- Puts one number into ten words, from the first to the last. -/
 private def fill : List Word := [addi a5 a0 40, sw a1 0 a0, addi a0 a0 4, bne a0 a5 (-8)]
@@ -256,7 +255,10 @@ private def filled : Claim := inMemory [⟨a0, 0, 40, .write⟩] fill
 private def settled : List (String × Claim) := [
   ("two stores in the other order", inMemory (pair .write) [sw a1 0 a0, sw a2 4 a0] [sw a2 4 a0, sw a1 0 a0]),
   ("a stack frame", frame .scratch),
-  ("ten words added up", tenWords),
+  ("ten words added up with an index", tenWords [addi a5 zero 10, addi a4 zero 0, addi a2 zero 0, slli a3 a2 2,
+    add a3 a0 a3, lw a3 0 a3, addi a2 a2 1, add a4 a4 a3, bne a2 a5 (-20), addi a0 a4 0]),
+  ("ten words added up from the last one", tenWords
+    [addi a5 a0 40, addi a4 zero 0, lw a3 (-4) a5, addi a5 a5 (-4), add a4 a3 a4, bne a5 a0 (-12), addi a0 a4 0]),
   ("ten words filled from both ends", filled),
   ("two loads in the other order", inMemory (pair .read) [lw a1 0 a0, lw a2 4 a0] [lw a2 4 a0, lw a1 0 a0]),
   -- the two words may be at the same place
@@ -303,6 +305,8 @@ private def refuted : List (String × Claim) := [
     [sw a2 0 a0, sw a1 0 a0]),
   ("a load before a store and behind it", inMemory (pair .write) [lw a2 0 a0, sw a1 0 a0] [sw a1 0 a0, lw a2 0 a0]),
   ("a load from the next word", inMemory (pair .read) [lw a1 0 a0] [lw a1 4 a0]),
+  ("the first of ten words twice and the last one not at all", tenWords
+    [addi a5 a0 36, lw a4 0 a0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]),
   ("one word too few", inMemory [⟨a0, 0, 40, .write⟩] fill
     [addi a5 a0 40, addi a5 a5 (-4), sw a1 0 a5, addi t0 a0 4, bne a5 t0 (-12)] [t0, a0, a5]),
   ("four bytes that count among those that may differ",
@@ -363,7 +367,7 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
 
 /-- The cells for a claim, in their order. -/
 private def cellsOf : List (String × Claim × List Cell) := [
-  ("ten words", tenWords, (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
+  ("ten words", tenWords [], (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
   ("ten words from both ends", filled, (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
   ("a stack frame", frame .scratch, [⟨sp, -12⟩, ⟨sp, -8⟩]),
   ("both sides of a register's value", inMemory [⟨a0, -8, 16, .write⟩] [sw a1 (-8) a0] [sw a1 4 a0],

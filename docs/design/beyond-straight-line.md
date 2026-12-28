@@ -169,17 +169,20 @@ fail.
 
 Most addresses are a register at the start plus a constant, but it can take several instructions to get
 there: the stack pointer goes down by 32 and up again, and a pointer moves on by 4 in each round of a loop.
-So the check remembers of each sum with a constant that *this row is always that row plus this constant*
-([`Offset.lean`](../../Matchmark/Prove/Sat/Offset.lean)). The row that it starts from is never such a sum
-itself, so constants are added up at once:
+So the check remembers of each sum which rows it adds up, how many times each of them, and with which
+constant ([`Total.lean`](../../Matchmark/Prove/Sat/Total.lean)). None of these rows is a sum itself. All of
+this is one number, the *total*, with 64 bits for the constant and 64 bits for each row. So equal sums have
+equal totals:
 
-- A sum that was made before is not made again. `(sp - 32) + 32` is the row of `sp`, without clauses.
-- Two rows with the same start are equal exactly if their constants are, and their difference is a known
-  number. A loop that runs until a pointer has reached `a0 + 40` is followed without the solver.
+- A sum that was made before is not made again. `(sp - 32) + 32` is the row of `sp`, without clauses, and
+  `(a + b) + c` is the row of `(c + a) + b`.
+- Two rows whose totals only differ in the constant are equal exactly if the constants are. A loop that runs
+  until a pointer has reached `a0 + 40` is followed without the solver.
 
-That helps code without memory as well. For a load or a store, the start and the constant say which cell it
-uses. A number that is known in every run is an address too, with the register `x0`. The same goes for a
-register whose value is a condition of the claim. So one address has one name.
+That helps code without memory as well. If the total of an address has a single row, and that once, then
+this row and the constant say which cell a load or a store uses. A number that is the same in every run has a
+total without rows. It is an address too, with the register `x0`. The same goes for a register whose value is
+a condition of the claim. So one address has one name.
 
 ### Which accesses are allowed
 

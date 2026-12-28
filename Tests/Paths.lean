@@ -8,8 +8,8 @@ import Tests.Place
 /-!
 Code with branches, followed along all its ways, on made-up inputs.
 
-That there are right numbers for the rows of `Paths.follow` is a theorem. Here they are worked out from what
-the rows were made for, and the model says what has to come out.
+That there are right numbers for the rows of `Paths.follow` is a theorem. Here they are worked out from the clauses,
+which leave one number for each row, and the model says what has to come out.
 -/
 
 set_option autoImplicit false
@@ -48,16 +48,17 @@ private def planned (code : List Word) (plan : List Nat) : Option Paths :=
 
 /--
 What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
-be true, and exactly one guard. From that place on the model has to end like from the start, unless the place
-was given up.
+leave one number for each row, and exactly one guard has to be true. From that place on the model has to end like
+from the start, unless the place was given up.
 -/
 private def wrong (code : List Encoded) (after : Paths) (r : Array Word) : Option String :=
-  let all := numbers after r
+  match numbers after r (after.places.flatMap fun p => (List.range 32).map p.row) with
+  | .error e => some e
+  | .ok all =>
   let rows (q : Nat) : Word := all.getD q 0#32
   let regs (row : Nat → Nat) : Regs := fun i => rows (row i.toNat)
   let same (a b : Regs) : Bool := (List.range 32).all fun i => read a (.ofNat 5 i) == read b (.ofNat 5 i)
-  if !satisfied after all then some "a clause is false"
-  else match after.places.filter (·.guard.eval rows), runFor code 1000 0 ⟨regs id, fun _ => 0#8⟩ with
+  match after.places.filter (·.guard.eval rows), runFor code 1000 0 ⟨regs id, fun _ => 0#8⟩ with
     | [p], some e =>
       if code.length < p.index then none else
       let last := if p.index = code.length then some (regs p.row)
@@ -84,16 +85,6 @@ private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) :
     | some after => (List.range count).map fun seed =>
       let found := wrong code after (input seed)
       check s!"{name}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
-
-/-- Guards and choices are certain: with another number in one of their rows, some clause is false. -/
-private def certain (name : String) (code : List Encoded) (count : Nat) : Result :=
-  match followed code with
-  | none => check s!"{name}: gives up" false
-  | some after => Result.all <|
-    check s!"{name}: has no guards" (after.facts.all.any (· matches .both ..)) ::
-    (List.range count).map fun seed =>
-      let found := loose after (numbers after (input seed)) seed
-      check s!"{name}, input {seed}: rows {found} can hold another number" found.isEmpty
 
 /-- After `code`, this other code needs no new clauses, and it gets to the same rows with the same guards. -/
 private def shares (name : String) (code other : List Encoded) (limit : Nat := 100) : Result :=
@@ -164,7 +155,7 @@ private def givenUp (count : Nat) : Result :=
       (after.places.map (·.index) == [loop.length, loop.length + 1]) ::
     (List.range 50).map fun seed =>
       let r := input seed
-      let all := numbers after r
+      let all := (numbers after r []).toOption.getD #[]
       let ended := after.places.any fun p => p.index == loop.length && p.guard.eval (all.getD · 0#32)
       let enough := (r.getD 11 0#32 &&& 3#32).toNat < count
       let found := wrong loop after r <|> if ended == enough then none else some s!"at the end: {ended}"
@@ -251,11 +242,6 @@ def suite : Suite where
     toTheEnd "same sum" sameSum 200,
     noChoice "same sum" sameSum,
     toTheEnd "pointer below" pointerBelow 200,
-    certain "pointer below" pointerBelow 50,
-    certain "absolute" absolute 50,
-    certain "choose" choose 50,
-    certain "two returns" twoReturns 50,
-    certain "nested" nested 50,
     shares "absolute twice" absolute absolute,
     shares "choose turned around" choose chooseTurned,
     shares "two returns and one" twoReturns oneReturn,
@@ -264,7 +250,6 @@ def suite : Suite where
     shares "loop twice" loop loop 30,
     shares "three rounds and no loop" threeRounds noLoop,
     toTheEnd "both sizes" chooseMixed 500,
-    certain "both sizes" chooseMixed 50,
     shares "both sizes and one" chooseMixed chooseLong,
     onTheWay "both sizes" chooseMixed 9 20,
     onTheWay "choose" choose 9 20,

@@ -39,6 +39,8 @@ A fast answer where the original timed out is evidence that a proof may be worth
 - Match pairs and structures to pass their parts on; repeated projections accumulate.
 - Use an `Index` for lookup rather than a long list.
 - Read [Resolution.lean](../../../Sat/Resolution.lean) and [Load.lean](../../../Sat/Load.lean) before changing proof evaluation: numbers are fast, step numbers distinguish derived clauses, and a tree of steps avoids deep nesting.
+- Keep the proofs of lemmas short as well: every checker goes through all lemmas behind a proof again for every claim. `omega` and `bv_omega` with several variables and `2 ^ 32` are slow to check; a few steps with small lemmas are fast.
+- State a lemma about many places or a large number as a theorem of its own for a variable `n`, and apply it to the number, as `value_eq` in [Total.lean](../../../Sat/Total.lean) does. With the number inside the proof, some checkers go through the places one by one.
 
 ## 4. Test the result
 
