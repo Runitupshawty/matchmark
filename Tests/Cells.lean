@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Equivalent
+import Matchmark.Prove
 import Tests.Place
 import Tests.Samples
 
@@ -116,12 +116,27 @@ private def uses : List (Claim × Word × Bool × Bool × Bool) := [
   ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 4, 1, .write⟩] }, 0, true, true, true),
   -- a part at another register could be anywhere
   ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] }, 0, true, true, false),
-  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 0, .write⟩] }, 0, true, true, true)]
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 0, .write⟩] }, 0, true, true, true),
+  -- but not in a part that a condition keeps apart from it
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩, 0, true, true, true),
+  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩, 4, true, true, true),
+  -- the condition is about another part, or about one that does not have the cell
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 2, .write⟩, 0, true, true, false),
+  (besides ⟨a0, 4, 4, .scratch⟩ ⟨a1, 0, 4, .write⟩, 0, true, true, false),
+  -- and says nothing about a third part, whichever of its two parts has the cell
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩ [⟨a2, 0, 4, .write⟩], 0, true, true, false),
+  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩ [⟨a2, 0, 4, .write⟩], 0, true, true, false)]
+where
+  /-- Eight bytes at `a0` that may differ, four at `a1` that count, `more`, and a condition about two parts -/
+  besides (a b : Part) (more : List Part := []) : Claim :=
+    { threeParts with
+      memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] ++ more, assume := [.multipleOf a0 4, .apart a b] }
 
 private def grids : List (List Cell × Bool) := [
   ([], true), ([⟨a0, 0⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, -4⟩], true), ([⟨zero, 0x1000⟩, ⟨zero, 0x1008⟩], true),
   ([⟨a0, 2⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩], false), ([⟨a0, 4⟩, ⟨a0, 0⟩], false), ([⟨a0, 4⟩, ⟨a0, 4⟩], false),
-  ([⟨a0, 0⟩, ⟨a1, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 8⟩], false),
+  ([⟨a0, 0⟩, ⟨a1, 4⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩], true), ([⟨a0, -4⟩, ⟨a1, 0⟩], true),
+  ([⟨a1, 0⟩, ⟨a0, 4⟩], false),
   ([⟨a0, 2⟩, ⟨a0, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩, ⟨a0, 12⟩], false)]
 
 /-- Cells of `threeParts` and one behind them. They have different numbers, and their neighbours have none. -/
@@ -130,6 +145,7 @@ private def found : List Result :=
   let l := layout threeParts cells
   -- a store is allowed only if no other cell can have the same bytes
   let mixed := layout threeParts [⟨a0, 0⟩, ⟨a1, 0⟩]
+  let turned := layout threeParts [⟨a0, 4⟩, ⟨a0, 0⟩]
   [check "the number of registers and cells" (l.width == 37),
     .all <| cells.zipIdx.map fun (cell, j) =>
       let slot := l.find cell.reg.toNat cell.offset
@@ -141,7 +157,52 @@ private def found : List Result :=
       check s!"no cell is at {(⟨reg, plus⟩ : Cell).text}" (l.find reg.toNat plus).isNone,
     -- an address can start from any row, and this one has the same key as `a0`, too
     check "no cell is at the number in row 266" (l.find 266 0).isNone,
-    check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store]
+    check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store,
+    check "cells in the wrong order" <| (turned.find 10 0).any fun slot => slot.load && !slot.store]
+
+/-! ## Parts at more than one register -/
+
+private def fourAt (reg : Reg) : Cond := .multipleOf reg 4
+
+private def atA0 : Part := ⟨a0, 0, 8, .write⟩
+private def atA1 : Part := ⟨a1, 0, 8, .write⟩
+private def atA2 : Part := ⟨a2, 0, 8, .write⟩
+
+/-- Two words at each of three registers, and what the claim says about them -/
+private def three (assume : List Cond) : Claim :=
+  { left := [], right := [], assume := [fourAt a0, fourAt a1, fourAt a2] ++ assume, mayDiffer := []
+    memory := [atA0, atA1, atA2] }
+
+/-- Whether a proof follows a store to each of the cells. No other cell may have a byte in common with it. -/
+private def stores (c : Claim) (cells : List Cell) : List Bool :=
+  let l := layout c cells
+  cells.map fun cell => (l.find cell.reg.toNat cell.offset).any (·.store)
+
+private def allowed : List (Claim × List Cell × List Bool) := [
+  (three [], [⟨a0, 0⟩, ⟨a0, 4⟩], [true, true]),
+  (three [], [⟨a0, 0⟩, ⟨a1, 0⟩], [false, false]),
+  (three [.apart atA0 atA1], [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩, ⟨a1, 4⟩], [true, true, true, true]),
+  -- nothing keeps the third part apart from the others, or only from the first one
+  (three [.apart atA0 atA1], [⟨a0, 0⟩, ⟨a1, 0⟩, ⟨a2, 0⟩], [false, false, false]),
+  (three [.apart atA0 atA1, .apart atA2 atA0], [⟨a0, 0⟩, ⟨a1, 0⟩, ⟨a2, 0⟩], [true, false, false]),
+  -- the condition is about a smaller part, which does not have the second word, or only half of it
+  (three [.apart ⟨a0, 0, 4, .write⟩ atA1], [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩], [true, false, false]),
+  (three [.apart ⟨a0, 0, 6, .write⟩ atA1], [⟨a0, 4⟩, ⟨a1, 0⟩], [false, false]),
+  -- another condition says what the register holds
+  (three [.apart atA0 atA1, .eq a0 0x1000], [⟨zero, 0x1000⟩, ⟨a1, 0⟩], [true, true]),
+  -- the cells are not in order
+  (three [.apart atA0 atA1], [⟨a1, 0⟩, ⟨a0, 0⟩], [false, false])]
+
+/-- All ways to choose from a list -/
+private def choices {α : Type} (list : List α) : List (List α) :=
+  (List.range (2 ^ list.length)).map fun bits =>
+    list.zipIdx.filterMap fun (value, i) => if bits.testBit i then some value else none
+
+/-- Whether these cells have no byte in common, for one pair by itself -/
+private def apart (assume : List Cond) (a b : Cell) : Bool :=
+  a.reg == b.reg || assume.any fun
+    | .apart p q => a.inside assume p && b.inside assume q || a.inside assume q && b.inside assume p
+    | _ => false
 
 private def texts : List (Cell × String) :=
   [(⟨a0, 0⟩, "a0"), (⟨a0, 4⟩, "a0 + 4"), (⟨sp, -8⟩, "sp - 8"), (⟨zero, 0x40010000⟩, "0x40010000")]
@@ -218,8 +279,6 @@ private def wrong (seed : Nat) : Option String := Id.run do
 
 /-! ## The search -/
 
-private def fourAt (reg : Reg) : Cond := .multipleOf reg 4
-
 /-- A claim about code that may use these parts of memory. -/
 private def inMemory (memory : List Part) (left right : List Word) (mayDiffer : List Reg := [])
     (assume : List Cond := [fourAt a0]) : Claim :=
@@ -228,6 +287,10 @@ private def inMemory (memory : List Part) (left right : List Word) (mayDiffer : 
 private def pair (access : Access := .write) : List Part := [⟨a0, 0, 8, access⟩]
 
 private def stack (access : Access) : List Part := [⟨sp, -16, 16, access⟩]
+
+/-- A claim about two words at `a0` and two at `a1` that are apart. -/
+private def twoParts (left right : List Word) (mayDiffer : List Reg := []) : Claim :=
+  inMemory [atA0, atA1] left right mayDiffer [fourAt a0, fourAt a1, .apart atA0 atA1]
 
 /-- Whether a proof can follow this load or store, if it names the cell at `a0` plus `offset`. -/
 private def follows (word : Word) (offset : Int := 0) : Bool :=
@@ -264,6 +327,13 @@ private def settled : List (String × Claim) := [
   -- the two words may be at the same place
   ("loads at two registers", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [lw a2 0 a0, lw a3 0 a1]
     [lw a3 0 a1, lw a2 0 a0] [] [fourAt a0, fourAt a1]),
+  ("stores to two parts in the other order", twoParts [sw a2 0 a0, sw a3 0 a1] [sw a3 0 a1, sw a2 0 a0]),
+  ("two words copied one after the other, and both at once",
+    twoParts [lw a2 0 a1, sw a2 0 a0, lw a2 4 a1, sw a2 4 a0]
+      [lw a2 0 a1, lw a3 4 a1, sw a2 0 a0, sw a3 4 a0] [a2, a3]),
+  ("a stack frame beside a word that counts", inMemory [atA0, ⟨sp, -16, 16, .scratch⟩]
+    [sw s0 (-4) sp, lw s0 0 a0, addi s0 s0 1, sw s0 0 a0, lw s0 (-4) sp] [lw t0 0 a0, addi t0 t0 1, sw t0 0 a0] [t0]
+    [fourAt a0, fourAt sp, .apart atA0 ⟨sp, -16, 16, .scratch⟩]),
   ("a number that is stored and loaded again", inMemory (pair .write) [sw a1 0 a0, lw a2 0 a0]
     [sw a1 0 a0, addi a2 a1 0]),
   ("a store that the next one replaces", inMemory (pair .write) [sw a1 0 a0, sw a2 0 a0] [sw a2 0 a0]),
@@ -304,6 +374,7 @@ private def refuted : List (String × Claim) := [
   ("two stores to one address in the other order", inMemory (pair .write) [sw a1 0 a0, sw a2 0 a0]
     [sw a2 0 a0, sw a1 0 a0]),
   ("a load before a store and behind it", inMemory (pair .write) [lw a2 0 a0, sw a1 0 a0] [sw a1 0 a0, lw a2 0 a0]),
+  ("a copy from the wrong part", twoParts [lw a2 0 a1, sw a2 0 a0] [lw a2 0 a0, sw a2 0 a1] [a2]),
   ("a load from the next word", inMemory (pair .read) [lw a1 0 a0] [lw a1 4 a0]),
   ("the first of ten words twice and the last one not at all", tenWords
     [addi a5 a0 36, lw a4 0 a0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]),
@@ -331,6 +402,8 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
   let one (code : List Word) := inMemory (pair .write) code code
   let none' := ", and the claim names no part of memory that has all of them"
   let four := ", and no condition says that this is a multiple of 4"
+  let same (other : String) := s!". Another load or store uses the four bytes at {other}, and no condition keeps " ++
+    "the two apart, so Matchmark cannot say what the store changes"
   let calculated := "loads from an address that is not a register's first value plus a constant"
   [("no condition on the register", inMemory (pair .write) [sw a1 0 a0] [sw a1 0 a0] [] [], "left", 1, sw a1 0 a0,
       "stores to the four bytes at a0" ++ four),
@@ -347,12 +420,14 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
     ("a store to a part to read", inMemory (pair .read) [lw a1 0 a0] [lw a1 0 a0, sw a1 0 a0], "right", 2, sw a1 0 a0,
       "stores to the four bytes at a0, which the claim only lets the code read"),
     ("stores at two registers", inMemory [⟨a0, 0, 4, .write⟩, ⟨a1, 0, 4, .write⟩] [sw a2 0 a0, sw a3 0 a1]
-      [sw a3 0 a1, sw a2 0 a0] [] [fourAt a0, fourAt a1], "left", 1, sw a2 0 a0, "stores to the four bytes at a0. " ++
-        "Matchmark does not know whether memory at a0 and at a1 is the same, so it cannot say what the store changes"),
+      [sw a3 0 a1, sw a2 0 a0] [] [fourAt a0, fourAt a1], "left", 1, sw a2 0 a0,
+      "stores to the four bytes at a0" ++ same "a1"),
+    ("a store that may reach a third part", inMemory [atA0, atA1, atA2] [lw a3 0 a1, sw a3 0 a0] [lw a3 0 a2] []
+      [fourAt a0, fourAt a1, fourAt a2, .apart atA0 atA1, .apart atA1 atA2], "left", 2, sw a3 0 a0,
+      "stores to the four bytes at a0" ++ same "a2"),
     ("a store beside a fixed address", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .write⟩] [lw a2 0 a0, sw a2 0 a1]
       [lw a2 0 a0, sw a2 0 a1] [] [.eq a0 0x40010000, fourAt a1], "left", 2, sw a2 0 a1,
-      "stores to the four bytes at a1. Matchmark does not know whether memory at fixed addresses and at a1 is the " ++
-        "same, so it cannot say what the store changes"),
+      "stores to the four bytes at a1" ++ same "0x40010000"),
     ("a sum of two registers as an address", one [add a5 a0 a1, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
     ("an address from memory", one [lw a5 0 a0, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
     ("an address that depends on a branch", one [beq a1 zero 8, addi a0 a0 4, lw a2 0 a0], "left", 3, lw a2 0 a0,
@@ -364,6 +439,16 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
       "loads a byte, and proofs cover only whole words"),
     ("a store of a halfword", one [0x00b51023#32], "left", 1, 0x00b51023#32,
       "stores a halfword, and proofs cover only whole words")]
+
+/-- Memory with a cell at `a0`, and the part whose bytes it may have although only that part has to be the same -/
+private def notes : List (String × List Part × List Cond × Option Part) :=
+  let scratch (reg : Reg) : Part := ⟨reg, 0, 4, .scratch⟩
+  let counts (reg : Reg) : Part := ⟨reg, 0, 4, .write⟩
+  [("a part that may be at another one", [scratch a0, counts a1], [], some (counts a1)),
+    ("two parts that are apart", [scratch a0, counts a1], [.apart (scratch a0) (counts a1)], none),
+    ("two parts that count", [counts a0, counts a1], [], none),
+    ("two parts that may differ", [scratch a0, scratch a1], [], none),
+    ("two parts at one register", [scratch a0, counts a0], [], none)]
 
 /-- The cells for a claim, in their order. -/
 private def cellsOf : List (String × Claim × List Cell) := [
@@ -412,8 +497,19 @@ def suite : Suite where
         let cell : Cell := ⟨a0, offset⟩
         let found := (cell.allowed c false, cell.allowed c true, cell.scratch c)
         check s!"{cell.text} in {repr c.memory}: {found}" (found == (load, store, scratch)),
-      .all <| grids.map fun (cells, right) => check s!"{repr cells} is a grid: {!right}" (grid cells == right),
+      .all <| notes.map fun (label, memory, assume, right) =>
+        let claim := inMemory memory [] [] [] (fourAt a0 :: assume)
+        check s!"the note about {label}" (unclear claim [⟨a0, 0⟩] == right.map (⟨a0, 0⟩, ·)),
+      .all <| grids.map fun (cells, right) => check s!"{repr cells} is a grid: {!right}" (grid 0 cells == right),
       .all found,
+      .all <| allowed.map fun (c, cells, right) =>
+        check s!"stores to {repr cells} with {repr c.assume}: {stores c cells}" (stores c cells == right),
+      .all <| (choices [.apart atA0 atA1, .apart atA1 atA0, .apart atA1 atA2, .apart atA2 atA0,
+          .apart ⟨a0, 0, 4, .write⟩ atA2]).flatMap fun assume =>
+        (choices [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩, ⟨a1, 4⟩, ⟨a2, 0⟩, ⟨a2, 4⟩]).map fun cells =>
+          check s!"stores to {cells.map (·.text)} with {repr assume}" <|
+            stores (three assume) cells == cells.map fun cell => cells.all fun other =>
+              other == cell || apart assume cell other,
       -- the search only names cells that the claim allows, but a proof can name others
       check "a load from the second word of a part is not followed" (follows (lw a1 4 a0) 4),
       check "a load from the word behind a part is followed" !follows (lw a1 8 a0) 8,

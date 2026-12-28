@@ -1,4 +1,5 @@
 """Checks for the independent Arm example interpreter (requires z3-solver)."""
+import itertools
 import unittest
 import subprocess
 import sys
@@ -165,6 +166,26 @@ class RiscVEvidenceTest(unittest.TestCase):
                         met = z3.simplify(evidence.meets({'register': name, **condition}, regs))
                         self.assertTrue(z3.is_true(met) if value in meeting else z3.is_false(met))
 
+    def test_parts_that_are_apart(self):
+        """Against sets of all bytes in the one part and in the other."""
+        distances = [0, 1, 3, 4, 5, 7, 8, 9, 2**31, 2**32 - 9, 2**32 - 8, 2**32 - 5, 2**32 - 4, 2**32 - 1]
+        seen = set()
+        for distance, base, *sizes in itertools.product(distances, (0, 0x1000, 0xfffffffd), (1, 4, 8), (1, 4, 8)):
+            starts = [base, (base + distance) % 2**32]
+            one, other = ({(start + i) % 2**32 for i in range(size)} for start, size in zip(starts, sizes))
+            memory = [{'name': 'one', 'at': 'a0', 'bytes': sizes[0]},
+                      {'name': 'other', 'at': 'a1', 'offset': -16, 'bytes': sizes[1]}]
+            regs = [evidence.num(0)] * 33
+            regs[10], regs[11] = evidence.num(starts[0]), evidence.num(starts[1] + 16)
+            for names in (['one', 'other'], ['other', 'one']):
+                with self.subTest(starts=starts, sizes=sizes, names=names):
+                    met = z3.simplify(evidence.meets({'apart': names}, regs, memory))
+                    self.assertTrue(z3.is_false(met) if one & other else z3.is_true(met))
+            seen.add(bool(one & other))
+        self.assertEqual(seen, {False, True})
+        memory = [{'name': 'all', 'at': 'a0', 'bytes': 2**32}, {'name': 'byte', 'at': 'a1', 'bytes': 1}]
+        self.assertTrue(z3.is_false(z3.simplify(evidence.meets({'apart': ['all', 'byte']}, regs, memory))))
+
     def test_loads_and_stores(self):
         """`op a2, 4(a0)` behind `op a1, 4(a0)`, against the bytes that the manual says."""
         store = lambda f3: f'{11 << 20 | 10 << 15 | f3 << 12 | 4 << 7 | 0x23:08x}'
@@ -190,6 +211,29 @@ class RiscVEvidenceTest(unittest.TestCase):
         for word in (store(3), load(3), load(6)):
             with self.assertRaisesRegex(ValueError, word):
                 evidence.execute([word, '00008067'], [evidence.num(0)] * 33, uses=[])
+
+    def test_a_store_that_may_reach_what_is_loaded(self):
+        """`sw a2, 0(a0)`, `sw a3, 0(a1)` and `lw a4, 0(a0)`, with and without knowing that the words are apart."""
+        regs = [evidence.num(0)] + [z3.BitVec(f'r{i}', 32) for i in range(1, 32)]
+        regs.append(z3.Array('memory', z3.BitVecSort(32), z3.BitVecSort(8)))
+        words = [{'name': name, 'at': name, 'bytes': 4} for name in ('a0', 'a1')]
+        apart = evidence.meets({'apart': ['a0', 'a1']}, regs, words)
+
+        def loaded(given):
+            code = ['00c52023', '00d5a023', '00052703', '00008067']
+            [(_, at_end)] = evidence.execute(code, regs, uses=[], given=given)
+            return at_end[14]
+
+        def follows(given, statement):
+            solver = z3.Solver()
+            solver.add(given, z3.Not(statement))
+            return solver.check() == z3.unsat
+        self.assertTrue(follows(apart, loaded(apart) == regs[12]))
+        for value in (loaded(z3.BoolVal(True)), loaded(regs[10] == regs[11])):
+            self.assertTrue(follows(apart, value == regs[12]))
+            self.assertTrue(follows(regs[10] == regs[11], value == regs[13]))
+            both = z3.Concat(z3.Extract(15, 0, regs[13]), z3.Extract(15, 0, regs[12]))
+            self.assertTrue(follows(regs[11] == regs[10] + 2, value == both))
 
     def test_memory_of_a_claim(self):
         part = lambda at, offset, size, access: {'at': at, 'offset': offset, 'bytes': size, 'access': access}

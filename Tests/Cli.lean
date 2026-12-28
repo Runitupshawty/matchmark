@@ -290,7 +290,10 @@ def suite : Suite where
       ("misaligned.json", misaligned), ("product.json", product), ("quotients.json", quotients),
       -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
       ("apart.json",
-        { claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32] [.apart memA memB] with memory := [memA, memB] })]
+        { claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32] [.apart memA memB] with memory := [memA, memB] }),
+      -- `sw s0, -4(sp)` against nothing
+      ("stack.json", { claim [0xfe812e23#32] [] [.multipleOf 2#5 4] with
+        memory := [⟨10#5, 0#32, 4, .write⟩, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] })]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let memoryClaim := { swapped with memory := [memA, memB], assume := [.multipleOf 10#5 4, .apart memA memB] }
     let memoryPath := dir / "memory.json"
@@ -477,8 +480,11 @@ def suite : Suite where
       real "quotients.json" "different" 1 " after the left code and ",
       real "memory.json" "equivalent" 0 "every input with a0 a multiple of 4",
       real "apart.json" "unknown" 2 <| "The claim is about every input with no byte in both the 4 bytes from a0 and " ++
-        "the 4 bytes from a1. Matchmark cannot use this condition in a proof, and the search for one ended with an " ++
-        "input that breaks it: ",
+        "the 4 bytes from a1. A proof uses this condition only to tell which loads and stores cannot reach the " ++
+        "same bytes, and the search for one ended with an input that breaks it: ",
+      real "stack.json" "unknown" 2 <| " at sp - 4. Matchmark does not run code with such an input. The four bytes " ++
+        "at sp - 4 have to be the same at the end, because no condition says that they are apart from the 4 bytes " ++
+        "from a0.",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
       otherProcessor "quotients.json" "unsupported-quotients.json"
         (.different quotientsInput quotientsDiffer) "different" 1,

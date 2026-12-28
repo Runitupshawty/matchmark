@@ -196,16 +196,16 @@ claim answer three questions about each cell:
 - Are all its bytes in a part of memory that the claim names? For a store, this has to be a part that the code
   may write to.
 - Is its address a multiple of four? This takes a condition of the claim about the register.
-- Can a store change another cell? It cannot if all cells have the same register and their constants are
-  multiples of four.
+- Can a store change another cell? It cannot change one with the same register and another constant, because
+  both constants are multiples of four. It cannot change one with another register if the claim keeps two
+  parts `apart` and each of the two cells is in one of them.
 
 At the end the cells are compared like registers. A cell does not count if all its bytes are in `scratch` parts
-and in no others.
+and in no others. With a stack and a buffer in one claim, this takes the condition that the two are `apart`.
 
 If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
 missing. The same goes for what the search does not follow:
 
-- a store in code that uses memory at several registers ([planned](../tasks/separate-buffers.md)),
 - loads and stores of one or two bytes ([planned](../tasks/bytes-in-memory.md)),
 - an address that depends on the input in another way, as in a table lookup
   ([planned](../tasks/calculated-addresses.md)),

@@ -61,7 +61,8 @@ The claim names the parts of memory that the code may use, in the
 The search for proofs follows loads and stores of whole words at a register's first value plus a constant
 ([below](#proofs-for-code-with-memory)). The search for differences uses only inputs for which the code gets to
 no load or store ([planned](../../tasks/try-inputs-with-memory.md): all others). All inputs that the searches
-use meet the conditions of the claim, also those about addresses. A proof uses every condition but `apart`.
+use meet the conditions of the claim, also those about addresses. A proof uses `apart` only to tell
+[which cells are separate](#two-cells-that-may-be-the-same).
 
 In a claim file:
 
@@ -200,19 +201,22 @@ is there.
 ### Two cells that may be the same
 
 A store to one cell must not change another. For cells of the same register the constants decide that. Two
-different registers may hold the same address, so a proof has no stores if its cells have several registers.
-Loads do not need that. As long as nobody writes, two cells may be the same bytes.
+different registers may hold the same address. Their cells are separate only if a condition of the claim
+keeps two parts `apart` and each of the cells is inside one of them. A proof follows a store only to a cell
+that is separate from all others. Loads do not need that. As long as nobody writes, two cells may be the
+same bytes.
 
-Planned in [separate-buffers](../../tasks/separate-buffers.md): cells of two registers are separate if they are
-inside two parts that a condition of the claim keeps `apart`. The check finds out once for each cell whether it
-is separate from all others.
+The check does not go through all pairs of cells, because a loop over two buffers can have thousands of
+them. It writes a set of cells as one number with a bit for each cell, and makes such a number for every
+register and for both parts of every condition. For a cell that the code stores to, it joins the sets that
+are separate from it, and the result has to be the set of all others.
 
 ### The end
 
 Both sides start with the same memory and change nothing outside of the cells. So only cells are compared. A
 cell is left out if it is inside a `scratch` part and outside of every part of another kind. The constants
 decide that if the parts have the same register. With a stack and a buffer at two registers, it takes the
-condition that they are apart ([planned](../../tasks/separate-buffers.md)).
+condition that they are apart.
 
 ### Smaller and calculated addresses
 
