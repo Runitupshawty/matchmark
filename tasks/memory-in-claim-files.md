@@ -19,8 +19,8 @@ two, and parts of memory that do not overlap. [The design](../docs/design/beyond
 - Files with `"format": 2` may have `memory`, `multipleOf` and `apart`. Files with `"format": 1` mean the same
   as before.
 - Reading a claim that was written down again gives the same claim, for random claims with memory too.
-- `ClaimFile.render`, `Certificate.write` and `Show.claim` preserve all parts of a claim. Test writing a claim
-  with parts and reading it back to the same claim; these functions currently leave parts out.
+- `ClaimFile.render`, `Certificate.write` and `Show.claim` preserve all parts of a claim. A test writes a claim
+  with parts and reads it back to the same claim.
 - Mistakes are errors: a name used twice, a name that no part has, a size of zero, an access that is not
   `read`, `write` or `scratch`, a `multipleOf` that is not a power of two.
 - `matchmark show` says in words what the code may read and write, what is compared and what is not, and that

@@ -11,17 +11,17 @@ check: tools/check.sh
 
 ## Goal
 
-[Milestone 3](../docs/roadmap.md#3-whole-functions) names four pairs that have to get a verdict. Add the
-first three as examples, and write tasks for what still stands in their way.
+[Milestone 3](../docs/roadmap.md#3-whole-functions) lists pairs that have to get a verdict. Add the first three
+of them as examples, and write tasks for what stands in their way.
 
 ## Done when
 
 - There are examples for an absolute value with and without a branch, for one C function with a stack
   frame at two optimization levels, and for CRC-32 bit by bit and with a table.
-- Each has a truth with evidence, and today's answer.
+- Each has a truth with evidence, and the answer that Matchmark gives.
 - For each that is `unknown`, a new task says why and what to do.
 
 ## Notes
 
-The table for CRC-32 is constant memory. If the claim cannot say what a part of memory holds yet, that is
-one of the new tasks.
+The table for CRC-32 is constant memory. A claim cannot say what a part of memory holds, so one of the new
+tasks is to add that.

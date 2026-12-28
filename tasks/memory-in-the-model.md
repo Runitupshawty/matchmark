@@ -12,8 +12,8 @@ check: tools/check.sh
 ## Goal
 
 Teach the model loads and stores: `lb`, `lbu`, `lh`, `lhu`, `lw`, `sb`, `sh` and `sw`. [The
-design](../docs/design/beyond-straight-line.md#memory) has the rules. A claim cannot name memory yet: that is the next task,
-`memory-in-claims`. So every load and store still gets no verdict.
+design](../docs/design/beyond-straight-line.md#memory) has the rules. Without [memory-in-claims](memory-in-claims.md) a
+claim cannot name memory, and every load and store gets no verdict.
 
 ## Done when
 
@@ -53,5 +53,5 @@ count as one.
 
 The offset of a store is split into two fields of the word.
 
-The statement of a claim changes in one place only: a run starts in a state and no longer in registers alone.
-The proofs in `Matchmark/Prove/` follow from that. No clause has to change.
+The statement of a claim changes in one place only: a run starts in a state, which is registers and memory. The proofs
+in `Matchmark/Prove/` follow from that. No clause has to change.

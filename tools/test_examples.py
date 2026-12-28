@@ -23,7 +23,7 @@ class ExamplesTest(unittest.TestCase):
         self.expected.parent.mkdir()
         (self.root / 'sample/claim.json').write_text('{"processor": "rv32i"}', encoding='utf-8')
         self.expected.write_text(json.dumps(
-            {'truth': 'equivalent', 'today': 'unknown', 'description': 'a sample'}), encoding='utf-8')
+            {'truth': 'equivalent', 'answer': 'unknown', 'description': 'a sample'}), encoding='utf-8')
         (self.root / 'README.md').write_text(examples.table(), encoding='utf-8')
 
     def run_tool(self, action, code, *options):

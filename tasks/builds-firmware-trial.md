@@ -1,5 +1,5 @@
 ---
-title: Try build comparison on real firmware
+title: Compare two builds of a real firmware
 milestone: 5
 order: 86
 status: open
@@ -11,7 +11,8 @@ check: python3 tools/tasks.py check
 
 ## Goal
 
-A user can see which obstacles prevent comparison of two builds of real 32-bit RISC-V firmware.
+Compare two builds of a real 32-bit RISC-V firmware with `matchmark builds`, and write down how many functions
+get each answer and why the others get `unknown`.
 
 ## Done when
 
@@ -26,6 +27,5 @@ A user can see which obstacles prevent comparison of two builds of real 32-bit R
 
 ## Notes
 
-Run this measurement as soon as claim output exists, even when many answers are `unknown`: the reason counts
-determine which work comes next. Preserve enough instructions to reproduce the two builds without a network
-during the build.
+Many answers may be `unknown`. The counts of the reasons are the result. The page has every instruction that is
+needed to make the two builds again without a network during the build.

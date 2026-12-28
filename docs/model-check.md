@@ -1,14 +1,16 @@
 # Checking the processor model against other tools
 
-Every verdict is a statement about the processor model in `Matchmark/Trusted/RV32.lean`. If the
-model gets an instruction wrong, verdicts about that instruction are worthless. So `lake test`
-compares the model with three tools that were written by other people for other purposes:
+Every verdict is a statement about a processor model in `Matchmark/Trusted/`: `RV32.lean` for RISC-V and
+`Armv6M.lean` for Arm. If a model gets an instruction wrong, verdicts about that instruction are worthless.
+So `lake test` compares each model with tools that were written by other people for other purposes. For
+[Armv6-M](#armv6-m-decoding) these are objdump and QEMU. For RISC-V they are three:
 
 | Question | Compared with | Cases |
 |---|---|---|
 | Which instruction does this word stand for? | GNU objdump | 28,488 words |
 | Which instruction does this 16-bit halfword stand for? | GNU objdump | all 65,536 halfwords |
-| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 5,800 runs each, 200 for each operation |
+| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 6,688 runs each, at least 200 for each operation |
+| What does a 16-bit calculation do, and where is the next instruction? | QEMU | 2,400 runs |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 | What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
 
@@ -24,6 +26,10 @@ inputs, and a mistake that all models share would stay unseen.
 - **Runs:** the smallest and largest numbers, shifts by 31, 32 and 33, random numbers, `x0` as an
   input and as the destination, both inputs in the same register, and a destination that is also an
   input. After each run all 32 registers are compared.
+- **Runs with extreme numbers:** every pair of 0, 1, -1 and the smallest and largest signed numbers for each
+  operation on two registers; the constants 0, 1, -1, 2047 and -2048 for each operation with a constant, with the
+  same numbers and with the numbers next to the constant; shifts by 0, 1 and 31. The registers are always different
+  ones and never `x0`, so every result can be seen. `lake test` checks that none of these runs is missing.
 - **Runs that multiply or divide:** 200 for each of the eight instructions. 64 of them are every pair of
   0, 1, 2, 7, -7, -1 and the smallest and largest signed numbers, which includes division by zero and the
   smallest number divided by -1. The others are random numbers of all sizes and both signs, with the same
@@ -86,12 +92,16 @@ those.
 Some covered halfwords are hints, such as an addition to `x0`. The manual lets a processor use them to run
 faster, but not to change a register. The model says that they change nothing.
 
-Not checked: no 16-bit instruction is run on QEMU or Sail. That the instruction it stands for does the right
-thing is checked for the 32-bit form only. Where branches lead in code of both sizes is not compared with
-another tool either. Direct tests go through every offset in a piece of code of both sizes, and
-[proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
-Three tasks add runs on QEMU: [calculations](../tasks/compressed-on-qemu.md),
-[loads and stores](../tasks/compressed-memory-on-qemu.md) and
+QEMU runs 2,400 of the 16-bit calculations, 160 of each kind: `c.addi4spn`, `c.addi`, `c.li`, `c.addi16sp`,
+`c.lui`, `c.srli`, `c.srai`, `c.andi`, `c.sub`, `c.xor`, `c.or`, `c.and`, `c.slli`, `c.mv` and `c.add`. Each kind is
+run with every register that it can name in each place, with both values of every bit of its constant that can change,
+and with its smallest and largest constant. The test compares all registers and the address of the next instruction.
+
+Not checked: the 16-bit loads, stores, branches and jumps are not run on QEMU, and no 16-bit instruction is run on Sail.
+That the instruction they stand for does the right thing is checked for the 32-bit form only. Where branches lead in
+code of both sizes is not compared with another tool either. Direct tests go through every offset in a piece of code of
+both sizes, and [proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
+Runs on QEMU are planned for [loads and stores](../tasks/compressed-memory-on-qemu.md) and
 [branches](../tasks/compressed-branches-on-qemu.md).
 
 ## Recording again
@@ -106,6 +116,9 @@ python3 tools/model_check.py record    # replace the files
 
 `verify-halves` and `record-halves` do the same for the 16-bit instructions only, and need nothing but
 binutils.
+
+`verify-half-runs` and `record-half-runs` do it for the runs of 16-bit calculations, which are in `halves-execute.txt`,
+with their own versions in `halves-versions.txt`.
 
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.
@@ -127,9 +140,9 @@ python3 tools/model_check.py record-sail  # save results and version if all matc
 ```
 
 The Sail simulator runs the same generated RV32 program and records all 32 registers after
-each instruction. Its 5,800 cases produced no register differences from QEMU. The recorded
+each instruction. Its 6,688 cases show no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
-needing Sail. The test samples behavior, not a proof that the models always agree.
+needing Sail. This tests a sample of behavior. It does not prove that the models always agree.
 
 ## Planted mistakes
 
@@ -154,7 +167,8 @@ does not prove the model correct or rule out other errors.
 `python3 tools/arm_decode_check.py verify` compares the recorded file with GNU Arm objdump;
 `record` replaces it. The record was made with GNU objdump 2.47.20260726. It gives objdump all
 65,536 halfwords, each followed by a 16-bit padding instruction, and records every spelling matching
-one of the supported forms in the [Arm plan](design/cortex-m.md#first-instructions). The padding prevents a
+one of the forms that the model covers, which the [table of the Arm design](design/cortex-m.md#first-instructions)
+marks `covered`. The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
 combination, every 8-bit constant and every encoded constant shift amount. The record has 14,791 lines,
@@ -162,7 +176,7 @@ including the six reserved return encodings described below, and omits unrelated
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
-BX encoding T1, shows zero in the low three bits, and the plan covers only `4770`. The record keeps
+BX encoding T1, shows zero in the low three bits, and the design covers only `4770`. The record keeps
 these six disagreements and the test checks that they are refused. This checks decoding only, not
 execution, processor behavior, 32-bit instructions, or instructions outside the selected forms.
 

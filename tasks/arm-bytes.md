@@ -1,5 +1,5 @@
 ---
-title: Add Arm byte operations
+title: Cover the Armv6-M instructions that extend and reverse bytes
 milestone: 4
 order: 150
 status: open
@@ -11,7 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm byte operations. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M instructions that extend a byte or halfword (16 bits) and those that reverse
+the order of bytes. The encodings are in the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when

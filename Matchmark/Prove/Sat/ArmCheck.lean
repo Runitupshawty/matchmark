@@ -10,7 +10,7 @@ import Matchmark.Prove.Sat.Check
 
 What `Check` does for RISC-V, for the calculations that `Arm` makes of Arm code. Both use the same rows,
 the same clauses for each calculation, and the same comparison at the end. Only the start differs, because
-a condition can also be about one bit or a flag, and there are no branches yet.
+a condition can also be about one bit or a flag, and Arm code with branches is not covered.
 
 `bx lr` returns only if the lowest bit of `lr` is one. So the clause for the comparison also says that it
 could be zero, and a proof is found only if the conditions rule that out.
@@ -97,7 +97,7 @@ theorem start_rows {assume : List Armv6M.Cond} {s : Armv6M.State} (hs : ∀ cond
     cases given <;> cases same <;> simpa [Cond.Holds, Armv6M.Cond.Holds, like.regs] using this)
   refine ⟨vs, next, fun rows hrows => ?_⟩
   have fits := fits rows hrows
-  refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.constants⟩
+  refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.constants, fits.sums⟩
   rcases List.mem_append.1 hk with hk | hk
   · obtain ⟨given, hgiven, same⟩ := List.mem_filterMap.1 hk
     have := hs given hgiven
@@ -155,7 +155,7 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
   obtain ⟨va, lea, nexta, fa⟩ := calculate_fits ha next began
   obtain ⟨vb, leb, nextb, fb⟩ := calculate_fits hb nexta fun rows hrows =>
     ⟨(began rows (hrows.of_prefix lea)).row, (fa rows hrows).families, (fa rows hrows).known,
-      (fa rows hrows).results, (fa rows hrows).constants⟩
+      (fa rows hrows).results, (fa rows hrows).constants, (fa rows hrows).sums⟩
   obtain ⟨returned, same⟩ := compare_same contradiction nextb (fun rows hrows => (fb rows hrows).families)
     (fun rows hrows => (fb rows hrows).known)
     (fun i rows hrows => (fa rows (hrows.of_prefix leb)).row i) fun i rows hrows => (fb rows hrows).row i

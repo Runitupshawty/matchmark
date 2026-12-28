@@ -211,9 +211,27 @@ private def chooseMixed : List Encoded :=
 private def chooseLong : List Word :=
   [0x00b51863, 0x00c50533, 0x00550513, 0x00c0006f, 0x40c58533, 0x00550513, 0x00750513, 0x00008067]
 
+/-- `addi a1, a0, 40; 1: addi a0, a0, 4; bne a0, a1, 1b; ret` -/
+private def pointer : List Word := [0x02850593, 0x00450513, 0xfeb51ee3, 0x00008067]
+
+/-- `addi a1, a0, 40; 1: beq a0, a1, 2f; addi a0, a0, 4; j 1b; 2: ret` -/
+private def pointerFirst : List Word := [0x02850593, 0x00b50663, 0x00450513, 0xff9ff06f, 0x00008067]
+
+/-- `beqz a1, 1f; addi a0, a0, 3; j 2f; 1: addi a0, a0, 1; addi a0, a0, 2; 2: ret` -/
+private def sameSum : List Word :=
+  [0x00058663, 0x00350513, 0x00c0006f, 0x00150513, 0x00250513, 0x00008067]
+
+/-- `addi a1, a0, 4; bltu a0, a1, 1f; mv a0, a1; 1: ret`. The branch is not taken if the sum is too large. -/
+private def pointerBelow : List Word := [0x00450593, 0x00b56463, 0x00058513, 0x00008067]
+
 /-- There is one way through the code, so nothing has a guard and there is nothing to choose. -/
 private def oneWay (name : String) (code : List Encoded) : Result :=
   check s!"{name}: more than one way" ((followed code).any (·.facts.all.isEmpty))
+
+/-- There is more than one way, but they end with the same registers in the same rows. -/
+private def noChoice (name : String) (code : List Encoded) : Result :=
+  check s!"{name}: one way, or something to choose" <| (followed code).any fun s =>
+    !s.facts.all.isEmpty && !s.facts.all.any (· matches .choice ..)
 
 def suite : Suite where
   name := "Paths clauses"
@@ -225,8 +243,12 @@ def suite : Suite where
     toTheEnd "two returns" twoReturns 1000,
     toTheEnd "nested" nested 200] ++
     conditions.map (fun (name, code) => toTheEnd name code 200) ++
-    (("three rounds", threeRounds) :: decided).flatMap (fun (name, code) =>
-      [toTheEnd name code 20, oneWay name code]) ++ [
+    (("three rounds", threeRounds) :: ("pointer", pointer) :: ("pointer, compared first", pointerFirst) ::
+      decided).flatMap (fun (name, code) => [toTheEnd name code 20, oneWay name code]) ++ [
+    toTheEnd "same sum" sameSum 200,
+    noChoice "same sum" sameSum,
+    toTheEnd "pointer below" pointerBelow 200,
+    certain "pointer below" pointerBelow 50,
     certain "absolute" absolute 50,
     certain "choose" choose 50,
     certain "two returns" twoReturns 50,

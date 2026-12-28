@@ -1,18 +1,20 @@
 # Examples
 
 Pairs of small programs for which the right answer is known. **Truth** is that answer, and
-`expected.json` in each folder says how it was found out. **Today** is what Matchmark answers now.
-`tools/examples.py record` writes this table.
+`expected.json` in each folder says how it was found out. **Answer** is what Matchmark answers.
+`tools/examples.py record` writes it to that file and to this table.
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
 that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
 from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
 
-Some examples use instructions that the model does not cover yet. Their truth is what a real
-processor does.
+RV32I is 32-bit RISC-V without extensions. RV32IC also has the 16-bit instructions (the C extension), and RV32IM the
+ones that multiply and divide (the M extension). Armv6-M is the instruction set of the Cortex-M0 and M0+.
 
-| Example | Processor | Truth | Today | What it is |
+Some examples use instructions that the model does not cover. Their truth is what a real processor does.
+
+| Example | Processor | Truth | Answer | What it is |
 |---|---|---|---|---|
 | [absolute](absolute/) | RV32I | equivalent | equivalent | Branch-free absolute value modulo 2^32. |
 | [absolute-branch](absolute-branch/) | RV32I | equivalent | equivalent | Absolute value with a branch against one without. |
@@ -40,6 +42,7 @@ processor does.
 | [bit-count](bit-count/) | RV32I | equivalent | equivalent | Count set bits using parallel masks. |
 | [bit-count-loop](bit-count-loop/) | RV32I | equivalent | equivalent | Count set bits one by one in a loop against parallel masks. |
 | [branch-boundary](branch-boundary/) | RV32I | different | different | A strict comparison against one that includes equality. |
+| [byte-argument](byte-argument/) | RV32I | equivalent | equivalent | A function of a byte, with and without a mask that the calling convention makes unnecessary. |
 | [byte-swap](byte-swap/) | RV32I | equivalent | equivalent | Reverse the four bytes of a word. |
 | [c-optimization-levels](c-optimization-levels/) | RV32I | equivalent | equivalent | Counting one bits in C at two optimization levels. |
 | [c-versus-assembly](c-versus-assembly/) | RV32I | equivalent | equivalent | Hand-written assembly against compiled C. |
@@ -49,11 +52,14 @@ processor does.
 | [compressed-bit-count](compressed-bit-count/) | RV32IC | equivalent | equivalent | Count the one bits of a byte in a loop, with 32-bit instructions only and with 16-bit ones where they exist. |
 | [compressed-stale-branch](compressed-stale-branch/) | RV32IC | different | different | An instruction was shortened to 16 bits, but the branch over it still skips four bytes. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
+| [digit-range](digit-range/) | RV32I | different | different | A bug in a C library: a test for the digits 1 to 9 that also accepts every smaller character. |
 | [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
 | [divide-by-two](divide-by-two/) | RV32IM | equivalent | unknown | Signed division by two agrees with a corrected arithmetic shift. |
 | [divide-by-two-shift](divide-by-two-shift/) | RV32IM | different | different | Signed division and arithmetic shift differ on negative odd numbers. |
 | [double](double/) | RV32I | equivalent | equivalent | Double a word. |
 | [early-return](early-return/) | RV32I | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
+| [float-compare](float-compare/) | RV32I | equivalent | equivalent | Comparing two floating-point numbers with integer instructions, at two optimization levels. |
+| [float-compare-nan](float-compare-nan/) | RV32I | different | different | Two comparisons of floating-point numbers that differ only when one of them is not a number (NaN). |
 | [isolate-low-bit](isolate-low-bit/) | RV32I | equivalent | equivalent | Isolate the lowest set bit. |
 | [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
@@ -78,5 +84,6 @@ processor does.
 | [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |
 | [unsupported-multiply](unsupported-multiply/) | RV32I | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |
 | [wrong-mask](wrong-mask/) | RV32I | different | different | Clearing a bit is not isolating it. |
+| [wrong-optimization](wrong-optimization/) | RV32I | different | different | A bug in a compiler: a choice between three values before and after a wrong optimization. |
 | [xor-commutes](xor-commutes/) | RV32I | equivalent | equivalent | XOR with swapped operands. |
 | [zero](zero/) | RV32I | equivalent | equivalent | Test whether a word is zero. |

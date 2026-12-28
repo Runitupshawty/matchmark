@@ -1,5 +1,5 @@
 ---
-title: Add Arm high-register arithmetic
+title: Cover mov and add on Armv6-M high registers, and nop
 milestone: 4
 order: 160
 status: open
@@ -11,7 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm high-register arithmetic. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M instructions that move and add with any register up to r14, the high ones
+(r8 and up) among them, and `nop`. The encodings are in the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when
@@ -24,5 +26,6 @@ Add Arm high-register arithmetic. See the [instruction table](../docs/design/cor
 
 ## Notes
 
-They leave the flags alone. `pc` stays out. A write to `sp` clears its lowest two bits. `lr` can change now, so
-`exec_lr` in `Matchmark/Prove/Sat/Arm.lean`, "no instruction changes `lr`", is no longer true.
+They leave the flags alone. `pc` stays out. A write to `sp` clears its lowest two bits. These instructions can
+change `lr`, so `exec_lr` in `Matchmark/Prove/Sat/Arm.lean`, "no instruction changes `lr`", does not hold with
+them.

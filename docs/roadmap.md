@@ -1,259 +1,188 @@
 # Roadmap
 
-**Where this is going:** any function, of any program, for any processor. You point Matchmark at the old
-build and the new one. For every function that changed it says `equivalent` with a proof, `different` with
-an input that shows it, or `unknown` with the reason.
-
-Each milestone ends with something a user can do that was not possible before. "Done" means that it works
-today. Everything else is a plan, and [the examples](../examples/README.md) show what works of it so far.
-
-The work is cut into small tasks in [`tasks/`](../tasks/README.md); `python3 tools/tasks.py list` shows them
-in order. Milestones 3, 4 and 5 go on side by side. The later ones have a few tasks that somebody can do now,
-most of them without knowing Lean: finding out what there is to build on, or trying something out.
+**The goal:** any function, of any program, for any processor. You point Matchmark at the old build and the new one.
+For every function that changed it says `equivalent` with a proof, `different` with an input that shows it, or
+`unknown` with the reason.
 
 | Milestone | What a user can do at the end | State |
 |---|---|---|
 | [1. Foundation](#1-foundation) | Ask about short code that only calculates, and get an answer that anyone can recheck | done |
-| [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for such code | done |
+| [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for code that only calculates | done |
 | [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | under way |
 | [4. Arm Cortex-M](#4-arm-cortex-m) | Ask about firmware for Cortex-M0 and M0+ | under way |
-| [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and have it watch every change | under way |
-| [6. A frame for every processor](#6-a-frame-for-every-processor) | Ask about firmware for Cortex-M3 and M4, and add a processor that is missing | planned |
+| [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and get an answer for every function that changed | under way |
+| [6. A frame for every processor](#6-a-frame-for-every-processor) | Ask about firmware for Cortex-M3 and M4, and add a processor that is missing | under way |
 | [7. The common processors](#7-the-common-processors) | Ask about programs for phones, PCs and servers | planned |
 | [8. Interrupts and devices](#8-interrupts-and-devices) | Ask about drivers and interrupt handlers | planned |
 | [9. More processors](#9-more-processors) | Ask about TriCore, PowerPC and other processors that sit inside of machines | planned |
 
-[Decision 7](decisions/0007-order-of-processors.md) says why the processors come in this order. A processor
-that somebody brings along does not have to wait for its turn: [adding a processor](adding-a-processor.md) has
-the steps.
+Tasks are files in [`tasks/`](../tasks/README.md), and each open one has an issue under its [milestone on
+GitHub](https://github.com/Runitupshawty/matchmark/milestones). A processor that somebody contributes can come at any
+time, whatever its place in this list: [adding a processor](adding-a-processor.md) has the steps.
 
 ## 1. Foundation
 
-A question goes in as a [claim file](claim-file.md). The answer is `equivalent`, `different` or
-`unknown`, and the first two come with a [certificate](certificate.md). The processor model covers
-the arithmetic of RV32I, the smallest RISC-V instruction set, and the instructions of RV32IM that multiply
-and divide. GitHub checks every change on Linux, and once a week on macOS and Windows too.
+A question goes in as a [claim file](claim-file.md). The answer is `equivalent`, `different` or `unknown`, and the
+first two come with a [certificate](certificate.md).
+
+- [x] A model of the arithmetic of RV32I, the smallest RISC-V instruction set, and of the instructions of RV32IM that
+  multiply and divide
+- [x] A judge that asks every proof checker that comes with Lean
+- [x] Certificates that anyone can recheck
+- [x] Checks on GitHub for every change on Linux, and once a week on macOS and Windows
 
 ## 2. Settle arithmetic
 
-Two pieces of code that only calculate should get a verdict nearly always. A *SAT solver*, a program
-that searches for a solution to a huge puzzle of true and false, is good at exactly these questions.
-It also writes down why there is no solution, and Lean's kernel can
-[go through these steps](how-it-works.md#proofs-from-a-sat-solver). So the solver does the hard work
-and nobody has to believe it.
+RISC-V code that only calculates, without multiplying or dividing, gets a verdict, `equivalent` or `different`, nearly
+always. A *SAT solver*, a program that searches for a solution to a huge puzzle of true and false, answers the question.
+It also writes down why there is no solution, and Lean's kernel [goes through these
+steps](how-it-works.md#proofs-from-a-sat-solver), so nobody has to believe the solver.
 
-This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`. So all
-[examples](../examples/README.md) that do the same on both sides and that the model covers are
-`equivalent`, including claims that limit an input. Long code with different calculations can still take
-the solver too much time.
+This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`, also in claims that limit an
+input. Long code with different calculations can take the solver too much time.
 
-[Compiler pairs](../benchmarks/arithmetic/results.md) show how far this goes: of 104 pairs without a
-branch, 100 got a verdict within two minutes each on GitHub's machines. For the other four, the solver
-found no answer in time:
+[Compiler pairs](../benchmarks/arithmetic/results.md) measure it. Of 104 pairs without a branch, 100 get a verdict within
+two minutes each on GitHub's machines. For the other four the solver finds no answer in time:
 
 - `div3__compare-vs-div3__multiply`
 - `div3__compare-vs-div3__other_scale`
 - `div3__multiply-vs-div3__other_scale`
 - `rem3__compare-vs-rem3__multiply`
 
-They divide by three with an estimate, and then correct it in different ways. These ways agree only for
-small numbers, and what the estimate leaves over is always small, but the solver does not find that out.
-[bounded-results](../tasks/bounded-results.md) is the task that would tell it.
+They divide by three with an estimate, and then correct it in different ways. These ways agree only for small numbers,
+and what the estimate leaves over is always small, but the solver does not find that out. Telling the solver this is
+[planned](../tasks/bounded-results.md).
 
 **Done when**
 
-- there are at least 100 pairs without a branch that a compiler made from small C functions, at two
-  optimization levels or from two ways to write the function,
-- 95 in a hundred of them get a verdict within two minutes each on GitHub's machines, and
-- the other pairs are listed with their reasons.
+- [x] there are at least 100 pairs without a branch that a compiler made from small C functions, at two optimization
+  levels or from two ways to write the function,
+- [x] 95 in a hundred of them get a verdict within two minutes each on GitHub's machines, and
+- [x] the other pairs are listed with their reasons.
 
 ## 3. Whole functions
 
-Real functions decide, read and write memory, and repeat. [The
-plan](design/beyond-straight-line.md) adds this in the following order:
+Functions decide, read and write memory, and repeat. [Branches, memory and loops](design/beyond-straight-line.md) has
+the design. `equivalent` keeps its meaning: both pieces of code end, and with the same results. A pair that uses memory
+outside of what the claim names gets no verdict.
 
-1. branches and jumps that only go forward (done),
-2. reading and writing memory that the claim names (claim files can name parts; the searches do not follow
-   loads and stores yet),
-3. loops with a known largest number of rounds (done, up to 4,096 steps),
-4. loops without one.
-
-`equivalent` keeps its meaning: both pieces of code end, and with the same results. A pair that uses
-memory outside of what the claim names gets no verdict.
+- [x] Branches and jumps
+- [x] Loops with a known largest number of rounds, up to 4,096 steps
+- [x] Parts of memory in the model and in claim files
+- [ ] Loads and stores in the search for proofs and in the search for differences
+- [ ] Loops without a known limit
 
 **Done when** these pairs get a verdict, each with a certificate:
 
-- an absolute value with a branch and one without,
-- the same C function with a stack frame, compiled at two optimization levels,
-- a checksum (CRC-32) bit by bit and with a table,
-- a copy loop byte by byte and word by word, for every length,
-- 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch
-  (done: all 16).
+- [x] an absolute value with a branch and one without,
+- [ ] the same C function with a stack frame, compiled at two optimization levels,
+- [ ] a checksum (CRC-32) bit by bit and with a table,
+- [ ] a copy loop byte by byte and word by word, for every length,
+- [x] 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch (all 16 do).
 
 ## 4. Arm Cortex-M
 
-A second processor model, for Armv6-M: the instruction set of the Cortex-M0 and M0+. [The
-plan](design/cortex-m.md) covers arithmetic instructions and `bx lr`. Whatever milestones
-2 and 3 build for RISC-V should then work here too, and what does not is moved to a common place.
-The search can now settle claims about the modeled straight-line Arm code both ways, with a proof that both
-sides do the same or that they differ. The Arm examples have independent Z3 evidence and match today's
-answers. Covering more instructions remains open.
+Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](design/cortex-m.md) has the design.
 
-**Done when** the arithmetic examples exist for Armv6-M as well and get the same answers, and the
-model has been compared with QEMU and objdump the way the RISC-V model was.
+- [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
+  that ends with `bx lr`
+- [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
+- [ ] The other instructions that calculate: shifts by a constant, shifts by a register except `lsrs`, comparisons, sums
+  with a carry, bytes, high registers and multiplication
+- [ ] Branches, loops and memory, as on RISC-V
+
+**Done when**
+
+- [ ] the arithmetic examples exist for Armv6-M as well and get the same answers, and
+- [ ] the model of all instructions of this milestone has been compared with QEMU and objdump the way the RISC-V model
+  was.
 
 ## 5. Everyday use
 
-- Take a function straight out of a compiled program (an ELF file) by its name.
-- Compare two builds of a whole program: which functions changed, and what is the answer for each?
-- Cover what RISC-V firmware is really made of: the compressed and the multiply instructions.
-  The 16-bit forms of all covered instructions work in claims and in compiled files.
-  The model has the multiply and divide
-  instructions, and Matchmark finds differences in code with them. Proofs that such code does the same
-  are [still to come](../tasks/prove-products.md).
-- Functions that call others. Nearly every function of a real program does, and today each of them is
-  `unknown`. [This task](../tasks/meaning-of-calls.md) decides what a claim can say about a call.
-- Do not ask the same question twice: keep proofs, but let the judge look at them each time.
-- A ready-made GitHub check that other projects can add in a few lines.
-- Releases that install with one command. The release workflow and the install script are there;
-  the [first release](../tasks/first-release.md) is still to be made.
+At the end of this milestone, Matchmark takes two builds of a program and answers for every function that changed.
+
+- [x] Take a function out of a compiled program (an ELF file) by its name
+- [x] Keep proofs, so that the same question is not searched for twice. The judge looks at a kept proof each time
+- [x] Cover the 16-bit instructions of RISC-V in claims and in compiled files
+- [x] Find differences in code that multiplies or divides
+- [ ] Prove that such code [does the same](../tasks/prove-products.md)
+- [ ] Functions that call others. A call is an [event](design/README.md#events)
+- [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
+  [answer for each of them](../tasks/builds-claims.md)
+- [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
+- [x] [Releases](https://github.com/Runitupshawty/matchmark/releases) that install with one command
 
 **Done when** another open-source firmware project uses it on its own changes.
 
 ## 6. A frame for every processor
 
-RISC-V and Armv6-M each have a model, a statement and a part of the search of their own, and a good deal of
-that is there twice. A third copy would be one too many. So what every processor has in common gets one place,
-and a new processor only brings what is different about it: its registers and flags, what the bits of an
-instruction mean, what one instruction does, and how a function gets its arguments and returns.
+The milestone adds a *frame*, which is one place for what processors have in common. A new processor then brings only
+what is different about it: its registers and flags, how the bits of an instruction are read, what one instruction does,
+how a function gets its arguments and returns, and which results are compared. Armv7-M, the instruction set of the
+Cortex-M3 and M4, is the first processor to be built on it.
 
-Armv7-M, the instruction set of the Cortex-M3 and M4, is the first one to be built this way.
+[A guide](adding-a-processor.md) leads through the steps, and an AI agent can do most of the work. The milestone also
+brings a command that says what is missing for a processor, and answers that name the model and say how it was checked,
+or `not reviewed` if nobody but its author has read it.
 
-The other half of the milestone is for everybody whose processor is missing. Matchmark says so when it gets
-a file for one. [A guide](adding-a-processor.md) leads through the steps, one command says what is still missing,
-and an AI agent can do most of the work. The answer then names the model and says how it was checked. Whoever
-only needs it on their own computer does not have to wait until somebody else has read it, but the answer has
-to say that too. So far only the guide is there, and its steps get shorter with the frame.
-
-**Builds on** milestone 4, which shows what two processors have in common.
+- [x] For a compiled file of a processor that is not covered, say which processor it is
+- [x] A guide for adding a processor
+- [ ] One statement for all processors
+- [ ] Armv7-M
+- [ ] Comparisons with [a real board](../tasks/compare-with-a-board.md) and with [Ghidra's descriptions of
+  processors](../tasks/draft-from-sleigh.md)
+- [ ] [A page](../tasks/coverage-page.md) that shows for every processor what is covered and how it was checked
 
 **Done when**
 
-- RISC-V and Armv6-M go through the frame, and every example and benchmark has the answer that it had before,
-- the instructions without floating point that GCC uses for a Cortex-M3 are covered, and the model has been
+- [ ] RISC-V and Armv6-M go through the frame, and every example and benchmark has the answer that it had before,
+- [ ] the instructions without floating point that GCC uses for a Cortex-M3 are covered, and the model has been
   compared with QEMU and objdump as the other two were,
-- an agent or a person who had never worked on Matchmark has added a small processor with nothing but the
-  guide, and
-- a page shows for every processor what is covered, how it was checked and where help is needed.
-
-**Not decided yet**
-
-- Is there one statement for all processors, or one for each? [So far](design/cortex-m.md#a-statement-of-its-own)
-  each has its own, because that is easier to read.
-- How much of a model can a program write? Ghidra describes [many
-  processors](https://github.com/NationalSecurityAgency/ghidra/tree/master/Ghidra/Processors) in a language
-  called SLEIGH. A [comparison with real processors](https://www.usenix.org/conference/usenixsecurity26/presentation/chesser)
-  found 125 mistakes in such descriptions. So they could give a first draft, which is then checked like any
-  other model.
-
-**To start with:** [say which processor a file is for](../tasks/name-the-processor.md),
-[survey Armv7-M](../tasks/survey-armv7-m.md), [try out a draft from
-SLEIGH](../tasks/draft-from-sleigh.md), [run the comparison on a real board](../tasks/compare-with-a-board.md),
-[the page about what is covered](../tasks/coverage-page.md).
+- [ ] an agent or a person who had never worked on Matchmark has added a small processor with nothing but the guide, and
+- [ ] the page about what is covered also shows where help is needed.
 
 ## 7. The common processors
 
-Most programs run on one of these, so they come next: 64-bit RISC-V, 64-bit Arm, x86-64, and 32-bit Arm as in
-older phones and in many boards that run Linux. They are bigger than what is there so far, but there is more
-to compare with, too: emulators, and for Arm and RISC-V also formal models by others.
-
-**Builds on** milestone 6, and for whole programs on calls and ELF files from milestone 5.
+64-bit RISC-V, 64-bit Arm, x86-64, and 32-bit Arm as in older phones and in many boards that run Linux. A function that
+is only complete when the program is loaded, such as one that calls a shared library, is compared by its calls.
+[Events](design/README.md#events) says how.
 
 **Done when**, for each of the four,
 
-- the instructions that compilers use for the [C functions of our benchmark](../benchmarks/arithmetic/README.md)
-  are covered,
-- the model agrees with an emulator, and with a formal model by others where there is one, and
-- 95 in a hundred of the benchmark's pairs get a verdict within two minutes each.
-
-**Not decided yet**
-
-- When do floating point and vector instructions come? The first models leave them out.
-- How is a function treated that is only complete when the program is loaded, such as one that calls a
-  shared library?
-
-**To start with:** a survey of [64-bit RISC-V](../tasks/survey-rv64.md), of
-[64-bit Arm](../tasks/survey-aarch64.md) or of [x86-64](../tasks/survey-x86-64.md).
+- [ ] the instructions that compilers use for the [C functions of the benchmark](../benchmarks/arithmetic/README.md) are
+  covered,
+- [ ] the model agrees with an emulator, and with a formal model by others where there is one, and
+- [ ] 95 in a hundred of the benchmark's pairs get a verdict within two minutes each.
 
 ## 8. Interrupts and devices
 
-A register of a device looks like memory but is something else. Reading it twice can give two different
-numbers, and each write does something in the world outside. So two drivers do the same if they do the same
-reads and writes, in the same order, whatever the device answers. What somebody knows about a device, for
-example that a bit goes to one after a while, stands in the claim as a condition.
-
-An interrupt can come between any two instructions and change memory that the code is just using. So two pieces
-of code that do the same without interrupts may differ with them.
-
-**Builds on** memory in proofs, from milestone 3. The processor does not matter much, so this can go on beside
-milestone 7.
+At the end of this milestone, Matchmark compares drivers. Two drivers do the same if they do the same reads and writes
+of the device, in the same order, whatever the device answers. What is known about a device, for example that a bit goes
+to one after a while, stands in the claim as a condition. An interrupt can come between any two instructions and change
+memory that the code is using, so a claim says which memory that is. [Events](design/README.md#events) has the exact
+meaning, also for devices that write to memory by themselves (DMA).
 
 **Done when**
 
-- a driver for a serial port from an open-source project, compiled in two ways, is `equivalent`,
-- the same driver with two writes in the wrong order is `different`, and
-- a pair that only differs if an interrupt comes at a bad moment never gets `equivalent` when the claim says
-  that interrupts can come.
-
-**Not decided yet**
-
-- How does a claim say which memory an interrupt handler may change, and when?
-- May the new code leave out a read that has no effect, or do two writes at once?
-- What about devices that write to memory by themselves (DMA)? Timing stays out of it.
-
-**To start with:** [write down what the answers mean for code that talks to
-devices](../tasks/meaning-of-devices.md).
+- [ ] a driver for a serial port from an open-source project, compiled in two ways, is `equivalent`,
+- [ ] the same driver with two writes in the wrong order is `different`, and
+- [ ] a pair that only differs if an interrupt comes at a bad moment never gets `equivalent` when the claim says that
+  interrupts can come.
 
 ## 9. More processors
 
-First TriCore and PowerPC with its short instructions (VLE), which many controllers in cars use. Then the
-others, as somebody needs them: PowerPC without VLE, MIPS, AVR, Xtensa, RH850 and V850, SuperH, the newer
-Cortex-M such as the M23 and M33, and Cortex-R.
+TriCore and PowerPC with its short instructions (VLE), which many controllers in cars use. Then PowerPC without VLE, MIPS,
+AVR, Xtensa, RH850 and V850, SuperH, the newer Cortex-M such as the M23 and M33, and Cortex-R, as somebody contributes
+them.
 
-They come late because they are harder to check, not because they matter less. For PowerPC VLE, for example,
-there is no QEMU to compare with: version 11.2.0 [reads every PowerPC instruction as 32
-bits](https://github.com/qemu/qemu/blob/v11.2.0/target/ppc/translate.c#L5061), and VLE has 16-bit ones. The
-tools of milestone 6 that run a comparison on a real board are for this.
+A model for PowerPC VLE needs a real board to compare with: QEMU 11.2.0 [reads every PowerPC instruction as 32
+bits](https://github.com/qemu/qemu/blob/v11.2.0/target/ppc/translate.c#L5061), and VLE has 16-bit ones.
 
-**Builds on** milestone 6.
+**Done when**
 
-**Done when** TriCore and PowerPC VLE meet the same three conditions as the [common
-processors](#7-the-common-processors), and somebody has added a processor that nobody here had planned.
+- [ ] TriCore and PowerPC VLE meet the same three conditions as the [common processors](#7-the-common-processors), and
+- [ ] somebody has added a processor that is not on this page.
 
-**To start with:** a survey of [TriCore](../tasks/survey-tricore.md) or of
-[PowerPC VLE](../tasks/survey-powerpc-vle.md).
+## Outside the milestones
 
-## Later
-
-Suggestions for claims by an AI, which a person then reviews. A second checker built on other foundations,
-such as [Rattle's](research/rattle-and-antt.md).
-
-## Risks
-
-| What could go wrong | What we do about it |
-|---|---|
-| The processor model is wrong somewhere, and with it every verdict about that instruction | It is [compared](model-check.md) with objdump, QEMU and the official Sail model on 30,000 cases. Every week, [planted mistakes](model-check.md#planted-mistakes) show whether it would notice a wrong model |
-| The question was wrong: the conditions do not hold where the code is really used | The answer and the certificate repeat every condition, and `matchmark show` says them in words |
-| Proofs become too big or too slow | Every step has a time limit, and the answer is then `unknown`. The examples show at once what became slower |
-| Somebody weakens a line that verdicts rest on, by accident or on purpose | These lines are few, an audit goes through them, somebody else has to [read](readings/README.md) every change, and the tests try to get wrong verdicts |
-| A new Lean version changes the judge | The version is pinned. Version 4.38 [no longer brings](https://github.com/leanprover/lean-action) two of today's six checkers, so moving up is a task of its own |
-| A processor manual may not be copied | The models are written by people and agents who read it. The repository holds no manuals |
-
-## Open questions
-
-- Are two programs that both run forever equivalent? For now `equivalent` says that both return.
-- How should a call to a function be treated when that function is not part of the question? [A
-  task](../tasks/meaning-of-calls.md) is to answer that.
-- Is "the new code may do more than the old" worth an answer of its own?
-
-Milestones 6 to 8 have open questions of their own.
+Floating-point and vector instructions. Code with one of them gets `unknown`, and the reason names the instruction.

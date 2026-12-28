@@ -367,12 +367,14 @@ open Tests Tests.ModelCheck
 def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 28488 checkDecode
   let halves ← halvesFile
-  let execute ← file "Tests/data/execute.txt" 5800 checkExecute
-  let sail ← file "Tests/data/execute-sail.txt" 5800 checkExecute
+  let halfRuns ← halfRunsFile
+  let execute ← file "Tests/data/execute.txt" 6688 checkExecute
+  let sail ← file "Tests/data/execute-sail.txt" 6688 checkExecute
   let branch ← branchFile
   let memory ← memoryFile
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !halves.failures.isEmpty then IO.println "NOTICED: objdump comparison of halfwords"
+  if !halfRuns.failures.isEmpty then IO.println "NOTICED: QEMU comparison of halfwords"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"

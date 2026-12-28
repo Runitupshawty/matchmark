@@ -1,5 +1,5 @@
 ---
-title: Run branches over code of both sizes on QEMU
+title: Compare branches in mixed 16-bit and 32-bit RISC-V code with QEMU
 milestone: 5
 order: 84
 status: open

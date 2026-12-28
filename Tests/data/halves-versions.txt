@@ -1,0 +1,4 @@
+GNU objdump (GNU Binutils) 2.47.20260726
+GNU assembler (GNU Binutils) 2.47.20260726
+riscv64-elf-gcc (GCC) 16.2.0
+QEMU emulator version 11.2.0

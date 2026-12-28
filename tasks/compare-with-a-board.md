@@ -1,19 +1,19 @@
 ---
-title: Compare a model with a real chip
+title: Run the recorded Armv6-M cases on a real chip
 milestone: 6
 order: 40
 status: open
 needs:
 size: medium
-touches: tools, docs/model-check.md, Tests
+touches: docs/model-check.md, tools, Tests
 check: tools/check.sh
 ---
 
 ## Goal
 
-The processor models are compared with QEMU and other programs. A real chip is a better judge, and for some
-processors there will be nothing else. Make the recorded runs for Armv6-M work on a board, so that anybody who
-has one can repeat them with one command.
+Anybody who has a board with a Cortex-M0 or M0+ should be able to repeat the recorded runs for Armv6-M on its
+chip with one command. The processor models are compared with QEMU and other programs. A real chip is a better
+reference than a program, and for some processors there is no other.
 
 ## Done when
 
@@ -23,13 +23,10 @@ has one can repeat them with one command.
 - The same program works in QEMU's `microbit` machine through its serial port, without the shortcut that the
   recording uses there (semihosting). So it can be tested without a board.
 - [How the model is checked](../docs/model-check.md) says how to run it, and which boards it was run on by whom.
-  If nobody has run it on a board yet, it says that.
+  If nobody has run it on a board, it says that.
 
 ## Notes
 
-`tools/arm_model_check.py` makes the program for today's record. The first BBC micro:bit has a Cortex-M0. If you
-have another board with a Cortex-M0 or M0+, take that one. Keep apart what is the same for every board and what
-is not, because RISC-V boards come next.
-
-People find this task through [issue 74](https://github.com/Runitupshawty/matchmark/issues/74). Write `Closes #74`
-in the pull request.
+`tools/arm_model_check.py` makes the program for the QEMU record. The first BBC micro:bit has a Cortex-M0. A
+different board with a Cortex-M0 or M0+ works as well. Keep what is the same for every board apart from what is
+not, so that boards for RISC-V can use the common part.

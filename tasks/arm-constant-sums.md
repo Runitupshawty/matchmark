@@ -1,5 +1,5 @@
 ---
-title: Add Arm sums with constants
+title: Cover the Armv6-M sums and differences with constants
 milestone: 4
 order: 100
 status: done
@@ -11,7 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm sums with constants. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M sums and differences with a constant. The encodings are in the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when
@@ -26,4 +27,4 @@ Add Arm sums with constants. See the [instruction table](../docs/design/cortex-m
 ## Notes
 
 The 3-bit form has a destination of its own. The 8-bit form reads its destination. After a
-subtraction C means that nothing was borrowed.
+subtraction the C flag means that nothing was borrowed.

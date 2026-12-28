@@ -11,8 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Today the machine code has to be cut out of a compiled file by hand. Add a command that takes a function by
-its name out of two ELF files, the usual format of compiled programs, and writes a
+Nobody should have to cut the machine code out of a compiled file by hand. Add a command that takes a function
+by its name out of two ELF files, the usual format of compiled programs, and writes a
 [claim file](../docs/claim-file.md).
 
 ## Done when

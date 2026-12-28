@@ -13,8 +13,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit-count-loop', 'byte-swap',
-         'clear-low-bit', 'complement', 'compressed-bit-count', 'crc32-loop', 'double', 'early-return',
+CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit-count-loop', 'byte-argument',
+         'byte-swap', 'clear-low-bit', 'complement', 'compressed-bit-count', 'crc32-loop', 'double', 'early-return',
          'isolate-low-bit', 'leading-zeros', 'negate', 'nonzero', 'round-power-two', 'same-branch', 'sign', 'zero']
 
 

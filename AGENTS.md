@@ -39,8 +39,8 @@ wrong without making a verdict wrong. Keep it that way:
 | `Tests/` | The tests that `lake test` runs |
 | `.agents/skills/` | Guides for specific jobs |
 | `examples/` | Pairs of code with a known answer |
-| `docs/` | How it works, what is trusted, the roadmap, decisions and research |
-| `tasks/` | The work queue, one file per task |
+| `docs/` | How it works, what is trusted, the design, the roadmap and research |
+| `tasks/` | The work queue, one file per task. `tools/issues.py` writes the issues on GitHub from it |
 | `tools/` | The check command, the queue tool, and the audit and the readings of the trusted code |
 
 ## Skills
@@ -81,8 +81,8 @@ The Lean version is pinned in `lean-toolchain`. The project depends on nothing b
 ## "Do the next task"
 
 You are finished when your pull request is merged, not when you have a plan, a finding or a first
-part. A task often takes an hour or more, and there is nobody to ask: what it leaves open, you decide,
-and you say in the pull request what you decided and why.
+part. A task often takes an hour or more. What it leaves open, you decide, and you say in the pull
+request what you decided and why.
 
 1. `python3 tools/tasks.py next` shows what comes next: a [reading](#reading-trusted-code) of
    finished work, or the first task that is ready and that nobody has taken.
@@ -132,3 +132,9 @@ and you say in the pull request what you decided and why.
 - Plain English everywhere. Explain a technical word the first time it appears.
 - Say what is not covered as clearly as what is. "Tested" is not "proved"; use the right word.
 - Facts about other projects, processors and papers carry a link to the source.
+- Pages, task files, issues and release notes state what is, like the reference pages of a finished project:
+  - No dates of decisions, no "so far", "for now", "today" or "not yet", and no story of how something came about.
+  - No open questions. What a task leaves open is decided in its pull request, and the page states the result.
+  - No reasons for the project's own steps. A reason stays where a reader needs it to use, trust or extend the
+    software.
+  - Limits are plain facts, such as "Not covered: calls."

@@ -64,8 +64,12 @@ def claims_from_forks():
     if not name:
         return {}
     api = os.environ.get('GITHUB_API_URL', 'https://api.github.com')
+    request = urllib.request.Request(f'{api}/repos/{name}/pulls?state=open&per_page=100')
+    token = os.environ.get('GH_TOKEN') or os.environ.get('GITHUB_TOKEN')
+    if token:  # without a login GitHub answers only a few questions an hour
+        request.add_header('Authorization', f'Bearer {token}')
     try:
-        with urllib.request.urlopen(f'{api}/repos/{name}/pulls?state=open&per_page=100', timeout=10) as answer:
+        with urllib.request.urlopen(request, timeout=10) as answer:
             pulls = json.load(answer)
     except (OSError, ValueError) as error:
         print(f'GitHub did not say which tasks are taken in a fork: {error}', file=sys.stderr)

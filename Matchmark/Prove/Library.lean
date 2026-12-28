@@ -9,6 +9,7 @@ import Matchmark.Prove.Sat.ArmCheck
 import Matchmark.Prove.Sat.Check
 import Matchmark.Prove.Sat.Choice
 import Matchmark.Prove.Sat.Index
+import Matchmark.Prove.Sat.Offset
 import Matchmark.Prove.Sat.Paths
 import Matchmark.Prove.Sat.Place
 import Matchmark.Prove.Sat.Step
@@ -45,6 +46,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/Compare.lean", include_str "Sat/Compare.lean"),
   ("Matchmark/Prove/Sat/Operations.lean", include_str "Sat/Operations.lean"),
   ("Matchmark/Prove/Sat/Index.lean", include_str "Sat/Index.lean"),
+  ("Matchmark/Prove/Sat/Offset.lean", include_str "Sat/Offset.lean"),
   ("Matchmark/Prove/Sat/Step.lean", include_str "Sat/Step.lean"),
   ("Matchmark/Prove/Sat/Place.lean", include_str "Sat/Place.lean"),
   ("Matchmark/Prove/Sat/Paths.lean", include_str "Sat/Paths.lean"),
