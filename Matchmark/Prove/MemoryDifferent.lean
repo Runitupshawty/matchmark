@@ -259,6 +259,8 @@ private def Question.starts (q : Question) (start : Values) : Question × Array 
 private def Question.candidates (q : Question) (start : Values) : Array (Array Word) := Id.run do
   let c := q.claim
   let numbers := Fast.numbers c q.left q.right start (q.memory start)
+  -- a compiler can turn a comparison with a number into the addition of the negated number
+  let numbers := (numbers ++ numbers.map (0#32 - ·)).eraseDups
   -- where parts begin and end, and where the code loads and stores
   let spots (reg : Reg) : List Word :=
     ((q.cells.toList.filter (·.reg = reg)).map (·.offset) ++
