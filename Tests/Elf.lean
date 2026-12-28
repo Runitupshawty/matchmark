@@ -43,8 +43,8 @@ def suite : Suite := ⟨"Elf", do
   let mixed ← Elf.claim "Tests/data/elf-compressed.o" "Tests/data/elf-left.o" "example"
   let mixedReverse ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-compressed.o" "example"
   let plain ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-right.o" "example"
-  let readClaim (text : String) := do
-    let path : System.FilePath := "/tmp/matchmark-elf-claim-test.json"
+  let readClaim (text : String) : IO Bool := IO.FS.withTempDir fun dir => do
+    let path := dir / "claim.json"
     IO.FS.writeFile path text
     let result ← (ClaimFile.loadAny path).toBaseIO
     return result.isOk

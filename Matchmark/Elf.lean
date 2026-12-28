@@ -57,12 +57,14 @@ structure Function where
   code : List RV32.Encoded
   deriving Repr, Inhabited
 
-/-- The processors that the roadmap names, by their number in the
-[public list](https://gabi.xinuos.com/elf/a-emachine.html). Files for RH850 and V850
-[use both 36 and 87](https://sourceware.org/git/?p=binutils-gdb.git;a=blob;f=bfd/elf32-v850.c). -/
+/-- Whether the header says that the code has 16-bit instructions: the flag
+[`EF_RISCV_RVC`](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-elf.adoc). -/
 def usesHalves (b : ByteArray) : Parse Bool := do
   return (← number b 36 4) % 2 == 1
 
+/-- The processors that the roadmap names, by their number in the
+[public list](https://gabi.xinuos.com/elf/a-emachine.html). Files for RH850 and V850
+[use both 36 and 87](https://sourceware.org/git/?p=binutils-gdb.git;a=blob;f=bfd/elf32-v850.c). -/
 def processorName (machine : Nat) : Option String :=
   match machine with
   | 243 => some "RISC-V"
