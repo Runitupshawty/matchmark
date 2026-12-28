@@ -2,7 +2,7 @@
 """Runs Matchmark on the pairs of code in examples/ and compares its answers with the known ones.
 
   check     fails if an answer is wrong or differs from the recorded one
-  record    writes down today's answers, unless one of them is wrong
+  record    writes down the answers, unless one of them is wrong
   rebuild   builds the machine code from the sources again (needs riscv64-elf-gcc and -objcopy)
 """
 import argparse
@@ -25,18 +25,17 @@ ANSWERS = VERDICTS + ('unknown',)  # in the order of their exit codes
 INTRODUCTION = '''# Examples
 
 Pairs of small programs for which the right answer is known. **Truth** is that answer, and
-`expected.json` in each folder says how it was found out. **Today** is what Matchmark answers now.
-`tools/examples.py record` writes this table.
+`expected.json` in each folder says how it was found out. **Answer** is what Matchmark answers, as recorded in
+the `today` field of that file. `tools/examples.py record` writes this table.
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
 that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
 from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
 
-Some examples use instructions that the model does not cover yet. Their truth is what a real
-processor does.
+Some examples use instructions that the model does not cover. Their truth is what a real processor does.
 
-| Example | Processor | Truth | Today | What it is |
+| Example | Processor | Truth | Answer | What it is |
 |---|---|---|---|---|
 '''
 

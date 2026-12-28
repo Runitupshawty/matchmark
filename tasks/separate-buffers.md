@@ -11,10 +11,10 @@ check: tools/check.sh
 
 ## Goal
 
-A function that copies from one buffer to another has two pointers, and nothing says that they do not point to the
-same bytes, unless the claim does: `{"apart": ["from", "to"]}`. Use this condition, so that a store through one
-pointer is known to leave the other buffer alone. [The
-design](../docs/design/beyond-straight-line.md#two-cells-that-may-be-the-same) says how.
+A function that copies from one buffer to another has two pointers. Only the claim can say that they do not
+point to the same bytes, with `{"apart": ["from", "to"]}`. The search for a proof should use this condition, so
+that a store through one pointer is known to leave the other buffer alone.
+[The design](../docs/design/beyond-straight-line.md#two-cells-that-may-be-the-same) says how.
 
 ## Done when
 
@@ -27,5 +27,5 @@ design](../docs/design/beyond-straight-line.md#two-cells-that-may-be-the-same) s
 
 ## Notes
 
-An `apart` condition is about two whole parts. It says something about two cells if one lies in the first part and
-the other in the second. For three buffers a claim needs three conditions.
+An `apart` condition is about two whole parts. It says something about two cells (four bytes of memory each) if
+one lies in the first part and the other in the second. For three buffers a claim needs three conditions.

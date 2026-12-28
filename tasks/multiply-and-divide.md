@@ -11,10 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-Nearly all RISC-V firmware uses the
-[M extension](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html): `mul`, `mulh`, `mulhsu`, `mulhu`,
-`div`, `divu`, `rem` and `remu`. Add them to the model, to the claim files, and to the comparison with objdump
-and QEMU. Proofs about them come next, in `prove-products`.
+The [M extension](https://docs.riscv.org/reference/isa/unpriv/m-st-ext.html) of RISC-V has `mul`, `mulh`,
+`mulhsu`, `mulhu`, `div`, `divu`, `rem` and `remu`. Add them to the model, to the claim files, and to the
+comparison with objdump and QEMU. Proofs about them are the task `prove-products`.
 
 ## Done when
 

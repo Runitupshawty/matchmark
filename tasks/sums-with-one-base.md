@@ -1,5 +1,5 @@
 ---
-title: Know that a number is another one plus a constant
+title: Remember sums with a constant in the search for proofs
 milestone: 3
 order: 112
 status: open
@@ -11,10 +11,11 @@ check: tools/check.sh
 
 ## Goal
 
-A compiler moves the stack pointer down and up again, and a pointer from one element to the next. That
-`(sp - 32) + 32` is `sp` the solver has to find out from the clauses of two sums today. Let the check remember
-sums with a constant, as [the design](../docs/design/beyond-straight-line.md#which-cell-an-address-is) says.
-Loads and stores need the same to know their address.
+A compiler moves the stack pointer down and up again, and a pointer from one element to the next. The check
+should remember such sums, so that it knows without the solver that `(sp - 32) + 32` is `sp`. Otherwise the
+solver has to find that out from the clauses of two sums.
+[The design](../docs/design/beyond-straight-line.md#which-cell-an-address-is) says how. Loads and stores need
+the same to know their address.
 
 ## Done when
 
@@ -31,7 +32,8 @@ Loads and stores need the same to know their address.
 
 An entry says `rows row = rows start + constant`, and `start` has no entry of its own. It is found by its row,
 and by its start and constant. `State.calculated` and `learn` do the same for equal calculations and for
-constants. A sum that is not found keeps the clauses it has now, so `opRows` and `newRows` stay as they are.
+constants. A sum that is not found gets the clauses of an ordinary sum, so `opRows` and `newRows` stay as they
+are.
 
 The table is a new field of `State` and of `Paths`. Give it no default value: `Sat.step` writes down all fields of
 its result in two places, and with a default value it would drop the table without a word. Arm code uses the

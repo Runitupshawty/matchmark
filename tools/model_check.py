@@ -424,12 +424,19 @@ def execute(all_cases, folder):
     return lines
 
 
+# What one run of a halfword leaves in memory: 32 registers, how far the code got, and why it stopped.
 HALF_BLOCK = 34 * 4
+# The 16-bit calculations by objdump's names, and how many of the covered halfwords have each name.
 HALF_NAMES = {
     "c.addi4spn": 2040, "c.addi": 2048, "c.li": 2048, "c.addi16sp": 63, "c.lui": 1953,
     "c.srli": 256, "c.srai": 256, "c.andi": 512, "c.sub": 64, "c.xor": 64,
     "c.or": 64, "c.and": 64, "c.slli": 1024, "c.mv": 992, "c.add": 992,
 }
+
+
+def signed(n):
+    """The signed number that these 32 bits stand for."""
+    return (n ^ 2**31) - 2**31
 
 
 def half_cases(folder):
@@ -447,9 +454,8 @@ def half_cases(folder):
         if len(lines) != HALF_NAMES[name]:
             sys.exit(f"{name}: expected {HALF_NAMES[name]} halfwords, got {len(lines)}")
         constants = [line[5] for line in lines if line[1] in (CONSTANT, LUI)]
-        signed = lambda n: (n ^ 2**31) - 2**31
-        low = min(constants, key=signed) if constants else None
-        high = max(constants, key=signed) if constants else None
+        low = min(constants, key=signed, default=None)
+        high = max(constants, key=signed, default=None)
 
         def features(line):
             _, kind, _, rd, rs1, last = line

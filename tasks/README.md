@@ -9,7 +9,7 @@ Copy `_template.md` to `tasks/<id>.md`. An id is lowercase letters or digits
 in words separated by hyphens, such as `decode-branches`. Files beginning
 with `_` and this README are not tasks. Fill in every header field:
 
-- `title`: a short description.
+- `title`: what to do, as an instruction of at most 70 characters.
 - `milestone`: a whole number; earlier milestones come first.
 - `order`: a whole number; lower numbers come first within a milestone.
 - `status`: `open`, `blocked`, or `done`. Explain an external blocker in Notes.
@@ -49,7 +49,7 @@ origin to claim. A claim needs a clean tree and creates `task/<id>` from
 `origin/main` unless already on that branch. If another worker wins the push,
 try the next task. To release, commit your work on that branch first. Release
 copies it to `attempt/<id>-<n>` before deleting the claim, and refuses to delete
-a claim that changed during the operation. To go on from an earlier attempt,
+a claim that changed during the operation. To continue an earlier attempt,
 claim the task and merge `origin/attempt/<id>-<n>`.
 
 A reading that brought no result within a day is offered again. A claim whose

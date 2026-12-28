@@ -1,5 +1,5 @@
 ---
-title: Take 16-bit instructions from ELF files
+title: Read functions with 16-bit instructions from ELF files
 milestone: 5
 order: 82
 status: done
@@ -11,9 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-`matchmark claim` reads functions from compiled files, but refuses every file whose header says that it uses
-the [C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html). Claims can have 16-bit
-instructions now (see [the claim file](../docs/claim-file.md)), and nearly all firmware has them.
+`matchmark claim` should take files with 16-bit instructions. Nearly all firmware has them, and
+[claim files](../docs/claim-file.md) can hold them. Without this, the command refuses every file whose header
+says that it uses the [C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html).
 
 ## Done when
 
