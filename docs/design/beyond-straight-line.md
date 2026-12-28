@@ -1,14 +1,14 @@
 # Branches, memory and loops
 
-The design for whole functions, which decide, read and write memory, and repeat
-([milestone 3](../roadmap.md#3-whole-functions)). A change to `Matchmark/Trusted/` is a pull request of its
-own.
+The design for whole functions, which decide, read and write memory, and repeat ([milestone
+3](../roadmap.md#3-whole-functions)). A change to `Matchmark/Trusted/` needs a [second
+reading](../../AGENTS.md#reading-trusted-code).
 
 ## What the answers mean
 
-`equivalent` means: for every input that counts, both pieces of code return, and with the same results. Code
-that runs forever, leaves its own instructions or does something the model does not cover never returns, so
-it cannot be `equivalent` or `different`.
+`equivalent` means: for every input that counts, both pieces of code return, and with the same results. A run that
+goes on forever, leaves its own instructions or does something the model does not cover never returns. If an input
+that counts leads to such a run, there is no `equivalent`, and that input cannot show `different`.
 
 ## What a run is
 
@@ -47,9 +47,8 @@ There is no limit on the number of steps in these definitions. The limit is a ma
   `offset` bytes from their own first byte. If that is not the start of an instruction of the same list, the
   step is not covered. [A place in the code](README.md#places-in-the-code) counts instructions, not bytes.
 - **Several `ret`s** are fine, and so is code that is never reached.
-- **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to
-  know at which address the code is. A call is designed to be an [event](README.md#events);
-  [meaning-of-calls](../../tasks/meaning-of-calls.md) covers it.
+- **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to know at which
+  address the code is. Calls as [events](README.md#events) are [planned](../../tasks/meaning-of-calls.md).
 
 ## Memory
 
@@ -64,10 +63,9 @@ stores. For a claim that names memory, the answer is `equivalent` only if no inp
 and `different` only with an input that gets to none. A claim with a `multipleOf` or `apart` condition gets
 `unknown`.
 
-State of the searches with memory: designed; built by
-[conditions-about-addresses](../../tasks/conditions-about-addresses.md) (the conditions),
-[try-inputs-with-memory](../../tasks/try-inputs-with-memory.md) (differences) and the tasks of
-[proofs for code with memory](#proofs-for-code-with-memory).
+Planned for the searches: [conditions-about-addresses](../../tasks/conditions-about-addresses.md) (the conditions),
+[try-inputs-with-memory](../../tasks/try-inputs-with-memory.md) (differences) and [proofs for code with
+memory](#proofs-for-code-with-memory).
 
 In a claim file:
 
@@ -92,9 +90,9 @@ In a claim file:
   condition: `{"apart": ["text", "sum"]}`.
 - A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`.
 
-A verdict on a claim that names memory says what is left out: memory is plain memory (no devices, no other
-threads, no interrupts), and the code does not change itself. Memory that a device or an interrupt handler
-can change is designed to be `shared`, see [events](README.md#events).
+A verdict on a claim that names memory says what is left out: memory is plain memory (no devices, no other threads,
+no interrupts), and the code does not change itself. Memory that a device or an interrupt handler can change is not
+covered. Marking it as `shared` is [planned](README.md#events).
 
 ## Proofs for code with branches
 
@@ -142,9 +140,9 @@ branch at the end of the loop one way only, and the loop gets the rows that the 
 
 ## Proofs for code with memory
 
-State: designed; built by [prove-memory](../../tasks/prove-memory.md),
-[separate-buffers](../../tasks/separate-buffers.md), [bytes-in-memory](../../tasks/bytes-in-memory.md) and
-[calculated-addresses](../../tasks/calculated-addresses.md).
+The search for proofs does not follow loads and stores. This section has the design for that. The tasks are
+[prove-memory](../../tasks/prove-memory.md), [separate-buffers](../../tasks/separate-buffers.md),
+[bytes-in-memory](../../tasks/bytes-in-memory.md) and [calculated-addresses](../../tasks/calculated-addresses.md).
 
 The way through the solver is the same as above. What an open place knows about the registers it also knows
 about memory, in pieces of four bytes:
@@ -174,8 +172,7 @@ fail.
 
 ### Which cell an address is
 
-State: designed; built by [sums-with-one-base](../../tasks/sums-with-one-base.md) and
-[prove-memory](../../tasks/prove-memory.md).
+Planned: [sums-with-one-base](../../tasks/sums-with-one-base.md) and [prove-memory](../../tasks/prove-memory.md).
 
 Most addresses are a register at the start plus a constant, but it can take several instructions to get
 there: the stack pointer goes down by 32 and up again, and a pointer moves on by 4 in each round of a loop.
@@ -226,8 +223,7 @@ and a buffer in one claim, this takes the condition that they are apart.
 
 ## Loops without a known limit
 
-State: designed; [loops-without-a-limit](../../tasks/loops-without-a-limit.md) tries it out on one pair and cuts it
-into tasks.
+Planned: [loops-without-a-limit](../../tasks/loops-without-a-limit.md).
 
 A loop with a known limit is unrolled, as [above](#proofs-for-code-with-branches). A loop over a buffer of any
 length cannot be unrolled. Its proof needs a statement that connects both loops and is true each time both

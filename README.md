@@ -24,8 +24,9 @@
 </p>
 
 Matchmark compares two versions of a function in machine code, such as the one before and the one after a rewrite, an
-optimization or a compiler update. Tests try some inputs. Matchmark answers for all of them, and
-[Lean](https://lean-lang.org) checks a proof of the answer.
+optimization or a compiler update. Tests try some inputs. Matchmark proves that both versions do the same for every
+input, or shows one where they differ. If it can do neither, it says so. [Lean](https://lean-lang.org), a language for
+writing and checking proofs, checks every proof.
 
 | Answer | What it means | What you get |
 |---|---|---|
@@ -59,7 +60,7 @@ Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, n
 ```
 
 [Another example](examples/average/) compares the right function with a third one that never loses a bit either. The
-answer is `equivalent`.
+answer is `equivalent`. To run the examples, clone this repository: the install script does not bring them.
 
 ## Install
 
@@ -76,8 +77,8 @@ manager, if you do not have it. Shell settings stay as they are, and the script 
 folder or another release.
 
 Nothing is installed unless the download has the *checksum* that the release lists, a short number computed from the
-file. That catches a broken download, but not a release in which somebody replaced both. The programs of a release are
-built by GitHub.
+file. That catches a broken download, but not a release in which somebody replaced both the file and its checksum. The
+programs of a release are built by GitHub.
 
 To remove Matchmark, delete `~/.local/bin/matchmark` and `~/.local/lib/matchmark`.
 
@@ -93,9 +94,12 @@ lake build
 .lake/build/bin/matchmark --help
 ```
 
+Type `.lake/build/bin/matchmark` where the commands below say `matchmark`.
+
 ## Quick start
 
-Take a function out of two compiled RISC-V files, and compare the two versions:
+Take a function out of two compiled files (ELF) for 32-bit RISC-V, and compare the two versions. For Arm code, [write
+the claim file by hand](docs/claim-file.md#armv6-m-claims).
 
 ```sh
 matchmark claim old.o new.o --function NAME > claim.json

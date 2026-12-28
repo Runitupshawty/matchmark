@@ -64,7 +64,7 @@ between two languages has to be trusted.
 Matchmark depends on nothing but Lean, not even on Mathlib, its big library of mathematics. It needs Lean to run and
 not only to build, because it asks Lean's checkers.
 
-The tools for the repository in [`tools/`](../../tools) are Python and use nothing but its standard library.
+The Python tools for the repository, in [`tools/`](../../tools), use nothing but Python's standard library.
 
 ## Processors
 
@@ -82,7 +82,7 @@ A processor model says what the bits of an instruction mean, what one instructio
 - **Floating-point and vector instructions** are outside of the models. Code with one of them gets `unknown`, and the
   reason names the instruction.
 
-[Milestone 6](../roadmap.md#6-a-frame-for-every-processor) brings what processors have in common together:
+When [milestone 6](../roadmap.md#6-a-frame-for-every-processor) is done, what processors have in common is in one place:
 
 - One statement for all processors takes the model as its parameter. A processor brings its registers and flags, how the
   bits of an instruction are read, what one instruction does, how a function gets its arguments and returns, and
@@ -118,8 +118,9 @@ with the same results.
 
 ## Places in the code
 
-The place of an instruction in the code is its number in the list, counted from 0. Each entry of the list has 16 or 32
-bits. To find where a branch leads, the model adds up the sizes of the entries before it.
+The place of an instruction in the code is its number in the list, counted from 0. In RISC-V code an entry has 16 or 32
+bits, and in Arm code 16. The rest of this section is about RISC-V: the Arm model has no branches and only 16-bit
+instructions. To find where a branch leads, the model adds up the sizes of the entries before it.
 
 - A branch must lead to the start of an entry. Code that gets anywhere else, such as into the middle of a 32-bit
   instruction, gets no verdict.
@@ -127,7 +128,7 @@ bits. To find where a branch leads, the model adds up the sizes of the entries b
 - In a claim file the processors `"rv32i"` and `"rv32im"` have 32-bit entries only, `"rv32ic"` and `"rv32imc"` have both
   kinds. A claim about code without 16-bit entries is the same claim with and without the `c`.
 - In code that has only 32-bit entries, every entry starts at a multiple of four bytes. A branch to any other address is
-  refused, as RV32I needs it, and no setting for the processor can be forgotten.
+  refused, as RV32I needs it. The model takes no setting for this, so none can be left out by mistake.
   [`Tests/Compressed.lean`](../../Tests/Compressed.lean) proves where branches lead in such code.
 - In a binary file nothing marks where an instruction starts. It is read from the front, and the lowest two bits of each
   halfword (16 bits) tell the size. If data stands between instructions, the entries after it can begin at the wrong

@@ -29,6 +29,6 @@ RV32I, on inputs whose right answers are recorded, and write down how such a com
 ## Notes
 
 A description in SLEIGH is never the authority: models are written from the processor's manual, and no program
-translates one from these files. Others compared SLEIGH with real processors and
-[found 125 mistakes](https://www.usenix.org/conference/usenixsecurity26/presentation/chesser).
-[pypcode](https://github.com/angr/pypcode) reads the files from Python, which may save a lot of work.
+translates one from these files. Others compared SLEIGH with real processors and [found 125
+mistakes](https://www.usenix.org/conference/usenixsecurity26/presentation/chesser).
+[pypcode](https://github.com/angr/pypcode) reads the files from Python.

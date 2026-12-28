@@ -23,5 +23,5 @@ of them as examples, and write tasks for what stands in their way.
 
 ## Notes
 
-The table for CRC-32 is constant memory. If a claim cannot say what a part of memory holds, that is one of
-the new tasks.
+The table for CRC-32 is constant memory. A claim cannot say what a part of memory holds, so one of the new
+tasks is to add that.

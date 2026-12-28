@@ -15,8 +15,8 @@ Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 
 A *halfword* is 16 bits. In the table the highest bit comes first. `d`, `n` and `m` are the numbers of
 registers from r0 to r7, and `i` is a constant that is never negative. In the last column, `covered` means
-that Matchmark handles the instruction. A link means that the instruction is designed, and names the task that
-builds it.
+that Matchmark handles the instruction. A link means that Matchmark does not cover the instruction: it is
+planned, and the link goes to its task.
 
 | Bits | Instruction | What it does | Flags it sets | State |
 |---|---|---|---|---|
@@ -130,13 +130,12 @@ This compares `ands r0, r1` done once with the same done twice.
 `Matchmark/Trusted/Armv6M.lean` holds the model and `Matchmark/Trusted/ArmClaim.lean` the claim and the two
 verdicts. `ClaimFile`, `Challenge` and `Project` look at the processor that the claim names.
 
-The statement for Arm has the same form as the one for RISC-V.
-[Milestone 6](../roadmap.md#6-a-frame-for-every-processor) brings both together in one statement that takes
-the processor model as its parameter. The task [one-frame](../../tasks/one-frame.md) covers its design.
+The statement for Arm has the same form as the one for RISC-V. [Milestone
+6](../roadmap.md#6-a-frame-for-every-processor) brings both together in one statement that takes the processor
+model as its parameter ([planned](../../tasks/one-frame.md)).
 
-Outside of `Matchmark/Trusted/`, the design is for code to exist once, with what differs passed in. The
-searches have Arm files of their own, such as `ArmDifferent.lean` and `ArmEquivalent.lean` in
-`Matchmark/Prove/`.
+Outside of `Matchmark/Trusted/`, the searches for both processors share code, and Arm has files of its own for
+what differs, such as `ArmDifferent.lean` and `ArmEquivalent.lean` in `Matchmark/Prove/`.
 
 ## Comparison with other tools
 
@@ -148,10 +147,10 @@ what is recorded and how to repeat it.
   to agree. For every other halfword the model has to say "not covered". Some halfwords are the first
   half of a 32-bit instruction, so each is followed by a 16-bit padding instruction. `objdump` also has names
   for some encodings that the manual calls UNPREDICTABLE.
-- **Results.** `qemu-system-arm -M microbit -nographic -semihosting` runs code for a Cortex-M0 without
-  an operating system, on Linux and macOS. The harness sets registers and flags right before the
-  instruction and reads all of them right after it. There are at least 200 runs for each instruction, with all
-  16 combinations of flags at the start and with the numbers from the [traps](#traps).
+- **Results.** `qemu-system-arm -M microbit -nographic -semihosting` runs code for a Cortex-M0 without an
+  operating system, on Linux and macOS. The harness sets registers and flags right before the instruction and
+  reads all of them right after it. Each instruction that calculates has at least 200 runs, with all 16
+  combinations of flags at the start and with the numbers from the [traps](#traps).
 - **`bx lr`** is run with an odd and an even `lr`, by a harness that notices the fault.
 
 If they disagree, the manual decides: the
@@ -159,4 +158,4 @@ If they disagree, the manual decides: the
 C, A5.1 and A5.2 have the encodings and A6.7 each instruction. It may not be copied into this
 repository.
 
-Not checked: a real chip. [compare-with-a-board](../../tasks/compare-with-a-board.md) covers that.
+Not checked: a real chip ([planned](../../tasks/compare-with-a-board.md)).

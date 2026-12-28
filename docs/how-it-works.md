@@ -44,8 +44,8 @@ The *judge* is the part that has a proposed proof checked. If the same claim got
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
    the exported proof.
-5. **The judge looks at both** (`Trusted/Judge.lean`): is this a proof of exactly that statement, does
-   it use only the permitted axioms, and do all proof checkers accept it?
+5. **The judge looks at both** (`Trusted/Judge.lean`): is this a proof of exactly that statement, does it use only
+   the permitted axioms (statements taken without proof), and do all proof checkers accept it?
 6. **The answer is printed** (`Cli.lean`) and, if you asked for one, a [certificate](certificate.md)
    is written (`Certificate.lean`). `matchmark recheck` starts from it at step 4.
 
@@ -185,11 +185,11 @@ There are no branches among them.
 
 ### From the solver's answer to a proof
 
-If the clauses cannot all be true together, the solver proves it by *resolution*: from "A or B" and "not
-A or C" follows "B or C". Many such steps lead to the empty clause, which nothing can make true. Each
-step becomes a clause together with the proof that it follows from the puzzle. So the proof for a claim
-is one long term of Lean, made from the solver's steps, and a theorem that says what it means if the last
-clause is empty. The files in `Matchmark/Prove/Sat/` do this:
+If the clauses cannot all be true together, the solver proves it by *resolution*: from "A or B" and "not A or C"
+follows "B or C". Many such steps lead to the empty clause, which nothing can make true. Each step becomes a
+clause together with the proof that it follows from the puzzle. So the proof for a claim is one long term (an
+expression in Lean), made from the solver's steps, and a theorem that says what it means if the last clause is
+empty. The files in `Matchmark/Prove/Sat/` do this:
 
 | File | What it has |
 |---|---|

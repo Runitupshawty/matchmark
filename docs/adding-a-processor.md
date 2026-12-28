@@ -11,10 +11,9 @@ If an AI agent does the work, this is all you have to tell it:
 Matchmark covers two processors: RISC-V with 32 bits, and Armv6-M, the instruction set of the Cortex-M0 and
 M0+. The table links the pull requests that did the steps for Armv6-M, as samples.
 
-A new processor has files of its own, next to those for Armv6-M.
-[Milestone 6](roadmap.md#6-a-frame-for-every-processor) is designed to give everything that processors have in
-common one place, with one statement that takes the processor model as its parameter. State: designed; see
-[one-frame](../tasks/one-frame.md).
+A new processor has files of its own, next to those for Armv6-M. [Milestone
+6](roadmap.md#6-a-frame-for-every-processor) gives everything that processors have in common one place, with one
+statement that takes the processor model as its parameter ([planned](../tasks/one-frame.md)).
 
 ## The steps
 
@@ -161,10 +160,9 @@ Read this list before step 3.
 
 ## Use before the second reading
 
-`matchmark` can use your processor as soon as you have built it from your branch, without the second reading.
-An answer does not say whether somebody else has read the model, so say that yourself when you show one to
-somebody. State of the `not reviewed` note in answers and certificates: designed; see
-[one-frame](../tasks/one-frame.md).
+`matchmark` can use your processor as soon as you have built it from your branch, without the second reading. An answer
+does not say whether somebody else has read the model, so say that yourself when you show one to somebody. A
+`not reviewed` note in answers and certificates is [planned](../tasks/one-frame.md).
 
 ## When a processor is complete
 

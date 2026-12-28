@@ -13,7 +13,7 @@ check: tools/check.sh
 
 Anybody who has a board with a Cortex-M0 or M0+ should be able to repeat the recorded runs for Armv6-M on its
 chip with one command. The processor models are compared with QEMU and other programs. A real chip is a better
-judge, and for some processors there is no other.
+reference than a program, and for some processors there is no other.
 
 ## Done when
 

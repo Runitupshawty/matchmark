@@ -57,7 +57,10 @@ the verdict `different`. The `sorry` leaves the statement open; the exported pro
 the axiom check.
 
 In an empty folder, set `CERTIFICATE` to the absolute path of the certificate and `VERSION` to the version of
-Matchmark in its `madeBy`, such as `0.1.0`. Then run:
+Matchmark in its `madeBy`, such as `0.1.0`. A program built from the source can have the version number of a
+release and different code. For its certificate, ask the maker which commit was built, take
+`--branch "v$VERSION"` out of the script, and add `git -C source checkout -q COMMIT` after the `git clone`
+line. Then run:
 
 ```bash
 set -eu

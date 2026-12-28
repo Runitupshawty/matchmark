@@ -18,7 +18,7 @@ which results have to be the same. It is a JSON file.
 answer:
 
 ```console
-$ .lake/build/bin/matchmark show examples/assumed-nonnegative/claim.json
+$ matchmark show examples/assumed-nonnegative/claim.json
 Left:
   40155513  srai a0, a0, 1
   00008067  ret

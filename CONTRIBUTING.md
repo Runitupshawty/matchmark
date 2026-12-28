@@ -27,7 +27,9 @@ each other here.
 
 ## From a fork
 
-Everybody can take a task. [GitHub's command `gh`](https://cli.github.com) makes a fork and a clone of it:
+Everybody can take a task. It needs Git, Python 3 and [elan](https://github.com/leanprover/elan), which fetches Lean, as
+for [a build from the source](README.md#build-it-from-the-source). [GitHub's command `gh`](https://cli.github.com) makes
+a fork of the repository and a clone of the fork:
 
 ```sh
 gh repo fork Runitupshawty/matchmark --clone
@@ -48,8 +50,8 @@ If you made the fork without `gh`, tell your clone where the queue is:
 4. Somebody with the right to push looks at it, starts GitHub's checks if this is your first pull request here, and
    merges it.
 
-If you stop, run `python3 tools/tasks.py release <id>`. That keeps your work in your fork and closes the pull request, so
-that the task is free again. Say in the pull request what you learned.
+If you stop, run `python3 tools/tasks.py release <id>`. That keeps your work in your fork and closes the pull request,
+so that the task is free again. Note in the pull request what you tried and what stopped you.
 
 ## Tasks and issues
 
