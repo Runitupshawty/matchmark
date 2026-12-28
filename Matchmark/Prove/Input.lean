@@ -42,11 +42,11 @@ private def mentions (reg : Reg) : Cond → Bool
   | .apart a b => a.reg = reg || b.reg = reg
 
 /--
-Values to try for a register: the one that it has, some that are far from each other, and those that put one
-of its parts right behind a part at another register, unless that one is among those that wait for a value.
+Values to try for a register: the one that it has, zero, and those that put one of its parts right behind a part
+at another register, unless that one is among those that wait for a value. Parts for which there are places also
+have such ones, because a register can go down until it is zero or one of its parts gets to the end of another.
 -/
 private def places (conditions : List Cond) (regs : Regs) (waiting : List Reg) (reg : Reg) : List Word :=
-  let far := (List.range 16).map fun k => BitVec.ofNat 32 (k * 2 ^ 28)
   let behind := conditions.flatMap fun
     | .apart a b => [(a, b), (b, a)].filterMap fun (own, other) =>
       if own.reg = reg && other.reg ≠ reg && other.reg ∉ waiting then
@@ -54,7 +54,7 @@ private def places (conditions : List Cond) (regs : Regs) (waiting : List Reg) (
       else none
     | .eq .. | .below .. | .multipleOf .. => []
   let step := multipleOf conditions reg
-  ((read regs reg :: far ++ behind).map fun v => .ofNat 32 ((v.toNat + step - 1) / step * step)).eraseDups
+  ((read regs reg :: 0#32 :: behind).map fun v => .ofNat 32 ((v.toNat + step - 1) / step * step)).eraseDups
 
 /--
 Gives the registers that wait, `count` of them, a value one after another, so that each condition holds as
@@ -91,11 +91,7 @@ def Input.moved (input : Input) (conditions : List Cond) : Option Input :=
   let broken := conditions.filter fun c => !decide (c.Holds input.regs)
   if broken.isEmpty then some input
   else if broken.any fun c => !waiting.any (mentions · c) then none
-  else
-    -- a register for which few values are left comes first
-    let choices (reg : Reg) : Nat := limitOf conditions reg / multipleOf conditions reg
-    let waiting := waiting.mergeSort fun a b => choices a ≤ choices b
-    (settle conditions waiting.length waiting input).run' 20000
+  else (settle conditions waiting.length waiting input).run' 20000
 
 /--
 An input that meets all the conditions, or what is known if there is none. A register gets the value it has

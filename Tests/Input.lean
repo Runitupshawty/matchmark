@@ -63,6 +63,9 @@ def possible : List (String × List Cond) := [
   -- `a0` has only two places, 0 and 2048, but `a1` has to come first
   ("a part behind one that has more places",
     [.below 10 4096, .multipleOf 10 2048, .below 11 1000] ++ apart [(10, 1000), (11, 1040)]),
+  -- each part has to be right behind the next one, and the last one at zero
+  ("five parts that fit in one order only", ([(10, 65), (11, 49), (12, 33), (13, 17), (14, 1)] : List (Reg × Word)).map
+    (fun (reg, limit) => .below reg limit) ++ apart ([10, 11, 12, 13, 14].map (·, 16))),
   -- the second part ends at 0x200, and the first one starts 8 bytes behind `a0`
   ("a part with a single place", [.eq 11 0x100, .below 10 0x1f9,
     .apart ⟨10, 8, 8, .write⟩ ⟨11, -0x100, 0x200, .read⟩]),
@@ -126,6 +129,10 @@ def suite : Suite where
       some "the model does not cover instruction 1 of the right code, 00000073"),
     check "conditions nobody meets" (obstacle (claim [ret] [ret] [.eq 10 1, .eq 10 2]) ==
       some "no input meets the conditions"),
+    check "the lowest limit of a register counts" (limitOf [.below 10 4, .below 10 100, .below 11 2] 10 == 4),
+    check "a register without a limit" (limitOf [.below 10 4] 11 == 2 ^ 32),
+    check "a multiple of 4 and of 6" (multipleOf [.multipleOf 10 4, .multipleOf 10 6, .multipleOf 11 5] 10 == 12),
+    check "a register that can hold any number" (multipleOf [.multipleOf 10 4] 11 == 1),
     .all <| possible.map fun (label, conditions) =>
       check s!"an input for {label}: {repr (reason conditions)}" (meets conditions),
     .all <| impossible.map fun (label, conditions) =>
@@ -142,6 +149,8 @@ def suite : Suite where
         (input.map (·.1)).eraseDups.length == input.length && twoWords.all (decide <| ·.Holds input.regs)),
     check "a part with a given place does not move" <|
       (Input.moved [(10, 0x1000), (11, 0x1002)] (.eq 11 0x1002 :: twoWords)).any (·.regs 11 == 0x1002),
+    check "a part for which only zero is left" ((Input.moved [(10, 6), (11, 4)]
+      [.eq 11 4, .below 10 8, .apart ⟨10, 0, 4, .write⟩ ⟨11, 0, 100, .read⟩]).any (·.regs 10 == 0)),
     check "only parts are moved" (Input.moved [(10, 5)] [.below 10 4] == none)]
 
 end Tests.Input
