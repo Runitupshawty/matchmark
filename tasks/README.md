@@ -12,7 +12,7 @@ with `_` and this README are not tasks. Fill in every header field:
 - `title`: what to do, as an instruction of at most 70 characters.
 - `milestone`: a whole number; earlier milestones come first.
 - `order`: a whole number; lower numbers come first within a milestone.
-- `status`: `open`, `blocked`, or `done`. Explain an external blocker in Notes.
+- `status`: `open`, `blocked`, or `done`. Name an external blocker in the Goal, because the issue shows it.
 - `needs`: comma-separated task ids, or empty. All must be done first.
 - `size`: `small` or `medium`.
 - `touches`: comma-separated paths to the files the change concerns.

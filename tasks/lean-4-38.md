@@ -13,7 +13,8 @@ check: tools/check.sh
 
 The judge asks every proof checker that comes with the pinned version of Lean. Lean 4.37.1 brings six. Lean
 4.38 brings four: Lean's own kernel in two modes, `con-leche` and `con-ron`. `lean4lean` and `nanoda` do not
-come with it. Move to Lean 4.38, and have the judge ask the four.
+come with it. Move to Lean 4.38, and have the judge ask the four. This waits for the release of Lean 4.38.0; a release
+candidate is not enough.
 
 ## Done when
 
@@ -25,7 +26,5 @@ come with it. Move to Lean 4.38, and have the judge ask the four.
   with another version.
 
 ## Notes
-
-Blocked: this needs the release of Lean 4.38.0. A release candidate is not enough.
 
 `Judge.read` requires all six checkers of Lean 4.37.1 to be in the report by name.
