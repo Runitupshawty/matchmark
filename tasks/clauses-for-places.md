@@ -34,8 +34,8 @@ processor model and the check stay as they are.
 
 ## Notes
 
-These definitions compile, and joining passed such a test with 200 made-up rows. The two theorems are not
-proved yet. `Choice.lean` has the clauses for single bits and for choosing between two rows.
+These definitions compile, and joining passed such a test with 200 made-up rows. The two theorems have to
+be proved. `Choice.lean` has the clauses for single bits and for choosing between two rows.
 
 ```lean
 structure Place where

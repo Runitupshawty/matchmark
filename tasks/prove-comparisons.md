@@ -21,16 +21,16 @@ constant forms `slti` and `sltiu` this covers every comparison that RV32I can ca
 - New claims in the `proved` list of `Tests/Equivalent.lean` use each of the two, once with a
   constant and once with equal numbers on both sides of the comparison. One of them compares signed
   numbers by flipping the highest bit of both and using `sltu`.
-- The examples `max-unsigned` and `sign` are `equivalent`, or the pull request says what is still
-  missing for them. `python3 tools/examples.py record` has written the table down again.
-- `Tests/Equivalent.lean` and `Tests/Cli.lean` still have a claim that holds but gets no proof. Today
-  this is `Samples.larger`. A claim that needs a limit can take its place.
-- `docs/roadmap.md` no longer lists comparisons as missing.
+- The examples `max-unsigned` and `sign` are `equivalent`, or the pull request says what is missing for them.
+  `python3 tools/examples.py record` has written the table down again.
+- `Tests/Equivalent.lean` and `Tests/Cli.lean` have a claim that holds but gets no proof. A claim that needs a limit can
+  take the place of `Samples.larger`.
+- `docs/roadmap.md` does not list comparisons as missing.
 
 ## Notes
 
-Three new rows are enough: the result, `a - b`, and the carries of `(a - b) + b`. The sum is described
-by `adderFamilies`, as for `.sub` today.
+Three new rows are enough: the result, `a - b`, and the carries of `(a - b) + b`. The sum is described by
+`adderFamilies`, as for `.sub`.
 
 Write `d`, `y` and `c` for bit 31 of `a - b`, of `b` and of the carries. The carry out of bit 31 is one
 if at least two of the three are one, and that is exactly the case if `a` is below `b` as unsigned

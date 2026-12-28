@@ -23,7 +23,7 @@ or with other registers. Two ways to write a function give pairs that really dif
   names, as in `tools/pairs.py run choose`, and do all files if there is none.
 - `min__compare` and `min__mask` are two ways to write the function `min`: two underscores separate the
   names. Every two ways of a function make a pair. A function with only one way is compared with itself
-  at two levels, as today.
+  at two levels.
 - The two sides of a pair from two ways differ in more than the order and the registers. The tool looks
   for such a pair at `-O2` first and then at the other levels. If there is none, it stops with the names
   of the two ways.

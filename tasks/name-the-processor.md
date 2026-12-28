@@ -13,17 +13,17 @@ check: tools/check.sh
 
 `matchmark claim` reads functions from RISC-V files with 32 bits. About any other file it only says "ELF is not
 32-bit" or "ELF is not RISC-V". Somebody who tries Matchmark on a program of their own should learn at once that
-their processor is not there yet, and [how it could come](../docs/adding-a-processor.md).
+their processor is not covered, and [how to add it](../docs/adding-a-processor.md).
 
 ## Done when
 
 - The message names the processor, for example "this file is for AArch64 (ELF machine 183)". It knows every
   processor that the [roadmap](../docs/roadmap.md) names. For any other it gives the number.
-- It says which processors `matchmark claim` can read today, and has the address of
-  [the guide for adding one](../docs/adding-a-processor.md) on GitHub.
+- It says which processors `matchmark claim` can read, and has the address of [the guide for adding
+  one](../docs/adding-a-processor.md) on GitHub.
 - The same goes for files with 64 bits, and for those that store the highest byte of a number first.
 - Tests check the message for each of these kinds. They can change a few bytes of a file in `Tests/data/`, as
-  the tests in `Tests/Elf.lean` do now.
+  the tests in `Tests/Elf.lean` do.
 
 ## Notes
 
