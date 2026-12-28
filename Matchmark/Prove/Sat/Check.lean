@@ -65,13 +65,13 @@ def start (assume : List Cond) : State :=
       constants := learn .empty ⟨0#32, 0⟩ }
 
 /-- Follows one side by a plan, from the registers in the rows of `t`. -/
-def side (code : List Word) (plan : List Nat) (t : State) (facts : Index Fact) : Option Paths :=
+def side (code : List Encoded) (plan : List Nat) (t : State) (facts : Index Fact) : Option Paths :=
   match Paths.start code t facts with
   | none => none
   | some s => s.along code (lines code) plan
 
 /-- The place behind the last instruction, and all others, from which the code still has to go on. -/
-def Paths.ended (code : List Word) (s : Paths) : Option (Place × List Place) :=
+def Paths.ended (code : List Encoded) (s : Paths) : Option (Place × List Place) :=
   match s.places.filter (·.index == code.length) with
   | [p] => some (p, s.places.filter (·.index != code.length))
   | _ => none
@@ -256,7 +256,7 @@ theorem start_rows {assume : List Cond} {r : Regs} (hr : ∀ cond ∈ assume, co
   rw [(began _ (starts_getD first)).2]
   simp [first]
 
-theorem side_fits {code : List Word} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths}
+theorem side_fits {code : List Encoded} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths}
     {vs : List Word} {r : Regs} (h : side code plan t facts = some s) (next : t.next = vs.length)
     (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
     ∃ vs', vs <+: vs' ∧ s.Fits vs' (Gets code r) := by
@@ -270,7 +270,7 @@ theorem side_fits {code : List Word} {plan : List Nat} {t : State} {facts : Inde
 The place behind the last instruction has some registers in its rows. The code returns with them, or
 the run is still at one of the other places.
 -/
-theorem Paths.ended_fits {code : List Word} {s : Paths} {p : Place} {others : List Place}
+theorem Paths.ended_fits {code : List Encoded} {s : Paths} {p : Place} {others : List Place}
     {vs : List Word} {r : Regs} (h : s.ended code = some (p, others)) (fits : s.Fits vs (Gets code r)) :
     ∃ r', (∀ i : Reg, Puts vs (p.row i.toNat) (read r' i)) ∧
       ((∀ mem, Returns code [] ⟨read r' 1#5 &&& 0xfffffffe#32, r', mem⟩ 0 ⟨r, mem⟩) ∨

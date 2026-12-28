@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import z3
 
-from exhaustive import CASES, branch_offset, jump_offset, validate
+from exhaustive import CASES, branch_offset, destination, jump_offset, layout, validate
 
 ROOT = Path(__file__).resolve().parent
 MASK = (1 << 32) - 1
@@ -20,7 +20,8 @@ def num(x):
     return z3.BitVecVal(x & MASK, 32)
 
 
-def execute(words, initial, seconds=120):
+def execute(code, initial, seconds=120):
+    words, starts = layout(code)
     paths = [(0, initial[:], z3.BoolVal(True), 0)]
     exits = []
     while paths:
@@ -29,7 +30,7 @@ def execute(words, initial, seconds=120):
             raise ValueError('execution exceeds 10000 steps')
         if not 0 <= index < len(words):
             raise ValueError('execution leaves the code')
-        w = int(words[index], 16)
+        w = words[index]
         validate(w, multiply=True)
         if w == 0x8067:
             exits.append((condition, regs))
@@ -41,7 +42,7 @@ def execute(words, initial, seconds=120):
             tests = {0: x == y, 1: x != y, 4: x < y, 5: x >= y,
                      6: z3.ULT(x, y), 7: z3.UGE(x, y)}
             test = tests[f3]
-            for dest, guard in [(index + branch_offset(w) // 4, test), (index + 1, z3.Not(test))]:
+            for dest, guard in [(destination(starts, index, branch_offset(w)), test), (index + 1, z3.Not(test))]:
                 possible = z3.simplify(z3.And(condition, guard))
                 solver = z3.Solver()
                 solver.set(timeout=seconds * 1000)
@@ -53,7 +54,7 @@ def execute(words, initial, seconds=120):
                     paths.append((dest, regs[:], possible, steps + 1))
             continue
         if opcode == 0x6f and rd == 0:
-            paths.append((index + jump_offset(w) // 4, regs, condition, steps + 1))
+            paths.append((destination(starts, index, jump_offset(w)), regs, condition, steps + 1))
             continue
         if opcode == 0x37:
             v = num(w & 0xfffff000)

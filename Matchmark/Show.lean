@@ -24,9 +24,9 @@ def opName : Op → String
   | .div => "div" | .divu => "divu" | .rem => "rem" | .remu => "remu"
 
 /-- An instruction as assembly text. -/
-def word (w : Word) : String :=
+def word (i : Encoded) : String :=
   let reg := ClaimFile.regName
-  match decode w with
+  match i.decode with
   | none => "(not covered by the model)"
   | some .ret => "ret"
   | some (.branch c a b offset) =>
@@ -100,8 +100,8 @@ def input (values : List (Reg × Word)) : String :=
 
 /-- Both pieces of code, one instruction per line. -/
 def code (c : Claim) : String :=
-  let side (name : String) (words : List Word) :=
-    name :: words.map fun w => s!"  {w.toHex}  {word w}"
+  let side (name : String) (code : List Encoded) :=
+    name :: code.map fun i => s!"  {if i.size = 2 then i.toHex ++ "    " else i.toHex}  {word i}"
   "\n".intercalate (side "Left:" c.left ++ side "Right:" c.right)
 
 /-- What a verdict on this claim is about. -/
@@ -184,7 +184,7 @@ def table (head : List String) (rows : List (List String)) : String :=
 def markdownClaim (c : Challenge.AnyClaim) : String :=
   let (scope, left, right) := match c with
     | .rv32 c =>
-      let line (w : Word) := s!"`{w.toHex}  {word w}`"
+      let line (i : Encoded) := s!"`{i.toHex}  {word i}`"
       (scope c, c.left.map line, c.right.map line)
     | .armv6m c =>
       let line (w : BitVec 16) := s!"`{w.toHex}  {armWord w}`"

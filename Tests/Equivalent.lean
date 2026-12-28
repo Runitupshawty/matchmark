@@ -205,6 +205,34 @@ def withLoops : List (String × Claim) := [
   ("a loop without an end where no input gets to",
     claim [0x00b56463#32, 0x0000006f#32] [] [.below 10#5 100#32, .eq 11#5 100#32])]
 
+/-- Claims about code that also has 16-bit instructions. -/
+def mixed : List (String × Claim) := [
+  -- `c.add a0, a1; c.jr ra` against `add a0, a1, a0; ret`
+  ("a 16-bit sum", { swapped with left := [0x952e#16, 0x8082#16] }),
+  -- `beqz a0, 1f; addi a0, a0, 1; 1: add a0, a0, a1`, each instruction once in each size
+  ("a 16-bit branch over a 16-bit instruction", claim [0xc111#16, 0x0505#16, 0x952e#16]
+    [0x00050463#32, 0x00150513#32, 0x00b50533#32]),
+  ("a 16-bit branch over a 32-bit instruction", claim [0xc119#16, 0x00150513#32, 0x952e#16]
+    [0x00050463#32, 0x00150513#32, 0x00b50533#32]),
+  -- `bnez a0, 1f; j 2f; 1: addi a0, a0, 1; 2: add a0, a0, a1`
+  ("a 16-bit jump", claim [0xe111#16, 0xa011#16, 0x0505#16, 0x952e#16]
+    [0x00050463#32, 0x00150513#32, 0x00b50533#32]),
+  -- the claims in `mixedRefuted` with the right result
+  ("a 16-bit jump over one instruction", claim [0xa011#16, 0x0505#16, 0x0509#16] [0x00250513#32]),
+  ("a 32-bit jump over two instructions", claim [0x0080006f#32, 0x0505#16, 0x0505#16, 0x0509#16]
+    [0x00250513#32]),
+  -- `slli a0, a0, 3` and `sub a0, a0, a1`
+  ("a 16-bit shift and subtraction", claim [0x050e#16, 0x8d0d#16] [0x00351513#32, 0x40b50533#32])]
+
+/-- These hold only if a place in the code is counted in instructions of one size, or in halfwords. -/
+def mixedRefuted : List (String × Claim) := [
+  -- `j .+4; addi a0, a0, 1; addi a0, a0, 2` with 16-bit instructions leaves out one of them
+  ("a 16-bit jump that leaves out nothing", claim [0xa011#16, 0x0505#16, 0x0509#16] [0x00350513#32]),
+  ("a 16-bit jump that leaves out two instructions", claim [0xa011#16, 0x0505#16, 0x0509#16] []),
+  -- `j .+8; addi a0, a0, 1; addi a0, a0, 1; addi a0, a0, 2`, where only the jump has 32 bits
+  ("a 32-bit jump that leaves out one instruction",
+    claim [0x0080006f#32, 0x0505#16, 0x0505#16, 0x0509#16] [0x00350513#32])]
+
 def proved : List (String × Claim) := [
   ("swapped xor", claim [0x00b54533#32] [0x00a5c533#32]),
   ("swapped and", claim [0x00b57533#32] [0x00a5f533#32]),
@@ -378,9 +406,9 @@ def suite : Suite where
         let unix := problem.input cnf s!"v {i + 1}\n"
         let windows := problem.input cnf s!"v {i + 1}\r\n"
         return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf "")] ++
-      group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops)
+      group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
-      group refuted (fun c outcome => match outcome with
+      group (refuted ++ mixedRefuted) (fun c outcome => match outcome with
         | .refuted input => (Different.simplify c input).isSome
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help

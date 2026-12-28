@@ -2,8 +2,12 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Trusted.RV32
 
 namespace Tests
+
+/-- Most code in the tests has only 32-bit instructions, and is written as a list of words. -/
+instance : Coe (List Matchmark.RV32.Word) (List Matchmark.RV32.Encoded) := ⟨(·.map .word)⟩
 
 /-- What a group of checks found. -/
 structure Result where

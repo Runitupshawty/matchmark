@@ -153,7 +153,8 @@ def memoryProof : Draft where
   refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mem'⟩,
     ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩, ?_, ?_, ?_⟩
   · apply Returns.step (index' := 1) (s' := ⟨r, mem'⟩)
-    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, mem']
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has,
+        Encoded.decode, decode, RV32.read, Store.size, mem']
     · exact .ret rfl
   · exact .ret rfl
   · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
@@ -177,11 +178,12 @@ def memoryDifferentProof : Draft where
   refine ⟨⟨r, m⟩, ⟨0#32, r, m'⟩, ⟨0#32, r, m⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · simp [Claim.Allows, claim]
   · apply Returns.step (index' := 1) (s' := ⟨r, m'⟩)
-    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, m', r]
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has,
+        Encoded.decode, decode, RV32.read, Store.size, m', r]
     · apply Returns.ret
-      simp [step, claim, decode, RV32.read, r]
+      simp [step, claim, Encoded.decode, decode, RV32.read, r]
   · apply Returns.ret
-    simp [step, claim, decode, RV32.read, r]
+    simp [step, claim, Encoded.decode, decode, RV32.read, r]
   · simp [Exit.Aligned]
   · simp [Exit.Aligned]
   · intro h
@@ -211,14 +213,18 @@ def orderProof : Draft where
   refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, ab⟩,
     ⟨read r 1#5 &&& 0xfffffffe#32, r, ba⟩, ?_, ?_, ?_⟩
   · apply Returns.step (index' := 1) (s' := ⟨r, a⟩)
-    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, a, v]
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has,
+        Encoded.decode, decode, RV32.read, Store.size, a, v]
     · apply Returns.step (index' := 2) (s' := ⟨r, ab⟩)
-      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ab, a, v]
+      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has,
+          Encoded.decode, decode, RV32.read, Store.size, ab, a, v]
       · exact .ret rfl
   · apply Returns.step (index' := 1) (s' := ⟨r, b⟩)
-    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, b, v]
+    · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has,
+        Encoded.decode, decode, RV32.read, Store.size, b, v]
     · apply Returns.step (index' := 2) (s' := ⟨r, ba⟩)
-      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has, decode, RV32.read, Store.size, ba, b, v]
+      · simp [step, claim, Claim.parts, Part.region, allowed, Region.Has,
+          Encoded.decode, decode, RV32.read, Store.size, ba, b, v]
       · exact .ret rfl
   · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
     intro i _

@@ -30,6 +30,9 @@ namespace Challenge
 /-- `0x00b50533#32` -/
 def word (w : Word) : String := s!"0x{w.toHex}#32"
 
+/-- An instruction of the code: `0x00b50533#32`, or `0x8082#16` for a 16-bit one. -/
+def encoded (i : Encoded) : String := s!"0x{i.toHex}#{8 * i.size}"
+
 /-- `10#5` -/
 def reg (r : Reg) : String := s!"{r.toNat}#5"
 
@@ -55,8 +58,8 @@ def header (c : Claim) : String :=
   "import Matchmark.Trusted.Claim\n\n" ++
   "open Matchmark Matchmark.RV32\n\n" ++
   "def claim : Claim where\n" ++
-  s!"  left := {list word c.left}\n" ++
-  s!"  right := {list word c.right}\n" ++
+  s!"  left := {list encoded c.left}\n" ++
+  s!"  right := {list encoded c.right}\n" ++
   s!"  assume := {list cond c.assume}\n" ++
   s!"  mayDiffer := {list reg c.mayDiffer}\n" ++
   (if c.memory.isEmpty then "" else s!"  memory := {list part c.memory}\n") ++ "\n"

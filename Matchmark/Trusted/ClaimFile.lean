@@ -84,6 +84,41 @@ def words (bytes : ByteArray) : Except String (List Word) :=
       let byte (n : Nat) : BitVec 8 := bytes[4 * i + n]!.toBitVec
       byte 3 ++ byte 2 ++ byte 1 ++ byte 0
 
+def halfword (s : String) : Except String (BitVec 16) :=
+  match digits 16 s, s.length with
+  | some n, 4 => .ok (.ofNat 16 n)
+  | _, _ => .error s!"'{s}' is not a halfword of four hexadecimal digits"
+
+def halfwords (bytes : ByteArray) : Except String (List (BitVec 16)) :=
+  if bytes.isEmpty || bytes.size % 2 != 0 then
+    .error s!"{bytes.size} bytes are not a whole number of halfwords"
+  else .ok <| (List.range (bytes.size / 2)).map fun i =>
+    bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec
+
+/-- The lowest two bits say how long an instruction is: they are `11` in all those of 32 bits. -/
+def isLong (h : BitVec 16) : Bool := h.extractLsb' 0 2 == 3#2
+
+/-- An instruction as `objdump` prints it: `00b50533`, or `8082` for a 16-bit one. -/
+def encoded (s : String) : Except String Encoded := do
+  if s.length = 4 then
+    let h ← halfword s
+    if isLong h then throw s!"'{s}' is not a 16-bit instruction, because its lowest two bits are 11"
+    return .half h
+  let w ← (word s).mapError fun _ => s!"'{s}' is not an instruction of four or eight hexadecimal digits"
+  unless isLong (w.setWidth 16) do
+    throw s!"'{s}' is not a 32-bit instruction, because its lowest two bits are not 11"
+  return .word w
+
+/-- Splits halfwords into instructions, from the front. The lower half of a 32-bit one comes first. -/
+def split : List (BitVec 16) → Except String (List Encoded)
+  | [] => .ok []
+  | low :: rest =>
+    if isLong low then
+      match rest with
+      | high :: rest => return .word (high ++ low) :: (← split rest)
+      | [] => .error "the code ends in the middle of a 32-bit instruction"
+    else return .half low :: (← split rest)
+
 /-- Says in which part of the file an error is. -/
 def within {α : Type} (part : String) (x : Except String α) : Except String α :=
   x.mapError fun e => s!"{part}: {e}"
@@ -162,12 +197,18 @@ def conditionV2 (parts : List (String × Part)) (j : Json) : Except String Cond 
   | none, _, _, _, none => condition j
   | _, _, _, _, _ => throw "a condition needs exactly one of equals, below, multipleOf or apart"
 
-/-- Code: a list of instruction words, or the path of a binary file, seen from `dir`. -/
-def code (dir : FilePath) : Json → IO (Except String (List Word))
+/-- Code: a list of instructions, or the path of a binary file, seen from `dir`. -/
+def code {α : Type} (one : String → Except String α) (all : ByteArray → Except String (List α))
+    (dir : FilePath) : Json → IO (Except String (List α))
   | .str path => do
     let bytes ← (IO.FS.readBinFile (dir / path)).toBaseIO
-    return within s!"'{path}'" (bytes.mapError toString >>= words)
-  | j => return list (text word) j
+    return within s!"'{path}'" (bytes.mapError toString >>= all)
+  | j => return list (text one) j
+
+/-- The code of a RISC-V claim. Only with `compressed` may it have 16-bit instructions. -/
+def rv32Code (compressed : Bool) (dir : FilePath) (j : Json) : IO (Except String (List Encoded)) :=
+  if compressed then code encoded (halfwords · >>= split) dir j
+  else return (← code word words dir j).map (·.map .word)
 
 /-- The parts of a RISC-V claim. The code is still as written, because it may be in other files. -/
 structure Parts where
@@ -198,8 +239,8 @@ def parts (j : Json) (format : Nat := 1) : Except String Parts := do
 
 /-- The first instruction that only processors with the M extension have, and the side it is on. -/
 def firstM (c : Claim) : Option String :=
-  let on (side : String) (code : List Word) : Option String :=
-    (code.zipIdx.find? (needsM ·.1)).map fun (w, i) => s!"instruction {i + 1} of the {side} code, {w.toHex}"
+  let on (side : String) (code : List Encoded) : Option String :=
+    (code.zipIdx.find? (·.1.needsM)).map fun (it, i) => s!"instruction {i + 1} of the {side} code, {it.toHex}"
   on "left" c.left <|> on "right" c.right
 
 /--
@@ -223,9 +264,11 @@ def render (c : Claim) : String :=
     let access := match p.access with | .read => "read" | .write => "write" | .scratch => "scratch"
     s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {quote (regName p.reg)}, \"bytes\": {p.size}, \"access\": {quote access}, \"offset\": {p.offset.toInt}}"
   let format2 := !c.memory.isEmpty || c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false)
+  let processor := "rv32i" ++ (if (firstM c).isSome then "m" else "") ++
+    (if (c.left ++ c.right).any (·.size == 2) then "c" else "")
   "{\n" ++
   s!"  \"format\": {if format2 then 2 else 1},\n" ++
-  s!"  \"processor\": {quote (if (firstM c).isSome then "rv32im" else "rv32i")},\n" ++
+  s!"  \"processor\": {quote processor},\n" ++
   s!"  \"left\": {list (c.left.map (quote ·.toHex))},\n" ++
   s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
   (if format2 then s!"  \"memory\": {list memory},\n" else "") ++
@@ -254,23 +297,6 @@ def armRegisters (name : String) : Except String (List Armv6M.Reg) := do
     if first.val > last.val then throw s!"the range '{name}' runs backwards"
     (List.range (last.val - first.val + 1)).mapM fun i => armRegister s!"r{first.val + i}"
   | _ => throw s!"'{name}' is not a range of registers such as r0-r3"
-
-def halfword (s : String) : Except String (BitVec 16) :=
-  match digits 16 s, s.length with
-  | some n, 4 => .ok (.ofNat 16 n)
-  | _, _ => .error s!"'{s}' is not a halfword of four hexadecimal digits"
-
-def halfwords (bytes : ByteArray) : Except String (List (BitVec 16)) :=
-  if bytes.isEmpty || bytes.size % 2 != 0 then
-    .error s!"{bytes.size} bytes are not a whole number of halfwords"
-  else .ok <| (List.range (bytes.size / 2)).map fun i =>
-    bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec
-
-def armCode (dir : FilePath) : Json → IO (Except String (List (BitVec 16)))
-  | .str path => do
-    let bytes ← (IO.FS.readBinFile (dir / path)).toBaseIO
-    return within s!"'{path}'" (bytes.mapError toString >>= halfwords)
-  | j => return list (text halfword) j
 
 def armFlag : String → Except String Armv6M.Flag
   | "N" => .ok .n | "Z" => .ok .z | "C" => .ok .c | "V" => .ok .v
@@ -318,19 +344,22 @@ def loadAny (path : FilePath) : IO Loaded := do
   let processor ← get (j.getObjVal? "processor" |>.mapError fun _ => "the key 'processor' is missing")
   let dir := path.parent.getD "."
   match processor with
-  | .str "rv32i" | .str "rv32im" =>
+  | .str "rv32i" | .str "rv32im" | .str "rv32ic" | .str "rv32imc" =>
+    let multiplies := processor == .str "rv32im" || processor == .str "rv32imc"
+    let compressed := processor == .str "rv32ic" || processor == .str "rv32imc"
     let p ← get (parts j format)
     let claim : Claim := {
-      left := ← get (within "left" (← code dir p.left))
-      right := ← get (within "right" (← code dir p.right))
+      left := ← get (within "left" (← rv32Code compressed dir p.left))
+      right := ← get (within "right" (← rv32Code compressed dir p.right))
       assume := p.assume
       mayDiffer := p.mayDiffer
       memory := p.memory }
-    let refused := if processor == .str "rv32im" then none else (firstM claim).map fun place =>
-      s!"rv32i processors do not have {place}; for a processor that has it, the claim has to say \"rv32im\""
+    let refused := if multiplies then none else (firstM claim).map fun place =>
+      let (this, other) := if compressed then ("rv32ic", "rv32imc") else ("rv32i", "rv32im")
+      s!"{this} processors do not have {place}; for a processor that has it, the claim has to say \"{other}\""
     return { claim := .rv32 claim, refused }
   | .str "armv6-m" =>
-    if format == 2 then throw <| IO.userError s!"{path}: format 2 is only supported for rv32i and rv32im"
+    if format == 2 then throw <| IO.userError s!"{path}: format 2 is not supported for armv6-m"
     let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags"] j)
     let need (key : String) : Except String Json :=
       (fields key).elim (.error s!"the key '{key}' is missing") .ok
@@ -343,10 +372,11 @@ def loadAny (path : FilePath) : IO Loaded := do
     let compareFlags ← get <| (fields "compareFlags").elim (.ok false) fun x =>
       within "compareFlags" (x.getBool?.mapError fun _ => "true or false is needed")
     return { claim := .armv6m {
-      left := ← get (within "left" (← armCode dir left))
-      right := ← get (within "right" (← armCode dir right))
+      left := ← get (within "left" (← code halfword halfwords dir left))
+      right := ← get (within "right" (← code halfword halfwords dir right))
       assume, mayDiffer := mayDiffer.flatten, compareFlags } }
-  | other => throw <| IO.userError s!"{path}: processor {other.compress} is not supported, only \"rv32i\", \"rv32im\" or \"armv6-m\""
+  | other => throw <| IO.userError <| s!"{path}: processor {other.compress} is not supported, only \"rv32i\", " ++
+    "\"rv32im\", \"rv32ic\", \"rv32imc\" or \"armv6-m\""
 
 
 def armRegName (r : Armv6M.Reg) : String :=
