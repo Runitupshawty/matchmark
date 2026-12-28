@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Std.Data.HashMap
 import Matchmark.Prove.Input
 import Matchmark.Prove.Sat.Check
 import Matchmark.Show
@@ -43,9 +44,10 @@ private structure Run where
   mem : Mem
   steps : Nat
 
-/-- Every byte of memory is zero at the start. -/
 private def Run.start (input : Input) : Run :=
-  { input, index := 0, values := .ofFn fun i : Fin 32 => input.regs (.ofFin i), mem := fun _ => 0#8, steps := 0 }
+  -- of two bytes at one address the last one stays in the table, and the first one counts
+  let bytes : Std.HashMap Word (BitVec 8) := .ofList input.bytes.reverse
+  { input, index := 0, values := .ofFn fun i : Fin 32 => input.regs (.ofFin i), mem := (bytes.getD · 0#8), steps := 0 }
 
 /-- One instruction further. A run that has returned is behind the last instruction, like a place. -/
 private def Run.next (c : Claim) (code : List Encoded) (run : Run) : Option Run :=
@@ -112,6 +114,15 @@ private def Walk.widen (c : Claim) (at' : Index (Encoded × Nat)) (w : Walk) : W
         cells := w.cells ++ [cell]
         layout := { width := number + 1, slots := w.layout.slots.add slot (key base plus) } }
 
+/-- Why there is no cell for this load or store, if that does not depend on the address. -/
+private def notWhole (i : Instr) : Option String :=
+  (· ++ ", and a proof of equivalence covers only whole words") <$> match i with
+    | .load .byte .. | .load .byteUnsigned .. => some "loads a byte"
+    | .load .half .. | .load .halfUnsigned .. => some "loads a halfword"
+    | .store .byte .. => some "stores a byte"
+    | .store .half .. => some "stores a halfword"
+    | _ => none
+
 /-- Why there is no cell for this load or store. -/
 private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (store : Bool) : String :=
   let use := if store then "stores to" else "loads from"
@@ -133,7 +144,7 @@ private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (w : Wal
   let why := match word.decode with
     | none => "which the model does not cover"
     | some i =>
-      if let some reason := memoryObstacle c i then "which " ++ reason
+      if let some reason := memoryObstacle c i <|> notWhole i then "which " ++ reason
       -- perhaps this run stays in the code, but a branch has two ways
       else if code.length ≤ run.index + 1 then "which can lead out of the code"
       else if let some (base, plus, store) := w.access (lines code) then "which " ++ w.noCell c base plus store

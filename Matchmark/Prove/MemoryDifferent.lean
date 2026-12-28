@@ -155,11 +155,10 @@ private def Question.input (q : Question) (values : Values) : Input :=
   let memory := q.memory values
   let used := (q.accesses searchStepLimit values).toList.filter fun access =>
     memory.load access.address access.size ≠ 0#32
-  let addresses := (used.flatMap fun access => (List.range access.size).map (access.address + .ofNat 32 ·)).mergeSort
-    fun a b => a.toNat ≤ b.toNat
-  let addresses := addresses.foldr (init := []) fun a rest => if rest.head? = some a then rest else a :: rest
   { registers := Fast.registersOf (values.extract 0 32)
-    bytes := addresses.map fun address => (address, (memory.load address 1).setWidth 8) }
+    bytes := sortedBytes <| used.flatMap fun access => (List.range access.size).map fun i =>
+      let address := access.address + .ofNat 32 i
+      (address, (memory.load address 1).setWidth 8) }
 
 /-- The values for an input. Every byte that it names is a cell. -/
 private def Question.withInput (q : Question) (input : Input) : Question × Values :=
@@ -209,6 +208,11 @@ private def Question.apart (q : Question) (start : Values) : Values := Id.run do
     values := values.set! reg.toNat (.ofNat 32 value)
     next := up (value + behind) 0x1000
   return values
+
+/-- The input with its parts of memory far from each other, if the conditions allow that. Bytes do not move. -/
+def apart (c : Claim) (input : Input) : Input :=
+  let registers := Fast.registersOf ((Question.of c).apart (Fast.valuesOf input))
+  if decide (c.Allows ({ registers } : Input).regs) then { input with registers } else input
 
 /-- A number that meets the conditions about this register alone, near this one if possible. -/
 private def fit (c : Claim) (reg : Reg) (value : Word) : Word :=

@@ -35,6 +35,10 @@ def Input.mem (input : Input) : Mem :=
 /-- Registers and memory for an input. -/
 def Input.state (input : Input) : State := ⟨input.regs, input.mem⟩
 
+/-- These bytes in the order of their addresses. If an address comes twice, its first byte counts. -/
+def sortedBytes (bytes : List (Word × BitVec 8)) : List (Word × BitVec 8) :=
+  ((bytes.mergeSort (·.1.toNat ≤ ·.1.toNat)).splitBy (·.1 == ·.1)).filterMap (·.head?)
+
 /-- What the value of a register has to be below. -/
 def limitOf (conditions : List Cond) (reg : Reg) : Nat :=
   conditions.foldl (init := 2 ^ 32) fun
@@ -122,18 +126,9 @@ def Input.meeting (conditions : List Cond) : Except String Input :=
     | some input => .ok input
     | none => .error "the search found no input that meets the conditions"
 
-/-- Why no proof covers this load or store, if that does not depend on the address. -/
-def memoryObstacle (c : Claim) (i : Instr) : Option String :=
-  let less (what : String) := some s!"{what}, and proofs cover only whole words"
-  match i with
-  | .load .. | .store .. =>
-    if c.memory.isEmpty then some "uses memory, and the claim names none"
-    else match i with
-      | .load .byte .. | .load .byteUnsigned .. => less "loads a byte"
-      | .load .half .. | .load .halfUnsigned .. => less "loads a halfword"
-      | .store .byte .. => less "stores a byte"
-      | .store .half .. => less "stores a halfword"
-      | _ => none
+/-- Why the code cannot go on at this instruction, whatever registers and memory hold. -/
+def memoryObstacle (c : Claim) : Instr → Option String
+  | .load .. | .store .. => if c.memory.isEmpty then some "uses memory, and the claim names none" else none
   | _ => none
 
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/

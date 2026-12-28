@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Input
+import Matchmark.Prove.Different
 import Matchmark.Prove.Sat.Plan
 import Matchmark.Prove.Sat.Solve
 import Matchmark.Prove.Workshop
@@ -12,7 +12,7 @@ import Matchmark.Prove.Workshop
 
 The claim turns into clauses about single bits, and a SAT solver looks for a contradiction. If there is one,
 its steps make a proof for Lean's kernel, so this settles every claim for which there is time enough. If
-there is none, the solver names an input that shows a difference.
+there is none, the solver names an input. Both sides run with it, because only a run shows a difference.
 
 Loops are followed round by round, so the number of rounds needs a limit.
 -/
@@ -26,13 +26,20 @@ open System (FilePath)
 /-- How the search ended. -/
 inductive Outcome
   | proved (exported : FilePath)
+  /-- a SAT solver found an input that shows a difference -/
+  | different (input : Input)
   /--
-  a SAT solver found an input that may show a difference: what the registers hold, and what is in the cells of
-  memory. It can break a condition of which the clauses say too little, and then it does not count
+  a SAT solver found this input for the cells of a proof, but it shows no difference. It can also break a condition
+  of which the clauses say too little
   -/
-  | refuted (input : Input) (memory : List (Sat.Cell × RV32.Word))
+  | refuted (input : Input) (cells : List Sat.Cell)
   /-- no proof, and what was in the way -/
   | failed (reason : String)
+
+/-- The input with these numbers in cells of memory. If two cells have the same address, the first one counts. -/
+private def filled (input : Input) (contents : List (Sat.Cell × RV32.Word)) : Input :=
+  { input with bytes := sortedBytes <| contents.flatMap fun (cell, value) => (List.range 4).map fun i =>
+      (cell.address input.regs + .ofNat 32 i, (value >>> (8 * i)).setWidth 8) }
 
 /-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
 private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :=
@@ -43,7 +50,7 @@ private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :
     lemmas :=
 s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plans.left} {plans.right}) {room} \"steps.txt\"\n"
     proof :=
-s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.source})
+s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.regsSource})
     (by decide +kernel) {plans.left} {plans.right} {room} last (by decide +kernel)" }
 
 /--
@@ -60,14 +67,13 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
   let mut inputs := start :: inputs
   let mut before := none
   let mut named := start
-  let mut memory := []
   -- every further input makes a plan longer
   for _ in [:searchStepLimit] do
     let plans ← match Sat.plans w.claim inputs with
       | .ok plans => pure plans
       | .error reason => return .failed reason
     -- or it got to the end with the last plan already, and the solver says that something differs there
-    if before = some plans then return .refuted named memory
+    if before = some plans then return .refuted named plans.cells
     let some problem := Sat.problem w.claim plans.cells plans.left plans.right
       | return .failed "The plans do not fit."
     match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) (32 + plans.cells.length) with
@@ -77,18 +83,21 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
       | .ok exported => return .proved exported
       | .error reason => return .failed reason
     | .input rows =>
-      named := (rows.take 32).zipIdx.filterMap fun (value, i) =>
-        if value = 0#32 then none else some (.ofNat 5 i, value)
-      memory := plans.cells.zip (rows.drop 32)
-      -- the clauses do not say which parts of memory are apart, so some may have to move
-      let some input := named.moved w.claim.assume | return .refuted named memory
-      if shows w.claim input.regs searchStepLimit then return .refuted input memory
+      let registers := (rows.take 32).zipIdx.filterMap fun (value, i) =>
+        if value = 0#32 then none else some (BitVec.ofNat 5 i, value)
       -- the cells count from the registers, so they move with them
-      if !memory.isEmpty then named := input
+      let contents := plans.cells.zip (rows.drop 32)
+      named := filled { registers } contents
+      -- the clauses do not say which parts of memory are apart, so some may have to move
+      let some input := ({ registers } : Input).moved w.claim.assume | return .refuted named plans.cells
+      -- nor do they say that two cells are at the same address
+      let further := ([input, MemoryDifferent.apart w.claim input].map (filled · contents)).eraseDups
+      if let some input := further.findSome? (Different.simplify w.claim) then return .different input
+      if !contents.isEmpty then named := filled input contents
       if deadline ≤ (← IO.monoMsNow) then
         return .failed s!"The time was up when {Show.input input} turned out to need more steps."
       before := some plans
-      inputs := inputs ++ [input]
+      inputs := inputs ++ further
   return .failed "Too many inputs turned out to need more steps."
 
 end Matchmark.Prove.Equivalent
