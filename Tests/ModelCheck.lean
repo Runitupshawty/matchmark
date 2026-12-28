@@ -225,34 +225,82 @@ def Access.size (a : Access) : Nat := 2 ^ (a.funct3 % 4)
 /-- The byte with this number in a recorded run of bytes. The lowest comes first. -/
 def byteOf (bytes j : Nat) : Nat := bytes / 2 ^ (8 * j) % 256
 
-/-- One recorded load or store, as `tools/model_check.py` runs it. Every register holds a number of
-its own, also `x0`, which `read` has to hide. The model has to end with all registers and the 16
-recorded bytes as QEMU left them, and leave the bytes on both sides of them alone. -/
+/-- Compare a memory run with the model, including the bytes around its window. -/
+def checkMemory (code : List Encoded) (access : Access) (w window base value before after result : Nat) :
+    Option String := do
+  let start : Regs := fun r =>
+    if r = .ofNat 5 access.rs1 then .ofNat 32 base
+    else if access.store && r != 0#5 && r = .ofNat 5 access.rs2 then .ofNat 32 value
+    else .ofNat 32 (0x5a000000 + r.toNat * 0x10101)
+  let bytes (recorded : Nat) : Mem := fun a =>
+    let j := (a - .ofNat 32 window).toNat
+    if j < 16 then .ofNat 8 (byteOf recorded j) else 0xc3#8
+  let parts : List Region := [⟨.ofNat 32 window, 16, access.store⟩]
+  let expected := if access.store then start
+    else write start (.ofNat 5 access.rd) (.ofNat 32 result)
+  let some (.at 1 s) := step code parts 0 ⟨start, bytes before⟩
+    | some s!"memory run {w} with base {base}: the model did not step"
+  if let some n := (List.range 32).find? fun n =>
+      read s.regs (.ofNat 5 n) != read expected (.ofNat 5 n) then
+    some s!"memory run {w} with base {base}: x{n} is {read s.regs (.ofNat 5 n)} in the model \
+      and {read expected (.ofNat 5 n)} in the recording"
+  else if let some a := ((List.range 32).map fun n => .ofNat 32 (window + n) - 8#32).find?
+      fun a => s.mem a != bytes after a then
+    some s!"memory run {w} with base {base}: the byte at {a} is {s.mem a} in the model \
+      and {bytes after a} in the recording"
+  else none
+
+/-- Compare a recorded 32-bit load or store. -/
 def checkMemoryRecord : List Nat → Option String
-  | [w, window, base, value, before, after, result] => do
-    let access := Access.of w
-    let start : Regs := fun r =>
-      if r = .ofNat 5 access.rs1 then .ofNat 32 base
-      else if access.store && r != 0#5 && r = .ofNat 5 access.rs2 then .ofNat 32 value
-      else .ofNat 32 (0x5a000000 + r.toNat * 0x10101)
-    let bytes (recorded : Nat) : Mem := fun a =>
-      let j := (a - .ofNat 32 window).toNat
-      if j < 16 then .ofNat 8 (byteOf recorded j) else 0xc3#8
-    let parts : List Region := [⟨.ofNat 32 window, 16, access.store⟩]
-    let expected := if access.store then start
-      else write start (.ofNat 5 access.rd) (.ofNat 32 result)
-    let some (.at 1 s) := step [.word (.ofNat 32 w)] parts 0 ⟨start, bytes before⟩
-      | some s!"memory run {w} with base {base}: the model did not step"
-    if let some n := (List.range 32).find? fun n =>
-        read s.regs (.ofNat 5 n) != read expected (.ofNat 5 n) then
-      some s!"memory run {w} with base {base}: x{n} is {read s.regs (.ofNat 5 n)} in the model \
-        and {read expected (.ofNat 5 n)} in the recording"
-    else if let some a := ((List.range 32).map fun n => .ofNat 32 (window + n) - 8#32).find?
-        fun a => s.mem a != bytes after a then
-      some s!"memory run {w} with base {base}: the byte at {a} is {s.mem a} in the model \
-        and {bytes after a} in the recording"
-    else none
+  | [w, window, base, value, before, after, result] =>
+    checkMemory [.word (.ofNat 32 w)] (Access.of w) w window base value before after result
   | line => some s!"unreadable memory line {line}"
+
+/-- Compare compressed memory runs using objdump's recorded operands. -/
+def halfMemoryFile : IO Result := do
+  let source ← IO.FS.lines "Tests/data/halves.txt"
+  let rows := source.toList.filterMap fun line => (line.splitOn " ").mapM String.toNat?
+  let fieldsByHalf := rows.foldl (init := Array.replicate 65536 none) fun all row =>
+    match row with
+    | h :: _ => if h < 65536 then all.set! h (some row) else all
+    | _ => all
+  let meanings := rows.filterMap recorded
+  let expected := meanings.foldl (init := Array.replicate 65536 none) fun all (h, i) => all.set! h.toNat i
+  let records ← IO.FS.lines "Tests/data/halves-memory.txt"
+  let runs := records.toList.filterMap fun line => (line.splitOn " ").mapM String.toNat?
+  let mut failures := []
+  for (quadrant, funct3, name, limit) in [(0, 2, "c.lw", 124), (0, 6, "c.sw", 124),
+      (2, 2, "c.lwsp", 252), (2, 6, "c.swsp", 252)] do
+    let matching := runs.filterMap fun row => do
+      let h ← row[0]?
+      if h % 4 != quadrant || h / 8192 % 8 != funct3 then none else do
+        let fields ← fieldsByHalf[h]? |>.join
+        some fields
+    for offset in [0, limit] ++ (List.range (if limit == 124 then 5 else 6)).map (fun n => 2 ^ (n + 2)) do
+      unless matching.any (fun row => row[5]? == some offset) do
+        failures := failures ++ [s!"{name}: offset {offset} not tried"]
+    if name == "c.lw" && !matching.any (fun row => row[3]? == row[4]?) then
+      failures := failures ++ [s!"{name}: base is never destination"]
+    if name == "c.swsp" then
+      for reg in [0, 2] do
+        unless matching.any (fun row => row[3]? == some reg) do
+          failures := failures ++ [s!"{name}: x{reg} is never stored"]
+  let checked ← file "Tests/data/halves-memory.txt" 640 fun line => do
+    let [half, window, base, value, before, after, result, next] := line
+      | some s!"unreadable half memory run {line}"
+    if half >= 65536 then some s!"invalid halfword {half}" else do
+      let some instr := expected[half]! | some s!"halfword {half} has no recorded meaning"
+      let h : BitVec 16 := .ofNat 16 half
+      if (Encoded.half h).size != next then some s!"halfword {half}: wrong next address {next}" else do
+        let some access := (match instr with
+          | .load _ rd rs1 _ => some { store := false, funct3 := 2, rd := rd.toNat,
+                                        rs1 := rs1.toNat, rs2 := 0, offset := 0 }
+          | .store _ rs1 rs2 _ => some { store := true, funct3 := 2, rd := 0,
+                                         rs1 := rs1.toNat, rs2 := rs2.toNat, offset := 0 }
+          | _ => none)
+          | some s!"halfword {half} is not a recorded load or store"
+        checkMemory [.half h, .half 0x9002#16] access half window base value before after result
+  return { checked with failures := failures ++ checked.failures }
 
 /-- The same recorded instruction with its address moved off a multiple of its size. QEMU allows
 this and the model does not cover it, so these are not recorded and the model has to refuse them. -/
@@ -501,6 +549,7 @@ def suite : Suite where
     ← decodeFile,
     ← halvesFile,
     ← halfRunsFile,
+    ← halfMemoryFile,
     ← file "Tests/data/execute.txt" 6688 checkExecute,
     ← file "Tests/data/execute-sail.txt" 6688 checkExecute,
     ← multiplyAndDivideSample,
