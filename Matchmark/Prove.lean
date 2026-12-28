@@ -37,24 +37,21 @@ def unclear (claim : Claim) (cells : List Sat.Cell) : Option (Sat.Cell × Part) 
         (Sat.Cell.of claim.assume part.reg part.offset).reg != cell.reg).map (cell, ·)
     else none
 
-/-- Why there is no verdict, although a SAT solver has named an input: these registers and cells of memory. -/
-private def refutedText (claim : Claim) (input : Input) (memory : List (Sat.Cell × RV32.Word)) : String :=
+/-- Why there is no verdict, although a SAT solver has named this input for a proof with these cells. -/
+private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) : String :=
   match claim.assume.find? fun c => !decide (c.Holds input.regs) with
   | some broken =>
     s!"The claim is about {Show.inputs { claim with assume := [broken] }}. A proof uses this condition only " ++
       "to tell which loads and stores cannot reach the same bytes, and the search for one ended with an input " ++
-      s!"that breaks it: {Show.input input}."
+      s!"that breaks it: {Show.input claim input}."
   | none =>
-    if memory.isEmpty then
-      s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
+    if cells.isEmpty then
+      s!"With {Show.input claim input}, the results differ, but that does not count, because a return " ++
         "address is not a multiple of four."
     else
-      let cells := (memory.filter fun (_, value) => value ≠ 0#32).map fun (cell, value) =>
-        s!"0x{value.toHex} at {cell.text}"
-      s!"The search for a proof ended with an input for which the results may differ: {Show.input input}, and " ++
-        (if cells.isEmpty then "only zeros in memory" else ", ".intercalate cells) ++
-        ". Matchmark does not run code with such an input." ++
-        match unclear claim (memory.map (·.1)) with
+      s!"The search for a proof ended with an input for which it cannot tell whether the results differ: " ++
+        s!"{Show.input claim input}. A run with it shows no difference." ++
+        match unclear claim cells with
         | some (cell, part) =>
           s!" The four bytes at {cell.text} have to be the same at the end, because no condition says that " ++
             s!"they are apart from the {Show.part part}."
@@ -73,21 +70,20 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
     match ← Different.prove workshop input (max 10 ((← left) / 1000)) with
     | .ok exported => return .different input exported
     | .error messages =>
-      return .none s!"The results differ for {repr input}, but the proof failed: {messages}"
+      return .none s!"With {Show.input claim input}, the results differ, but the proof failed: {messages}"
   -- most differences show up at once
   let first ← Different.find claim (min 1000 (← left))
   if let some input := first.input then return ← different input
-  -- if some input takes too many steps, there cannot be a proof, and the reason names that input
-  let inputs := first.lateInput.toList ++ first.longest
+  -- if a side takes too many steps or uses other memory, there cannot be a proof, and the reason names that input
+  let inputs := first.lateInput.toList ++ first.outsideInput.toList ++ first.longest
   let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported
-    | .refuted input memory =>
-      if let some input := Different.simplify claim input then return ← different input
-      pure (refutedText claim input memory)
+    | .different input => return ← different input
+    | .refuted input cells => pure (refutedText claim input cells)
     | .failed reason => pure reason
   let trials := first.or (← Different.find claim (min 10000 (← left)))
   if let some input := trials.input then return ← different input
-  return .none s!"{trials.text} There is no proof that the results are always the same.\n{reason}"
+  return .none s!"{Different.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /-- The same for Arm code. -/
 def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do

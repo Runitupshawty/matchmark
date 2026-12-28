@@ -141,7 +141,7 @@ def armSearch (dir : FilePath) : IO Result := do
   let wrong ← ([
     ("an Arm input that shows nothing", "arm-search.json", .armDifferent ([(14, 2#32)], flags) proof,
       "The proposed input does not show a difference"),
-    ("a RISC-V input for Arm code", "arm-search.json", .different [(1#5, 1#32)] proof,
+    ("a RISC-V input for Arm code", "arm-search.json", .different { registers := [(1#5, 1#32)] } proof,
       "The proposed input does not show a difference"),
     ("the proof of a difference for the same Arm code", "arm-search.json", .equivalent proof,
       "The search came up with a proof, but it does not prove this claim"),
@@ -284,7 +284,7 @@ def buildCommands : IO Result := do
 
 def suite : Suite where
   name := "command"
-  run := IO.FS.withTempDir fun dir => do
+  run _ := IO.FS.withTempDir fun dir => do
     let loop := claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
       0x00150513#32] [] [] [5]
     -- `beqz a0, 8; j .`
@@ -311,7 +311,13 @@ def suite : Suite where
         { claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32] [.apart memA memB] with memory := [memA, memB] }),
       -- `sw s0, -4(sp)` against nothing
       ("stack.json", { claim [0xfe812e23#32] [] [.multipleOf 2#5 4] with
-        memory := [⟨10#5, 0#32, 4, .write⟩, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] })]
+        memory := [memA, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] }),
+      -- `lw a2, 0(a1); sw a2, 0(a0)` against `lw a2, 0(a1)`
+      ("copy.json", { claim [0x0005a603#32, 0x00c52023#32] [0x0005a603#32] [.multipleOf 10#5 4, .multipleOf 11#5 4] with
+        memory := [memA, memB] }),
+      -- `sw s0, -8(sp)` against nothing
+      ("frame.json", { claim [0xfe812c23#32] [] [.multipleOf 2#5 16, .multipleOf 10#5 16] with
+        memory := [memA, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] })]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let memoryClaim := { swapped with memory := [memA, memB], assume := [.multipleOf 10#5 4, .apart memA memB] }
     let memoryPath := dir / "memory.json"
@@ -380,11 +386,11 @@ def suite : Suite where
     let quotientsDiffer ← proofOf do
       Different.prove (← Workshop.setUp (dir / "quotients") quotients) quotientsInput 120
     let loopProof ← proofOf do
-      Different.prove (← Workshop.setUp (dir / "loop-proof") loop) [] 120
+      Different.prove (← Workshop.setUp (dir / "loop-proof") loop) {} 120
     let loopCertificate := do
       let folder := (dir / "loop-certificate").toString
       let made ← respond ["compare", (dir / "loop.json").toString, "--certificate", folder]
-        fun _ _ _ => return .different [] loopProof
+        fun _ _ _ => return .different {} loopProof
       let checked ← respond ["recheck", folder]
       return .all [expect "make a loop certificate" made "different" 1 "Certificate:",
         expect "recheck a loop certificate" checked "different" 1 "after the left code"]
@@ -434,17 +440,13 @@ def suite : Suite where
       return .all [expect s!"a search for {claim}" made word code "Certificate:",
         expect s!"a certificate for {claim}" (← respond ["recheck", folder]) word code
           "\nMemory: the code may use these parts, with the registers as they are at the start:\n  4 bytes from a0"]
-    let json := do
-      let (text, code) ← respond ["compare", (dir / "orAdd.json").toString, "--json"]
-        fun _ _ _ => return .different orAddInput differs
+    let json (name input differences : String) (search : Search := Prove.propose) := do
+      let (text, code) ← respond ["compare", (dir / name).toString, "--json"] search
       let fields := (Json.parse text).toOption.bind fun j => do
         let get (key : String) := (j.getObjVal? key).toOption
         return (← get "answer", ← get "input", ← get "differences")
-      let expected : Json × Json × Json := (toJson "different",
-        .mkObj [("a0", toJson "0x00000001"), ("a1", toJson "0x00000003")],
-        .arr #[.mkObj [("place", toJson "a0"), ("left", toJson "0x00000003"),
-          ("right", toJson "0x00000004")]])
-      return check s!"JSON for a difference: {text}" (code == 1 && fields == some expected)
+      let expected := do return (toJson "different", ← Json.parse input, ← Json.parse differences)
+      return check s!"JSON for a difference: {text}" (code == 1 && fields.isSome && fields == expected.toOption)
     let full := do
       IO.FS.createDirAll (dir / "full" / "something")
       let answer ← respond ["compare", (dir / "swapped.json").toString, "--certificate",
@@ -463,13 +465,13 @@ def suite : Suite where
       compare "a difference" "orAdd.json" (.different orAddInput differs) "different" 1
         ("\nWith a0 = 0x00000001, a1 = 0x00000003, all other registers 0:\n" ++
           "  a0 is 0x00000003 after the left code and 0x00000004 after the right code\n"),
-      compare "an input that shows nothing is not shown" "orAdd.json" (.different [] differs)
+      compare "an input that shows nothing is not shown" "orAdd.json" (.different {} differs)
         "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "a nonzero zero register is not shown" "orAdd.json"
-        (.different (orAddInput ++ [(0#5, 1#32)]) differs)
+        (.different { registers := orAddInput.registers ++ [(0#5, 1#32)] } differs)
         "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "a return address that is not a multiple of four is not shown" "orAdd.json"
-        (.different ((1#5, 2#32) :: orAddInput) differs)
+        (.different { registers := (1#5, 2#32) :: orAddInput.registers } differs)
         "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
         "unknown" 2 "The search came up with a proof, but it does not prove this claim",
@@ -493,16 +495,19 @@ def suite : Suite where
         "input. Matchmark cannot prove that such code does the same.",
       real "product.json" "unknown" 2 "the left code gets to instruction 1, 02b50533, which multiplies or divides",
       named "named.json" "equivalent" 0, named "named-differs.json" "different" 1,
-      real "loads.json" "unknown" 2 <| "the left code gets to instruction 2, 00052503, which loads from the four " ++
-        "bytes at a0, and no condition says that this is a multiple of 4.",
+      real "loads.json" "unknown" 2 <| "With sp = 0x00002020, a0 = 0x00000001, all other registers 0, all memory 0, " ++
+        "the left code gets to instruction 2, 00052503, which loads from the four bytes at a0, and no condition " ++
+        "says that this is a multiple of 4.",
       real "quotients.json" "different" 1 " after the left code and ",
       real "memory.json" "equivalent" 0 "every input with a0 a multiple of 4",
       real "apart.json" "unknown" 2 <| "The claim is about every input with no byte in both the 4 bytes from a0 and " ++
         "the 4 bytes from a1. A proof uses this condition only to tell which loads and stores cannot reach the " ++
         "same bytes, and the search for one ended with an input that breaks it: ",
-      real "stack.json" "unknown" 2 <| " at sp - 4. Matchmark does not run code with such an input. The four bytes " ++
-        "at sp - 4 have to be the same at the end, because no condition says that they are apart from the 4 bytes " ++
-        "from a0.",
+      real "stack.json" "different" 1
+        ("\nWith sp = 0x00001010, s0 = 0x00000001, a0 = 0x0000100c, all other registers 0, all memory 0:\n" ++
+          "  memory at 0x0000100c is 01 after the left code and 00 after the right code\n"),
+      real "frame.json" "unknown" 2 <| ". A run with it shows no difference. The four bytes at sp - 8 have to be " ++
+        "the same at the end, because no condition says that they are apart from the 4 bytes from a0.",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
       otherProcessor "quotients.json" "unsupported-quotients.json"
         (.different quotientsInput quotientsDiffer) "different" 1,
@@ -523,14 +528,20 @@ def suite : Suite where
         let shown := [("a0", "0x00000001", "0x00000002")]
         return .all [
           check "long code without branches needs no limit" <|
-            differences (claim (long 0x00150513#32) (long 0x00250513#32)) [] ==
+            differences (claim (long 0x00150513#32) (long 0x00250513#32)) {} ==
               [("a0", "0x00001389", "0x0000138a")],
-          check "4096 steps are within the limit" (differences Tests.Different.lastStep [] == shown),
-          check "4097 steps are not" (differences Tests.Different.oneStepTooMany [] == []),
-          check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) [] == shown),
+          check "4096 steps are within the limit" (differences Tests.Different.lastStep {} == shown),
+          check "4097 steps are not" (differences Tests.Different.oneStepTooMany {} == []),
+          check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) {} == shown),
           check "an input that never does" <|
-            differences (claim (sometimes 1) (sometimes 2)) [(10#5, 1#32)] == []],
-      json, full, compressed, loopCertificate, armChecks, armSearch dir,
+            differences (claim (sometimes 1) (sometimes 2)) { registers := [(10#5, 1#32)] } == []],
+      json "orAdd.json" "{\"a0\": \"0x00000001\", \"a1\": \"0x00000003\"}"
+        "[{\"place\": \"a0\", \"left\": \"0x00000003\", \"right\": \"0x00000004\"}]"
+        fun _ _ _ => return .different orAddInput differs,
+      json "copy.json" ("{\"a0\": \"0x00001000\", \"a1\": \"0x00002000\", " ++
+          "\"memory\": {\"0x00001000\": \"01 00 00 00\"}}")
+        "[{\"place\": \"memory at 0x00001000\", \"left\": \"00\", \"right\": \"01\"}]",
+      full, compressed, loopCertificate, armChecks, armSearch dir,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",

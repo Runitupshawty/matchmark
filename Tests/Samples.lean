@@ -56,10 +56,10 @@ def productProof : Draft where
 def quotients : Claim := claim [0x02b54533#32] [0x02b55533#32]
 
 /-- An input on which the two sides of `quotients` differ: -4 divided by 2. -/
-def quotientsInput : Input := [(10#5, 0xfffffffc#32), (11#5, 2#32)]
+def quotientsInput : Input := { registers := [(10#5, 0xfffffffc#32), (11#5, 2#32)] }
 
 /-- An input on which the two sides of `orAdd` differ. -/
-def orAddInput : Input := [(10#5, 1#32), (11#5, 3#32)]
+def orAddInput : Input := { registers := [(10#5, 1#32), (11#5, 3#32)] }
 
 /--
 `andi a0, ra, 2` against `li a0, 0`. They differ only if `ra` is not a multiple of four. The code then

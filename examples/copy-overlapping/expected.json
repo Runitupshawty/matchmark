@@ -1,6 +1,6 @@
 {
   "truth": "different",
-  "answer": "unknown",
-  "evidence": "Concrete input: x10=0x7ffffff4, x11=0x7fffffec (all other registers zero), 0x01 in the byte at 0x7ffffff1, 0x01 in the byte at 0x7ffffff2, 0x02 in the byte at 0x7ffffff3, 0x01 in the byte at 0x7ffffff4, 0x01 in the byte at 0x7ffffff5, 0x01 in the byte at 0x7ffffff6, 0x01 in the byte at 0x7ffffff7, 0x01 in the byte at 0x7ffffff8, 0x01 in the byte at 0x7ffffff9, 0x01 in the byte at 0x7ffffffa, 0x08 in the byte at 0x7ffffffb; at the end the byte at 0x80000003 is 0x02 on the left and 0x08 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x7ffffff4, x11=0x7fffffec (all other registers zero), 00 00 00 00 00 01 01 02 01 01 01 01 01 01 01 08 in memory from 0x7fffffec on; at the end the byte at 0x80000003 is 0x02 on the left and 0x08 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
   "description": "The same two ways to copy four words, but the two places may overlap."
 }

@@ -43,7 +43,7 @@ example (e : Exit) (s : State) : ¬ Returns [0x2000#16] e 0 s := by
 
 def suite : Suite where
   name := "Arm instruction steps"
-  run := do
+  run _ := do
     let f := flags true false true true
     let tests := [
       calculation "add zero and zero" 0x1840#16 0#32 0#32 f 0#32 (flags false true false false),

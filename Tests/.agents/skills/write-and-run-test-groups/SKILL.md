@@ -16,10 +16,12 @@ A small group, adapted from [Decode.lean](../../../Decode.lean):
 ```lean
 def suite : Suite where
   name := "decode"
-  run := return .all [
+  run _ := return .all [
     check "return" (decode 0x00008067#32 = some .ret),
     check "zero is not an instruction" (decode 0x00000000#32 = none)]
 ```
+
+Write `run _ :=`. The checks are then worked out when the group runs, side by side with the other groups.
 
 For a new group, define its `suite` in a `Tests/*.lean` file.
 Import that file in [Main.lean](../../../Main.lean).

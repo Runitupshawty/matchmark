@@ -1,0 +1,45 @@
+{
+  "format": 2,
+  "processor": "rv32i",
+  "left": [
+    "00100293",
+    "00200313",
+    "00552023",
+    "0065a023",
+    "00008067"
+  ],
+  "right": [
+    "00100293",
+    "00200313",
+    "0065a023",
+    "00552023",
+    "00008067"
+  ],
+  "memory": [
+    {
+      "name": "one",
+      "at": "a0",
+      "bytes": 4,
+      "access": "write"
+    },
+    {
+      "name": "two",
+      "at": "a1",
+      "bytes": 4,
+      "access": "write"
+    }
+  ],
+  "assume": [
+    {
+      "register": "a0",
+      "multipleOf": 4
+    },
+    {
+      "register": "a1",
+      "multipleOf": 4
+    }
+  ],
+  "mayDiffer": [
+    "t0-t6"
+  ]
+}

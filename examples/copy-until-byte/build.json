@@ -1,0 +1,14 @@
+{
+  "left": {
+    "source": "left.c",
+    "flags": [
+      "-Os"
+    ]
+  },
+  "right": {
+    "source": "right.c",
+    "flags": [
+      "-O2"
+    ]
+  }
+}

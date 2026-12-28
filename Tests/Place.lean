@@ -150,7 +150,7 @@ private def either (n : Nat) : Bool :=
 
 def suite : Suite where
   name := "Place clauses"
-  run := return Result.all <| (List.range 256).flatMap fun n =>
+  run _ := return Result.all <| (List.range 256).flatMap fun n =>
     [check s!"equality {n}" (equality n), check s!"both {n}" (both n), check s!"choice {n}" (choice n),
       check s!"either {n}" (either n)]
 

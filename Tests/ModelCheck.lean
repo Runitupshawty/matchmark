@@ -621,7 +621,7 @@ def edgeSample : IO Result := do
 
 def suite : Suite where
   name := "model against objdump, QEMU and Sail"
-  run := return .all [
+  run _ := return .all [
     ← decodeFile,
     ← halvesFile,
     ← halfRunsFile,

@@ -429,11 +429,12 @@ def clauses (c : Claim) : Option Nat :=
 
 def suite : Suite where
   name := "search for equivalence proofs"
-  run := do
+  run _ := do
     let search (c : Claim) (seconds := 120) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
       Equivalent.prove (← Workshop.setUp dir c) seconds
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
+      | .different input => s!"different: {repr input}"
       | .refuted input _ => s!"refuted: {repr input}"
       | .failed reason => s!"failed: {reason}"
     let group (cases : List (String × Claim)) (good : Claim → Equivalent.Outcome → Bool) :
@@ -454,7 +455,7 @@ def suite : Suite where
       group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
       group (refuted ++ mixedRefuted) (fun c outcome => match outcome with
-        | .refuted input _ => (Different.simplify c input).isSome
+        | .different input => shows c input.state searchStepLimit none
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help
       group [("a return address that is not a multiple of four", misaligned)]

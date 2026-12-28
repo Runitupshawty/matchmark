@@ -40,9 +40,14 @@ structure Draft where
   proof : String
 
 /-- The registers for an input, as Lean source. -/
-def Input.source (input : Input) : String :=
-  "fun i => " ++ String.join (input.map fun (reg, value) =>
+def Input.regsSource (input : Input) : String :=
+  "fun i => " ++ String.join (input.registers.map fun (reg, value) =>
     s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
+
+/-- Registers and memory for an input, as Lean source. -/
+def Input.source (input : Input) : String :=
+  let bytes := input.bytes.map fun (address, byte) => s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else "
+  s!"⟨{input.regsSource}, fun a => {String.join bytes}0#8⟩"
 
 /-- The whole source file for a draft. -/
 def Draft.source (d : Draft) (c : Claim) : String :=
