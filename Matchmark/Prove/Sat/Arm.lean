@@ -111,6 +111,21 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     [.reg .sub 20#5 0#5 m] ++ (if flags then
       .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow 0#5 24#5 ++ signAndZero 20#5 else []) ++
       [.reg .or d 20#5 0#5]
+  | .lslsConst d m n =>
+    let (d, m) := (place (low d), place (low m))
+    [.imm .sll 20#5 m (.ofNat 32 n.toNat)] ++ (if flags then
+      (if n = 0#5 then [] else [.imm .sll 18#5 m (.ofNat 32 (n.toNat - 1))]) ++
+        signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+  | .lsrsConst d m amount =>
+    let (d, m, n) := (place (low d), place (low m), rightAmount amount)
+    [if n = 32 then .lui 20#5 0#32 else .imm .srl 20#5 m (.ofNat 32 n)] ++
+      (if flags then .imm .sll 18#5 m (.ofNat 32 (32 - n)) :: signAndZero 20#5 else []) ++
+      [.reg .or d 20#5 0#5]
+  | .asrsConst d m amount =>
+    let (d, m, n) := (place (low d), place (low m), rightAmount amount)
+    [.imm .sra 20#5 m (.ofNat 32 (min n 31))] ++
+      (if flags then .imm .sll 18#5 m (.ofNat 32 (32 - n)) :: signAndZero 20#5 else []) ++
+      [.reg .or d 20#5 0#5]
   | .bxLr => []
 
 /-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
@@ -254,6 +269,55 @@ theorem shift_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
       simp [h0, h, show n < 33 by omega]
     · simp [h0, h, show ¬ n < 33 by omega]
 
+theorem const_masked (n : Nat) (h : n < 32) : (BitVec.ofNat 32 n &&& 31#32).toNat = n := by
+  simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt (by omega : n < 2 ^ 32)]
+  rw [Nat.and_two_pow_sub_one_eq_mod n 5]
+  exact Nat.mod_eq_of_lt h
+
+theorem const_left (x : Word) (n : Nat) (h : n < 32) : x <<< (BitVec.ofNat 32 n &&& 31#32) = x <<< n := by
+  rw [BitVec.shiftLeft_eq', const_masked n h]
+
+theorem const_right (x : Word) (n : Nat) (h : n < 32) : x >>> (BitVec.ofNat 32 n &&& 31#32) = x >>> n := by
+  rw [BitVec.ushiftRight_eq', const_masked n h]
+
+theorem const_signed (x : Word) (n : Nat) (h : n ≤ 32) :
+    x.sshiftRight' (BitVec.ofNat 32 (min n 31) &&& 31#32) = x.sshiftRight n := by
+  rw [BitVec.sshiftRight_eq', const_masked _ (by omega)]
+  by_cases hn : n ≤ 31
+  · simp [Nat.min_eq_left hn]
+  · have hn32 : n = 32 := by omega
+    subst n
+    apply BitVec.eq_of_getLsbD_eq
+    intro i
+    simp only [BitVec.getLsbD_sshiftRight]
+    simp only [show min 32 31 = 31 by decide]
+    by_cases hi : i = 0
+    · subst i
+      simp [BitVec.msb_eq_getLsbD_last]
+    · simp only [show ¬ 31 + i < 32 by omega, show ¬ 32 + i < 32 by omega, ↓reduceIte, implies_true]
+
+theorem const_out (x : Word) (n : Nat) (h : 1 ≤ n) (h2 : n ≤ 32) :
+    (x <<< (BitVec.ofNat 32 (32 - n) &&& 31#32)).getLsbD 31 = x.getLsbD (n - 1) := by
+  rw [const_left _ _ (by omega), BitVec.getLsbD_shiftLeft]
+  simp only [show 31 < 32 by omega, decide_true, Bool.true_and]
+  have : ¬ 31 < 32 - n := by omega
+  simp only [this, decide_false, Bool.not_false, Bool.true_and]
+  congr 1 <;> omega
+
+theorem const_outLeft (x : Word) (n : Nat) (h : 1 ≤ n) (h2 : n < 32) :
+    (x <<< (BitVec.ofNat 32 (n - 1) &&& 31#32)).getLsbD 31 = x.getLsbD (32 - n) := by
+  rw [const_left _ _ (by omega), BitVec.getLsbD_shiftLeft]
+  simp only [show 31 < 32 by omega, decide_true, Bool.true_and]
+  have : ¬ 31 < n - 1 := by omega
+  simp only [this, decide_false, Bool.not_false, Bool.true_and]
+  congr 1 <;> omega
+
+theorem right_bound (n : BitVec 5) : rightAmount n ≤ 32 := by
+  have hn := n.isLt
+  unfold rightAmount
+  split <;> omega
+
 theorem getLsbD_ones (i : Nat) : (0xffffffff#32).getLsbD i = decide (i < 32) :=
   BitVec.getLsbD_allOnes (v := 32)
 
@@ -275,6 +339,25 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
   refine ⟨fun j => ?_, fun hf f => ?_⟩
   · cases flags <;> cases i <;> calculate <;>
       simp only [regs, exec, write, arithmetic, shift, shift_result, invert_word, Bool.false_eq_true, ↓reduceIte]
+    case false.lslsConst d m n =>
+      have hn := n.isLt
+      simp only [const_left _ _ (by omega)]
+    case true.lslsConst d m n =>
+      have hn := n.isLt
+      by_cases hz : n = 0#5
+      all_goals simp only [hz, ↓reduceIte, List.nil_append] <;> calculate <;>
+        try simp only [regs, const_left _ _ (by omega), BitVec.and_zero, BitVec.zero_and,
+          BitVec.shiftLeft_zero, BitVec.shiftLeft_zero']
+    case false.lsrsConst d m n | true.lsrsConst d m n =>
+      have hn := n.isLt
+      have hn32 : n.toNat ≠ 32 := by omega
+      by_cases hz : n = 0#5
+      all_goals simp only [rightAmount, hz, ↓reduceIte, BitVec.reduceToNat, hn32] <;>
+        try calculate <;> try calculate
+      all_goals simp only [regs, const_right _ n.toNat (by omega),
+        BitVec.ushiftRight_eq_zero (x := s.regs (low m)) (n := 32) (by decide)]
+    case false.asrsConst d m n | true.asrsConst d m n =>
+      simp only [const_signed _ _ (right_bound n)]
   · subst hf
     have flag := h.flag rfl
     have carry := flag .c
@@ -322,6 +405,69 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       generalize BitVec.getLsbD (_ - _) _ = c
       cases (s.regs (low n)).getLsbD 31 <;> cases c <;> rfl
     case lsrs.c => exact shift_carry _ _ _ _ carry
+    case lslsConst.n d m n | lslsConst.z d m n | lslsConst.c d m n | lslsConst.v d m n =>
+      have hn := n.isLt
+      have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]
+      by_cases hz : n = 0#5
+      · subst n
+        simp only [↓reduceIte, BitVec.reduceEq, BitVec.reduceToNat, List.nil_append]
+        try calculate
+        try calculate
+        try simp only [regs, sltu_one, BitVec.zero_and, BitVec.shiftLeft_zero, BitVec.shiftLeft_zero']
+        all_goals first | simpa only [flagPlace, flagBit, Flag.read] using carry | simpa only [flagPlace, flagBit, Flag.read] using flag .v
+      · have hp : 1 ≤ n.toNat := by have : n.toNat ≠ 0 := fun h => hz (hzero.mp h); omega
+        simp only [hz, ↓reduceIte]
+        try calculate
+        try calculate
+        try simp only [regs, const_left _ n.toNat (by omega), const_outLeft _ n.toNat hp (by omega),
+          sltu_one, show n.toNat ≠ 0 by omega, show n.toNat ≤ 32 by omega,
+          flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+        try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
+      all_goals try simp only [↓reduceIte]
+      all_goals first | simpa only [flagPlace, flagBit, Flag.read] using flag .v | assumption
+    case lsrsConst.n d m n | lsrsConst.z d m n | lsrsConst.c d m n | lsrsConst.v d m n =>
+      have hn := n.isLt
+      have hn32 : n.toNat ≠ 32 := by omega
+      have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]
+      by_cases hz : n = 0#5
+      · subst n
+        simp only [rightAmount, BitVec.reduceEq, ↓reduceIte]
+        try calculate
+        try calculate
+        try simp only [regs, sltu_one, BitVec.ushiftRight_eq_zero (x := s.regs (low m)) (n := 32) (by decide),
+          const_out _ 32 (by decide) (by decide), flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+        try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
+      · have hp : 1 ≤ n.toNat := by have : n.toNat ≠ 0 := fun h => hz (hzero.mp h); omega
+        simp only [rightAmount, hz, ↓reduceIte, hn32]
+        try calculate
+        try calculate
+        try simp only [regs, const_right _ n.toNat (by omega), const_out _ n.toNat hp (by omega), sltu_one,
+          show n.toNat ≠ 0 by omega, show n.toNat ≤ 32 by omega, flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+        try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
+      all_goals try simp only [↓reduceIte]
+      all_goals first | simpa only [flagPlace, flagBit, Flag.read] using flag .v | assumption
+    case asrsConst.n d m n | asrsConst.z d m n | asrsConst.c d m n | asrsConst.v d m n =>
+      have hn := n.isLt
+      have hp : 1 ≤ rightAmount n := by
+        unfold rightAmount
+        split
+        · omega
+        · rename_i h
+          have h0 : n.toNat ≠ 0 := by
+            intro h0
+            apply h
+            apply BitVec.eq_of_toNat_eq
+            simpa using h0
+          omega
+      try simp only [regs, const_signed _ _ (right_bound n),
+        const_out _ (rightAmount n) hp (right_bound n), sltu_one,
+        show rightAmount n ≠ 0 by omega, Nat.min_eq_left (right_bound n), flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+
+      try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
+      all_goals try simp only [↓reduceIte]
+      all_goals first | simpa only [flagPlace, flagBit, Flag.read] using flag .v | assumption
+
+    all_goals try simp only [↓reduceIte]
     all_goals try simp only [invert_word]
     all_goals first | exact flag .n | exact flag .z | exact flag .c | exact flag .v
 

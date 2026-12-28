@@ -55,6 +55,11 @@ def shifted (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Con
   flags [0x40c8] right (.eq 1 amount :: assume)
 
 def proved : List (String × Armv6M.Claim) := [
+  ("constant lsrs 3", shifted 3 [0x08c0]),
+  ("constant lsrs 32", shifted 32 [0x0800]),
+  ("register move and add zero", flags [0x0008] [0x1c08] [.flag .c false, .flag .v false]),
+  ("two constant left shifts", flags [0x0040, 0x0040] [0x0080]),
+  ("two constant signed shifts", flags [0x1400, 0x1400] [0x1000]),
   ("add constant equals register", flags [0x1cc8] [0x1888] [.eq 2 3]),
   ("reverse subtract equals register", flags [0x4248] [0x1a50] [.eq 2 0]),
   ("subtract constant equals register", flags [0x1ec8] [0x1a88] [.eq 2 3]),
@@ -105,6 +110,12 @@ def proved : List (String × Armv6M.Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
+  ("different left shift amounts", registers (flags [0x0040] [0x0080])),
+  ("different right shift amounts", registers (flags [0x0840] [0x0880])),
+  ("different signed shift amounts", registers (flags [0x1040] [0x1080])),
+  ("signed shift carry at 32", flags [0x1000] [0x17c0]),
+  ("register move preserves carry", flags [0x0008] [0x1c08] [.flag .v false]),
+  ("right shift 32 changes carry", flags [0x0800] [0x2000]),
   ("255 is not minus one", registers (flags [0x30ff] [0x1840] [.eq 1 0xffffffff])),
   ("add different constants", flags [0x3001] [0x3002]),
   ("subtract different constants", flags [0x3801] [0x3802]),

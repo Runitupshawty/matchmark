@@ -137,6 +137,10 @@ def armWord (w : BitVec 16) : String :=
   | some (.addsConst d n i) => s!"adds {r d}, {r n}, #{i.toNat}"
   | some (.subsConst d n i) => s!"subs {r d}, {r n}, #{i.toNat}"
   | some (.rsbs d n) => s!"rsbs {r d}, {r n}, #0"
+  | some (.lslsConst d m i) =>
+    if i = 0#5 then s!"movs {r d}, {r m}" else s!"lsls {r d}, {r m}, #{i.toNat}"
+  | some (.lsrsConst d m i) => s!"lsrs {r d}, {r m}, #{Armv6M.rightAmount i}"
+  | some (.asrsConst d m i) => s!"asrs {r d}, {r m}, #{Armv6M.rightAmount i}"
   | some .bxLr => "bx lr"
 
 def armCode (c : Armv6M.Claim) : String :=

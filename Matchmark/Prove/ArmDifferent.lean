@@ -70,13 +70,22 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
     let w := ~~~(get m)
     return putFlags (v.set! d.toNat w) (nz f w)
   | .lsrs d m =>
-    let (w, f) := shift f (get d) (get m)
+    let (w, f) := shift .right f (get d) ((get m).extractLsb' 0 8).toNat
     return putFlags (v.set! d.toNat w) f
   | .addsConst d n imm | .subsConst d n imm =>
     let (w, f) := arithmetic f (get n) (imm.setWidth 32) (match i with | .subsConst .. => true | _ => false)
     return putFlags (v.set! d.toNat w) f
   | .rsbs d n =>
     let (w, f) := arithmetic f 0#32 (get n) true
+    return putFlags (v.set! d.toNat w) f
+  | .lslsConst d m n =>
+    let (w, f) := shift .left f (get m) n.toNat
+    return putFlags (v.set! d.toNat w) f
+  | .lsrsConst d m n =>
+    let (w, f) := shift .right f (get m) (rightAmount n)
+    return putFlags (v.set! d.toNat w) f
+  | .asrsConst d m n =>
+    let (w, f) := shift .signed f (get m) (rightAmount n)
     return putFlags (v.set! d.toNat w) f
   | .bxLr => return v
 
