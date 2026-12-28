@@ -37,6 +37,17 @@ class ArmEvidenceTest(unittest.TestCase):
             regs, flags, returned = self.run_arm(['40c8'], [0x80000001, amount], (False, False, True, False))
             self.assertEqual((regs[0], flags[2], returned), (value, carry, True))
 
+    def test_constant_shifts(self):
+        cases = [('0008', [0, 0x80000001], (True, False, True, True), 0x80000001, True),
+                 ('0048', [0, 0x80000001], (False, False, False, True), 2, True),
+                 ('0808', [0, 0x80000001], (False, False, False, True), 0, True),
+                 ('1008', [0, 0x80000001], (False, False, False, True), 0xffffffff, True),
+                 ('17c8', [0, 0x7fffffff], (False, False, True, True), 0, True)]
+        for word, inputs, before, result, carry in cases:
+            with self.subTest(word=word):
+                regs, flags, returned = self.run_arm([word], inputs, before)
+                self.assertEqual((regs[0], flags[2], flags[3], returned), (result, carry, before[3], True))
+
     def test_unknown_instruction_and_missing_return_are_errors(self):
         for words in (['be00'], ['2000']):
             with self.assertRaises(ValueError):

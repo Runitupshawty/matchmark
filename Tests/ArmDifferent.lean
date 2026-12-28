@@ -18,7 +18,8 @@ private def initial : ArmDifferent.Values := (Array.replicate 19 0#32).set! 14 1
 /-- Compare the fast runner with the model on many made-up programs and inputs. -/
 private def madeUp : Result := Id.run do
   let ops : Array (BitVec 16) := #[0x1840, 0x1a40, 0x2000, 0x2001, 0x4008, 0x40c8, 0x4048, 0x4308, 0x4388,
-    0x43c8, 0x1cc8, 0x1ec8, 0x30ff, 0x38ff, 0x4248]
+    0x43c8, 0x1cc8, 0x1ec8, 0x30ff, 0x38ff, 0x4248, 0x0008, 0x0048, 0x07c8, 0x0808, 0x0848,
+    0x1008, 0x17c8]
   let mut seed : UInt64 := 19
   let next : UInt64 → UInt64 := fun n => n * 6364136223846793005 + 1442695040888963407
   let mut checks := []

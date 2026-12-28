@@ -20,9 +20,9 @@ planned, and the link goes to its task.
 
 | Bits | Instruction | What it does | Flags it sets | State |
 |---|---|---|---|---|
-| `00000iiiiimmmddd` | `lsls Rd, Rm, #i` | shift left | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
-| `00001iiiiimmmddd` | `lsrs Rd, Rm, #i` | shift right with zeros | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
-| `00010iiiiimmmddd` | `asrs Rd, Rm, #i` | shift right with sign | N Z C | [arm-constant-shifts](../../tasks/arm-constant-shifts.md) |
+| `00000iiiiimmmddd` | `lsls Rd, Rm, #i` | shift left | N Z C | covered |
+| `00001iiiiimmmddd` | `lsrs Rd, Rm, #i` | shift right with zeros | N Z C | covered |
+| `00010iiiiimmmddd` | `asrs Rd, Rm, #i` | shift right with sign | N Z C | covered |
 | `0001100mmmnnnddd` | `adds Rd, Rn, Rm` | add | N Z C V | covered |
 | `0001101mmmnnnddd` | `subs Rd, Rn, Rm` | subtract | N Z C V | covered |
 | `0001110iiinnnddd` | `adds Rd, Rn, #i` | add constant | N Z C V | covered |
