@@ -196,21 +196,22 @@ theorem Fact.Holds.mono {vs vs' : List Word} {d : Fact} (h : d.Holds vs) (le : v
 
 /-- What the rows of a place are about, for one input. -/
 structure Course where
-  /-- the addresses of the cells -/
-  cells : List Word
+  /-- the address of each cell, and how many bytes it has -/
+  cells : List (Word × Nat)
   /-- the run gets to the instruction with this index, in this state -/
   Here : Nat → RV32.State → Prop
 
-/-- What is in place `i`: a register, or behind the 32 registers four bytes of memory. -/
-def held (cells : List Word) (now : RV32.State) (i : Nat) : Word :=
-  if i < 32 then read now.regs (.ofNat 5 i) else readMem now.mem (cells.getD (i - 32) 0#32) 4
+/-- What is in place `i`: a register, or behind the 32 registers the bytes of a cell. -/
+def held (cells : List (Word × Nat)) (now : RV32.State) (i : Nat) : Word :=
+  if i < 32 then read now.regs (.ofNat 5 i) else
+    readMem now.mem (cells.getD (i - 32) (0#32, 0)).1 (cells.getD (i - 32) (0#32, 0)).2
 
-theorem held_reg (cells : List Word) (now : RV32.State) (i : Reg) :
+theorem held_reg (cells : List (Word × Nat)) (now : RV32.State) (i : Reg) :
     held cells now i.toNat = read now.regs i := by
   simp [held, i.isLt]
 
-theorem held_cell {cells : List Word} (now : RV32.State) {i : Nat} {address : Word}
-    (h : cells[i]? = some address) : held cells now (32 + i) = readMem now.mem address 4 := by
+theorem held_cell {cells : List (Word × Nat)} (now : RV32.State) {i : Nat} {address : Word} {n : Nat}
+    (h : cells[i]? = some (address, n)) : held cells now (32 + i) = readMem now.mem address n := by
   rw [held, ite_eq_right (by omega)]
   simp [List.getD, h]
 
@@ -229,15 +230,15 @@ theorem Place.Holds.reg {p : Place} {vs : List Word} {course : Course} {here : B
   held_reg course.cells now i ▸ h.row i.toNat (Nat.lt_add_right _ i.isLt)
 
 theorem Place.Holds.cell {p : Place} {vs : List Word} {course : Course} {here : Bool} {now : RV32.State}
-    (h : p.Holds vs course here now) {i : Nat} {address : Word} (hi : course.cells[i]? = some address) :
-    Puts vs (p.row (32 + i)) (readMem now.mem address 4) := by
+    (h : p.Holds vs course here now) {i : Nat} {address : Word} {n : Nat}
+    (hi : course.cells[i]? = some (address, n)) : Puts vs (p.row (32 + i)) (readMem now.mem address n) := by
   have := (List.getElem?_eq_some_iff.1 hi).1
   exact held_cell now hi ▸ h.row (32 + i) (by omega)
 
 /-- What `Place.Holds` says about the rows, for the registers and for the cells. -/
-theorem holds_rows {vs : List Word} {cells : List Word} {now : RV32.State} {row : Nat → Nat}
+theorem holds_rows {vs : List Word} {cells : List (Word × Nat)} {now : RV32.State} {row : Nat → Nat}
     (regs : ∀ i : Reg, Puts vs (row i.toNat) (read now.regs i))
-    (cell : ∀ i address, cells[i]? = some address → Puts vs (row (32 + i)) (readMem now.mem address 4)) :
+    (cell : ∀ i address n, cells[i]? = some (address, n) → Puts vs (row (32 + i)) (readMem now.mem address n)) :
     ∀ i < 32 + cells.length, Puts vs (row i) (held cells now i) := by
   intro i hi
   by_cases h : i < 32
@@ -245,8 +246,8 @@ theorem holds_rows {vs : List Word} {cells : List Word} {now : RV32.State} {row 
     rw [← held_reg cells now] at hr
     simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h] using hr
   · obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt h)
-    have hj : cells[j]? = some cells[j] := List.getElem?_eq_getElem (by omega)
-    exact held_cell now hj ▸ cell j _ hj
+    have hj : cells[j]? = some (cells[j].1, cells[j].2) := List.getElem?_eq_getElem (by omega)
+    exact held_cell now hj ▸ cell j _ _ hj
 
 theorem Place.Holds.mono {p : Place} {vs vs' : List Word} {course : Course} {here : Bool}
     {now : RV32.State} (h : p.Holds vs course here now) (le : vs <+: vs') : p.Holds vs' course here now :=
