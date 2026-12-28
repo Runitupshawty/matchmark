@@ -8,6 +8,7 @@ import Tests.ArmClaim
 import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
+import Tests.Builds
 import Tests.Cells
 import Tests.Choice
 import Tests.ClaimFile
@@ -41,6 +42,7 @@ def suites : List Suite := [
   ArmModelCheck.suite,
   ArmDecode.suite,
   ArmStep.suite,
+  Builds.suite,
   Cells.suite,
   ClaimFile.suite,
   Cli.suite,

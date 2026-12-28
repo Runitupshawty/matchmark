@@ -77,3 +77,140 @@ after:
 
 `elf-m.o` and `elf-mac.o` are compiled from `examples/c-optimization-levels/left.c` with
 `riscv64-elf-gcc -mabi=ilp32 -O1 -c`, using `-march=rv32im` and `-march=rv32imac` respectively.
+
+`elf-builds-old.elf` and `elf-builds-new.elf` use the following sources, linked with
+`riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,same`, and
+`-Wa,--defsym,NEW=0` or `-Wa,--defsym,NEW=1` respectively:
+
+```asm
+.text
+.globl same
+.type same,@function
+same:
+  addi a0,a0,1
+  addi a0,a0,2
+  ret
+.size same,.-same
+.globl changed
+.type changed,@function
+changed:
+.if NEW
+  addi a0,a0,2
+.else
+  addi a0,a0,1
+.endif
+  ret
+.size changed,.-changed
+.globl address
+.type address,@function
+address:
+  auipc a0,0
+  ret
+.size address,.-address
+.globl calls
+.type calls,@function
+calls:
+  jal ra,same
+  ret
+.size calls,.-calls
+.globl leaves
+.type leaves,@function
+leaves:
+  j same
+.size leaves,.-leaves
+.globl runs_on
+.type runs_on,@function
+runs_on:
+  addi a0,a0,1
+.size runs_on,.-runs_on
+.globl unsized
+.type unsized,@function
+unsized:
+  ret
+.type twice,@function
+twice:
+  ret
+.size twice,.-twice
+.if NEW
+.globl only_new
+.type only_new,@function
+only_new:
+  ret
+.size only_new,.-only_new
+.else
+.globl only_old
+.type only_old,@function
+only_old:
+  ret
+.size only_old,.-only_old
+.endif
+
+.section .rodata
+.globl table
+.type table,@object
+table:
+.if NEW
+.word 2
+.else
+.word 1
+.endif
+.size table,.-table
+
+# Second source
+.text
+.type twice,@function
+twice:
+  ret
+.size twice,.-twice
+```
+
+`elf-table.elf` is linked with `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib`
+and `-Wl,-e,add_table` from:
+
+```asm
+.text
+.globl add_table
+.type add_table,@function
+add_table:
+  lui a0,%hi(table)
+  lw a1,%lo(table)(a0)
+  lw a0,%lo(table+4)(a0)
+  add a0,a0,a1
+  ret
+.size add_table,.-add_table
+.section .rodata
+.globl table
+.type table,@object
+table:
+.word 1,2
+.size table,.-table
+.data
+.globl value
+.type value,@object
+value:
+.word 3
+.size value,.-value
+.bss
+.globl buffer
+.type buffer,@object
+buffer:
+.zero 4
+.size buffer,.-buffer
+```
+
+`elf-data-reloc.o` is assembled with `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -c` from:
+
+```asm
+.text
+.globl example
+.type example,@function
+example:
+  ret
+.size example,.-example
+.data
+.globl pointer
+.type pointer,@object
+pointer:
+.word example
+.size pointer,.-pointer
+```
