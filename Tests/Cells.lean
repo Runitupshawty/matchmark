@@ -519,6 +519,9 @@ private def cellsOf : List (String × Claim × List Cell) := [
 /-- Stores a byte, loads it again, and starts from the beginning if it is another one. -/
 private def copyOnce : List Word := [lbu t0 0 a0, sb t0 1 a0, lbu t1 1 a0, bne t0 t1 (-12)]
 
+/-- What comes before that, and how many steps all of it takes. The two bytes in the second case may be the same one. -/
+private def beforeCopy : List (List Word × Nat) := [([], 5), ([lbu a2 0 a2, lbu a3 0 a3], 7)]
+
 /-- Code that loads from the address in a word, if that is not zero. No proof of equivalence follows that load. -/
 private def loadsThere : Claim :=
   let code := [lw a1 0 a0, beq a1 zero 8, lw a1 0 a1]
@@ -602,9 +605,12 @@ def suite : Suite where
       .all <| cellsOf.map fun (label, c, right) =>
         let found := (Input.meeting c.assume).bind fun input => Sat.plans c [input]
         check s!"cells for {label}: {repr found}" ((found.toOption.map (·.cells)) == some right),
-      let copied := Sat.plans (inMemory [⟨a0, 0, 2, .write⟩] copyOnce copyOnce) [{}]
-      check s!"a byte that is loaded after a store: {repr copied}" <|
-        copied.toOption.map (fun plans => (plans.left, plans.right)) == some ([5], [5]),
+      .all <| beforeCopy.map fun (before, steps) =>
+        let others : List Part := [⟨a2, 0, 1, .read⟩, ⟨a3, 0, 1, .read⟩]
+        let found := Sat.plans (inMemory (⟨a0, 0, 2, .write⟩ :: others) (before ++ copyOnce) (before ++ copyOnce) []
+          (others.map (.apart ⟨a0, 0, 2, .write⟩ ·))) [{ registers := [(a0, 0x1000), (a2, 0x2000), (a3, 0x2000)] }]
+        check s!"a byte that is loaded after a store, behind {before.length} loads: {repr found}" <|
+          found.toOption.map (fun plans => (plans.left, plans.right)) == some ([steps], [steps]),
       check "a run with a word that is zero has a plan" (withAddress [] == none),
       check s!"a run with another word has a reason: {withAddress [4, 16]}" <| withAddress [4, 16] == some
         ("With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = 04 10, all other memory 0, " ++
