@@ -81,7 +81,9 @@ def machineOf (b : ByteArray) : Parse Nat := do
   let first ← number b 18 1
   let second ← number b 19 1
   let data ← number b 5 1
-  return if data == 1 then first + 256 * second else 256 * first + second
+  if data == 1 then return first + 256 * second
+  if data == 2 then return 256 * first + second
+  throw s!"damaged ELF header: byte 5 has value {data}"
 
 /-- The guide for adding a processor, on GitHub. -/
 def processorGuide := "https://github.com/Runitupshawty/matchmark/blob/main/docs/adding-a-processor.md"
@@ -90,6 +92,10 @@ def processorGuide := "https://github.com/Runitupshawty/matchmark/blob/main/docs
 def whyNotReadable (b : ByteArray) : Parse String := do
   let elfClass ← number b 4 1
   let data ← number b 5 1
+  if elfClass != 1 && elfClass != 2 then
+    return s!"damaged ELF header: byte 4 has value {elfClass}"
+  if data != 1 && data != 2 then
+    return s!"damaged ELF header: byte 5 has value {data}"
   let machine ← machineOf b
   let name := match processorName machine with
     | some n => s!"{n} (ELF machine {machine})"

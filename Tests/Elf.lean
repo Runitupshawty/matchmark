@@ -44,6 +44,12 @@ def suite : Suite := ⟨"Elf", do
   let armMsg := message (object.set! 18 40)
   let bigEndian := message (((object.set! 5 2).set! 18 0).set! 19 0xF3)
   let unknownMsg := message (object.set! 18 250)
+  let both64Big := message ((((object.set! 4 2).set! 5 2).set! 18 0).set! 19 0xF3)
+  let damagedClass := [0, 3, 255].all fun n =>
+    message (object.set! 4 (UInt8.ofNat n)) == s!"damaged ELF header: byte 4 has value {n}"
+  let damagedData := [0, 3, 255].all fun n =>
+    message (object.set! 5 (UInt8.ofNat n)) == s!"damaged ELF header: byte 5 has value {n}"
+  let bothDamaged := message ((object.set! 4 3).set! 5 7)
   -- as 64-bit files, so that RISC-V is rejected too
   let namesAll := [("RISC-V", 243), ("Arm", 40), ("AArch64", 183), ("x86-64", 62), ("TriCore", 44), ("PowerPC", 20),
     ("PowerPC", 21), ("MIPS", 8), ("AVR", 83), ("Xtensa", 94), ("RH850 or V850", 36), ("RH850 or V850", 87),
@@ -84,12 +90,23 @@ def suite : Suite := ⟨"Elf", do
     check "linked words match objdump" (matchesWords linked),
     check "wrong processor" (!(Elf.select (object.set! 18 0) "example").isOk),
     check "wrong byte order" (!(Elf.select (object.set! 5 2) "example").isOk),
-    check "names AArch64 for a 64-bit file" (aarch64.contains "AArch64" && aarch64.contains "183" && aarch64.contains "64-bit"),
-    check "names Arm for an Arm file" (armMsg.contains "Arm" && armMsg.contains "40"),
-    check "names the processor for a big-endian file" (bigEndian.contains "RISC-V" && bigEndian.contains "highest byte"),
+    check "names AArch64 for a 64-bit file" (aarch64.startsWith
+      "this file is for AArch64 (ELF machine 183); it is 64-bit;"),
+    check "names Arm for an Arm file" (armMsg.startsWith "this file is for Arm (ELF machine 40);"),
+    check "names the processor for a big-endian file" (bigEndian.startsWith
+      "this file is for RISC-V (ELF machine 243); it stores the highest byte of a number first;"),
     check "names every processor of the roadmap" namesAll,
-    check "gives the number for an unknown processor" (unknownMsg.contains "unknown" && unknownMsg.contains "250"),
-    check "says what claim reads and links the guide" (aarch64.contains "matchmark claim reads" && aarch64.contains "adding-a-processor.md"),
+    check "gives the number for an unknown processor" (unknownMsg.startsWith
+      "this file is for an unknown processor (ELF machine 250);"),
+    check "says what claim reads and links the guide" (aarch64 ==
+      ("this file is for AArch64 (ELF machine 183); it is 64-bit; " ++
+       "matchmark claim reads 32-bit little-endian RISC-V files today; see " ++
+       "https://github.com/Runitupshawty/matchmark/blob/main/docs/adding-a-processor.md to add your processor")),
+    check "damaged class bytes" damagedClass,
+    check "damaged byte order bytes" damagedData,
+    check "both header bytes damaged" (bothDamaged == "damaged ELF header: byte 4 has value 3"),
+    check "64-bit big-endian file" (both64Big.startsWith
+      "this file is for RISC-V (ELF machine 243); it is 64-bit; it stores the highest byte of a number first;"),
     check "compressed instructions" (!(Elf.select (object.set! 36 1) "example").isOk),
     check "missing function" missing,
     check "unsized function" unsized,
