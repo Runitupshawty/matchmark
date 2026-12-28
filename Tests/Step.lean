@@ -84,6 +84,18 @@ private def one (op : Op) (a b : Word) : List Result :=
     test "the second in the instruction" (.imm op 3#5 1#5 b) [] false true,
     test "the first known, the second in the instruction" (.imm op 3#5 1#5 b) [1] true true]
 
+/-- Shifts by a number in the instruction, also by numbers that are too large. -/
+private def shifts : List Result :=
+  check "a shift by a number in the instruction takes a row for the number and one for the result"
+      (([.sll, .srl, .sra] : List Op).all fun op =>
+        (step { Sat.start 32 [] with next := 32 } (.imm op 11#5 10#5 7#32)).any (·.next == 34)) ::
+    (([.sll, .srl, .sra] : List Op).flatMap fun op => (List.range 70).flatMap fun n =>
+      [0x80000001#32, 0x7ffffffe#32, 0xdeadbeef#32].map fun a =>
+        let amount := BitVec.ofNat 32 n
+        let same := if n % 32 = 0 then some 1 else none
+        let found := wrong (.imm op 3#5 1#5 amount) a 6#32 (op.eval a amount) [] same false
+        check s!"{repr op} of {a.toNat} by {n}: {found.getD ""}" found.isNone)
+
 /-- Whoever looks for something should not have to go through many other things. -/
 private def shortLists : Result :=
   let filled := (List.range 1024).foldl (fun t n => t.add n n) Index.empty
@@ -250,7 +262,7 @@ def suite : Suite where
       check s!"{repr op} same row stays" (match short op 1 1 none none with | some (.row n) => n == 1 | _ => false),
     check "remainder of zero by itself is zero" (Op.eval .rem 0#32 0#32 == 0#32 && Op.eval .remu 0#32 0#32 == 0#32),
     check "different rows are not simplified" ((short .xor 1 2 none none).isNone)] ++
-    shortLists :: origins :: sums ++ places ++
+    shortLists :: origins :: sums ++ places ++ shifts ++
     ([Branch.eq, .ne, .lt, .ge, .ltu, .geu].flatMap fun c => special.flatMap fun a => special.map (decided c a)) ++
     ((List.range 1000).map fun seed =>
       let found := wrongSums seed

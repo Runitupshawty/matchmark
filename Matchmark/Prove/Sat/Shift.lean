@@ -84,25 +84,28 @@ theorem selectedZero_hold {rows : Nat → BitVec 32} {selector bit z zb count : 
 
 /-! ## Shifts by a number that is the same in every run -/
 
+private theorem is_or_not : (a v : Bool) → a = v ∨ a = !v
+  | true, true | false, false => .inl rfl
+  | true, false | false, true => .inr rfl
+
 /-- The bits of row `x` from `xb` on are the bits of row `z` from `zb` on. -/
 def sameBits (x xb z zb count : Nat) : List Family :=
-  [{ count, fixed := [], moving := [⟨x, xb, false⟩, ⟨z, zb, true⟩] },
-    { count, fixed := [], moving := [⟨x, xb, true⟩, ⟨z, zb, false⟩] }]
+  [{ count, moving := [⟨x, xb, false⟩, ⟨z, zb, true⟩] }, { count, moving := [⟨x, xb, true⟩, ⟨z, zb, false⟩] }]
 
 theorem sameBits_hold {rows : Nat → BitVec 32} {x xb z zb count : Nat} (hx : xb + count ≤ 32) (hz : zb + count ≤ 32)
-    (h : ∀ i < count, (rows x).getLsbD (xb + i) = (rows z).getLsbD (zb + i)) :
+    (h : ∀ i < count, (rows z).getLsbD (zb + i) = (rows x).getLsbD (xb + i)) :
     ∀ f ∈ sameBits x xb z zb count, f.Holds rows := by
+  have one (v : Bool) : Family.Holds rows { count, moving := [⟨x, xb, !v⟩, ⟨z, zb, v⟩] } := fun i hi =>
+    (is_or_not ((rows z).getLsbD (zb + i)) v).elim
+      (fun e => .inr ⟨_, .tail _ (.head _), Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi zb) hz, e⟩)
+      (fun e => .inr ⟨_, .head _, Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi xb) hx, (h i hi).symm.trans e⟩)
   intro f hf
-  simp only [sameBits, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
-  all_goals
-    intro i hi
-    change i < count at hi
-    have he := h i hi
-    have hxb : xb + i < 32 := by omega
-    have hzb : zb + i < 32 := by omega
-    simp only [Lit.Holds, List.mem_cons]
-    cases hxv : (rows x).getLsbD (xb + i) <;> simp_all
+  cases hf with
+  | head => exact one true
+  | tail _ hf =>
+    cases hf with
+    | head => exact one false
+    | tail _ hf => cases hf
 
 /-- The `count` bits of row `z` from `zb` on are all the highest bit of row `x`. -/
 def signBits (x z zb count : Nat) : List Family :=
@@ -112,16 +115,60 @@ def signBits (x z zb count : Nat) : List Family :=
 theorem signBits_hold {rows : Nat → BitVec 32} {x z zb count : Nat} (hz : zb + count ≤ 32)
     (h : ∀ i < count, (rows z).getLsbD (zb + i) = (rows x).getLsbD 31) :
     ∀ f ∈ signBits x z zb count, f.Holds rows := by
+  have one (v : Bool) : Family.Holds rows { count, fixed := [⟨x, 31, !v⟩], moving := [⟨z, zb, v⟩] } := fun i hi =>
+    (is_or_not ((rows x).getLsbD 31) v).elim
+      (fun e => .inr ⟨_, .head _, Nat.lt_of_lt_of_le (Nat.add_lt_add_left hi zb) hz, (h i hi).trans e⟩)
+      (fun e => .inl ⟨_, .head _, Nat.lt_succ_self 31, e⟩)
   intro f hf
-  simp only [signBits, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
-  all_goals
-    intro i hi
-    change i < count at hi
-    have he := h i hi
-    have hzb : zb + i < 32 := by omega
-    simp only [Lit.Holds, List.mem_cons]
-    cases hxv : (rows x).getLsbD 31 <;> simp_all
+  cases hf with
+  | head => exact one true
+  | tail _ hf =>
+    cases hf with
+    | head => exact one false
+    | tail _ hf => cases hf
+
+theorem allOnes_bit : ∀ i < 32, (0xffffffff#32).getLsbD i = true := by decide
+
+/-- The lowest `32 - n` bits, and the other ones, are all in the word. -/
+theorem left_out {n : Nat} (h : n < 32) : n + (32 - n) ≤ 32 := Nat.le_of_eq (Nat.add_sub_of_le (Nat.le_of_lt h))
+
+theorem from_zero (n : Nat) : 0 + (32 - n) ≤ 32 := (Nat.zero_add _).symm ▸ Nat.sub_le 32 n
+
+theorem shiftLeft_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : n < 32) (h : rows z = rows x <<< n) :
+    (∀ f ∈ sameBits x 0 z n (32 - n), f.Holds rows) ∧ (Known.within z (0xffffffff#32 <<< n)).Holds rows := by
+  refine ⟨sameBits_hold (from_zero n) (left_out small) fun i hi => ?_, Known.within_holds fun i hi => ?_⟩
+  · rw [h, BitVec.getLsbD_shiftLeft, decide_eq_true (Nat.add_lt_of_lt_sub' hi),
+      decide_eq_false (Nat.not_lt.2 (Nat.le_add_right n i)), Nat.add_sub_cancel_left, Nat.zero_add]
+    rfl
+  · rw [h, BitVec.getLsbD_shiftLeft] at hi
+    rw [BitVec.getLsbD_shiftLeft]
+    have hi := Bool.and_eq_true_iff.1 hi
+    exact Bool.and_eq_true_iff.2 ⟨hi.1, allOnes_bit _ (BitVec.lt_of_getLsbD hi.2)⟩
+
+theorem shiftRight_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : n < 32) (h : rows z = rows x >>> n) :
+    (∀ f ∈ sameBits x n z 0 (32 - n), f.Holds rows) ∧ (Known.within z (0xffffffff#32 >>> n)).Holds rows := by
+  refine ⟨sameBits_hold (left_out small) (from_zero n) fun i _ => ?_, Known.within_holds fun i hi => ?_⟩
+  · rw [h, BitVec.getLsbD_ushiftRight, Nat.zero_add]
+  · rw [h, BitVec.getLsbD_ushiftRight] at hi
+    rw [BitVec.getLsbD_ushiftRight]
+    exact allOnes_bit _ (BitVec.lt_of_getLsbD hi)
+
+theorem signedShiftRight_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : n < 32)
+    (h : rows z = (rows x).sshiftRight n) :
+    ∀ f ∈ sameBits x n z 0 (32 - n) ++ signBits x z (32 - n) n, f.Holds rows := by
+  have inside : 32 - n + n = 32 := Nat.sub_add_cancel (Nat.le_of_lt small)
+  intro f hf
+  rcases List.mem_append.1 hf with hf | hf
+  · refine sameBits_hold (left_out small) (from_zero n) (fun i hi => ?_) f hf
+    rw [h, BitVec.getLsbD_sshiftRight, Nat.zero_add, ite_eq_left (Nat.add_lt_of_lt_sub' hi),
+      decide_eq_false (Nat.not_le.2 (Nat.lt_of_lt_of_le hi (Nat.sub_le 32 n)))]
+    rfl
+  · refine signBits_hold (Nat.le_of_eq inside) (fun i hi => ?_) f hf
+    have more : n + (32 - n + i) = 32 + i := by rw [← Nat.add_assoc, Nat.add_sub_of_le (Nat.le_of_lt small)]
+    have less : 32 - n + i < 32 := Nat.lt_of_lt_of_eq (Nat.add_lt_add_left hi _) inside
+    rw [h, BitVec.getLsbD_sshiftRight, more, ite_eq_right (Nat.not_lt.2 (Nat.le_add_right 32 i)),
+      decide_eq_false (Nat.not_le.2 less), BitVec.msb_eq_getLsbD_last]
+    rfl
 
 /-! ## Shifts by any number -/
 
