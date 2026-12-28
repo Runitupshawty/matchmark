@@ -11,6 +11,7 @@ import Matchmark.Prove.Memory
 They show that the definitions in `Matchmark/Trusted/Calls.lean` fit together:
 
 * `Claim.not_different_of_equivalent`: no claim can get both verdicts.
+* `Claim.not_different_of_same_code`: the same code on both sides, at the same addresses, is never `Different`.
 * `Function.Alike.answers`: there is always something that a named function can answer. So a run that goes on
   "for all answers" goes on.
 * `Claim.Equivalent.meets`: what the answer `equivalent` says about runs in which the named functions run too.
@@ -227,6 +228,178 @@ theorem Function.Alike.answers {f : Function} {S T : Stack} {s t : State} (h : f
         have reads : p.use ≠ .fill := fun use =>
           e ⟨_, .part (List.mem_filter.2 ⟨inMemory, decide_eq_true use⟩) hn⟩
         exact .part (List.mem_filter.2 ⟨inMemory, decide_eq_true reads⟩) hn
+
+/-! ## The same code on both sides -/
+
+/-- Two states that code cannot tell apart. Register 0 is read as zero, whatever it holds. -/
+structure Like (s t : State) : Prop where
+  regs : ∀ i, read s.regs i = read t.regs i
+  mem : s.mem = t.mem
+
+/-- Two points that code cannot tell apart -/
+inductive LikePoint : Point → Point → Prop
+  | at {pc : Word} {back : List Word} {s t : State} : Like s t → LikePoint (.at pc back s) (.at pc back t)
+  | call {f : Function} {back : List Word} {s t : State} : Like s t → LikePoint (.call f back s) (.call f back t)
+  | exit {target : Word} {s t : State} :
+      Like s t → LikePoint (.exit ⟨target, s.regs, s.mem⟩) (.exit ⟨target, t.regs, t.mem⟩)
+  | stuck : LikePoint .stuck .stuck
+
+theorem Like.write {r q : Regs} {m : Mem} (h : Like ⟨r, m⟩ ⟨q, m⟩) (i : Reg) (v : Word) :
+    Like ⟨write r i v, m⟩ ⟨write q i v, m⟩ := by
+  refine ⟨fun j => ?_, rfl⟩
+  have same := h.regs j
+  by_cases zero : j = 0#5
+  · simp only [RV32.read, zero, ite_true]
+  · simp only [RV32.read, zero, ite_false, RV32.write] at same ⊢
+    split
+    · rfl
+    · exact same
+
+theorem Side.goTo_like (side : Side) (pc : Word) (back : List Word) {s t : State} (h : Like s t) :
+    LikePoint (side.goTo pc back s) (side.goTo pc back t) := by
+  unfold Side.goTo
+  split
+  · exact .call h
+  · exact .at h
+
+theorem Side.comeBack_like (side : Side) (ra : Word) (back : List Word) {s t : State} (h : Like s t) :
+    LikePoint (side.comeBack ra back s) (side.comeBack ra back t) := by
+  cases back with
+  | nil => exact .exit h
+  | cons latest rest =>
+    unfold Side.comeBack
+    dsimp only
+    split
+    · exact side.goTo_like latest rest h
+    · exact .stuck
+
+theorem Side.next_like (side : Side) (pc : Word) (back : List Word) {s t : State} (h : Like s t) :
+    LikePoint (side.next pc back s) (side.next pc back t) := by
+  obtain ⟨r, m⟩ := s
+  obtain ⟨q, m'⟩ := t
+  obtain rfl : m = m' := h.mem
+  have same : ∀ i, read q i = read r i := fun i => (h.regs i).symm
+  unfold Side.next
+  cases fetch side.code pc with
+  | none => exact .stuck
+  | some i =>
+    dsimp only
+    cases callOffset i with
+    | some offset => exact side.goTo_like _ _ (h.write _ _)
+    | none =>
+      cases decoded : i.decode with
+      | none => simp only [step, List.getElem?_cons_zero, Option.bind_some, decoded]; exact .stuck
+      | some instr =>
+        cases instr with
+        | branch c a b offset => simp only [same]; exact side.goTo_like _ _ h
+        | jump offset => exact side.goTo_like _ _ h
+        | ret => simp only [same]; exact side.comeBack_like _ _ h
+        | reg op rd a b =>
+          simp only [step, List.getElem?_cons_zero, Option.bind_some, decoded, exec, same]
+          exact side.goTo_like _ _ (h.write _ _)
+        | imm op rd a value =>
+          simp only [step, List.getElem?_cons_zero, Option.bind_some, decoded, exec, same]
+          exact side.goTo_like _ _ (h.write _ _)
+        | lui rd value =>
+          simp only [step, List.getElem?_cons_zero, Option.bind_some, decoded, exec]
+          exact side.goTo_like _ _ (h.write _ _)
+        | load op rd a offset =>
+          simp only [step, List.getElem?_cons_zero, Option.bind_some, decoded, same]
+          cases allowed side.memory (RV32.read r a + offset) op.size false with
+          | true => exact side.goTo_like _ _ (h.write _ _)
+          | false => exact .stuck
+        | store op a b offset =>
+          simp only [step, List.getElem?_cons_zero, Option.bind_some, decoded, same]
+          cases allowed side.memory (RV32.read r a + offset) op.size true with
+          | true => exact side.goTo_like _ _ ⟨h.regs, rfl⟩
+          | false => exact .stuck
+
+theorem Side.Stops.like {side : Side} {p q x : Point} (h : side.Stops p x) (pq : LikePoint p q) :
+    ∃ y, side.Stops q y ∧ LikePoint x y := by
+  induction h generalizing q with
+  | call => cases pq with | call h => exact ⟨_, .call, .call h⟩
+  | exit => cases pq with | exit h => exact ⟨_, .exit, .exit h⟩
+  | next _ ih =>
+    cases pq with
+    | «at» h =>
+      obtain ⟨y, hy, xy⟩ := ih (side.next_like _ _ h)
+      exact ⟨y, .next hy, xy⟩
+
+/-- After a call in states that are alike, with an answer that `Differ` allows, the states are alike again. -/
+theorem Function.Answers.like {f : Function} {S : Stack} {s t s' t' : State} (answers : f.Answers S S s t s' t')
+    (like : Like s t) (registers : ∀ i, i ∉ kept → read s'.regs i = read t'.regs i)
+    (leftovers : ∀ a, f.Leftover S s.regs a → f.Leftover S t.regs a → s'.mem a = t'.mem a) : Like s' t' := by
+  have region (p : Memory) : p.region t.regs = p.region s.regs := by simp only [Memory.region, like.regs]
+  have free (a : Word) : S.Free t.regs a ↔ S.Free s.regs a := by simp only [Stack.Free, like.regs]
+  refine ⟨fun i => ?_, funext fun a => ?_⟩
+  · by_cases stays : i ∈ kept
+    · by_cases result : i ∈ f.results
+      · exact answers.results i result
+      · exact (answers.left.registers i stays result).trans
+          ((like.regs i).trans (answers.right.registers i stays result).symm)
+    · exact registers i stays
+  · by_cases inside : S.Has a
+    · by_cases counts : ∃ p ∈ f.memory, (p.region s.regs).Has a 1 ∧ p.use ≠ .scratch
+      · obtain ⟨p, hp, has, use⟩ := counts
+        obtain ⟨n, hn, rfl⟩ := byte_of_has has
+        have same := answers.bytes _ _ (.part (List.mem_filter.2 ⟨hp, decide_eq_true use⟩) hn)
+        rwa [region] at same
+      · have scratch : ∀ p ∈ f.memory, (p.region s.regs).Has a 1 → p.use = .scratch := fun p hp has =>
+          Decidable.byContradiction fun use => counts ⟨p, hp, has, use⟩
+        by_cases left : S.Free s.regs a ∨ ∃ p ∈ f.memory, (p.region s.regs).Has a 1
+        · exact leftovers a ⟨left, scratch⟩ (by simpa only [Function.Leftover, region, free] using ⟨left, scratch⟩)
+        · have none (p : Memory) (hp : p ∈ f.memory) : ¬ (p.region s.regs).Has a 1 := fun has =>
+            left (.inr ⟨p, hp, has⟩)
+          have l := answers.left.bytes a inside (fun h => left (.inl h)) fun p hp has => absurd has (none p hp)
+          have r := answers.right.bytes a inside (fun h => left (.inl ((free a).1 h))) fun p hp has =>
+            absurd (region p ▸ has) (none p hp)
+          exact l.trans ((congrFun like.mem a).trans r.symm)
+    · exact answers.bytes a a (.outside inside inside)
+
+theorem Claim.Differ.not_like {c : Claim} {S : Stack} {s₀ : State} {p q : Point} (h : c.Differ S s₀ p q)
+    (sides : c.rightSide s₀.regs = c.leftSide s₀.regs) : ¬ LikePoint p q := by
+  induction h with
+  | exit left right _ _ differ =>
+    intro pq
+    obtain ⟨y, hy, xy⟩ := left.like pq
+    cases (sides ▸ right).unique hy
+    cases xy with
+    | exit like =>
+      rcases differ with h | ⟨i, _, h⟩ | ⟨a, h, _⟩
+      · exact h rfl
+      · exact h (like.regs i)
+      · exact h (congrFun like.mem a)
+  | event left right _ _ differ =>
+    intro pq
+    obtain ⟨y, hy, xy⟩ := left.like pq
+    cases (sides ▸ right).unique hy
+    cases xy <;> exact differ rfl
+  | arguments left right _ _ differ =>
+    intro pq
+    obtain ⟨y, hy, xy⟩ := left.like pq
+    cases (sides ▸ right).unique hy
+    cases xy with
+    | call like =>
+      rcases differ with ⟨i, _, h⟩ | ⟨p, _, _, n, _, h⟩
+      · exact h (like.regs i)
+      · exact h (by simp only [Memory.region, like.regs, like.mem])
+  | later left right _ _ answers registers leftovers _ ih =>
+    intro pq
+    obtain ⟨y, hy, xy⟩ := left.like pq
+    cases (sides ▸ right).unique hy
+    cases xy with
+    | call like =>
+      refine ih ?_
+      rw [sides, like.regs]
+      exact Side.comeBack_like _ _ _ (answers.like like registers leftovers)
+
+/-- The same code is never `Different` from itself. -/
+theorem Claim.not_different_of_same_code {c : Claim} (code : c.right = c.left)
+    (start : c.function.right = c.function.left) (named : ∀ f ∈ c.calls, f.right = f.left) : ¬ c.Different := by
+  intro ⟨S, s, _, h⟩
+  refine h.not_like ?_ (start ▸ .at ⟨fun _ => rfl, rfl⟩)
+  simp only [Claim.rightSide, Claim.leftSide, code]
+  rw [List.map_congr_left fun f hf => by rw [named f hf]]
 
 /-! ## Runs in which the named functions run too -/
 

@@ -114,7 +114,8 @@ same from each call, also in registers and bytes that do not count.
 that the description of the called function does not name, or in an address in the stack. The reason names
 the call and the place.
 
-[`Matchmark/Prove/Calls.lean`](../../Matchmark/Prove/Calls.lean) proves that no claim gets both verdicts.
+[`Matchmark/Prove/Calls.lean`](../../Matchmark/Prove/Calls.lean) proves that no claim gets both verdicts,
+and that the same code, at the same addresses on both sides, is never `different`.
 
 ## What the answer takes for granted
 
