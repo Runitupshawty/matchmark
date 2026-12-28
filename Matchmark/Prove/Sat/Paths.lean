@@ -672,8 +672,8 @@ theorem Place.store_holds {rs1 rs2 : Reg} {offset : Word} {slot : Slot} {q : Pla
       holds_rows (fun i => ?_) fun i a ha => ?_⟩
     · -- no other byte changes
       have := ha _ (List.mem_of_getElem? at_cell)
-      exact write_other _ _ _ _ _ fun k hk => by bv_omega
-    · have : i.toNat ≠ slot.number := by have := i.isLt; omega
+      exact write_other _ _ _ _ _ fun _ hk => ne_of_far this hk
+    · have : i.toNat ≠ slot.number := Nat.ne_of_lt (Nat.lt_of_lt_of_le i.isLt number)
       simp only [Rows.put_apply, ite_eq_right this]
       exact hp.reg i
     · simp only [Rows.put_apply]

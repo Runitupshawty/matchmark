@@ -144,8 +144,7 @@ theorem Cell.inside_holds {cell : Cell} {part : Part} (h : ∀ cond ∈ assume, 
   simp only [Cell.inside, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at inside
   obtain ⟨same, inside⟩ := inside
   simp only [Region.Has, Part.region, ← first, Cell.address, same]
-  rwa [show read r cell.reg + cell.offset - (read r cell.reg + (Cell.of assume part.reg part.offset).offset) =
-    cell.offset - (Cell.of assume part.reg part.offset).offset by bv_omega]
+  rwa [add_sub_add]
 
 theorem Cell.outside_holds {cell : Cell} {part : Part} (h : ∀ cond ∈ assume, cond.Holds r)
     (outside : cell.outside assume part = true) {address : Word}
@@ -156,9 +155,8 @@ theorem Cell.outside_holds {cell : Cell} {part : Part} (h : ∀ cond ∈ assume,
   · simp only [Region.Has, Part.region]
     omega
   · simp only [Region.Has, Part.region, ← first, Cell.address, same] at here ⊢
-    generalize (Cell.of assume part.reg part.offset).offset = start at *
-    generalize read r cell.reg = base at *
-    bv_omega
+    rw [sub_split _ (read r cell.reg + cell.offset), add_sub_add, toNat_near_add here before]
+    exact Nat.not_le.2 (Nat.lt_succ_of_le (Nat.le_trans behind (Nat.le_add_left ..)))
 
 theorem Cell.aligned_holds {cell : Cell} (h : ∀ cond ∈ assume, cond.Holds r)
     (aligned : cell.aligned assume = true) : (cell.address r).toNat % 4 = 0 := by
@@ -194,7 +192,8 @@ theorem Cell.scratch_holds {cell : Cell} {c : Claim} (h : c.Allows r) (scratch :
   refine ⟨⟨part, hp, ?_⟩, fun part hp has => ?_⟩
   · have := inside_holds h inside
     simp only [Region.Has] at this ⊢
-    bv_omega
+    rw [sub_split _ (cell.address r), BitVec.toNat_add]
+    exact Nat.le_trans (Nat.succ_le_succ (Nat.mod_le ..)) (by omega)
   · exact (others part hp).resolve_right fun outside => outside_holds h outside here has
 
 /-- Two cells on one grid have no byte in common. -/
@@ -257,10 +256,8 @@ theorem grid_apart {cells : List Cell} (h : grid cells = true) {i j : Nat} {a b 
     rcases Nat.lt_or_gt_of_ne hij with hij | hij
     · exact Nat.ne_of_lt (less cells h i j a b hij ha hb)
     · exact Nat.ne_of_gt (less cells h j i b a hij hb ha)
-  have fa := ma.1
-  have fb := mb.1
-  simp only [Cell.address, same]
-  bv_omega
+  rw [Cell.address, Cell.address, same, add_sub_add]
+  exact four_apart ma.1 mb.1 fun h => differ (congrArg BitVec.toNat h)
 
 /-- What the slot says is true, if these are the addresses of the cells. -/
 structure Slot.Holds (slot : Slot) (parts : List Region) (r : Regs) (cells : List Word) : Prop where
