@@ -87,6 +87,10 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .asrsConst d m n =>
     let (w, f) := shift .signed f (get m) (rightAmount n)
     return putFlags (v.set! d.toNat w) f
+  | .cmpConst n i => return putFlags v (arithmetic f (get n) (i.setWidth 32) true).2
+  | .cmp n m => return putFlags v (arithmetic f v[n.val]! v[m.val]! true).2
+  | .cmn n m => return putFlags v (arithmetic f (get n) (get m) false).2
+  | .tst n m => return putFlags v (nz f (get n &&& get m))
   | .bxLr => return v
 
 /-- Decodes the instructions up to the first return. -/
@@ -113,9 +117,12 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
   let bound (i : Nat) := c.assume.foldl (init := 2 ^ 32) fun n cond => match cond with
     | .below r w => if r.val == i then min n w.toNat else n
     | _ => n
-  let sources := List.range 8 ++ if c.compareFlags then [15,16,17,18] else []
+  let high := (left ++ right).flatMap fun
+    | .cmp n m => [n.val, m.val].filter (· ≥ 8)
+    | _ => []
+  let sources := (List.range 8 ++ high ++ if c.compareFlags then [15,16,17,18] else []).eraseDups
   let constants := (left ++ right).filterMap fun
-    | .movs _ w | .addsConst _ _ w | .subsConst _ _ w => some (w.setWidth 32)
+    | .movs _ w | .addsConst _ _ w | .subsConst _ _ w | .cmpConst _ w => some (w.setWidth 32)
     | _ => none
   let limits := c.assume.filterMap fun | .eq _ w | .below _ w => some w | _ => none
   let powers := (List.range 32).map (1#32 <<< ·)

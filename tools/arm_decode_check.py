@@ -34,6 +34,10 @@ def record():
             continue
         name, args = match[3], match[4].split("@")[0].split(";")[0].strip()
         forms = [
+            ("cmp", r"r([0-7]), #([0-9]+)", 19),
+            ("cmp", r"(r(?:1[0-4]|[0-9])|sl|fp|ip|sp|lr), (r(?:1[0-4]|[0-9])|sl|fp|ip|sp|lr)", 20),
+            ("cmn", r"r([0-7]), r([0-7])", 21),
+            ("tst", r"r([0-7]), r([0-7])", 22),
             ("lsls", r"r([0-7]), r([0-7]), #([0-9]+)", 16),
             ("movs", r"r([0-7]), r([0-7])", 16),
             ("lsrs", r"r([0-7]), r([0-7]), #([0-9]+)", 17),
@@ -58,7 +62,9 @@ def record():
         for mnemonic, pattern, kind in forms:
             operands = re.fullmatch(pattern, args)
             if name == mnemonic and operands:
-                fields = [int(n) for n in operands.groups()]
+                aliases = {"sl": 10, "fp": 11, "ip": 12, "sp": 13, "lr": 14}
+                fields = [aliases[n] if n in aliases else int(n[1:]) if n.startswith("r") else int(n)
+                          for n in operands.groups()]
                 if kind == 16 and len(fields) == 2: fields.append(0)
                 lines.append(" ".join(map(str, [word, kind, *fields])))
                 break

@@ -22,8 +22,10 @@ def num(x):
     return z3.BitVecVal(x & MASK, 32)
 
 
-def meets(condition, regs):
-    """What a condition of a claim about a RISC-V register says."""
+def meets(condition, regs, memory=()):
+    """What a condition of a RISC-V claim says, with the parts of memory that the claim names."""
+    if 'apart' in condition:
+        return apart(*[next(part for part in memory if part['name'] == name) for name in condition['apart']], regs)
     value = regs[NAMES[condition['register']]]
     if 'below' in condition:
         return z3.ULT(value, num(int(condition['below'], 0)))
@@ -32,12 +34,23 @@ def meets(condition, regs):
     return value == num(int(condition['equals'], 0))
 
 
-def has(part, regs, address, size):
-    """Whether all these bytes are in a part of memory that a claim names."""
+def start(part, regs):
+    """The address of the first byte in a part of memory that a claim names."""
     offset = part.get('offset', 0)
-    first = regs[NAMES[part['at']]] + num(int(offset, 0) if isinstance(offset, str) else offset)
+    return regs[NAMES[part['at']]] + num(int(offset, 0) if isinstance(offset, str) else offset)
+
+
+def has(part, regs, address, size):
+    """Whether all these bytes are in the part."""
     # 33 bits, because a part may have 2^32 bytes
-    return z3.ULE(z3.ZeroExt(1, address - first) + size, z3.BitVecVal(part['bytes'], 33))
+    return z3.ULE(z3.ZeroExt(1, address - start(part, regs)) + size, z3.BitVecVal(part['bytes'], 33))
+
+
+def apart(one, other, regs):
+    """Whether no byte is in both parts: from the start of each, the other one begins behind the last byte."""
+    distance = start(other, regs) - start(one, regs)
+    return z3.And(z3.UGE(z3.ZeroExt(1, distance), z3.BitVecVal(one['bytes'], 33)),
+                  z3.UGE(z3.ZeroExt(1, -distance), z3.BitVecVal(other['bytes'], 33)))
 
 
 def may_use(claim, regs, address, size, store):
@@ -53,15 +66,45 @@ def may_change(claim, regs, address):
                   *[z3.Not(here) for access, here in inside if access != 'scratch'])
 
 
-def execute(code, initial, seconds=120, uses=None):
+def differ(given, seconds):
+    """A function that says whether two addresses differ for every input for which `given` is true."""
+    known = {}
+
+    def check(one, other):
+        distance = z3.simplify(one - other)
+        name = distance.sexpr()
+        if name not in known:
+            solver = z3.Solver()
+            solver.set(timeout=seconds * 1000)
+            solver.add(given, distance == 0)
+            known[name] = solver.check() == z3.unsat
+        return known[name]
+    return check
+
+
+def load(memory, address, differ):
+    """The byte at this address. Stores that are always somewhere else are left out, which keeps the terms small."""
+    while z3.is_store(memory):
+        before, place, value = memory.children()
+        if z3.is_true(z3.simplify(place == address)):
+            return value
+        if not differ(place, address):
+            break
+        memory = before
+    return memory[address]
+
+
+def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
     """For each way through the code its condition and what the registers hold at the end.
 
+    Only the ways that an input takes for which `given` is true.
     With the list `uses`, the code may load and store. Then the memory is behind the registers, in `initial`
     as at the end, and the list gets each access: the condition of its path, address, size, whether it stores.
     """
     words, starts = layout(code)
-    paths = [(0, initial[:], z3.BoolVal(True), 0)]
+    paths = [(0, initial[:], given, 0)]
     exits = []
+    elsewhere = differ(given, seconds)
     while paths:
         index, regs, condition, steps = paths.pop()
         if steps >= 10000:
@@ -104,11 +147,12 @@ def execute(code, initial, seconds=120, uses=None):
                     regs[MEMORY] = z3.Store(regs[MEMORY], place, z3.Extract(8 * i + 7, 8 * i, regs[rs2]))
                 paths.append((index + 1, regs, condition, steps + 1))
                 continue
-            v = regs[MEMORY][places[0]]
+            v = load(regs[MEMORY], places[0], elsewhere)
             for place in places[1:]:
-                v = z3.Concat(regs[MEMORY][place], v)
+                v = z3.Concat(load(regs[MEMORY], place, elsewhere), v)
             if size < 4:
                 v = (z3.ZeroExt if f3 & 4 else z3.SignExt)(32 - 8 * size, v)
+            v = z3.simplify(v)
         elif opcode == 0x37:
             v = num(w & 0xfffff000)
         else:
@@ -158,6 +202,25 @@ def arm_execute(words, initial, flags):
         d, n, m = w & 7, (w >> 3) & 7, (w >> 6) & 7
         if w == 0x4770:
             return regs, f, (regs[14] & num(1)) == num(1), regs[14] & num(0xfffffffe)
+        if (w & 0xf800 == 0x2800 or w & 0xffc0 in (0x4280, 0x42c0, 0x4200)
+                or w & 0xff00 == 0x4500):
+            if w & 0xf800 == 0x2800:
+                x, y, kind = regs[(w >> 8) & 7], num(w & 255), 'cmp'
+            elif w & 0xff00 == 0x4500:
+                rn, rm = (w & 7) | ((w >> 4) & 8), (w >> 3) & 15
+                if rn == 15 or rm == 15 or (rn < 8 and rm < 8):
+                    raise ValueError('unsupported Arm instruction: ' + word)
+                x, y, kind = regs[rn], regs[rm], 'cmp'
+            else:
+                x, y = regs[d], regs[n]
+                kind = {0x4280: 'cmp', 0x42c0: 'cmn', 0x4200: 'tst'}[w & 0xffc0]
+            v = x - y if kind == 'cmp' else x + y if kind == 'cmn' else x & y
+            f[0], f[1] = z3.Extract(31, 31, v) == 1, v == num(0)
+            if kind != 'tst':
+                sx, sy, sv = (z3.Extract(31, 31, a) for a in (x, y, v))
+                f[2] = z3.UGE(x, y) if kind == 'cmp' else z3.ULT(v, x)
+                f[3] = z3.And(sx != sy if kind == 'cmp' else sx == sy, sx != sv)
+            continue
         if w & 0xfe00 in (0x1800, 0x1a00, 0x1c00, 0x1e00) or w & 0xf800 in (0x3000, 0x3800) or w & 0xffc0 == 0x4240:
             if w & 0xffc0 == 0x4240:
                 x, y, subtract = num(0), regs[n], True
@@ -297,11 +360,11 @@ def main():
             uses = [] if claim.get('memory') else None
             if uses is not None:
                 regs.append(z3.Array('memory', z3.BitVecSort(32), z3.BitVecSort(8)))
-            left, right = (execute(claim[side], regs, args.seconds, uses) for side in ('left', 'right'))
+            given = z3.And(*[meets(condition, regs, claim.get('memory', [])) for condition in claim.get('assume', [])])
+            left, right = (execute(claim[side], regs, args.seconds, uses, given) for side in ('left', 'right'))
             solver = z3.Solver()
             solver.set(timeout=args.seconds * 1000)
-            for condition in claim.get('assume', []):
-                solver.add(meets(condition, regs))
+            solver.add(given)
             if uses:
                 solver.push()
                 solver.add(z3.Or(*[z3.And(condition, z3.Not(may_use(claim, regs, address, size, store)))

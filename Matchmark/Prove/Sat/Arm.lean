@@ -126,6 +126,19 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     [.imm .sra 20#5 m (.ofNat 32 (min n 31))] ++
       (if flags then .imm .sll 18#5 m (.ofNat 32 (32 - n)) :: signAndZero 20#5 else []) ++
       [.reg .or d 20#5 0#5]
+  | .cmpConst n value =>
+    let (n, m) := (place (low n), 26#5)
+    if flags then [.lui m (value.setWidth 32), .reg .sub 20#5 n m,
+      .imm .xor 24#5 m 0xffffffff#32] ++ carryAndOverflow n 24#5 ++ signAndZero 20#5 else []
+  | .cmp n m =>
+    let (n, m) := (place n, place m)
+    if flags then [.reg .sub 20#5 n m, .imm .xor 24#5 m 0xffffffff#32] ++
+      carryAndOverflow n 24#5 ++ signAndZero 20#5 else []
+  | .cmn n m =>
+    let (n, m) := (place (low n), place (low m))
+    if flags then .reg .add 20#5 n m :: carryAndOverflow n m ++ signAndZero 20#5 else []
+  | .tst n m =>
+    if flags then .reg .and 20#5 (place (low n)) (place (low m)) :: signAndZero 20#5 else []
   | .bxLr => []
 
 /-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
@@ -404,6 +417,26 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
       generalize BitVec.getLsbD (_ - _) _ = c
       cases (s.regs (low n)).getLsbD 31 <;> cases c <;> rfl
+    case cmpConst.c | cmp.c =>
+      rw [no_borrow_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case cmn.c =>
+      rw [carry_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case cmpConst.v n value =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
+      generalize BitVec.getLsbD (_ - _) _ = c
+      cases (s.regs (low n)).getLsbD 31 <;> cases (value.setWidth 32).getLsbD 31 <;> cases c <;> rfl
+    case cmp.v n m =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
+      generalize BitVec.getLsbD (_ - _) _ = c
+      cases (s.regs n).getLsbD 31 <;> cases (s.regs m).getLsbD 31 <;> cases c <;> rfl
+    case cmn.v n m =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]
+      generalize BitVec.getLsbD (_ + _) _ = c
+      cases (s.regs (low n)).getLsbD 31 <;> cases (s.regs (low m)).getLsbD 31 <;> cases c <;> rfl
     case lsrs.c => exact shift_carry _ _ _ _ carry
     case lslsConst.n d m n | lslsConst.z d m n | lslsConst.c d m n | lslsConst.v d m n =>
       have hn := n.isLt

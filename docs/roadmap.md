@@ -70,8 +70,9 @@ outside of what the claim names gets no verdict.
 - [x] Loops with a known largest number of rounds, up to 4,096 steps
 - [x] Parts of memory in the model and in claim files
 - [x] Proofs about loads and stores of whole words at a register's first value plus a constant
-- [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md), [several buffers](../tasks/separate-buffers.md)
-  and [calculated addresses](../tasks/calculated-addresses.md)
+- [x] Stores to several buffers that the claim keeps apart
+- [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md) and
+  [calculated addresses](../tasks/calculated-addresses.md)
 - [ ] Loads and stores in the [search for differences](../tasks/try-inputs-with-memory.md)
 - [ ] Loops without a known limit
 
@@ -91,8 +92,8 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
   that ends with `bx lr`
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
-- [ ] The other instructions that calculate: shifts by a constant, shifts by a register except `lsrs`, comparisons, sums
-  with a carry, bytes, high registers and multiplication
+- [ ] The other instructions that calculate: shifts by a register except `lsrs`, sums with a carry, bytes, high
+  registers and multiplication
 - [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
 - [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 

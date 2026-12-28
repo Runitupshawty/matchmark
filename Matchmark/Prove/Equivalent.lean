@@ -83,6 +83,8 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
       -- the clauses do not say which parts of memory are apart, so some may have to move
       let some input := named.moved w.claim.assume | return .refuted named memory
       if shows w.claim input.regs searchStepLimit then return .refuted input memory
+      -- the cells count from the registers, so they move with them
+      if !memory.isEmpty then named := input
       if deadline ≤ (← IO.monoMsNow) then
         return .failed s!"The time was up when {Show.input input} turned out to need more steps."
       before := some plans

@@ -30,11 +30,15 @@ def recorded : List Nat → Option (Nat × Instr)
   | [w, 16, d, m, i] => some (w, .lslsConst (.ofNat 3 d) (.ofNat 3 m) (.ofNat 5 i))
   | [w, 17, d, m, i] => some (w, .lsrsConst (.ofNat 3 d) (.ofNat 3 m) (.ofNat 5 i))
   | [w, 18, d, m, i] => some (w, .asrsConst (.ofNat 3 d) (.ofNat 3 m) (.ofNat 5 i))
+  | [w, 19, n, i] => some (w, .cmpConst (.ofNat 3 n) (.ofNat 8 i))
+  | [w, 20, n, m] => some (w, .cmp (.ofNat 15 n) (.ofNat 15 m))
+  | [w, 21, n, m] => some (w, .cmn (.ofNat 3 n) (.ofNat 3 m))
+  | [w, 22, n, m] => some (w, .tst (.ofNat 3 n) (.ofNat 3 m))
   | _ => none
 
-/-- Objdump prints BX LR for these encodings, but their low bits are not zero. -/
+/-- Objdump accepts reserved BX encodings and CMP T2 with two low registers. -/
 def reserved (w : Nat) : Bool :=
-  w = 0x4771 || w = 0x4772 || w = 0x4773 ||
+  (0x4500 ≤ w && w ≤ 0x453f) || w = 0x4771 || w = 0x4772 || w = 0x4773 ||
   w = 0x4775 || w = 0x4776 || w = 0x4777
 
 def suite : Suite where
@@ -43,8 +47,8 @@ def suite : Suite where
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []
-    if lines.size != 14791 then
-      failures := [s!"record has {lines.size} lines, expected 14791"]
+    if lines.size != 17256 then
+      failures := [s!"record has {lines.size} lines, expected 17256"]
     for line in lines do
       match (line.splitOn " ").mapM String.toNat? >>= recorded with
       | none => failures := s!"unreadable line {line}" :: failures
@@ -52,7 +56,10 @@ def suite : Suite where
         if w >= 65536 then
           failures := s!"out-of-range halfword {w}" :: failures
         else if reserved w then
-          if instr != .bxLr then failures := s!"unexpected nonzero low bits {w}" :: failures
+          if w ≥ 0x4500 && w ≤ 0x453f then
+            if !(match instr with | .cmp .. => true | _ => false) then
+              failures := s!"unexpected reserved comparison {w}" :: failures
+          else if instr != .bxLr then failures := s!"unexpected nonzero low bits {w}" :: failures
         else if expected[w]! != none then
           failures := s!"duplicate halfword {w}" :: failures
         else

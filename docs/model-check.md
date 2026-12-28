@@ -179,13 +179,14 @@ one of the forms that the model covers, which the [table of the Arm design](desi
 marks `covered`. The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
-combination, every 8-bit constant and every encoded constant shift amount. The record has 14,791 lines,
-including the six reserved return encodings described below, and omits unrelated disassemblies.
+combination, every 8-bit constant, every encoded constant shift amount and each covered high-register
+comparison. The record has 17,256 lines, including the reserved encodings described below.
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
 BX encoding T1, shows zero in the low three bits, and the design covers only `4770`. The record keeps
-these six disagreements and the test checks that they are refused. This checks decoding only, not
+these six disagreements and the test checks that they are refused. Objdump also accepts the 64 CMP T2
+encodings with two low registers; the model refuses them as UNPREDICTABLE. This checks decoding only, not
 execution, processor behavior, 32-bit instructions, or instructions outside the selected forms.
 
 ## Armv6-M execution
@@ -197,7 +198,9 @@ Arm binutils 2.47.20260726.
 
 The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
 `bics` and `mvns`, of each of the five sums with a constant, and of each of the three shifts with a
-constant: 3,536 runs in all. The sums with a constant include numbers around each constant. The shifts with a
+constant, and of each of the five comparison forms: 4,576 runs in all. The comparisons include all 161
+covered high-register pairs, equal values, borrows, carries and signed overflow. The sums with a constant
+include numbers around each constant. The shifts with a
 constant include every amount, the amount 0 with the C flag set and clear, and numbers whose last bit to go
 out is one and zero. Each instruction starts with all 16 flag combinations. The inputs include zero, one, the
 signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256 and 257, random values, and overlapping

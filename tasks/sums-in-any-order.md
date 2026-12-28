@@ -2,10 +2,10 @@
 title: Recognize sums of the same numbers in any order
 milestone: 3
 order: 121
-status: open
+status: done
 needs: prove-memory
 size: medium
-touches: Matchmark/Prove/Sat/Offset.lean, Matchmark/Prove/Sat/Step.lean, Matchmark/Prove/Sat/Paths.lean, Tests/Step.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/design/beyond-straight-line.md, examples
+touches: Matchmark/Prove/Sat/Total.lean, Matchmark/Prove/Sat/Step.lean, Matchmark/Prove/Sat/Paths.lean, Tests/Step.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/design/beyond-straight-line.md, examples
 check: tools/check.sh
 ---
 
@@ -25,22 +25,24 @@ proof should see by itself that both sides add up the same numbers, so that the 
 
 ## Notes
 
-[`Offset.lean`](../Matchmark/Prove/Sat/Offset.lean) remembers of a sum with a constant which row it starts from
-and what it has more. Any sum can be remembered like this: as a list of rows, each with the number of times
-that it is added (modulo 2^32), and a constant. In the order of the rows, equal sums have equal lists.
+[`Total.lean`](../Matchmark/Prove/Sat/Total.lean) remembers a sum as its *total*: which rows it adds up, how many
+times each of them (modulo 2^32), and a constant. This is one natural number with 64 bits for the constant and 64
+bits for each row, so equal sums have equal totals.
 
-- `add` and `sub` merge two lists. A shift to the left by a constant multiplies every number in the list.
-- A new sum gets a row and clauses as before, because other calculations need its bits. A sum with a list that is
+- `add` and `sub` are one addition and one multiplication of such numbers. The upper half of each place has room for
+  what goes beyond 2^32, and is cleared after that. A shift to the left by a constant multiplies the total.
+- A new sum gets a row and clauses as before, because other calculations need its bits. A sum with a total that is
   there already gets the row of the earlier one.
-- A sum of sums can double the length of its list with each step. So the length needs a limit, such as 64. A
-  longer sum counts as a new number: a list with only its own row.
-- Lean's kernel works these lists out when it checks the proof. The advice about that is in the skill
+- Lean's kernel calculates with numbers of this size in one step. With a list of rows, the number of its steps would
+  grow with the rows. The advice about the kernel is in the skill
   [extend-the-proof-search](../Matchmark/Prove/.agents/skills/extend-the-proof-search/SKILL.md).
+- A lemma about all 4,096 places at once needs a variable for their number. With the number itself, some proof
+  checkers go through the places one by one.
 
-The addresses of loads and stores need the row that a sum starts from and a constant. That is a list with one
-row, added once.
+The addresses of loads and stores need the row that a sum starts from and a constant. That is a total with one row,
+added once.
 
-Times for the pair from the Goal on a fast computer: 31 seconds for three words, 41 for four, 86 for five and 179
-for six. The SMT solver Bitwuzla brings sums into [such a form][normalize], too.
+Without totals, the pair from the Goal takes 31 seconds on a fast computer for three words, 41 for four, 86 for five
+and 179 for six. The SMT solver Bitwuzla brings sums into [such a form][normalize], too.
 
 [normalize]: https://github.com/bitwuzla/bitwuzla/blob/6a42ec66190b5482a0361a4ef072a84e066f1e5b/src/preprocess/pass/normalize.cpp#L689-L815

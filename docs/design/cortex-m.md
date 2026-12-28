@@ -28,7 +28,7 @@ planned, and the link goes to its task.
 | `0001110iiinnnddd` | `adds Rd, Rn, #i` | add constant | N Z C V | covered |
 | `0001111iiinnnddd` | `subs Rd, Rn, #i` | subtract constant | N Z C V | covered |
 | `00100dddiiiiiiii` | `movs Rd, #i` | move constant | N Z | covered |
-| `00101nnniiiiiiii` | `cmp Rn, #i` | compare constant | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `00101nnniiiiiiii` | `cmp Rn, #i` | compare constant | N Z C V | covered |
 | `00110dddiiiiiiii` | `adds Rd, #i` | add constant | N Z C V | covered |
 | `00111dddiiiiiiii` | `subs Rd, #i` | subtract constant | N Z C V | covered |
 | `0100000000mmmddd` | `ands Rd, Rm` | and | N Z | covered |
@@ -39,16 +39,16 @@ planned, and the link goes to its task.
 | `0100000101mmmddd` | `adcs Rd, Rm` | add with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
 | `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
 | `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
-| `0100001000mmmnnn` | `tst Rn, Rm` | test bits | N Z | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001000mmmnnn` | `tst Rn, Rm` | test bits | N Z | covered |
 | `0100001001nnnddd` | `rsbs Rd, Rn, #0` | subtract from zero | N Z C V | covered |
-| `0100001010mmmnnn` | `cmp Rn, Rm` | compare | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
-| `0100001011mmmnnn` | `cmn Rn, Rm` | compare negative | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `0100001010mmmnnn` | `cmp Rn, Rm` | compare | N Z C V | covered |
+| `0100001011mmmnnn` | `cmn Rn, Rm` | compare negative | N Z C V | covered |
 | `0100001100mmmddd` | `orrs Rd, Rm` | or | N Z | covered |
 | `0100001101mmmddd` | `muls Rd, Rm` | multiply | N Z | [arm-multiply](../../tasks/arm-multiply.md) |
 | `0100001110mmmddd` | `bics Rd, Rm` | clear bits | N Z | covered |
 | `0100001111mmmddd` | `mvns Rd, Rm` | invert bits | N Z | covered |
 | `01000100Dmmmmddd` | `add Rd, Rm` | add high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
-| `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | [arm-comparisons](../../tasks/arm-comparisons.md) |
+| `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | covered |
 | `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
 | `0100011101110000` | `bx lr` | return | none | covered |
 | `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
@@ -73,7 +73,8 @@ instructions are not covered. Neither is any 32-bit instruction. Planned are loa
 
 The state is r0 to r14 (r13 is the stack pointer `sp`, r14 the return address `lr`) and the four flags
 N, Z, C and V. The program counter is not a register here: it is the place in the code, as in the
-RISC-V model.
+RISC-V model. The model lets `sp` hold any number, although its bits 0 and 1 are always zero on a processor, so a
+`different` answer can name a value of `sp` that no processor can hold.
 
 A run has the [same shape](beyond-straight-line.md#what-a-run-is) as on RISC-V: `Next`, `step` and
 `Returns`. `bx lr` ends it. The lowest bit of `lr` has to be one, because that says that the caller
@@ -102,6 +103,7 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 - After `subs` or `rsbs`, C means "no borrow": it is one if the first operand is not below the second as
   an unsigned number.
 - `ands` and `movs` leave C and V as they were, and `lsrs` leaves V.
+- `cmn` with a number is not `cmp` with its negative: C differs for 0, V for 0x80000000.
 - The flags at the start can be anything, and an instruction can keep one of them until the end.
 - `Rd` can be the same register as `Rn` or `Rm`.
 

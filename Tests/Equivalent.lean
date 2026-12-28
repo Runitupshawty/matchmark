@@ -20,13 +20,12 @@ example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 -- A cached calculation changes only the destination row and the reserved row count.
 def cached : Sat.State :=
   { row := .of (List.range 32), next := 32, families := [], known := [],
-    results := Sat.Index.empty.add ⟨.add, 10, 11, 29⟩ (10 + 11), constants := Sat.learn .empty ⟨7#32, 30⟩,
-    sums := .empty }
+    results := Sat.Index.empty.add ⟨.xor, 10, 11, 29⟩ (10 + 11), sums := Sat.Total.learn .empty 30 7 }
 
-example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
-example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.families) = some [] := by rfl
-example : (Sat.step cached (.lui 12#5 7#32)).map (·.row 12) = some 30 := by decide
-example : (Sat.step cached (.reg .sub 12#5 11#5 10#5)).map (·.row 12) = some 32 := by decide
+example : (Sat.step cached (.reg .xor 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
+example : (Sat.step cached (.reg .xor 12#5 11#5 10#5)).map (·.families) = some [] := by rfl
+example : (Sat.step cached (.lui 12#5 7#32)).map (·.row 12) = some 30 := by decide +kernel
+example : (Sat.step cached (.reg .or 12#5 11#5 10#5)).map (·.row 12) = some 32 := by decide
 
 -- Repeating sums and shifts exercises reuse through both runs of a longer claim.
 def longCode : List RV32.Word :=
@@ -80,7 +79,15 @@ def nothingNew : List (String × Claim) := [
   -- `addi sp, sp, -32; addi sp, sp, 32` against nothing
   ("`sp` down and up again", claim [0xfe010113#32, 0x02010113#32] []),
   -- `addi a1, a0, 40; 1: addi a0, a0, 4; bne a0, a1, 1b` against `addi a0, a0, 40`
-  ("a pointer in a loop", claim [0x02850593#32, 0x00450513#32, 0xfeb51ee3#32] [0x02850513#32] [] [11#5])]
+  ("a pointer in a loop", claim [0x02850593#32, 0x00450513#32, 0xfeb51ee3#32] [0x02850513#32] [] [11#5]),
+  -- the same behind `add a0, a0, a2`
+  ("a pointer in a loop from the sum of two numbers",
+    claim [0x00c50533#32, 0x02850593#32, 0x00450513#32, 0xfeb51ee3#32] [0x00c50533#32, 0x02850513#32] [] [11#5]),
+  -- `add a0, a0, a1; add a0, a0, a2` against `add t0, a2, a1; add a0, t0, a0`
+  ("three numbers added up in another order", claim [0x00b50533#32, 0x00c50533#32] [0x00b602b3#32, 0x00a28533#32]
+    [] [5#5]),
+  -- `slli a0, a0, 3` against `add a0, a0, a0` three times
+  ("eight times a number", claim [0x00351513#32] [0x00a50533#32, 0x00a50533#32, 0x00a50533#32])]
 
 /--
 A loop that adds `a0` to `a2` for `a1` rounds, against three additions. A condition says that there are three
@@ -334,6 +341,9 @@ def refuted : List (String × Claim) := [
   ("arithmetic and logical right shifts differ", claim [0x40b55533#32] [0x00b55533#32]),
   ("left shifts by one and two differ", claim [0x00151513#32] [0x00251513#32]),
   ("another result", claim [0x00150513#32] [0x00250513#32]),
+  -- `add a0, a0, a1; add a0, a0, a2` against `add a0, a0, a1` twice
+  ("one number added twice and another one not at all", claim [0x00b50533#32, 0x00c50533#32]
+    [0x00b50533#32, 0x00b50533#32]),
   -- `li ra, 4`
   ("another return address", claim [0x00400093#32] [] [] [1#5]),
   ("limit includes the boundary", claim [0x06453513#32] [0x00100513#32] [.below 10#5 101#32]),

@@ -114,13 +114,22 @@ without knowing its value: XOR, subtraction, comparisons and remainders give zer
 branch comparing a row with itself has one way. A branch that compares two known numbers also has one way and
 not two.
 
-A sum with a constant is remembered as the row that it starts from and the constant. Constants are added up
-right away, so a number that goes up in several steps has one start and one constant. That settles two
-questions without the solver. A sum with the same start and the same constant as an earlier one is in the
-same row: after `addi sp, sp, -32` and `addi sp, sp, 32`, `sp` is in the row that it had before. And two
-numbers with the same start have a known difference. So a branch that asks whether two such pointers are
-equal has one way. Which of the two is smaller depends on where they start, because a sum can pass the
-highest address and go on at zero. The solver decides that.
+Of each sum the search remembers which rows it adds up, how many times each of them, and a constant. This is
+its *total*. A row that is a sum itself does not appear there, only the rows that it adds up. So the same sum
+has the same total, whichever way it was added up. Subtracting a row is adding it 2^32 - 1 times, and a shift
+to the left by a constant is a multiplication. This settles three questions without the solver:
+
+- Is this sum there already? Then it is in the same row. After `addi sp, sp, -32` and `addi sp, sp, 32`,
+  `sp` is in the row that it had before. A loop that adds up an array from the first element to the last
+  ends in the same row as one that goes from the last to the first.
+- Is only a constant left? Then the number is the same in every run, as in `(a + b) - a - b`.
+- Do two sums differ by a constant? Then a branch that asks whether they are equal has one way, as at the
+  end of a loop that moves a pointer. Which of the two is smaller depends on the rows, because a sum can
+  pass the highest address and go on at zero. The solver decides that.
+
+A total is one large number, with 64 bits for the constant and 64 bits for each row. To add up two sums, the
+proof checkers add two such numbers. That is one step for them, no matter how many rows there are. Only the
+first 4,095 rows have a place in a total. A sum with a row behind them is a number like any other.
 
 There are no clauses for the eight instructions that multiply or divide. The search gets past one only
 if it can calculate the result right away from numbers that are the same in every run
@@ -179,24 +188,24 @@ into the cell, and a load puts the row of the cell into the register. So loads a
 register that is saved on the stack and restored is back in the row that it had, and two stores to different
 cells may come in either order.
 
-The address of a cell is what a register holds at the start, plus a constant. A sum with a constant remembers
-both, so the search knows the cell of each load and store, also in a loop that moves a pointer through an array.
-It goes through both sides to collect the cells before it asks the solver. The constants and the claim answer
-three questions about each cell:
+The address of a cell is what a register holds at the start, plus a constant. The search remembers this of
+every sum, so it knows the cell of each load and store, also in a loop that moves a pointer through an
+array. It goes through both sides to collect the cells before it asks the solver. The constants and the
+claim answer three questions about each cell:
 
 - Are all its bytes in a part of memory that the claim names? For a store, this has to be a part that the code
   may write to.
 - Is its address a multiple of four? This takes a condition of the claim about the register.
-- Can a store change another cell? It cannot if all cells have the same register and their constants are
-  multiples of four.
+- Can a store change another cell? It cannot change one with the same register and another constant, because
+  both constants are multiples of four. It cannot change one with another register if the claim keeps two
+  parts `apart` and each of the two cells is in one of them.
 
 At the end the cells are compared like registers. A cell does not count if all its bytes are in `scratch` parts
-and in no others.
+and in no others. With a stack and a buffer in one claim, this takes the condition that the two are `apart`.
 
 If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
 missing. The same goes for what the search does not follow:
 
-- a store in code that uses memory at several registers ([planned](../tasks/separate-buffers.md)),
 - loads and stores of one or two bytes ([planned](../tasks/bytes-in-memory.md)),
 - an address that depends on the input in another way, as in a table lookup
   ([planned](../tasks/calculated-addresses.md)),
@@ -212,6 +221,8 @@ RISC-V has, one for its result and some for the flags, and from then on everythi
 the clauses, the reuse of earlier results and the comparison at the end. A theorem says that these
 calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
 `r0` to `lr`, one for each flag, and some for numbers on the way.
+
+Comparisons calculate flags without writing an Arm register.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
@@ -247,7 +258,7 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Bitwise.lean`, `Sum.lean`, `Shift.lean`, `Compare.lean`, `Choice.lean` | The clauses for bitwise operations, sums, shifts, comparisons and for one of two rows, and the proofs that they are true |
 | `Operations.lean` | Which rows and clauses each operation gets |
 | `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
-| `Offset.lean` | Sums with a constant: which row they start from, and what they have more |
+| `Total.lean` | Sums: which rows they add up, how many times each of them, and a constant |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |

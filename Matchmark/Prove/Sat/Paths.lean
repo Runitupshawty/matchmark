@@ -41,7 +41,6 @@ def Paths.state (s : Paths) (row : Rows) : State where
   families := s.families
   known := s.known
   results := s.results
-  constants := s.constants
   sums := s.sums
 
 /-- The same places and facts, with the rows, clauses and results of `t`. -/
@@ -51,7 +50,6 @@ def Paths.having (s : Paths) (t : State) : Paths where
   families := t.families
   known := t.known
   results := t.results
-  constants := t.constants
   sums := t.sums
   facts := s.facts
 
@@ -84,11 +82,12 @@ def Paths.arrive (s : Paths) (width : Nat) (p : Place) : Paths :=
 
 /-- Whether the branch is taken, if that is the same in every run. -/
 def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool :=
-  let t := s.state p.row
-  if p.row a.toNat = p.row b.toNat then some (c.eval 0#32 0#32) else
-  match t.number (p.row a.toNat), t.number (p.row b.toNat) with
-  | some v, some w => some (c.eval v w)
-  | _, _ => (Offset.difference s.sums (p.row a.toNat) (p.row b.toNat)).bind (Offset.decides · c)
+  let x := p.row a.toNat
+  let y := p.row b.toNat
+  if x = y then some (c.eval 0#32 0#32) else
+  match Total.ofRow s.sums x, Total.ofRow s.sums y with
+  | some v, some w => Total.decides c v w
+  | _, _ => none
 
 /-- A literal that says whether the branch is taken, and the state with the rows that it needs. -/
 def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (Lit × Paths) :=
@@ -120,12 +119,8 @@ The address of a load or store: the row that it starts from, and what it has mor
 first 32, the address is the first value of a register plus a constant.
 -/
 def Paths.address (s : Paths) (p : Place) (reg : Reg) (offset : Word) : Nat × Word :=
-  match (s.state p.row).number (p.row reg.toNat) with
-  -- a known number counts from `x0`, as in `Cell.of`
-  | some value => (0, value + offset)
-  | none =>
-    match Offset.origin s.sums (p.row reg.toNat) with
-    | (base, plus) => (base, plus + offset)
+  match Total.origin s.sums (p.row reg.toNat) with
+  | (base, plus) => (base, plus + offset)
 
 /-- Behind a `lw` of this cell, if the code may load it: `rd` is in the row of the cell. -/
 def Place.load (p : Place) (rd : Reg) (slot : Slot) : Option Place :=
@@ -188,9 +183,8 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : La
 /-- `go s`, with the tables worked out first. A table can stay the same for many steps, and each step reads it. -/
 def Paths.ready {α : Type} (s : Paths) (go : Paths → α) : α :=
   s.results.ready fun results =>
-  s.constants.ready fun constants =>
   s.sums.ready fun sums =>
-  s.facts.ready fun facts => go { s with results, constants, sums, facts }
+  s.facts.ready fun facts => go { s with results, sums, facts }
 
 theorem Paths.ready_eq {α : Type} (s : Paths) (go : Paths → α) : s.ready go = go s := by
   simp only [Paths.ready, Index.ready_eq]
@@ -244,7 +238,6 @@ def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option 
     families := t.families
     known := t.known
     results := t.results
-    constants := t.constants
     sums := t.sums
     facts }
 
@@ -358,7 +351,7 @@ variable {s : Paths} {p : Place} {vs : List Word} {course : Course} {here : Bool
 
 theorem Paths.Sound.put (sound : s.Sound vs course) (hp : p.Holds vs course here now) :
     Paths.Sound { s with places := put p s.places } vs course :=
-  ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.sums, sound.facts,
+  ⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
     fun q hq => by
     rcases mem_put hq with rfl | hq
     · exact ⟨_, _, hp⟩
@@ -427,7 +420,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
 theorem Paths.Sound.state (sound : s.Sound vs course) (hp : p.Holds vs course here now)
     {rows : Nat → Word} (hr : Starts vs rows) : (s.state p.row).Fits rows now.regs :=
   ⟨fun i => hp.reg i rows hr, sound.families rows hr, sound.known rows hr, sound.results rows hr,
-    sound.constants rows hr, sound.sums rows hr⟩
+    sound.sums rows hr⟩
 
 /-- An instruction that calculates puts its numbers in new rows, no matter whether the run gets there. -/
 theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs course)
@@ -441,8 +434,7 @@ theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs course)
       rw [sound.next]
       exact hr.behind hj
   refine ⟨⟨?_, fun rows hr => (fits rows hr).1.families, fun rows hr => (fits rows hr).1.known,
-    fun rows hr => (fits rows hr).1.results, fun rows hr => (fits rows hr).1.constants,
-    fun rows hr => (fits rows hr).1.sums,
+    fun rows hr => (fits rows hr).1.results, fun rows hr => (fits rows hr).1.sums,
     fun d hd => (sound.facts d hd).mono le, fun q hq => ?_⟩, fun rows hr => (fits rows hr).1⟩
   · have := (fits _ (starts_getD _)).2
     rw [List.length_append, ← sound.next]
@@ -454,7 +446,7 @@ theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.S
     (hp : p.Holds vs course here now) (h : s.decided p c a b = some taken) :
     taken = c.eval (read now.regs a) (read now.regs b) := by
   have fits := sound.state hp (starts_getD vs)
-  unfold Paths.decided at h
+  simp only [Paths.decided] at h
   split at h
   · rename_i same
     cases h
@@ -464,14 +456,13 @@ theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.S
       rw [same]
     rw [eq]
     cases c <;> simp [Branch.eval, BitVec.slt, BitVec.ult]
-  · simp only at h
-    split at h
+  · split at h
     · rename_i v w hv hw
-      cases h
-      rw [(fits.number hv).symm.trans (fits.row a), (fits.number hw).symm.trans (fits.row b)]
-    · obtain ⟨d, hd, h⟩ := Option.bind_eq_some_iff.1 h
-      have hd := Offset.difference_holds fits.sums hd
-      exact Offset.decides_holds (fits.row a ▸ fits.row b ▸ hd ▸ h)
+      have hv : vs.getD (p.row a.toNat) 0#32 = _ := Total.ofRow_holds fits.sums hv
+      have hw : vs.getD (p.row b.toNat) 0#32 = _ := Total.ofRow_holds fits.sums hw
+      rw [Total.decides_holds h, ← hv, ← hw]
+      exact congr (congrArg c.eval (fits.row a)) (fits.row b)
+    · cases h
 
 theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
     (sound : s.Sound vs course) (hp : p.Holds vs course here now)
@@ -610,18 +601,12 @@ theorem Paths.address_holds {reg : Reg} {offset plus : Word} {base : Nat} {slot 
   have row : vs.getD (p.row reg.toNat) 0#32 = read now.regs reg := fits.row reg
   unfold Paths.address at ha
   split at ha
-  · rename_i value hv
-    cases ha
-    have zero : slot.cell.reg = 0#5 := BitVec.eq_of_toNat_eq (by simpa using hbase)
-    have known : vs.getD (p.row reg.toNat) 0#32 = value := fits.number hv
-    rw [Cell.address, zero, read_x0, hplus, ← row, known]
-    exact BitVec.zero_add _
-  · split at ha
-    rename_i plus' ho
-    cases ha
-    have first := began.row slot.cell.reg _ (starts_getD vs)
-    have sum : vs.getD (p.row reg.toNat) 0#32 = vs.getD base 0#32 + plus' := Offset.origin_holds fits.sums ho
-    rw [Cell.address, ← first, hbase, hplus, ← row, sum, BitVec.add_assoc]
+  rename_i plus' ho
+  cases ha
+  have first := began.row slot.cell.reg _ (starts_getD vs)
+  have zero : vs.getD 0 0#32 = 0#32 := (began.row 0#5 _ (starts_getD vs)).trans (read_x0 _)
+  have sum : vs.getD (p.row reg.toNat) 0#32 = vs.getD base 0#32 + plus' := Total.origin_holds fits.sums zero ho
+  rw [Cell.address, ← first, hbase, hplus, ← row, sum, BitVec.add_assoc]
 
 theorem Place.load_holds {rd rs1 : Reg} {offset : Word} {slot : Slot} {q : Place}
     (hp : p.Holds vs (.of code parts cells start) here now) (hs : slot.Holds parts start.regs cells)
@@ -720,7 +705,7 @@ theorem Paths.step_holds {s' : Paths} (sound : s.Sound vs (.of code parts cells 
     obtain ⟨here, now, hp⟩ := sound.places p (hs ▸ .head _)
     let s0 : Paths := { s with places := rest }
     have sound0 : s0.Sound vs (.of code parts cells start) :=
-      ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.sums, sound.facts,
+      ⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
         fun q hq => sound.places q (hs ▸ .tail _ hq)⟩
     -- the run is at this place, or at one of the others
     have others : s.Open vs (.of code parts cells start) →
@@ -866,7 +851,7 @@ theorem Paths.giveUp_fits (fits : s.Fits vs (.of code parts cells start)) :
           Place.Holds { p with index := code.length + 1 } vs (.of code parts cells start) here now :=
         ⟨fun hh => (h.run hh).nowhere, h.guard, h.row⟩
       have ⟨sound, q, hq, now, there⟩ := fits
-      refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.sums,
+      refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.sums,
         sound.facts, fun q hq => ?_⟩, ?_⟩
       · rcases List.mem_append.1 hq with hq | hq
         · exact sound.places q (hs ▸ .tail _ hq)
@@ -915,8 +900,7 @@ theorem Paths.start_fits {t : State} {facts : Index Fact} (h : Paths.start code 
       · have : rows (t.row 0) = 0#32 := (fits rows hr).row 0#5
         simp [Lit.eval, this]
     refine ⟨⟨next, fun rows hr => (fits rows hr).families, fun rows hr => (fits rows hr).known,
-      fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).constants,
-      fun rows hr => (fits rows hr).sums, holds, ?_⟩,
+      fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).sums, holds, ?_⟩,
       ⟨_, .head _, start, here⟩⟩
     intro q hq
     cases List.mem_singleton.1 hq
