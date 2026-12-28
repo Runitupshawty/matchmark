@@ -29,12 +29,21 @@ inductive Proposal
   /-- no proof, and why -/
   | none (reason : String)
 
+/-- A cell in a part that may differ, and another part that may have the cell too and has to be the same. -/
+private def unclear (claim : Claim) (cells : List Sat.Cell) : Option (Sat.Cell × Part) :=
+  cells.findSome? fun cell =>
+    if claim.memory.any fun part => part.access == .scratch && cell.inside claim.assume part then
+      (claim.memory.find? fun part => part.access != .scratch && !cell.outside claim.assume part &&
+        (Sat.Cell.of claim.assume part.reg part.offset).reg != cell.reg).map (cell, ·)
+    else none
+
 /-- Why there is no verdict, although a SAT solver has named an input: these registers and cells of memory. -/
 private def refutedText (claim : Claim) (input : Input) (memory : List (Sat.Cell × RV32.Word)) : String :=
   match claim.assume.find? fun c => !decide (c.Holds input.regs) with
   | some broken =>
-    s!"The claim is about {Show.inputs { claim with assume := [broken] }}. Matchmark cannot use this " ++
-      s!"condition in a proof, and the search for one ended with an input that breaks it: {Show.input input}."
+    s!"The claim is about {Show.inputs { claim with assume := [broken] }}. A proof uses this condition only " ++
+      "to tell which loads and stores cannot reach the same bytes, and the search for one ended with an input " ++
+      s!"that breaks it: {Show.input input}."
   | none =>
     if memory.isEmpty then
       s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
@@ -44,7 +53,12 @@ private def refutedText (claim : Claim) (input : Input) (memory : List (Sat.Cell
         s!"0x{value.toHex} at {cell.text}"
       s!"The search for a proof ended with an input for which the results may differ: {Show.input input}, and " ++
         (if cells.isEmpty then "only zeros in memory" else ", ".intercalate cells) ++
-        ". Matchmark does not run code with such an input."
+        ". Matchmark does not run code with such an input." ++
+        match unclear claim (memory.map (·.1)) with
+        | some (cell, part) =>
+          s!" The four bytes at {cell.text} have to be the same at the end, because no condition says that " ++
+            s!"they are apart from the {Show.part part}."
+        | none => ""
 
 /--
 Looks for a proof of either verdict for about `seconds` at most, using the empty folder `dir` for

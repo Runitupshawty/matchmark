@@ -123,10 +123,9 @@ private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (store
   else if store && parts.all (·.access == .read) then s!"{there}, which the claim only lets the code read"
   else if !cell.aligned c.assume then s!"{there}, and no condition says that this is a multiple of 4"
   else
-    let regs := (w.cells.map (·.reg)).eraseDups.map fun reg =>
-      if reg = 0#5 then "fixed addresses" else ClaimFile.regName reg
-    s!"{there}. Matchmark does not know whether memory at {" and at ".intercalate regs} is the same, " ++
-      "so it cannot say what the store changes"
+    let other := w.cells.find? fun other => other != cell && !isApart (apartSets c [cell, other]) 3 0
+    s!"{there}. Another load or store uses the four bytes at {(other.getD cell).text}, " ++
+      "and no condition keeps the two apart, so Matchmark cannot say what the store changes"
 
 /-- Why the places cannot go on at the instruction that this run has got to. -/
 private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (w : Walk) (run : Run) : String :=
@@ -206,11 +205,11 @@ none. The inputs have to meet the conditions.
 -/
 def plans (c : Claim) (inputs : List Input) : Except String Plans := do
   let found ← plansWith c [] true inputs
-  -- the order in which `grid` wants them
-  let cells := found.cells.mergeSort fun a b =>
-    a.reg.toNat < b.reg.toNat || (a.reg = b.reg && a.offset.toNat ≤ b.offset.toNat)
-  if grid cells then return { found with cells }
-  -- the layout of these cells does not allow a store, so a place that comes to one does not go on
+  let cells := found.cells.mergeSort fun a b => a.order ≤ b.order
+  let sets := apartSets c cells
+  let all := members (fun _ => true) cells
+  if grid 0 cells && (List.range cells.length).all (isApart sets all) then return { found with cells }
+  -- the layout of these cells does not allow every store, so a place that comes to one of the others does not go on
   plansWith c cells false inputs
 
 end Matchmark.Prove.Sat

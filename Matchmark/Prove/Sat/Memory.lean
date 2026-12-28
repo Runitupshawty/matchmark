@@ -10,7 +10,7 @@ import Matchmark.Prove.Sat.Index
 
 A proof follows the numbers in memory like the numbers in registers. It has a list of cells for that. A cell
 is four bytes at an address that is a register's first value plus a constant, so two addresses are compared
-without the solver: they have to have the same register, and then the constants decide.
+without the solver: if they have the same register, the constants decide, and otherwise the conditions of the claim.
 
 What a cell may be used for follows from the claim alone:
 
@@ -56,11 +56,14 @@ def Cell.inside (cell : Cell) (assume : List Cond) (part : Part) : Bool :=
   let first := Cell.of assume part.reg part.offset
   first.reg == cell.reg && decide ((cell.offset - first.offset).toNat + 4 ≤ part.size)
 
-/-- None of the four bytes is in the part. -/
+/-- None of the four bytes is in the part, because of the constants or because of a condition. -/
 def Cell.outside (cell : Cell) (assume : List Cond) (part : Part) : Bool :=
   let first := Cell.of assume part.reg part.offset
   part.size == 0 || (first.reg == cell.reg && decide (4 ≤ (first.offset - cell.offset).toNat) &&
-    decide (part.size ≤ (cell.offset - first.offset).toNat))
+    decide (part.size ≤ (cell.offset - first.offset).toNat)) ||
+  assume.any fun
+    | .apart a b => cell.inside assume a && b == part || cell.inside assume b && a == part
+    | _ => false
 
 /-- The address is a multiple of four. -/
 def Cell.aligned (cell : Cell) (assume : List Cond) : Bool :=
@@ -78,12 +81,37 @@ def Cell.scratch (cell : Cell) (c : Claim) : Bool :=
   (c.memory.any fun part => part.access == .scratch && cell.inside c.assume part) &&
     c.memory.all fun part => part.access == .scratch || cell.outside c.assume part
 
-/-- The cells count from one register, each begins at a multiple of four from there, and they are in order. -/
-def grid : List Cell → Bool
+/-- The order in which a proof has its cells: by register, and then by the constant. -/
+def Cell.order (cell : Cell) : Nat := cell.reg.toNat * 4294967296 + cell.offset.toNat
+
+/-- Each cell begins at a multiple of four from its register, and they are in order from place `low` on. -/
+def grid (low : Nat) : List Cell → Bool
   | [] => true
-  | [a] => a.offset.toNat % 4 == 0
-  | a :: b :: rest => a.offset.toNat % 4 == 0 && a.reg == b.reg &&
-      decide (a.offset.toNat < b.offset.toNat) && grid (b :: rest)
+  | cell :: rest => cell.offset.toNat % 4 == 0 && Nat.ble low cell.order && grid (cell.order + 1) rest
+
+/-- The set of those cells for which this is true, as a number: the first cell is the lowest bit. -/
+def members (f : Cell → Bool) : List Cell → Nat
+  | [] => 0
+  | cell :: rest => 2 * members f rest + (f cell).toNat
+
+/--
+Pairs of sets. A cell in the first set has no byte in common with any other cell in the second set. In one pair,
+both are the cells of one register. In another, they are the cells in the two parts that a condition keeps apart.
+-/
+def apartSets (c : Claim) (cells : List Cell) : List (Nat × Nat) :=
+  (c.memory.map fun part =>
+    let own := members (·.reg == (Cell.of c.assume part.reg part.offset).reg) cells
+    (own, own)) ++
+  c.assume.flatMap fun
+    | .apart a b =>
+      let first := members (·.inside c.assume a) cells
+      let second := members (·.inside c.assume b) cells
+      [(first, second), (second, first)]
+    | _ => []
+
+/-- By these pairs, cell number `i` has no byte in common with any other one of `all` cells. -/
+def isApart (sets : List (Nat × Nat)) (all i : Nat) : Bool :=
+  sets.foldl (fun found (own, others) => bif own.testBit i then found ||| others else found) 0 == all
 
 /-- A cell, and what the code may do with it. -/
 structure Slot where
@@ -103,10 +131,12 @@ structure Layout where
 def key (base : Nat) (plus : Word) : Nat := plus.toNat / 4 + base
 
 def layout (c : Claim) (cells : List Cell) : Layout :=
-  let apart := grid cells
+  let grid := grid 0 cells
+  let sets := apartSets c cells
+  let all := members (fun _ => true) cells
   { width := 32 + cells.length
     slots := cells.zipIdx.foldl (fun t (cell, j) =>
-      t.add ⟨cell, 32 + j, cell.allowed c false, apart && cell.allowed c true⟩
+      t.add ⟨cell, 32 + j, cell.allowed c false, grid && isApart sets all j && cell.allowed c true⟩
         (key cell.reg.toNat cell.offset)) .empty }
 
 /-- The cell at the first value of register number `base`, plus this constant. -/
@@ -146,17 +176,35 @@ theorem Cell.inside_holds {cell : Cell} {part : Part} (h : ∀ cond ∈ assume, 
   simp only [Region.Has, Part.region, ← first, Cell.address, same]
   rwa [add_sub_add]
 
+/-- Each byte of the cell is in the part. -/
+theorem Cell.inside_byte {cell : Cell} {part : Part} (h : ∀ cond ∈ assume, cond.Holds r)
+    (inside : cell.inside assume part = true) {address : Word}
+    (here : (address - cell.address r).toNat < 4) : (part.region r).Has address 1 := by
+  have := inside_holds h inside
+  simp only [Region.Has] at this ⊢
+  rw [sub_split _ (cell.address r), BitVec.toNat_add]
+  exact Nat.le_trans (Nat.succ_le_succ (Nat.mod_le ..)) (by omega)
+
 theorem Cell.outside_holds {cell : Cell} {part : Part} (h : ∀ cond ∈ assume, cond.Holds r)
     (outside : cell.outside assume part = true) {address : Word}
     (here : (address - cell.address r).toNat < 4) : ¬ (part.region r).Has address 1 := by
   have first := Cell.of_address h part.reg part.offset
-  simp only [Cell.outside, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at outside
-  rcases outside with none | ⟨⟨same, before⟩, behind⟩
+  simp only [Cell.outside, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.any_eq_true] at outside
+  rcases outside with (none | ⟨⟨same, before⟩, behind⟩) | ⟨cond, hc, kept⟩
   · simp only [Region.Has, Part.region]
     omega
   · simp only [Region.Has, Part.region, ← first, Cell.address, same] at here ⊢
     rw [sub_split _ (read r cell.reg + cell.offset), add_sub_add, toNat_near_add here before]
     exact Nat.not_le.2 (Nat.lt_succ_of_le (Nat.le_trans behind (Nat.le_add_left ..)))
+  · intro has
+    split at kept
+    · rename_i a b
+      simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at kept
+      rcases kept with ⟨inside, rfl⟩ | ⟨inside, rfl⟩
+      · exact h _ hc address ⟨inside_byte h inside here, has⟩
+      · exact h _ hc address ⟨has, inside_byte h inside here⟩
+    · cases kept
 
 theorem Cell.aligned_holds {cell : Cell} (h : ∀ cond ∈ assume, cond.Holds r)
     (aligned : cell.aligned assume = true) : (cell.address r).toNat % 4 = 0 := by
@@ -189,75 +237,91 @@ theorem Cell.scratch_holds {cell : Cell} {c : Claim} (h : c.Allows r) (scratch :
   simp only [Cell.scratch, Bool.and_eq_true, List.any_eq_true, List.all_eq_true, Bool.or_eq_true,
     beq_iff_eq] at scratch
   obtain ⟨⟨part, hp, _, inside⟩, others⟩ := scratch
-  refine ⟨⟨part, hp, ?_⟩, fun part hp has => ?_⟩
-  · have := inside_holds h inside
-    simp only [Region.Has] at this ⊢
-    rw [sub_split _ (cell.address r), BitVec.toNat_add]
-    exact Nat.le_trans (Nat.succ_le_succ (Nat.mod_le ..)) (by omega)
-  · exact (others part hp).resolve_right fun outside => outside_holds h outside here has
+  exact ⟨⟨part, hp, inside_byte h inside here⟩, fun part hp has =>
+    (others part hp).resolve_right fun outside => outside_holds h outside here has⟩
 
-/-- Two cells on one grid have no byte in common. -/
-theorem grid_apart {cells : List Cell} (h : grid cells = true) {i j : Nat} {a b : Cell} (hij : i ≠ j)
-    (ha : cells[i]? = some a) (hb : cells[j]? = some b) :
+theorem grid_mem {cells : List Cell} {low : Nat} (h : grid low cells = true) :
+    ∀ a ∈ cells, a.offset.toNat % 4 = 0 ∧ low ≤ a.order := by
+  induction cells generalizing low with
+  | nil => exact fun _ ha => nomatch ha
+  | cons first rest ih =>
+    simp only [grid, Bool.and_eq_true, beq_iff_eq, Nat.ble_eq] at h
+    obtain ⟨⟨four, less⟩, h⟩ := h
+    intro a ha
+    rcases List.mem_cons.1 ha with rfl | ha
+    · exact ⟨four, less⟩
+    · exact ⟨(ih h a ha).1, Nat.le_trans less (Nat.le_of_lt (ih h a ha).2)⟩
+
+theorem grid_less {cells : List Cell} {low : Nat} (h : grid low cells = true) {i j : Nat} {a b : Cell} (hij : i < j)
+    (ha : cells[i]? = some a) (hb : cells[j]? = some b) : a.order < b.order := by
+  induction cells generalizing low i j with
+  | nil => cases ha
+  | cons first rest ih =>
+    simp only [grid, Bool.and_eq_true] at h
+    cases j with
+    | zero => cases hij
+    | succ j =>
+      cases i with
+      | zero =>
+        cases Option.some.inj ha
+        exact (grid_mem h.2 b (List.mem_of_getElem? hb)).2
+      | succ i => exact ih h.2 (Nat.lt_of_succ_lt_succ hij) ha hb
+
+/-- Two cells of one register have no byte in common. -/
+theorem grid_apart {cells : List Cell} (h : grid 0 cells = true) {i j : Nat} {a b : Cell} (hij : i ≠ j)
+    (ha : cells[i]? = some a) (hb : cells[j]? = some b) (same : a.reg = b.reg) :
     4 ≤ (a.address r - b.address r).toNat := by
-  have order : ∀ (cells : List Cell), grid cells = true → ∀ a ∈ cells, a.offset.toNat % 4 = 0 ∧
-      ∀ first ∈ cells.head?, a.reg = first.reg ∧ first.offset.toNat ≤ a.offset.toNat := by
-    intro cells
-    induction cells with
-    | nil => simp
-    | cons first rest ih =>
-      intro h a ha
-      cases rest with
-      | nil =>
-        cases List.mem_singleton.1 ha
-        simpa [grid] using h
-      | cons second rest =>
-        simp only [grid, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-        obtain ⟨⟨⟨four, same⟩, less⟩, h⟩ := h
-        rcases List.mem_cons.1 ha with rfl | ha
-        · simp [four]
-        · obtain ⟨four', next⟩ := ih h a ha
-          obtain ⟨same', less'⟩ := next second rfl
-          refine ⟨four', fun f hf => ?_⟩
-          cases Option.some.inj hf
-          exact ⟨same'.trans same.symm, by omega⟩
-  have less : ∀ (cells : List Cell), grid cells = true → ∀ (i j : Nat) (a b : Cell), i < j →
-      cells[i]? = some a → cells[j]? = some b → a.offset.toNat < b.offset.toNat := by
-    intro cells
-    induction cells with
-    | nil => simp
-    | cons first rest ih =>
-      intro h i j a b hij ha hb
-      cases rest with
-      | nil =>
-        cases j with
-        | zero => omega
-        | succ j => simp at hb
-      | cons second rest =>
-        simp only [grid, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
-        obtain ⟨⟨⟨four, same⟩, less⟩, h⟩ := h
-        cases j with
-        | zero => omega
-        | succ j =>
-          rw [List.getElem?_cons_succ] at hb
-          cases i with
-          | zero =>
-            cases Option.some.inj ha
-            have := (order _ h b (List.mem_of_getElem? hb)).2 second rfl
-            omega
-          | succ i => exact ih h i j a b (by omega) (by simpa using ha) hb
-  have ma := order cells h a (List.mem_of_getElem? ha)
-  have mb := order cells h b (List.mem_of_getElem? hb)
-  have same : a.reg = b.reg := by
-    cases cells with
-    | nil => simp at ha
-    | cons first rest => exact (ma.2 first rfl).1.trans (mb.2 first rfl).1.symm
-  have differ : a.offset.toNat ≠ b.offset.toNat := by
+  have differ : a.offset ≠ b.offset := by
+    intro equal
+    have equal : a.order = b.order := by rw [Cell.order, Cell.order, same, equal]
     rcases Nat.lt_or_gt_of_ne hij with hij | hij
-    · exact Nat.ne_of_lt (less cells h i j a b hij ha hb)
-    · exact Nat.ne_of_gt (less cells h j i b a hij hb ha)
+    · exact absurd equal (Nat.ne_of_lt (grid_less h hij ha hb))
+    · exact absurd equal (Nat.ne_of_gt (grid_less h hij hb ha))
   rw [Cell.address, Cell.address, same, add_sub_add]
-  exact four_apart ma.1 mb.1 fun h => differ (congrArg BitVec.toNat h)
+  exact four_apart (grid_mem h a (List.mem_of_getElem? ha)).1 (grid_mem h b (List.mem_of_getElem? hb)).1 differ
+
+/-- Two cells in parts that a condition keeps apart have no byte in common. -/
+theorem Cell.apart_holds {a b : Cell} {p q : Part} (h : ∀ cond ∈ assume, cond.Holds r)
+    (apart : ∀ address, ¬ ((p.region r).Has address 1 ∧ (q.region r).Has address 1))
+    (ha : a.inside assume p = true) (hb : b.inside assume q = true) :
+    4 ≤ (a.address r - b.address r).toNat ∧ 4 ≤ (b.address r - a.address r).toNat := by
+  have own (x : Word) : (x - x).toNat < 4 := by simp
+  exact ⟨Nat.not_lt.1 fun near => apart _ ⟨inside_byte h ha (own _), inside_byte h hb near⟩,
+    Nat.not_lt.1 fun near => apart _ ⟨inside_byte h ha near, inside_byte h hb (own _)⟩⟩
+
+theorem testBit_members {f : Cell → Bool} {cells : List Cell} {i : Nat} :
+    (members f cells).testBit i = true ↔ ∃ cell, cells[i]? = some cell ∧ f cell = true := by
+  induction cells generalizing i with
+  | nil => simp [members]
+  | cons first rest ih =>
+    cases i with
+    | zero => cases h : f first <;> simp [members, h, Nat.testBit_zero]
+    | succ i =>
+      have half : (2 * members f rest + (f first).toNat) / 2 = members f rest := by
+        have := (f first).toNat_le
+        omega
+      rw [members, Nat.testBit_succ, half, ih]
+      rfl
+
+theorem isApart_holds {sets : List (Nat × Nat)} {all i j : Nat} (h : isApart sets all i = true)
+    (hj : all.testBit j = true) :
+    ∃ own others, (own, others) ∈ sets ∧ own.testBit i = true ∧ others.testBit j = true := by
+  have fold (sets : List (Nat × Nat)) (found : Nat) :
+      (sets.foldl (fun found (own, others) => bif own.testBit i then found ||| others else found) found).testBit j =
+        true → found.testBit j = true ∨
+          ∃ own others, (own, others) ∈ sets ∧ own.testBit i = true ∧ others.testBit j = true := by
+    induction sets generalizing found with
+    | nil => exact .inl
+    | cons first rest ih =>
+      intro h
+      rcases ih _ h with h | ⟨own, others, member, h⟩
+      · cases mine : first.1.testBit i <;> simp only [mine, Bool.cond_true, Bool.cond_false] at h
+        · exact .inl h
+        · rw [Nat.testBit_or, Bool.or_eq_true] at h
+          exact h.imp id fun h => ⟨_, _, .head _, mine, h⟩
+      · exact .inr ⟨own, others, .tail _ member, h⟩
+  rw [isApart, beq_iff_eq] at h
+  exact (fold sets 0 (h ▸ hj)).resolve_left (by simp)
 
 /-- What the slot says is true, if these are the addresses of the cells. -/
 structure Slot.Holds (slot : Slot) (parts : List Region) (r : Regs) (cells : List Word) : Prop where
@@ -300,10 +364,32 @@ theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
     refine ⟨Nat.le_add_right .., by simp [here], fun ok => cell.allowed_holds allows ok, fun ok => ?_,
       fun ok i a hi ha => ?_⟩
     · exact cell.allowed_holds allows (Bool.and_eq_true_iff.1 ok).2
-    · have apart := (Bool.and_eq_true_iff.1 ok).1
+    · simp only [Bool.and_eq_true] at ok
+      obtain ⟨⟨grid, apart⟩, -⟩ := ok
       simp only [Nat.add_sub_cancel_left] at hi
       simp only [List.getElem?_map, Option.map_eq_some_iff] at ha
       obtain ⟨other, ho, rfl⟩ := ha
-      exact ⟨grid_apart apart hi ho here, grid_apart apart (Ne.symm hi) here ho⟩
+      obtain ⟨own, others, member, mine, its⟩ := isApart_holds apart (testBit_members.2 ⟨other, ho, rfl⟩)
+      simp only [apartSets, List.mem_append, List.mem_map, List.mem_flatMap] at member
+      rcases member with ⟨part, -, equal⟩ | ⟨cond, hc, member⟩
+      · cases equal
+        obtain ⟨_, found, mine⟩ := testBit_members.1 mine
+        cases here.symm.trans found
+        obtain ⟨_, found, its⟩ := testBit_members.1 its
+        cases ho.symm.trans found
+        have same := (beq_iff_eq.1 its).trans (beq_iff_eq.1 mine).symm
+        exact ⟨grid_apart grid hi ho here same, grid_apart grid (Ne.symm hi) here ho same.symm⟩
+      · split at member
+        · rename_i p q
+          simp only [List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+          rcases member with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+          all_goals
+            obtain ⟨_, found, mine⟩ := testBit_members.1 mine
+            cases here.symm.trans found
+            obtain ⟨_, found, its⟩ := testBit_members.1 its
+            cases ho.symm.trans found
+          · exact (Cell.apart_holds allows (allows _ hc) mine its).symm
+          · exact Cell.apart_holds allows (allows _ hc) its mine
+        · cases member
 
 end Matchmark.Prove.Sat
