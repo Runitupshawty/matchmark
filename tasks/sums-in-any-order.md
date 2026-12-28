@@ -2,7 +2,7 @@
 title: Recognize sums of the same numbers in any order
 milestone: 3
 order: 121
-status: open
+status: done
 needs: prove-memory
 size: medium
 touches: Matchmark/Prove/Sat/Total.lean, Matchmark/Prove/Sat/Step.lean, Matchmark/Prove/Sat/Paths.lean, Tests/Step.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/design/beyond-straight-line.md, examples
