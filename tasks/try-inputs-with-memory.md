@@ -31,3 +31,20 @@ in the same way and has to change with it.
 
 Memory in an input can be a short list of addresses and bytes, with zero everywhere else. For a difference in
 memory it is enough to name one address: the bytes differ there, and `Claim.mayDifferAt` does not hold.
+
+Inputs where two parts overlap can be made from a run. Note the addresses that the code loads from and stores to
+through each register. Then choose the second register so that one of its accesses falls on a store through the
+first, and the other way round. A [tool for decompiled code][overlap] does this to find a store that was moved
+across a load.
+
+Loaded values are worth trying too. `Question.candidates` in `Matchmark/Prove/Different.lean` collects the
+constants of the code, the limits in the conditions and what the code computes in its first steps, each with its
+neighbours.
+
+A pair from real code: `memccpy` copies bytes up to a given character. The versions of [diet libc][] and
+[OpenBSD][] can differ if the character is not between 0 and 255, because only the second one cuts it to a byte.
+Write the C code anew: these files belong to those projects.
+
+[overlap]: https://github.com/var-flotsam/dread-decomp/blob/0c1de79ae2c2a0dcebbd9f7b79152a6aef3293c5/tools/equiv_test.py#L99-L104
+[diet libc]: https://github.com/mattulbrich/llreve/blob/68cb958c1c02177fa0db1965a8afd879a97c2fc4/reve/examples/libc/memccpy_1_1.c
+[OpenBSD]: https://github.com/mattulbrich/llreve/blob/68cb958c1c02177fa0db1965a8afd879a97c2fc4/reve/examples/libc/memccpy_1_2.c
