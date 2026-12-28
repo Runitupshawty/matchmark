@@ -1,5 +1,6 @@
 # Makes a release when a tag such as `v0.2.0` is pushed: builds the program on each system, installs
 # what it built with tools/install.sh, lets it answer one example, and publishes it with checksums.
+# At the end each system installs the published release, as a user does, and asks the same example.
 # The tag, the version in lakefile.toml and `matchmark --version` have to agree.
 name: release
 
@@ -69,4 +70,23 @@ jobs:
           cd dist
           files=(matchmark-linux-x86_64.tar.gz matchmark-linux-arm64.tar.gz matchmark-macos-arm64.tar.gz)
           sha256sum "${files[@]}" > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS --verify-tag --generate-notes
+          gh release create "$GITHUB_REF_NAME" "${files[@]}" SHA256SUMS --verify-tag --generate-notes \
+            --title "Matchmark ${GITHUB_REF_NAME#v}"
+
+  installed:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    permissions: {} # it takes what everybody can download
+    steps:
+      - name: install the release as the README says and ask it one example
+        run: |
+          files=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_REF_NAME
+          curl -sSfL "$files/tools/install.sh" | bash
+          [[ "$(~/.local/bin/matchmark --version)" == "matchmark ${GITHUB_REF_NAME#v} "* ]]
+          curl -sSfLO "$files/examples/average/claim.json"
+          ~/.local/bin/matchmark compare claim.json --seconds 120

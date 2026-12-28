@@ -1,23 +1,20 @@
 # Branches, memory and loops
 
-How Matchmark gets from code that only calculates to whole functions
-([milestone 3](../roadmap.md#3-whole-functions)). This is a plan. The definitions in it have been
-tried out in Lean: they compile, a run has at most one result, an absolute value with a branch
-returns what it should, and a number stored in memory comes back when it is loaded. All of that uses
-only Lean's three standard axioms. The search for proofs works for code with branches and for loops with a
-known limit. For memory and for other loops it has not been tried yet.
+The design for whole functions, which decide, read and write memory, and repeat ([milestone
+3](../roadmap.md#3-whole-functions)). A change to `Matchmark/Trusted/` needs a [second
+reading](../../AGENTS.md#reading-trusted-code).
 
-## What does not change
+## What the answers mean
 
-`equivalent` still means: for every input that counts, both pieces of code return, and with the same
-results. Code that runs forever, leaves its own instructions or does something the model does not
-cover never returns, so it cannot be `equivalent` or `different`.
+`equivalent` means: for every input that counts, both pieces of code return, and with the same results. A run that
+goes on forever, leaves its own instructions or does something the model does not cover never returns. If an input
+that counts leads to such a run, there is no `equivalent`, and that input cannot show `different`.
 
 ## What a run is
 
 A run is a chain of steps from one instruction to another. An instruction is named by its place in the
-list: 0, 1, 2 and so on. This much is [in place](../../Matchmark/Trusted/RV32.lean), with the registers
-and memory together in the state.
+list: 0, 1, 2 and so on. The [model](../../Matchmark/Trusted/RV32.lean) holds the registers and memory
+together in the state. In short, its definitions are these:
 
 ```lean
 /-- Where one step leads. -/
@@ -37,26 +34,40 @@ inductive Returns (code : List Word) (e : Exit) : Nat → State → Prop
       Returns code e index s
 ```
 
+In the model, `code` is a list of instructions of 32 or 16 bits, and `step` and `Returns` also take the parts
+of memory that the code may use.
+
 `Claim.Equivalent` and `Claim.Different` say `Returns c.left a 0 s` for "started in the state `s`, the
 left code ends with `a`". They exclude each other because a run has at most one result.
 
 There is no limit on the number of steps in these definitions. The limit is a matter of the search:
 `runFor n` runs at most `n` steps, and if it ends, the code `Returns`.
 
-- **Branches and jumps** (`beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` and `jal x0`) go to
-  `4 * index + offset` bytes from the start. If that is not the start of an instruction of the same
-  list, the step is not covered.
+- **Branches and jumps** (`beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` and `jal x0`) lead to the byte that is
+  `offset` bytes from their own first byte. If that is not the start of an instruction of the same list, the
+  step is not covered. [A place in the code](README.md#places-in-the-code) counts instructions, not bytes.
 - **Several `ret`s** are fine, and so is code that is never reached.
-- **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to
-  know at which address the code is. [What a call means](../../tasks/meaning-of-calls.md) comes first.
+- **Calls** (`jal` and `jalr` that keep a return address) and `auipc` are not covered. They need to know at which
+  address the code is. Calls as [events](README.md#events) are [planned](../../tasks/meaning-of-calls.md).
 
 ## Memory
 
 Memory gives a byte for each address. Numbers of two and four bytes are stored with the lowest byte
 first. Addresses go around at 2^32, as the RISC-V manual says.
 
-The claim names the parts of memory that the code may use. The [statement](../../Matchmark/Trusted/Claim.lean)
-and format 2 claim files name them; the searches do not follow loads and stores yet. In a claim file:
+The claim names the parts of memory that the code may use, in the
+[statement](../../Matchmark/Trusted/Claim.lean) and in format 2 claim files.
+
+The model and claim files have memory. The searches for proofs and differences do not follow loads and
+stores. For a claim that names memory, the answer is `equivalent` only if no input gets to a load or a store,
+and `different` only with an input that gets to none. A claim with a `multipleOf` or `apart` condition gets
+`unknown`.
+
+Planned for the searches: [conditions-about-addresses](../../tasks/conditions-about-addresses.md) (the conditions),
+[try-inputs-with-memory](../../tasks/try-inputs-with-memory.md) (differences) and [proofs for code with
+memory](#proofs-for-code-with-memory).
+
+In a claim file:
 
 ```json
 "memory": [
@@ -79,16 +90,18 @@ and format 2 claim files name them; the searches do not follow loads and stores 
   condition: `{"apart": ["text", "sum"]}`.
 - A pointer to four-byte numbers needs a condition too: `{"register": "a0", "multipleOf": 4}`.
 
-What this leaves out has to stand next to every verdict: memory is plain memory (no devices, no other
-threads, no interrupts), and the code does not change itself.
+A verdict on a claim that names memory says what is left out: memory is plain memory (no devices, no other threads,
+no interrupts), and the code does not change itself. Memory that a device or an interrupt handler can change is not
+covered. Marking it as `shared` is [planned](README.md#events).
 
 ## Proofs for code with branches
 
-This is in place, in [`Place.lean`](../../Matchmark/Prove/Sat/Place.lean),
+The code is in [`Place.lean`](../../Matchmark/Prove/Sat/Place.lean),
 [`Paths.lean`](../../Matchmark/Prove/Sat/Paths.lean) and
 [`Check.lean`](../../Matchmark/Prove/Sat/Check.lean). The way through the
 [SAT solver](../how-it-works.md#proofs-from-a-sat-solver) is the same as for code that only calculates.
-There it follows one state: which row each register is in. With branches there are several *open places*:
+For such code the search follows one state: which row each register is in. With branches there are several
+*open places*:
 
 ```lean
 structure Place where
@@ -97,12 +110,14 @@ structure Place where
   row : Nat → Nat      -- which row holds each register, if it does
 ```
 
+In the code, `row` has the type `Rows`, a table of these numbers.
+
 The search and the check go through the code in the same way: take the open place with the smallest
 index, and do one instruction there.
 
 - **An instruction that calculates** adds its rows, as in code without branches. If the run does not get
-  here, these rows hold numbers that mean nothing. That does no harm, because the clauses about them are
-  still true.
+  here, these rows hold numbers that mean nothing. That does no harm, because the clauses about them remain
+  true.
 - **A branch** makes two places out of one. Their guards say "gets here and the condition holds" and
   "gets here and it does not".
 - **Two open places with the same index** become one. The new guard is "one or the other", and each
@@ -125,8 +140,12 @@ branch at the end of the loop one way only, and the loop gets the rows that the 
 
 ## Proofs for code with memory
 
-This part is a plan, and [tasks](#order) cut it into pieces. The way through the solver stays the same.
-What an open place knows about the registers it also gets to know about memory, in pieces of four bytes:
+The search for proofs does not follow loads and stores. This section has the design for that. The tasks are
+[prove-memory](../../tasks/prove-memory.md), [separate-buffers](../../tasks/separate-buffers.md),
+[bytes-in-memory](../../tasks/bytes-in-memory.md) and [calculated-addresses](../../tasks/calculated-addresses.md).
+
+The way through the solver is the same as above. What an open place knows about the registers it also knows
+about memory, in pieces of four bytes:
 
 ```lean
 /-- Four bytes of memory: at what the register held at the start, plus a constant. -/
@@ -153,6 +172,8 @@ fail.
 
 ### Which cell an address is
 
+Planned: [sums-with-one-base](../../tasks/sums-with-one-base.md) and [prove-memory](../../tasks/prove-memory.md).
+
 Most addresses are a register at the start plus a constant, but it can take several instructions to get
 there: the stack pointer goes down by 32 and up again, and a pointer moves on by 4 in each round of a loop.
 So the check remembers of each sum with a constant that *this row is always that row plus this constant*.
@@ -164,7 +185,7 @@ The row that it starts from is never such a sum itself, so constants are added u
 - A row that starts from a register is an address, and register and constant say which cell it is. A number
   that is known in every run is an address too, with the register `x0`.
 
-This is useful for code without memory as well, and comes first.
+Sums with a constant are useful for code without memory as well.
 
 ### Which accesses are allowed
 
@@ -194,38 +215,22 @@ and a buffer in one claim, this takes the condition that they are apart.
 
 ### Smaller and calculated addresses
 
-- **Bytes and halves** are taken out of a cell, and put into one, with shifts and masks. The clauses for
-  those exist.
+- **Bytes and halves** are taken out of a cell, and put into one, with shifts and masks, for which there are
+  clauses.
 - **An address that depends on the input**, as in a table lookup, can be any cell of a part. A load
   chooses between them, and a store changes each cell if the address is its own. The solver has to show that it
   is one of them.
 
 ## Loops without a known limit
 
-A loop over a buffer of any length cannot be unrolled. Its proof needs a statement that is true each
-time both loops are at their start, such as "both have added up the first `i` bytes, and `i` is the
-same". Such a statement connects a place on the left with one on the right. If it is true at the
-start and stays true from one round to the next, it is true at the end. One more number has to get
-smaller with each round, so that both loops end.
+Planned: [loops-without-a-limit](../../tasks/loops-without-a-limit.md).
 
-The rounds are proved as above. New is how to find the statement: first from values that are equal in
-test runs, later perhaps with an AI. A wrong guess only costs time.
+A loop with a known limit is unrolled, as [above](#proofs-for-code-with-branches). A loop over a buffer of any
+length cannot be unrolled. Its proof needs a statement that connects both loops and is true each time both
+are at their start, such as "both have added up the first `i` bytes, and `i` is the same". Such a statement
+connects a place on the left with one on the right. If it is true at the start and stays true from one round
+to the next, it is true at the end. One more number has to get smaller with each round, so that both loops
+end.
 
-## Order
-
-1. A run as a chain of steps, still without new instructions. This is done.
-2. Branches and jumps in the model, then in the search for proofs. This is done, also for loops with a
-   known limit.
-3. Memory in the model and in claim files. This is done.
-4. Memory in the searches. Claims that name [memory the code does not use](../../tasks/unused-memory.md) get
-   verdicts already. Next are the
-   [conditions about addresses](../../tasks/conditions-about-addresses.md) and
-   [sums with the same start](../../tasks/sums-with-one-base.md), then
-   [cells](../../tasks/prove-memory.md), then [separate buffers](../../tasks/separate-buffers.md),
-   [bytes and halves](../../tasks/bytes-in-memory.md) and
-   [table lookups](../../tasks/calculated-addresses.md). [Differences](../../tasks/try-inputs-with-memory.md)
-   can be found on the way.
-5. Loops without a known limit.
-
-The [tasks](../../tasks/README.md) of milestone 3 follow this order. Each change to `Matchmark/Trusted/`
-is a pull request of its own.
+The rounds are proved as above. The search proposes the statement from test runs, for example from values
+that are equal in them, and Lean checks it. A wrong guess only costs time.

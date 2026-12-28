@@ -190,7 +190,7 @@ def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option 
 /--
 The run of the code from the state `start` gets to instruction `index` with the registers `r`: what it ends
 with from there, it ends with from the start. Behind the last instruction it has returned. The code may use
-these parts of memory, but no load or store is followed yet, so memory is still as it was at the start.
+these parts of memory, but no load or store is followed, so memory is as it was at the start.
 -/
 def Gets (code : List Encoded) (parts : List Region) (start : RV32.State) (index : Nat) (r : Regs) : Prop :=
   if index = code.length then Returns code parts ⟨read r 1#5 &&& 0xfffffffe#32, r, start.mem⟩ 0 start

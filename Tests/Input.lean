@@ -29,7 +29,7 @@ def claim (left right : List Encoded) (assume : List Cond := []) : Claim :=
 /-- With four bytes of memory from `a0` that the code may use. -/
 def withMemory (c : Claim) : Claim := { c with memory := [⟨10#5, 0#32, 4, .write⟩] }
 
-def notFollowed : String := "and Matchmark does not follow loads and stores yet"
+def notFollowed : String := "and Matchmark does not follow loads and stores"
 
 def meets (conditions : List Cond) : Bool :=
   match Input.meeting conditions with
@@ -53,10 +53,10 @@ def suite : Suite where
     check "a store is one too" (obstacle (withMemory (claim [add, 0x00a5a023#32, ret] [ret])) ==
       some ("instruction 2 of the left code, 00a5a023, uses memory, " ++ notFollowed)),
     check "a condition about a multiple" (obstacle (withMemory (claim [ret] [ret] [.multipleOf 10 4])) ==
-      some "multiple-of and apart conditions are not searched yet"),
+      some "the search does not cover multiple-of and apart conditions"),
     check "a condition about two parts" (obstacle (withMemory
       (claim [ret] [ret] [.apart ⟨10, 0, 4, .write⟩ ⟨11, 0, 4, .read⟩])) ==
-        some "multiple-of and apart conditions are not searched yet"),
+        some "the search does not cover multiple-of and apart conditions"),
     check "one branch reaches ret" (obstacle (claim [0x00b50463#32, ret] [ret]) == none),
     check "jump outside code cannot return" (obstacle (claim [ret] [0x0080006f#32, ret]) ==
       some "the right code does not get to a `ret`"),

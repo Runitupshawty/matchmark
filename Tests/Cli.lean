@@ -313,7 +313,7 @@ def suite : Suite where
     let memoryChecks := .all [
       check "show describes memory" (memoryShown.2 == 0 && memoryShown.1.contains "4 bytes from a0"),
       expect "conditions about addresses are not searched" memoryUnknown "unknown" 2
-        "multiple-of and apart conditions are not searched yet",
+        "the search does not cover multiple-of and apart conditions",
       check "memory certificate preserves its claim" (match memoryRead.claim with | .rv32 c => c == memoryClaim | _ => false),
       check "memory certificate names the assumptions" (memoryJson.contains "no devices, no other threads")]
     let armChecks := do
@@ -469,11 +469,11 @@ def suite : Suite where
         "the right code gets to instruction 2, 00000073, which the model does not cover.",
       real "sometimes.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, " ++
         "the left code gets to instruction 2, 02b50533, which multiplies or divides numbers that depend on the " ++
-        "input. Matchmark cannot prove yet that such code does the same.",
+        "input. Matchmark cannot prove that such code does the same.",
       real "product.json" "unknown" 2 "the left code gets to instruction 1, 02b50533, which multiplies or divides",
       named "named.json" "equivalent" 0, named "named-differs.json" "different" 1,
       real "loads.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, the left code gets to " ++
-        "instruction 2, 00052503, which uses memory, and Matchmark does not follow loads and stores yet.",
+        "instruction 2, 00052503, which uses memory, and Matchmark does not follow loads and stores.",
       real "quotients.json" "different" 1 " after the left code and ",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
       otherProcessor "quotients.json" "unsupported-quotients.json"

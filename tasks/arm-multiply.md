@@ -1,5 +1,5 @@
 ---
-title: Add Arm multiplication
+title: Cover muls, the Armv6-M multiplication
 milestone: 4
 order: 170
 status: open
@@ -11,7 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm multiplication. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M multiplication. The encoding is in the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when
@@ -24,4 +25,4 @@ Add Arm multiplication. See the [instruction table](../docs/design/cortex-m.md#f
 
 ## Notes
 
-It sets N and Z and leaves C and V. The task `prove-products` brings the search for proofs about products.
+It sets the flags N and Z and leaves C and V. [prove-products](prove-products.md) adds the proofs about products.
