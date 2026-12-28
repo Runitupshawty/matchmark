@@ -471,11 +471,9 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
         show rightAmount n ≠ 0 by omega, Nat.min_eq_left (right_bound n)]
           <;> try simp only [↓reduceIte]
           <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
-
       try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
       all_goals try simp only [↓reduceIte]
       all_goals first | simpa only [flagPlace, flagBit, Flag.read] using flag .v | assumption
-
     all_goals try simp only [↓reduceIte]
     all_goals try simp only [invert_word]
     all_goals first | exact flag .n | exact flag .z | exact flag .c | exact flag .v

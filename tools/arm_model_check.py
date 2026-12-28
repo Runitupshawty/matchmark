@@ -51,8 +51,8 @@ def cases():
     for kind in range(3):
         for i in range(COUNT):
             d, m = rng.randrange(8), rng.randrange(8)
-            if i % 2 == 0: m = d
-            amount = i % 32
+            amount, turn = i % 32, i + i // 32  # so that no amount always has the same flags or registers
+            if turn % 2 == 0: m = d
             n = amount if kind == 0 or amount != 0 else 32
             bit = 32 - n if kind == 0 and n else (n - 1 if n else 0)
             regs = [rng.getrandbits(32) for _ in range(8)]
@@ -60,7 +60,7 @@ def cases():
                       0x7fffffff, 1, 0xffffffff, rng.getrandbits(32)]
             regs[m] = values[i // 32]
             word = kind << 11 | amount << 6 | m << 3 | d
-            out.append((word, (i + i // 32) % 16, regs))
+            out.append((word, turn % 16, regs))
     return out
 
 
