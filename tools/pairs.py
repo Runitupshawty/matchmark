@@ -204,14 +204,17 @@ def recorded():
 
 
 def ask_again(pairs, answers, before, command, limit):
-    """The answers, where each pair without its recorded verdict was asked once more with nothing else running."""
-    second = []
-    for pair, first in zip(pairs, answers):
-        name, answer = first[:2]
-        if answer != before.get(name, answer):
-            first = ask(pair, command, limit)
-            print(f'{name}: {answer}, the recorded verdict is {before[name]}; asked again alone: {first[1]}')
-        second.append(first)
+    """The answers, where each pair without its recorded verdict was asked once more with nothing else running.
+
+    If there are more than ten such pairs, a busy computer is not the reason, and the answers stay as they are.
+    """
+    again = [i for i, (name, answer, _, _) in enumerate(answers) if answer != before.get(name, answer)]
+    if len(again) > 10:
+        return answers
+    second = list(answers)
+    for i in again:
+        second[i] = ask(pairs[i], command, limit)
+        print(f'{answers[i][0]}: {answers[i][1]}, asked again alone: {second[i][1]}')
     return second
 
 
@@ -227,9 +230,14 @@ def run(args):
             raise ValueError(f'no pair named {args.only}')
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         answers = list(pool.map(lambda p: ask(p, shlex.split(args.command), args.limit), pairs))
-    broken = any(a in ('error', 'timeout') for _, a, _, _ in answers)
+    # A second try does not excuse an error, a timeout or the opposite verdict.
+    broken = any(a in ('error', 'timeout') or a not in ('unknown', before.get(n, a)) for n, a, _, _ in answers)
     answers = ask_again(pairs, answers, before, shlex.split(args.command), args.limit)
-    lost = [n for n, a, _, _ in answers if a != before.get(n, a)]
+    given = {name: answer for name, answer, _, _ in answers}
+    missing = [name for name in before if given.get(name) != before[name]]
+    lost = missing if not args.names and not args.only else [name for name in missing if name in given]
+    for name in lost:
+        print(f'{name}: {given.get(name, "no such pair")}, the recorded verdict is {before[name]}')
     settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
     within = sum(a in ('equivalent', 'different') and seconds <= 120
                  for _, a, seconds, _ in answers)
@@ -246,8 +254,11 @@ def run(args):
             reason = reason[:199] + '…'
         reason = reason.replace('|', r'\|')
         table += f'| {n} | {a} | {seconds:.2f} | {reason} |\n'
-    Path(args.output).write_text(table, encoding='utf-8')
-    print(f'{settled} of {len(answers)} settled, {len(lost)} recorded verdicts lost; table: {args.output}')
+    output = Path(args.output)
+    if missing and output.resolve() == RESULTS.resolve():
+        output = output.with_name('results-new.md')
+    output.write_text(table, encoding='utf-8')
+    print(f'{settled} of {len(answers)} settled, {len(lost)} recorded verdicts lost; table: {output}')
     return int(bool(lost) or broken)
 
 

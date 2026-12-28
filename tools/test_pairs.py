@@ -5,6 +5,7 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 import sys
 import unittest
@@ -63,60 +64,94 @@ class RunTests(unittest.TestCase):
                                            'import sys; print("unknown\\nnot covered"); sys.exit(2)'], 10)
         self.assertEqual((answer, reason), ('unknown', 'not covered'))
 
-    def test_report_separates_branch_results_and_shortens_reasons(self):
-        from types import SimpleNamespace
-        branch = dict(self.pair, name='branch', left=['00000063', '00008067'])
-        with tempfile.TemporaryDirectory() as tmp:
-            source = Path(tmp) / 'sample.c'
-            source.write_text('')
-            source.with_suffix('.json').write_text(json.dumps([self.pair, branch]))
-            output = Path(tmp) / 'results.md'
-            args = SimpleNamespace(names=[], command='unused', only=None, jobs=1,
-                                   limit=150, output=str(output))
-            answers = [('one', 'equivalent', 1, ''), ('branch', 'unknown', 2, 'x' * 250)]
-            with patch.object(pairs, 'sources', return_value=[source]), \
-                 patch.object(pairs, 'ask', side_effect=answers):
-                self.assertEqual(pairs.run(args), 0)
-            report = output.read_text(encoding='utf-8')
-            self.assertIn('Without branches or jumps: 1 pairs; 1 settled, 1 within 120 seconds.', report)
-            self.assertIn('With branches or jumps: 1 pairs; 0 settled, 0 within 120 seconds.', report)
-            self.assertIn('x' * 199 + '…', report)
-            self.assertNotIn('x' * 200, report)
+    def measure(self, recorded, answers, reasons=None, **options):
+        """Run all pairs in `answers`, which has the answers to each in turn, against these recorded verdicts.
 
-    def run_against(self, verdict, *answers):
-        """The exit code, the output and the table for a pair with this recorded verdict and these answers in turn."""
-        from types import SimpleNamespace
+        Returns the exit code, the output, and the tables by their file names.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             source, table = Path(tmp) / 'sample.c', Path(tmp) / 'results.md'
             source.write_text('')
-            source.with_suffix('.json').write_text(json.dumps([self.pair]))
-            table.write_text('| Pair | Verdict | Seconds | Reason |\n|---|---|---:|---|\n'
-                             f'| one | {verdict} | 1.00 |  |\n')
-            args = SimpleNamespace(names=[], command='unused', only=None, jobs=1, limit=150, output=str(table))
-            with patch.object(pairs, 'sources', return_value=[source]), patch.object(pairs, 'RESULTS', table), \
-                 patch.object(pairs, 'ask', side_effect=[('one', answer, 1, '') for answer in answers]), \
-                 contextlib.redirect_stdout(io.StringIO()) as output:
-                return pairs.run(args), output.getvalue(), table.read_text(encoding='utf-8')
+            branch = ['00000063', '00008067']
+            source.with_suffix('.json').write_text(json.dumps(
+                [dict(self.pair, name=name, left=branch if name == 'branch' else self.pair['left'])
+                 for name in answers]))
+            table.write_text(''.join(f'| {name} | {verdict} | 1.00 |  |\n' for name, verdict in recorded.items()))
+            args = SimpleNamespace(**{'names': [], 'command': 'unused', 'only': None, 'jobs': 1, 'limit': 150,
+                                      'output': str(table), **options})
+            left = {name: list(given) for name, given in answers.items()}
 
-    def test_lost_verdict_fails(self):
+            def ask(pair, command, limit):
+                name = pair['name']
+                return name, left[name].pop(0), 1, (reasons or {}).get(name, '')
+
+            with patch.object(pairs, 'sources', return_value=[source]), patch.object(pairs, 'RESULTS', table), \
+                 patch.object(pairs, 'ask', side_effect=ask), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                code = pairs.run(args)
+            self.assertFalse(any(left.values()), 'a pair was not asked as often as expected')
+            return code, output.getvalue(), {file.name: file.read_text(encoding='utf-8')
+                                             for file in Path(tmp).glob('*.md')}
+
+    def test_report_separates_branch_results_and_shortens_reasons(self):
+        code, _, tables = self.measure({}, {'one': ['equivalent'], 'branch': ['unknown']}, {'branch': 'x' * 250})
+        self.assertEqual(code, 0)
+        report = tables['results.md']
+        self.assertIn('Without branches or jumps: 1 pairs; 1 settled, 1 within 120 seconds.', report)
+        self.assertIn('With branches or jumps: 1 pairs; 0 settled, 0 within 120 seconds.', report)
+        self.assertIn('x' * 199 + '…', report)
+        self.assertNotIn('x' * 200, report)
+
+    def test_lost_verdict_fails_and_leaves_the_recorded_table(self):
         for answer in ('unknown', 'different'):
-            code, output, _ = self.run_against('equivalent', answer, answer)
+            code, output, tables = self.measure({'one': 'equivalent'}, {'one': [answer, answer]})
             self.assertEqual(code, 1)
             self.assertIn(f'one: {answer}, the recorded verdict is equivalent', output)
             self.assertIn('1 recorded verdicts lost', output)
+            self.assertIn('results-new.md', output)
+            self.assertIn('| one | equivalent |', tables['results.md'])
+            self.assertIn(f'| one | {answer} |', tables['results-new.md'])
 
-    def test_verdict_that_only_a_busy_computer_missed_is_not_lost(self):
-        code, output, table = self.run_against('equivalent', 'unknown', 'equivalent')
+    def test_verdict_that_comes_back_in_the_second_try_is_not_lost(self):
+        code, output, tables = self.measure({'one': 'equivalent'}, {'one': ['unknown', 'equivalent']})
         self.assertEqual(code, 0)
-        self.assertIn('asked again alone: equivalent', output)
-        self.assertIn('| one | equivalent |', table)
+        self.assertIn('one: unknown, asked again alone: equivalent', output)
+        self.assertEqual(list(tables), ['results.md'])
+        self.assertIn('| one | equivalent |', tables['results.md'])
 
-    def test_timeout_fails_even_if_the_second_try_gives_the_verdict(self):
-        self.assertEqual(self.run_against('equivalent', 'timeout', 'equivalent')[0], 1)
+    def test_second_try_does_not_excuse_an_error_a_timeout_or_the_opposite_verdict(self):
+        for first in ('error', 'timeout', 'different'):
+            self.assertEqual(self.measure({'one': 'equivalent'}, {'one': [first, 'equivalent']})[0], 1, first)
 
-    def test_pair_without_a_recorded_verdict_can_get_any_answer(self):
-        for answer in ('unknown', 'equivalent'):
-            self.assertEqual(self.run_against('unknown', answer)[0], 0)
+    def test_only_a_few_pairs_are_asked_again(self):
+        names = [f'pair{i}' for i in range(11)]
+        recorded = {name: 'equivalent' for name in names}
+        code, output, _ = self.measure(recorded, {name: ['unknown'] for name in names})
+        self.assertEqual(code, 1)
+        self.assertIn('11 recorded verdicts lost', output)
+        answers = {name: ['unknown', 'equivalent'] for name in names[1:]} | {names[0]: ['equivalent']}
+        self.assertEqual(self.measure(recorded, answers)[0], 0)
+
+    def test_pair_without_a_recorded_verdict_can_get_any_of_the_three_answers(self):
+        for recorded in ({}, {'one': 'unknown'}):
+            for answer in ('unknown', 'equivalent', 'different'):
+                self.assertEqual(self.measure(recorded, {'one': [answer]})[0], 0)
+            for answer in ('error', 'timeout'):
+                self.assertEqual(self.measure(recorded, {'one': [answer]})[0], 1)
+
+    def test_recorded_pair_that_is_gone_fails_a_run_of_all_pairs(self):
+        recorded = {'one': 'equivalent', 'old': 'equivalent'}
+        code, output, _ = self.measure(recorded, {'one': ['equivalent']})
+        self.assertEqual(code, 1)
+        self.assertIn('old: no such pair, the recorded verdict is equivalent', output)
+
+    def test_run_of_some_pairs_leaves_the_recorded_table(self):
+        recorded = {'one': 'equivalent', 'other': 'equivalent'}
+        for options in ({'only': 'one'}, {'names': ['sample']}):
+            code, _, tables = self.measure(recorded, {'one': ['equivalent']}, **options)
+            self.assertEqual(code, 0)
+            self.assertIn('| other | equivalent |', tables['results.md'])
+            self.assertNotIn('| other |', tables['results-new.md'])
 
     def test_recorded_table_has_a_verdict_for_every_settled_pair(self):
         settled = int(pairs.RESULTS.read_text(encoding='utf-8').split('\n\n')[1].split()[0])

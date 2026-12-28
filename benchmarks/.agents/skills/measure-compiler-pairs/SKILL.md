@@ -39,6 +39,7 @@ The runner starts the command in the current checkout. A program copied to anoth
 - Record the commits, general machine type, concurrency, settled count, median and slowest time.
 - The target is at least 95 of 100 pairs of each kind within two minutes.
 - Let the tool write `results.md` from a whole run; do not edit it by hand or replace it with a partial run.
+  A run that misses a recorded verdict writes `results-new.md` instead.
 
 ## 4. Add a pair
 
