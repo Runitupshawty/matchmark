@@ -271,7 +271,7 @@ ARM_MODEL_MISTAKES = [
     ('arm shift 32 carry', 'n ≤ 32 then value.getLsbD (n - 1)', 'n < 32 then value.getLsbD (n - 1)'),
     ('arm shift over 32 carry', 'then value.getLsbD (n - 1) else false', 'then value.getLsbD (n - 1) else true'),
     ('arm shift last bit', 'value.getLsbD (n - 1)', 'value.getLsbD n'),
-    ('arm shift amount width', "(s.regs (low m)).extractLsb' 0 8", "(s.regs (low m)).extractLsb' 0 5"),
+    ('arm shift amount width', "v.extractLsb' 0 8", "v.extractLsb' 0 5"),
     ('arm preserved carry', '{ f with n := v.getLsbD 31, z := v == 0#32 }', '{ f with n := v.getLsbD 31, z := v == 0#32, c := false }'),
     ('arm preserved overflow', '{ f with n := v.getLsbD 31, z := v == 0#32 }', '{ f with n := v.getLsbD 31, z := v == 0#32, v := false }'),
     ('arm write register', 'if j = i then v else r j', 'if j = i + 1 then v else r j'),
