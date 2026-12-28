@@ -107,8 +107,8 @@ model has been compared with QEMU and objdump the way the RISC-V model was.
 - Take a function straight out of a compiled program (an ELF file) by its name.
 - Compare two builds of a whole program: which functions changed, and what is the answer for each?
 - Cover what RISC-V firmware is really made of: the compressed and the multiply instructions.
-  The 16-bit forms of all covered instructions work in claims, and taking them from
-  [compiled files](../tasks/elf-compressed.md) comes next. The model has the multiply and divide
+  The 16-bit forms of all covered instructions work in claims and in compiled files.
+  The model has the multiply and divide
   instructions, and Matchmark finds differences in code with them. Proofs that such code does the same
   are [still to come](../tasks/prove-products.md).
 - Functions that call others. Nearly every function of a real program does, and today each of them is
