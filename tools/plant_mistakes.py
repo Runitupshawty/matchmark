@@ -53,9 +53,12 @@ MISTAKES = [
     ('branch opcode', 'opcode = 0x63#7', 'opcode = 0x62#7'),
     ('jump opcode', 'opcode = 0x6f#7', 'opcode = 0x6e#7'),
     ('jump x0', 'opcode = 0x6f#7 ∧ rd = 0#5', 'opcode = 0x6f#7 ∧ rd = 1#5'),
-    ('target nonnegative', 'byte ≥ 0 ∧ byte % 4 = 0', 'byte % 4 = 0'),
-    ('target alignment', 'byte % 4 = 0', 'byte % 2 = 0'),
-    ('target bound', 'byte / 4 < code.length', 'byte / 4 ≤ code.length'),
+    ('target nonnegative', 'if byte ≥ 0 then startingAt', 'if true then startingAt'),
+    ('target in the middle of an instruction', 'if byte < i.size then none', 'if byte < 2 then none'),
+    ('target bound', '| [], _ => none', '| [], _ => some 0'),
+    ('target counts from the next instruction', 'code.take index', 'code.take (index + 1)'),
+    ('halfword counts as four bytes', '| .half _ => 2', '| .half _ => 4'),
+    ('word counts as two bytes', '| .word _ => 4', '| .word _ => 2'),
     ('branch not taken', 'else some (.at (index + 1) s)', 'else (target code index offset).map (Next.at · s)'),
     ('signed comparison uses unsigned', 'if a.slt b then', 'if a.ult b then'),
     ('return keeps low bit', 'read r 1#5 &&& 0xfffffffe#32', 'read r 1#5'),
@@ -107,7 +110,7 @@ MISTAKES = [
     ('lui mask loses one bit', 'w &&& 0xfffff000#32', 'w &&& 0xffffe000#32'),
     ('immediate is zero extended', ".imm op rd rs1 ((w.extractLsb' 20 12).signExtend 32)", ".imm op rd rs1 ((w.extractLsb' 20 12).setWidth 32)"),
     ('immediate field shifted', ".imm op rd rs1 ((w.extractLsb' 20 12).signExtend 32)", ".imm op rd rs1 ((w.extractLsb' 19 12).signExtend 32)"),
-    ('shift immediate altered', '(rs2.setWidth 32)', '((rs2 + 1).setWidth 32)'),
+    ('shift immediate altered', '.imm op rd rs1 (rs2.setWidth 32)', '.imm op rd rs1 ((rs2 + 1).setWidth 32)'),
     ('register operands swapped', '.reg op rd rs1 rs2\n  else', '.reg op rd rs2 rs1\n  else'),
     ('register execution swaps inputs', 'op.eval (read r rs1) (read r rs2)', 'op.eval (read r rs2) (read r rs1)'),
     ('immediate execution swaps inputs', 'op.eval (read r rs1) value', 'op.eval value (read r rs1)'),
@@ -139,6 +142,30 @@ MISTAKES = [
     ('shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 2#3 ∨ funct3 = 5#3'),
     ('right shift immediate funct3 changed', 'funct3 = 1#3 ∨ funct3 = 5#3', 'funct3 = 1#3 ∨ funct3 = 4#3'),
     ('immediate decode uses alternate funct7', '(decodeOp funct3 0#7)', '(decodeOp funct3 0x20#7)'),
+    ('compressed destination field shifted', "let rd := h.extractLsb' 7 5", "let rd := h.extractLsb' 8 5"),
+    ('compressed source field shifted', "let rs2 := h.extractLsb' 2 5", "let rs2 := h.extractLsb' 3 5"),
+    ('compressed short destination is x0 to x7', "let rdShort : Reg := 1#2", "let rdShort : Reg := 0#2"),
+    ('compressed short source is x0 to x7', "let rs2Short : Reg := 1#2", "let rs2Short : Reg := 0#2"),
+    ('compressed constant is zero extended', '(bit12 ++ rs2).signExtend 32', '(bit12 ++ rs2).setWidth 32'),
+    ('compressed load offset pieces swapped', "((h.extractLsb' 5 1) ++ (h.extractLsb' 10 3) ++ (h.extractLsb' 6 1) ++ 0#2)",
+     "((h.extractLsb' 6 1) ++ (h.extractLsb' 10 3) ++ (h.extractLsb' 5 1) ++ 0#2)"),
+    ('compressed zeros are an instruction', 'if value = 0#32 then none', 'if value = 1#32 then none'),
+    ('compressed stack address pieces swapped', "((h.extractLsb' 7 4) ++ (h.extractLsb' 11 2)", "((h.extractLsb' 9 4) ++ (h.extractLsb' 7 2)"),
+    ('compressed stack addition is lui', 'else if rd = 2#5 then', 'else if rd = 3#5 then'),
+    ('compressed stack addition pieces swapped', "(h.extractLsb' 2 1) ++ (h.extractLsb' 6 1) ++ 0#4", "(h.extractLsb' 6 1) ++ (h.extractLsb' 2 1) ++ 0#4"),
+    ('compressed lui is not shifted', '.lui rd (imm <<< 12)', '.lui rd imm'),
+    ('compressed long shift is covered', 'else if bit12 = 1#1 then none', 'else if false then none'),
+    ('compressed long left shift is covered', 'if funct3 = 0#3 ∧ bit12 = 0#1 then', 'if funct3 = 0#3 then'),
+    ('compressed srl is sra', '.imm .srl rdShort', '.imm .sra rdShort'),
+    ('compressed sub is add', 'if which = 0#2 then Op.sub', 'if which = 0#2 then Op.add'),
+    ('compressed jump offset pieces swapped', "(h.extractLsb' 6 1) ++\n        (h.extractLsb' 7 1)", "(h.extractLsb' 7 1) ++\n        (h.extractLsb' 6 1)"),
+    ('compressed branch offset pieces swapped', "(h.extractLsb' 10 2) ++\n        (h.extractLsb' 3 2)", "(h.extractLsb' 3 2) ++\n        (h.extractLsb' 10 2)"),
+    ('compressed branches mixed up', '.branch (if funct3 = 6#3 then .eq else .ne)', '.branch (if funct3 = 6#3 then .ne else .eq)'),
+    ('compressed stack load into x0', 'funct3 = 2#3 ∧ rd ≠ 0#5', 'funct3 = 2#3'),
+    ('compressed stack store offset shifted', "((h.extractLsb' 7 2) ++ (h.extractLsb' 9 4) ++ 0#2)", "((h.extractLsb' 11 2) ++ (h.extractLsb' 7 4) ++ 0#2)"),
+    ('compressed jump to a register is a sum', 'else if rs2 = 0#5 then none', 'else if false then none'),
+    ('compressed return through another register', 'if h = 0x8082#16 then some .ret', "if h &&& 0xf07f#16 = 0x8002#16 then some .ret"),
+    ('compressed copy is a sum', 'if bit12 = 0#1 then 0#5 else rd', 'rd'),
     ('step advances two instructions', 'some (.at (index + 1) ⟨exec r i, s.mem⟩)', 'some (.at (index + 2) ⟨exec r i, s.mem⟩)'),
 ]
 
@@ -270,15 +297,30 @@ FILE_MISTAKES = [
     ('render apart names wrong part', 'quote (partName b)', 'quote (partName a)'),
     ('arm halfword byte order', 'bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec',
      'bytes[2 * i]!.toBitVec ++ bytes[2 * i + 1]!.toBitVec'),
+    ('compressed halves of a word swapped', '.word (high ++ low)', '.word (low ++ high)'),
+    ('compressed size bits ignored in a word', 'unless isLong (w.setWidth 16) do', 'unless true do'),
+    ('compressed size bits ignored in a halfword', 'if isLong h then throw', 'if false then throw'),
+    ('compressed cut word is dropped', '| [] => .error "the code ends', '| [] => if true then .ok [] else .error "the code ends'),
+    ('rv32i reads halfwords', 'let compressed := processor == .str "rv32ic" ||', 'let compressed := true ||'),
+    ('rv32imc reads no halfwords', 'let compressed := processor == .str "rv32ic" || processor == .str "rv32imc"',
+     'let compressed := processor == .str "rv32ic"'),
+    ('rv32ic is written as rv32i', '.any (·.size == 2)', '.any (·.size == 3)'),
     ('arm flag N and V mixed', '| "N" => .ok .n', '| "N" => .ok .v'),
     ('arm bit index too high', '⟨index, h⟩ (← bitValue v)', '⟨(index + 1) % 32, Nat.mod_lt _ (by decide)⟩ (← bitValue v)'),
     ('arm silently assumes lr', 'assume, mayDiffer := mayDiffer.flatten, compareFlags',
      'assume := .bit ⟨14, by decide⟩ ⟨0, by decide⟩ true :: assume, mayDiffer := mayDiffer.flatten, compareFlags'),
     ('arm ignores compareFlags', 'assume, mayDiffer := mayDiffer.flatten, compareFlags',
      'assume, mayDiffer := mayDiffer.flatten, compareFlags := false'),
-    ('rv32i may multiply', 'if processor == .str "rv32im" then none', 'if true then none'),
+    ('rv32i may multiply', 'let multiplies := processor == .str "rv32im" ||',
+     'let multiplies := processor == .str "rv32im" || processor == .str "rv32i" ||'),
+    ('rv32ic may multiply', 'let multiplies := processor == .str "rv32im" ||',
+     'let multiplies := processor == .str "rv32im" || processor == .str "rv32ic" ||'),
+    ('rv32imc may not multiply', 'let multiplies := processor == .str "rv32im" || processor == .str "rv32imc"',
+     'let multiplies := processor == .str "rv32im"'),
+    ('refused claim names the wrong processor', 'if compressed then ("rv32ic", "rv32imc") else',
+     'if !compressed then ("rv32ic", "rv32imc") else'),
     ('rv32i may multiply on the right', ' <|> on "right" c.right', ''),
-    ('rv32im is written as rv32i', 'then "rv32im" else "rv32i"', 'then "rv32i" else "rv32i"'),
+    ('rv32im is written as rv32i', '(firstM c).isSome then "m"', '(firstM c).isSome then ""'),
 ]
 
 
@@ -296,11 +338,13 @@ import Tests.Memory
 open Tests Tests.ModelCheck
 def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 28488 checkDecode
+  let halves ← halvesFile
   let execute ← file "Tests/data/execute.txt" 5800 checkExecute
   let sail ← file "Tests/data/execute-sail.txt" 5800 checkExecute
   let branch ← branchFile
   let memory ← memoryFile
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
+  if !halves.failures.isEmpty then IO.println "NOTICED: objdump comparison of halfwords"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   if !sail.failures.isEmpty then IO.println "NOTICED: Sail comparison"
   if !branch.failures.isEmpty then IO.println "NOTICED: branch QEMU comparison"

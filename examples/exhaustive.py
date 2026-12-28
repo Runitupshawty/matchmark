@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Exhaustively check one-input equivalences natively; requires a C compiler.
 
-Translate the actual RV32I words into C unsigned-word operations, then execute
-all 2^32 values. This can take a long time. Multi-input and difference evidence
-is in evidence.py. Arithmetic right shift is expressed without signed C overflow.
+Translate the actual RV32I words, and the 16-bit instructions of the C extension,
+into C unsigned-word operations, then execute all 2^32 values, or those below the
+claim's limit. This can take a long time. Multi-input and difference evidence is in
+evidence.py. Arithmetic right shift is expressed without signed C overflow.
 """
 import argparse
 import json
@@ -13,24 +14,94 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit-count-loop', 'byte-swap',
-         'clear-low-bit', 'complement', 'crc32-loop', 'double', 'early-return', 'isolate-low-bit',
-         'leading-zeros', 'negate', 'nonzero', 'round-power-two', 'same-branch', 'sign', 'zero']
+         'clear-low-bit', 'complement', 'compressed-bit-count', 'crc32-loop', 'double', 'early-return',
+         'isolate-low-bit', 'leading-zeros', 'negate', 'nonzero', 'round-power-two', 'same-branch', 'sign', 'zero']
 
 
 def branch_offset(w):
     offset = (((w >> 31) & 1) << 12 | ((w >> 7) & 1) << 11 |
               ((w >> 25) & 63) << 5 | ((w >> 8) & 15) << 1)
-    if offset % 4:
-        raise ValueError(f'unsupported instruction 0x{w:08x}: unaligned branch or jump')
     return offset - (8192 if offset & 4096 else 0)
 
 
 def jump_offset(w):
     offset = (((w >> 31) & 1) << 20 | ((w >> 12) & 255) << 12 |
               ((w >> 20) & 1) << 11 | ((w >> 21) & 1023) << 1)
-    if offset % 4:
-        raise ValueError(f'unsupported instruction 0x{w:08x}: unaligned branch or jump')
     return offset - (1 << 21 if offset & (1 << 20) else 0)
+
+
+def expand(h):
+    """The 32-bit instruction that a 16-bit one stands for, from the tables of the C extension in the
+    RISC-V manual. Loads and stores are left out, as the interpreters have no memory."""
+    def constant(signed=False, **fields):
+        """`b12=(8, 4, 3)` says that bits 12, 11 and 10 are bits 8, 4 and 3 of the constant."""
+        places = [(int(first[1:]) - i, bit) for first, bits in fields.items() for i, bit in enumerate(bits)]
+        value = sum((h >> place & 1) << bit for place, bit in places)
+        top = 1 << max(bit for _, bit in places)
+        return value - 2 * top if signed and value & top else value
+
+    def immediate(f3, rd, rs1, value):
+        return (value & 0xfff) << 20 | rs1 << 15 | f3 << 12 | rd << 7 | 0x13
+
+    def register(f7, f3, rd, rs1, rs2):
+        return f7 << 25 | rs2 << 20 | rs1 << 15 | f3 << 12 | rd << 7 | 0x33
+
+    kind, rd, rs2 = (h & 3, h >> 13), h >> 7 & 31, h >> 2 & 31
+    short, short2 = 8 + (h >> 7 & 7), 8 + (h >> 2 & 7)  # the forms with three bits name x8 to x15
+    high = h >> 12 & 1
+    six = constant(signed=True, b12=(5,), b6=(4, 3, 2, 1, 0))
+    if kind == (0, 0) and h >> 5:  # c.addi4spn
+        return immediate(0, short2, 2, constant(b12=(5, 4, 9, 8, 7, 6, 2, 3)))
+    if kind == (1, 0):  # c.addi, c.nop
+        return immediate(0, rd, rd, six)
+    if kind == (1, 2):  # c.li
+        return immediate(0, rd, 0, six)
+    if kind == (1, 3) and six and rd == 2:  # c.addi16sp
+        return immediate(0, 2, 2, constant(signed=True, b12=(9,), b6=(4, 6, 8, 7, 5)))
+    if kind == (1, 3) and six:  # c.lui
+        return (six & 0xfffff) << 12 | rd << 7 | 0x37
+    if kind == (1, 4):
+        which = h >> 10 & 3
+        if which == 2:  # c.andi
+            return immediate(7, short, short, six)
+        if which < 2 and not high:  # c.srli, c.srai
+            return immediate(5, short, short, rs2 | which << 10)
+        if which == 3 and not high:  # c.sub, c.xor, c.or, c.and
+            f7, f3 = [(32, 0), (0, 4), (0, 6), (0, 7)][h >> 5 & 3]
+            return register(f7, f3, short, short, short2)
+    if kind == (1, 5):  # c.j
+        offset = constant(signed=True, b12=(11, 4, 9, 8, 10, 6, 7, 3, 2, 1, 5))
+        return ((offset >> 20 & 1) << 31 | (offset >> 1 & 1023) << 21 | (offset >> 11 & 1) << 20 |
+                (offset >> 12 & 255) << 12 | 0x6f)
+    if kind in ((1, 6), (1, 7)):  # c.beqz, c.bnez
+        offset = constant(signed=True, b12=(8, 4, 3), b6=(7, 6, 2, 1, 5))
+        return ((offset >> 12 & 1) << 31 | (offset >> 5 & 63) << 25 | short << 15 | (kind[1] - 6) << 12 |
+                (offset >> 1 & 15) << 8 | (offset >> 11 & 1) << 7 | 0x63)
+    if kind == (2, 0) and not high:  # c.slli
+        return immediate(1, rd, rd, rs2)
+    if h == 0x8082:  # c.jr ra
+        return 0x8067
+    if kind == (2, 4) and rs2:  # c.mv, c.add
+        return register(0, 0, rd, rd if high else 0, rs2)
+    raise ValueError(f'unsupported instruction 0x{h:04x}')
+
+
+def layout(code):
+    """The code as 32-bit instructions, and the byte at which each of them starts."""
+    words, starts, byte = [], [], 0
+    for entry in code:
+        words.append(expand(int(entry, 16)) if len(entry) == 4 else int(entry, 16))
+        starts.append(byte)
+        byte += len(entry) // 2
+    return words, starts
+
+
+def destination(starts, index, offset):
+    """The number of the instruction to which a branch or jump leads."""
+    byte = starts[index] + offset
+    if byte not in starts:
+        raise ValueError(f'a branch or jump leads to byte {byte}, where no instruction starts')
+    return starts.index(byte)
 
 
 def test(f, x, y):
@@ -53,11 +124,11 @@ def validate(w, multiply=False):
         raise ValueError(f'unsupported instruction 0x{w:08x}')
 
 
-def translate(words, name):
+def translate(code, name):
     lines = ['static inline uint32_t {}(uint32_t x) {{'.format(name),
              'uint32_t r[32] = {0}; r[10] = x;']
-    for index, word in enumerate(words):
-        w = int(word, 16)
+    words, starts = layout(code)
+    for index, w in enumerate(words):
         validate(w)
         lines.append('L{}: ;'.format(index))
         if w == 0x8067:
@@ -67,10 +138,10 @@ def translate(words, name):
         x = 'r[{}]'.format(a)
         if op == 0x63:
             condition = test(f, x, 'r[{}]'.format(b))
-            lines.append('if ({}) goto L{};'.format(condition, index + branch_offset(w) // 4))
+            lines.append('if ({}) goto L{};'.format(condition, destination(starts, index, branch_offset(w))))
             continue
         if op == 0x6f and d == 0:
-            lines.append('goto L{};'.format(index + jump_offset(w) // 4))
+            lines.append('goto L{};'.format(destination(starts, index, jump_offset(w))))
             continue
         y = 'r[{}]'.format(b) if op == 0x33 else '{}u'.format(((w >> 20) | (0xfffff000 if w & 0x80000000 else 0)))
         if op == 0x37:
@@ -100,6 +171,16 @@ def translate(words, name):
     return '\n'.join(lines)
 
 
+def limit(claim):
+    """How many inputs the claim allows. Its only conditions may be that a0 is below a number."""
+    below = 2**32
+    for condition in claim.get('assume', []):
+        if set(condition) != {'register', 'below'} or condition['register'] != 'a0':
+            raise ValueError(f'unsupported condition {condition}')
+        below = min(below, int(condition['below'], 0))
+    return below
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('names', nargs='*')
@@ -111,21 +192,25 @@ def main():
     code = ['#include <stdint.h>', '#include <stdio.h>',
             'static inline uint32_t asr(uint32_t x, unsigned n) {return n ? ((x >> n) | ((0u - (x >> 31)) << (32-n))) : x;}',
             'volatile uint32_t input;']
+    limits = []
     for i, name in enumerate(cases):
         claim = json.loads((ROOT/name/'claim.json').read_text())
-        assert claim['mayDiffer'] == ['t0-t6'] and (not claim.get('assume') or name == 'assumed-nonnegative')
+        assert claim['mayDiffer'] == ['t0-t6']
+        limits.append(limit(claim))
         for side in ('left', 'right'):
             # These claims write only a0 and ignored temporaries.
-            for w in (int(word, 16) for word in claim[side]):
+            for w in layout(claim[side])[0]:
                 assert w & 127 == 0x63 or (w >> 7) & 31 in (0, 5, 6, 7, 10, 28, 29, 30, 31)
             code.append(translate(claim[side], '{}{}'.format(side, i)))
     code.append('int main(void) { uint32_t diff[%d] = {0};' % len(cases))
-    code.append('for (uint64_t i=0; i<UINT64_C(4294967296); ++i) { input=(uint32_t)i; uint32_t x=input;')
-    for i, name in enumerate(cases):
-        code.append(('if (x < 0x80000000u) ' if name == 'assumed-nonnegative' else '') + 'diff[{0}] |= left{0}(x) ^ right{0}(x);'.format(i))
+    code.append('for (uint64_t i=0; i<UINT64_C(%d); ++i) { input=(uint32_t)i; uint32_t x=input;' % max(limits))
+    for i, count in enumerate(limits):
+        guard = '' if count == max(limits) else 'if (i < UINT64_C({})) '.format(count)
+        code.append(guard + 'diff[{0}] |= left{0}(x) ^ right{0}(x);'.format(i))
     code.append('} int failed=0;')
-    for i, name in enumerate(cases):
-        code.append('printf("{}: %s\\n", diff[{}] ? "DIFFERENT" : "all 4294967296 inputs agree"); failed |= diff[{}] != 0;'.format(name, i, i))
+    for i, (name, count) in enumerate(zip(cases, limits)):
+        agree = 'all {} inputs agree'.format(count if count == 2**32 else '{} allowed'.format(count))
+        code.append('printf("{}: %s\\n", diff[{}] ? "DIFFERENT" : "{}"); failed |= diff[{}] != 0;'.format(name, i, agree, i))
     code.append('return failed; }')
     with tempfile.TemporaryDirectory() as tmp:
         src, exe = Path(tmp)/'check.c', Path(tmp)/'check'

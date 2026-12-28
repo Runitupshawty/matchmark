@@ -142,8 +142,9 @@ A look at this list before step 3 saves you from finding out in step 8.
   more registers or 64 bits, the search has to learn that first, in a task of its own.
 - **No branches at first.** On Armv6-M there are none yet. How they work on RISC-V is written down
   [here](design/beyond-straight-line.md).
-- **One size of instruction.** A place in the code is a count of instructions. Instructions of different lengths
-  come with [this task](../tasks/compressed-instructions.md).
+- **Sizes of instructions.** A place in the code is a count of instructions, whatever their size. RISC-V code mixes
+  instructions of 16 and of 32 bits, and [this decision](decisions/0008-places-count-instructions.md) says how a branch
+  finds its place then. The Arm model has 16-bit instructions only.
 - **Memory.** It is only there for RISC-V, where the lowest byte of a number comes first.
 - **A return through a register**, as with `ret` on RISC-V and `bx lr` on Arm. For no processor is there a return
   address that comes from the stack, a return that reads registers back from memory (TriCore), or a call that

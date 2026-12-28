@@ -71,6 +71,18 @@ class ExamplesTest(unittest.TestCase):
         self.assertEqual(invoke.call_args_list[0].args[0][:3],
                          ['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb'])
 
+    def test_risc_v_code_of_both_sizes(self):
+        (self.root / 'sample/claim.json').write_text('{"processor": "rv32imc"}', encoding='utf-8')
+        self.assertIn('| [sample](sample/) | RV32IMC |', examples.table())
+        # `c.addi a0, 1; addi t1, a0, 1; c.jr ra`
+        self.assertEqual(examples.split(bytes.fromhex('0505' '13731500' '8280'), 'rv32ic'),
+                         ['0505', '00157313', '8082'])
+        # two halfwords of Arm code, of which the first would be the start of a 32-bit RISC-V instruction
+        self.assertEqual(examples.split(bytes.fromhex('43187047'), 'armv6-m'), ['1843', '4770'])
+        for processor, code in (('rv32i', '1373'), ('rv32ic', '050513'), ('armv6-m', '40')):
+            with self.assertRaisesRegex(ValueError, 'incomplete instruction'):
+                examples.split(bytes.fromhex(code), processor)
+
     def test_answers_that_make_no_sense(self):
         for program in ["print('unknown')", "raise SystemExit(0)", "print('error'); raise SystemExit(3)"]:
             code, out = self.run_tool('check', program)

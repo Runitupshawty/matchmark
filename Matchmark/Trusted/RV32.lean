@@ -6,14 +6,18 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 /-!
 # The processor model
 
-What a small part of a 32-bit RISC-V processor does, one instruction at a time: RV32I, and the
-instructions of the M extension, which multiply and divide. Every verdict is a statement about this
-model, so a mistake here is a mistake in every verdict.
+What a small part of a 32-bit RISC-V processor does, one instruction at a time: RV32I, the instructions of
+the M extension, which multiply and divide, and those of the C extension, which take only 16 bits. Every
+verdict is a statement about this model, so a mistake here is a mistake in every verdict.
 
 Covered: register arithmetic with multiplication and division, `lui`, loads and stores, six conditional
 branches, `jal x0` and `ret`. Everything else (calls, `auipc`, system instructions) decodes to `none`,
-and code that gets to such an instruction never gets a verdict. The model always covers the M extension.
-Whether the processor of a claim has it is for `ClaimFile.lean` to check.
+and code that gets to such an instruction never gets a verdict. The model always covers both extensions.
+Whether the processor of a claim has them is for `ClaimFile.lean` to check.
+
+The C extension has 16-bit forms of frequent instructions. Each one that is covered here means an
+instruction that is covered anyway. Code is a list of instructions of either size, and a branch has to lead
+to the start of one of them.
 
 Memory is plain memory: only this code changes it, and changing it does nothing else. A load or a store
 is covered only in the parts of memory that the code may use, and only if its address is a multiple of
@@ -23,8 +27,8 @@ RV32I processors also differ in where they can jump to: only those with compress
 an address that is not a multiple of four. For the others that is an error. `ret` goes to every even
 address here, and `Exit.Aligned` tells whether all processors can go there.
 
-Source: The RISC-V Instruction Set Manual, Volume I, chapters "RV32I Base Integer Instruction Set" and
-"M Extension for Integer Multiplication and Division".
+Source: The RISC-V Instruction Set Manual, Volume I, chapters "RV32I Base Integer Instruction Set",
+"M Extension for Integer Multiplication and Division" and "C Extension for Compressed Instructions".
 -/
 
 set_option autoImplicit false
@@ -262,9 +266,100 @@ def decode (w : Word) : Option Instr :=
       (((w.extractLsb' 25 7) ++ (w.extractLsb' 7 5)).signExtend 32)
   else none
 
-/-- Whether this word is one of the eight instructions that only processors with the M extension have. -/
-def needsM (w : Word) : Bool :=
-  match decode w with
+/--
+Reads one 16-bit instruction of the C extension. `none` means that the model does not cover it: calls,
+jumps to other registers than `x1`, `ebreak`, floating point, and what is reserved or left to the maker of
+the processor. Some of the others are hints, such as an addition to `x0`. They change nothing.
+-/
+def decodeHalf (h : BitVec 16) : Option Instr :=
+  let quadrant := h.extractLsb' 0 2
+  let funct3 := h.extractLsb' 13 3
+  -- full register numbers, and the short ones for `x8` to `x15`
+  let rd := h.extractLsb' 7 5
+  let rs2 := h.extractLsb' 2 5
+  let rdShort : Reg := 1#2 ++ h.extractLsb' 7 3
+  let rs2Short : Reg := 1#2 ++ h.extractLsb' 2 3
+  let bit12 := h.extractLsb' 12 1
+  let imm := (bit12 ++ rs2).signExtend 32
+  if quadrant = 0#2 then
+    let offset := ((h.extractLsb' 5 1) ++ (h.extractLsb' 10 3) ++ (h.extractLsb' 6 1) ++ 0#2).setWidth 32
+    if funct3 = 0#3 then
+      let value := ((h.extractLsb' 7 4) ++ (h.extractLsb' 11 2) ++ (h.extractLsb' 5 1) ++
+        (h.extractLsb' 6 1) ++ 0#2).setWidth 32
+      if value = 0#32 then none else some (.imm .add rs2Short 2#5 value)
+    else if funct3 = 2#3 then some (.load .word rs2Short rdShort offset)
+    else if funct3 = 6#3 then some (.store .word rdShort rs2Short offset)
+    else none
+  else if quadrant = 1#2 then
+    if funct3 = 0#3 then some (.imm .add rd rd imm)
+    else if funct3 = 2#3 then some (.imm .add rd 0#5 imm)
+    else if funct3 = 3#3 then
+      if imm = 0#32 then none
+      else if rd = 2#5 then
+        some (.imm .add 2#5 2#5 ((bit12 ++ (h.extractLsb' 3 2) ++ (h.extractLsb' 5 1) ++
+          (h.extractLsb' 2 1) ++ (h.extractLsb' 6 1) ++ 0#4).signExtend 32))
+      else some (.lui rd (imm <<< 12))
+    else if funct3 = 4#3 then
+      let kind := h.extractLsb' 10 2
+      if kind = 2#2 then some (.imm .and rdShort rdShort imm)
+      else if bit12 = 1#1 then none
+      else if kind = 0#2 then some (.imm .srl rdShort rdShort (rs2.setWidth 32))
+      else if kind = 1#2 then some (.imm .sra rdShort rdShort (rs2.setWidth 32))
+      else
+        let which := h.extractLsb' 5 2
+        let op := if which = 0#2 then Op.sub else if which = 1#2 then Op.xor
+          else if which = 2#2 then Op.or else Op.and
+        some (.reg op rdShort rdShort rs2Short)
+    else if funct3 = 5#3 then
+      some (.jump ((bit12 ++ (h.extractLsb' 8 1) ++ (h.extractLsb' 9 2) ++ (h.extractLsb' 6 1) ++
+        (h.extractLsb' 7 1) ++ (h.extractLsb' 2 1) ++ (h.extractLsb' 11 1) ++ (h.extractLsb' 3 3) ++
+        0#1).signExtend 32))
+    else if funct3 = 6#3 ∨ funct3 = 7#3 then
+      let offset := (bit12 ++ (h.extractLsb' 5 2) ++ (h.extractLsb' 2 1) ++ (h.extractLsb' 10 2) ++
+        (h.extractLsb' 3 2) ++ 0#1).signExtend 32
+      some (.branch (if funct3 = 6#3 then .eq else .ne) rdShort 0#5 offset)
+    else none
+  else if quadrant = 2#2 then
+    if funct3 = 0#3 ∧ bit12 = 0#1 then some (.imm .sll rd rd (rs2.setWidth 32))
+    else if funct3 = 2#3 ∧ rd ≠ 0#5 then
+      some (.load .word rd 2#5 (((h.extractLsb' 2 2) ++ bit12 ++ (h.extractLsb' 4 3) ++ 0#2).setWidth 32))
+    else if funct3 = 4#3 then
+      if h = 0x8082#16 then some .ret
+      else if rs2 = 0#5 then none
+      else some (.reg .add rd (if bit12 = 0#1 then 0#5 else rd) rs2)
+    else if funct3 = 6#3 then
+      some (.store .word 2#5 rs2 (((h.extractLsb' 7 2) ++ (h.extractLsb' 9 4) ++ 0#2).setWidth 32))
+    else none
+  else none
+
+/-- One instruction as it stands in the code: a 32-bit word, or a 16-bit halfword of the C extension. -/
+inductive Encoded
+  | word (w : Word)
+  | half (h : BitVec 16)
+  deriving DecidableEq, Repr
+
+/-- So the width of a number says which of the two it is: `[0x00b50533#32, 0x8082#16]`. -/
+instance : Coe Word Encoded := ⟨.word⟩
+instance : Coe (BitVec 16) Encoded := ⟨.half⟩
+
+/-- How many bytes the instruction takes. -/
+def Encoded.size : Encoded → Nat
+  | .word _ => 4
+  | .half _ => 2
+
+/-- The number in hexadecimal digits: eight, or four for a 16-bit instruction. -/
+def Encoded.toHex : Encoded → String
+  | .word w => w.toHex
+  | .half h => h.toHex
+
+/-- What the instruction means. `none` means that the model does not cover it. -/
+def Encoded.decode : Encoded → Option Instr
+  | .word w => RV32.decode w
+  | .half h => decodeHalf h
+
+/-- Whether this is one of the eight instructions that only processors with the M extension have. -/
+def Encoded.needsM (i : Encoded) : Bool :=
+  match i.decode with
   | some (.reg .mul ..) | some (.reg .mulh ..) | some (.reg .mulhsu ..) | some (.reg .mulhu ..)
   | some (.reg .div ..) | some (.reg .divu ..) | some (.reg .rem ..) | some (.reg .remu ..) => true
   | _ => false
@@ -292,20 +387,28 @@ inductive Next
   /-- the code returned -/
   | exit (e : Exit)
 
-/-- A byte offset must name an instruction within this same list. -/
-def target (code : List Word) (index : Nat) (offset : Word) : Option Nat :=
-  let byte : Int := 4 * (index : Int) + offset.toInt
-  if byte ≥ 0 ∧ byte % 4 = 0 ∧ byte / 4 < code.length then
-    some (byte / 4).toNat
-  else none
+/-- The number of the instruction that starts this many bytes after the start of the code. -/
+def startingAt : List Encoded → Nat → Option Nat
+  | [], _ => none
+  | _ :: _, 0 => some 0
+  | i :: rest, byte =>
+    if byte < i.size then none else (startingAt rest (byte - i.size)).map (· + 1)
+
+/--
+Where a branch or a jump leads: its byte offset counts from its own first byte. It must name the start of
+an instruction within this same list, not the middle of one.
+-/
+def target (code : List Encoded) (index : Nat) (offset : Word) : Option Nat :=
+  let byte : Int := ((code.take index).map Encoded.size).sum + offset.toInt
+  if byte ≥ 0 then startingAt code byte.toNat else none
 
 /--
 Runs the instruction with this number. The code may use these parts of memory. `none` means that the code
 has no such instruction, or that the model does not cover what it does.
 -/
-def step (code : List Word) (parts : List Region) (index : Nat) (s : State) : Option Next :=
+def step (code : List Encoded) (parts : List Region) (index : Nat) (s : State) : Option Next :=
   let r := s.regs
-  match code[index]?.bind decode with
+  match code[index]?.bind Encoded.decode with
   | none => none
   | some (.branch c a b offset) =>
     if c.eval (read r a) (read r b) then (target code index offset).map (Next.at · s)
@@ -328,7 +431,7 @@ def step (code : List Word) (parts : List Region) (index : Nat) (s : State) : Op
 From instruction `index` on, in the state `s`, the code gets to a `ret` and ends with `e`. Code that gets
 stuck or runs forever ends with nothing.
 -/
-inductive Returns (code : List Word) (parts : List Region) (e : Exit) : Nat → State → Prop
+inductive Returns (code : List Encoded) (parts : List Region) (e : Exit) : Nat → State → Prop
   | ret {index : Nat} {s : State} (h : step code parts index s = some (.exit e)) :
       Returns code parts e index s
   | step {index : Nat} {s : State} {index' : Nat} {s' : State}
@@ -336,7 +439,7 @@ inductive Returns (code : List Word) (parts : List Region) (e : Exit) : Nat → 
       Returns code parts e index s
 
 /-- Code cannot end in two ways. -/
-theorem Returns.unique {code : List Word} {parts : List Region} {a b : Exit} {index : Nat}
+theorem Returns.unique {code : List Encoded} {parts : List Region} {a b : Exit} {index : Nat}
     {s : State} (ha : Returns code parts a index s) (hb : Returns code parts b index s) : a = b := by
   induction ha with
   | ret h =>

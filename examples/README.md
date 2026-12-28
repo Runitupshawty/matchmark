@@ -42,6 +42,8 @@ processor does.
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
 | [compare-sign](compare-sign/) | RV32I | different | different | Signed and unsigned comparisons differ. |
 | [complement](complement/) | RV32I | equivalent | equivalent | Two ways to complement a word. |
+| [compressed-bit-count](compressed-bit-count/) | RV32IC | equivalent | equivalent | Count the one bits of a byte in a loop, with 32-bit instructions only and with 16-bit ones where they exist. |
+| [compressed-stale-branch](compressed-stale-branch/) | RV32IC | different | different | An instruction was shortened to 16 bits, but the branch over it still skips four bytes. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
 | [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
 | [divide-by-two](divide-by-two/) | RV32IM | equivalent | unknown | Signed division by two agrees with a corrected arithmetic shift. |
