@@ -278,7 +278,7 @@ theorem start_rows {width : Nat} {assume : List Cond} {r : Regs} {holds : Nat �
     have row (i : Reg) : rows i.toNat = read r i :=
       (places i.toNat (Nat.lt_of_lt_of_le i.isLt hw) rows hrows).trans (regs i)
     have zero : rows 0 = Total.value rows 0 := (row 0#5).trans Total.value_zero.symm
-    refine conditions_fits ⟨fun i => ?_, by simp, ?_, by simp, Total.learn_holds (by simp) zero⟩ hr
+    refine conditions_fits ⟨fun i => ?_, by simp, ?_, by simp, Total.learn_holds (sums := .empty) (by simp) zero⟩ hr
       fun j hj => ?_
     · have := Nat.lt_of_lt_of_le i.isLt hw
       simpa [Rows.of_apply, List.getD, this] using row i
