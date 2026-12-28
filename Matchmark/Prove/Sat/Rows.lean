@@ -221,21 +221,25 @@ theorem value_holds {rows : Nat → BitVec 32} {row : Nat} {v : BitVec 32} (h : 
 
 /-- A row whose value is a multiple of `n`. If `n` is a power of two, the lowest bits are zero. -/
 def multiple (row n : Nat) : Known :=
-  { row, zeros := if n.isPowerOfTwo then .ofNat 32 (n - 1) else 0#32 }
-
-theorem multiple_holds {rows : Nat → BitVec 32} {row n : Nat} (h : (rows row).toNat % n = 0) :
+  { row, zeros := match (List.range 33).find? (fun k => n.beq (2 ^ k)) with
+      | some k => .ofNat 32 (2 ^ k - 1)
+      | none => 0#32 }
+ theorem multiple_holds {rows : Nat → BitVec 32} {row n : Nat} (h : (rows row).toNat % n = 0) :
     (multiple row n).Holds rows := by
   intro b
   refine ⟨fun hb => ?_, fun hb => by simp [multiple] at hb⟩
-  by_cases power : n.isPowerOfTwo
-  · simp only [multiple, power, ↓reduceIte] at hb
-    obtain ⟨k, rfl⟩ := power
+  cases hk : (List.range 33).find? (fun k => n.beq (2 ^ k)) with
+  | none => simp [multiple, hk] at hb
+  | some k =>
+    have hf : n.beq (2 ^ k) = true := List.find?_some (p := fun j => n.beq (2 ^ j)) hk
+    have hn : n = 2 ^ k := Nat.eq_of_beq_eq_true hf
+    subst n
+    simp only [multiple, hk] at hb
     have hb : b < 32 ∧ b < k := by simpa [BitVec.getLsbD_ofNat] using hb
     have low := congrArg (·.testBit b) h
     have low : (rows row).toNat.testBit b = false := by
       simpa [Nat.testBit_mod_two_pow, hb.2] using low
     exact low
-  · simp [multiple, power] at hb
 
 /-- The literals that are false because of what is known. -/
 def falseLits (k : Known) : Nat :=

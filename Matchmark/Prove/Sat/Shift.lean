@@ -14,24 +14,69 @@ set_option autoImplicit false
 
 namespace Matchmark.Prove.Sat
 
-private theorem lowFive (b : BitVec 32) : b &&& 31#32 = (b.setWidth 5).setWidth 32 := by
+private theorem left_add (a : BitVec 32) (n m : Nat) : a <<< (n + m) = (a <<< n) <<< m := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
-  have h : (31#32) = (BitVec.allOnes 5).setWidth 32 := by decide
-  simp only [BitVec.getLsbD_and, h, BitVec.getLsbD_setWidth, BitVec.getLsbD_allOnes]
-  simp [hi, Bool.and_comm]
+  simp only [BitVec.getLsbD_shiftLeft]
+  simp only [hi, decide_true, Bool.true_and]
+  by_cases hm : i < m
+  · have hnm : i < n + m := Nat.lt_of_lt_of_le hm (Nat.le_add_left m n)
+    simp [hm, hnm]
+  · have hmi : m ≤ i := Nat.le_of_not_gt hm
+    have him : i - m < 32 := Nat.lt_of_le_of_lt (Nat.sub_le i m) hi
+    simp only [hm, decide_false, Bool.not_false, Bool.true_and, him, decide_true]
+    by_cases hn : i - m < n
+    · have hnm : i < n + m := by omega
+      simp [hn, hnm]
+    · have hnm : ¬ i < n + m := by omega
+      simp [hn, hnm, Nat.sub_sub, Nat.add_comm]
 
-theorem shiftLeft_five (a b : BitVec 32) :
-    a <<< (b &&& 31#32) = BitVec.shiftLeftRec a b 4 := by
-  rw [BitVec.shiftLeftRec_eq, lowFive]
+private theorem left_or {a y z : BitVec 32} (h : y &&& z = 0#32) :
+    a <<< (y ||| z) = a <<< y <<< z := by
+  rw [← BitVec.add_eq_or_of_and_eq_zero _ _ h, BitVec.shiftLeft_eq', BitVec.toNat_add_of_and_eq_zero h,
+    left_add]
+  rfl
 
-theorem shiftRight_five (a b : BitVec 32) :
-    a >>> (b &&& 31#32) = BitVec.ushiftRightRec a b 4 := by
-  rw [BitVec.ushiftRightRec_eq, lowFive]
+private theorem disjoint (b m n : BitVec 32) (h : m &&& n = 0#32) :
+    (b &&& m) &&& (b &&& n) = 0#32 := by
+  have he : (b &&& m) &&& (b &&& n) = (b &&& b) &&& (m &&& n) := by
+    simp only [BitVec.and_assoc]
+    rw [← BitVec.and_assoc m b n, BitVec.and_comm m b, BitVec.and_assoc]
+  rw [he, h]
+  simp
 
-theorem signedShiftRight_five (a b : BitVec 32) :
-    a.sshiftRight' (b &&& 31#32) = BitVec.sshiftRightRec a b 4 := by
-  rw [BitVec.sshiftRightRec_eq, lowFive]
+private theorem left_mask (a b m n : BitVec 32) (h : m &&& n = 0#32) :
+    a <<< (b &&& (m ||| n)) = (a <<< (b &&& m)) <<< (b &&& n) := by
+  rw [BitVec.and_or_distrib_left, left_or (disjoint b m n h)]
+
+private theorem signed_mask (a b m n : BitVec 32) (h : m &&& n = 0#32) :
+    a.sshiftRight' (b &&& (m ||| n)) = (a.sshiftRight' (b &&& m)).sshiftRight' (b &&& n) := by
+  rw [BitVec.and_or_distrib_left, BitVec.sshiftRight'_or_of_and_eq_zero (disjoint b m n h)]
+
+theorem shiftLeft_five (a b : BitVec 32) : a <<< (b &&& 31#32) = BitVec.shiftLeftRec a b 4 := by
+  rw [show (31#32) = 15#32 ||| 16#32 by decide, left_mask _ _ _ _ (by decide)]
+  rw [show (15#32) = 7#32 ||| 8#32 by decide, left_mask _ _ _ _ (by decide)]
+  rw [show (7#32) = 3#32 ||| 4#32 by decide, left_mask _ _ _ _ (by decide)]
+  rw [show (3#32) = 1#32 ||| 2#32 by decide, left_mask _ _ _ _ (by decide)]
+  rfl
+
+private theorem right_mask (a b m n : BitVec 32) (h : m &&& n = 0#32) :
+    a >>> (b &&& (m ||| n)) = (a >>> (b &&& m)) >>> (b &&& n) := by
+  rw [BitVec.and_or_distrib_left, BitVec.ushiftRight'_or_of_and_eq_zero (disjoint b m n h)]
+
+theorem shiftRight_five (a b : BitVec 32) : a >>> (b &&& 31#32) = BitVec.ushiftRightRec a b 4 := by
+  rw [show (31#32) = 15#32 ||| 16#32 by decide, right_mask _ _ _ _ (by decide)]
+  rw [show (15#32) = 7#32 ||| 8#32 by decide, right_mask _ _ _ _ (by decide)]
+  rw [show (7#32) = 3#32 ||| 4#32 by decide, right_mask _ _ _ _ (by decide)]
+  rw [show (3#32) = 1#32 ||| 2#32 by decide, right_mask _ _ _ _ (by decide)]
+  rfl
+
+theorem signedShiftRight_five (a b : BitVec 32) : a.sshiftRight' (b &&& 31#32) = BitVec.sshiftRightRec a b 4 := by
+  rw [show (31#32) = 15#32 ||| 16#32 by decide, signed_mask _ _ _ _ (by decide)]
+  rw [show (15#32) = 7#32 ||| 8#32 by decide, signed_mask _ _ _ _ (by decide)]
+  rw [show (7#32) = 3#32 ||| 4#32 by decide, signed_mask _ _ _ _ (by decide)]
+  rw [show (3#32) = 1#32 ||| 2#32 by decide, signed_mask _ _ _ _ (by decide)]
+  rfl
 
 /-- When the selector has `enabled`, corresponding bits of two rows are equal. -/
 def selectedEqual (selector bit : Nat) (enabled : Bool) (x xb z zb count : Nat) : List Family :=
