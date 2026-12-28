@@ -193,12 +193,11 @@ Arm binutils 2.47.20260726.
 
 The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
 `bics` and `mvns`, of each of the five sums with a constant, and of each of the three shifts with a
-constant: 3,536 runs in all. The sums with a constant include numbers around each constant. The constant
-shifts cover every encoded amount, both carry inputs at zero, and values with the outgoing bit set or clear.
-The samples include the same register as source and destination. Each
-instruction starts with all 16 flag combinations. The inputs include zero, one, the signed and unsigned
-extremes, shift amounts 31, 32, 33, 255, 256 and 257, random values, and overlapping source and
-destination registers. The harness records all fifteen registers and the four flags immediately after
+constant: 3,536 runs in all. The sums with a constant include numbers around each constant. The shifts with a
+constant include every amount, the amount 0 with the C flag set and clear, and numbers whose last bit to go
+out is one and zero. Each instruction starts with all 16 flag combinations. The inputs include zero, one, the
+signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256 and 257, random values, and overlapping
+source and destination registers. The harness records all fifteen registers and the four flags immediately after
 each instruction. The Lean test reads the results without QEMU or the Arm tools.
 
 Two further runs exercise `bx lr`. One reaches an odd return address with its low bit cleared; the
