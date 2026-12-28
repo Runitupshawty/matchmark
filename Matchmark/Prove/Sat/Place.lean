@@ -9,7 +9,8 @@ import Matchmark.Prove.Sat.Step
 # Open places, and what is remembered on the way to them
 
 Code with branches is followed along all its ways. A place says where one of them has got to: the next
-instruction, the rows that hold the registers, and a guard, which is true if the run is there.
+instruction, the rows that hold the registers and the cells of memory, and a guard, which is true if the run
+is there.
 
 Where ways part and meet, new numbers are needed: whether two registers hold the same, whether a guard and
 a condition are both true, and which of two rows counts. `Paths` remembers all of them. Whoever asks for
@@ -29,7 +30,7 @@ structure Place where
   index : Nat
   /-- a literal that is true if the run got here -/
   guard : Lit
-  /-- the rows that hold the registers, if the run got here -/
+  /-- the rows that hold the registers and the cells of memory, if the run got here -/
   row : Rows
 
 /-- What a row was made for. -/
@@ -97,13 +98,13 @@ def Paths.choose (s : Paths) (c : Lit) (x y : Nat) : Nat × Paths :=
         families := choiceFamilies c x y s.next ++ s.families
         facts := s.facts.add (.choice c x y s.next) (c.row + (x + y)) })
 
-/-- For each of these registers a row that holds it: the one from `a` if `c` is true, otherwise from `b`. -/
+/-- For each of these places a row that holds it: the one from `a` if `c` is true, otherwise from `b`. -/
 def Paths.chooseAll (s : Paths) (c : Lit) (a b : Nat → Nat) : List Nat → List Nat × Paths
   | [] => ([], s)
   | i :: rest =>
     let (w, s) := s.choose c (a i) (b i)
     let (ws, s) := s.chooseAll c a b rest
-    -- most registers only keep their row, again and again
+    -- most of them only keep their row, again and again
     (ready w fun w => w :: ws, s)
 
 /-- The two literals from which `both` made this one. -/
@@ -194,22 +195,41 @@ theorem Fact.Holds.mono {vs vs' : List Word} {d : Fact} (h : d.Holds vs) (le : v
     obtain ⟨chosen, a, b, h1, h2, h3, h4⟩ := h
     exact ⟨chosen, a, b, h1.mono le, h2.mono le, h3.mono le, h4.mono le⟩
 
+/-- What the rows of a place are about, for one input. -/
+structure Course where
+  /-- the addresses of the cells -/
+  cells : List Word
+  /-- the run gets to the instruction with this index, in this state -/
+  Here : Nat → RV32.State → Prop
+
+/-- What is in place `i`: a register, or behind the 32 registers four bytes of memory. -/
+def held (cells : List Word) (now : RV32.State) (i : Nat) : Word :=
+  if i < 32 then read now.regs (.ofNat 5 i) else readMem now.mem (cells.getD (i - 32) 0#32) 4
+
+theorem held_reg (cells : List Word) (now : RV32.State) (i : Reg) :
+    held cells now i.toNat = read now.regs i := by
+  simp [held, i.isLt]
+
 /--
-With the numbers `vs` in the first rows, the guard of the place is `here`, and its rows hold the
-registers `r`. If the guard is true, the run gets to the place with these registers.
+With the numbers `vs` in the first rows, the guard of the place is `here`, and its rows hold the registers
+and cells of the state `now`. If the guard is true, the run gets to the place in this state.
 -/
-structure Place.Holds (p : Place) (vs : List Word) (Here : Nat → Regs → Prop) (here : Bool) (r : Regs) :
+structure Place.Holds (p : Place) (vs : List Word) (course : Course) (here : Bool) (now : RV32.State) :
     Prop where
-  run : here = true → Here p.index r
+  run : here = true → course.Here p.index now
   guard : Settles vs p.guard here
-  row : ∀ i : Reg, Puts vs (p.row i.toNat) (read r i)
+  row : ∀ i < 32 + course.cells.length, Puts vs (p.row i) (held course.cells now i)
 
-theorem Place.Holds.mono {p : Place} {vs vs' : List Word} {Here : Nat → Regs → Prop} {here : Bool}
-    {r : Regs} (h : p.Holds vs Here here r) (le : vs <+: vs') : p.Holds vs' Here here r :=
-  ⟨h.run, h.guard.mono le, fun i => (h.row i).mono le⟩
+theorem Place.Holds.reg {p : Place} {vs : List Word} {course : Course} {here : Bool} {now : RV32.State}
+    (h : p.Holds vs course here now) (i : Reg) : Puts vs (p.row i.toNat) (read now.regs i) :=
+  held_reg course.cells now i ▸ h.row i.toNat (Nat.lt_add_right _ i.isLt)
 
-/-- What is true for one input if the first rows hold `vs`. `Here` says where its run gets to. -/
-structure Paths.Sound (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop where
+theorem Place.Holds.mono {p : Place} {vs vs' : List Word} {course : Course} {here : Bool}
+    {now : RV32.State} (h : p.Holds vs course here now) (le : vs <+: vs') : p.Holds vs' course here now :=
+  ⟨h.run, h.guard.mono le, fun i hi => (h.row i hi).mono le⟩
+
+/-- What is true for one input if the first rows hold `vs`. -/
+structure Paths.Sound (s : Paths) (vs : List Word) (course : Course) : Prop where
   next : s.next = vs.length
   families : ∀ rows, Starts vs rows → ∀ f ∈ s.families, f.Holds rows
   known : ∀ rows, Starts vs rows → ∀ k ∈ s.known, k.Holds rows
@@ -217,30 +237,30 @@ structure Paths.Sound (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop
   constants : ∀ rows, Starts vs rows → ∀ c ∈ s.constants, c.Holds rows
   sums : ∀ rows, Starts vs rows → ∀ o ∈ s.sums, o.Holds rows
   facts : ∀ d ∈ s.facts, d.Holds vs
-  places : ∀ p ∈ s.places, ∃ here r, p.Holds vs Here here r
+  places : ∀ p ∈ s.places, ∃ here now, p.Holds vs course here now
 
 /-- The run is at one of the places. -/
-def Paths.Open (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop) : Prop :=
-  ∃ p ∈ s.places, ∃ r, p.Holds vs Here true r
+def Paths.Open (s : Paths) (vs : List Word) (course : Course) : Prop :=
+  ∃ p ∈ s.places, ∃ now, p.Holds vs course true now
 
 /-- Open places stay open when rows are added. -/
-theorem Paths.Open.mono {s s' : Paths} {vs vs' : List Word} {Here : Nat → Regs → Prop}
-    (h : s.Open vs Here) (le : vs <+: vs') (same : s'.places = s.places) : s'.Open vs' Here := by
-  obtain ⟨p, hp, r, h⟩ := h
-  exact ⟨p, same ▸ hp, r, h.mono le⟩
+theorem Paths.Open.mono {s s' : Paths} {vs vs' : List Word} {course : Course}
+    (h : s.Open vs course) (le : vs <+: vs') (same : s'.places = s.places) : s'.Open vs' course := by
+  obtain ⟨p, hp, now, h⟩ := h
+  exact ⟨p, same ▸ hp, now, h.mono le⟩
 
 /-! ### New rows -/
 
-variable {s : Paths} {vs : List Word} {Here : Nat → Regs → Prop}
+variable {s : Paths} {vs : List Word} {course : Course}
 
 /-- Rows are added that hold `more`, with clauses and facts that are true of these numbers. -/
-theorem Paths.Sound.add (sound : s.Sound vs Here) {more : List Word} {fs : List Family}
+theorem Paths.Sound.add (sound : s.Sound vs course) {more : List Word} {fs : List Family}
     {facts : Index Fact} (families : ∀ rows, Starts (vs ++ more) rows → ∀ f ∈ fs, f.Holds rows)
     (new : ∀ d ∈ facts, d.Holds (vs ++ more) ∨ d ∈ s.facts) :
     Paths.Sound { s with
       next := s.next + more.length
       families := fs ++ s.families
-      facts } (vs ++ more) Here := by
+      facts } (vs ++ more) course := by
   have le : vs <+: vs ++ more := List.prefix_append ..
   refine ⟨by simp [sound.next], fun rows hr f hf => ?_, fun rows hr => sound.known rows (hr.of_prefix le),
     fun rows hr => sound.results rows (hr.of_prefix le),
@@ -248,12 +268,12 @@ theorem Paths.Sound.add (sound : s.Sound vs Here) {more : List Word} {fs : List 
     fun rows hr => sound.sums rows (hr.of_prefix le), fun d hd => ?_, fun p hp => ?_⟩
   · exact (List.mem_append.1 hf).elim (families rows hr f) (sound.families rows (hr.of_prefix le) f)
   · exact (new d hd).elim id fun hd => (sound.facts d hd).mono le
-  · obtain ⟨here, r, h⟩ := sound.places p hp
-    exact ⟨here, r, h.mono le⟩
+  · obtain ⟨here, now, h⟩ := sound.places p hp
+    exact ⟨here, now, h.mono le⟩
 
-theorem Paths.equal_holds {x y : Nat} {v w : Word} (sound : s.Sound vs Here) (hx : Puts vs x v)
+theorem Paths.equal_holds {x y : Nat} {v w : Word} (sound : s.Sound vs course) (hx : Puts vs x v)
     (hy : Puts vs y w) :
-    ∃ vs', vs <+: vs' ∧ (s.equal x y).2.Sound vs' Here ∧ (s.equal x y).2.places = s.places ∧
+    ∃ vs', vs <+: vs' ∧ (s.equal x y).2.Sound vs' course ∧ (s.equal x y).2.places = s.places ∧
       Settles vs' (s.equal x y).1 (decide (v = w)) := by
   unfold Paths.equal
   simp only
@@ -290,9 +310,9 @@ theorem Paths.equal_holds {x y : Nat} {v w : Word} (sound : s.Sound vs Here) (hx
     rintro rfl
     exact ⟨v, w, hx.mono le, hy.mono le, hz⟩
 
-theorem Paths.both_holds {a b : Lit} {v w : Bool} (sound : s.Sound vs Here) (ha : Settles vs a v)
+theorem Paths.both_holds {a b : Lit} {v w : Bool} (sound : s.Sound vs course) (ha : Settles vs a v)
     (hb : Settles vs b w) :
-    ∃ vs', vs <+: vs' ∧ (s.both a b).2.Sound vs' Here ∧ (s.both a b).2.places = s.places ∧
+    ∃ vs', vs <+: vs' ∧ (s.both a b).2.Sound vs' course ∧ (s.both a b).2.places = s.places ∧
       Settles vs' (s.both a b).1 (v && w) := by
   unfold Paths.both
   simp only
@@ -330,9 +350,9 @@ theorem Paths.both_holds {a b : Lit} {v w : Bool} (sound : s.Sound vs Here) (ha 
         rintro rfl
         exact fact
 
-theorem Paths.choose_holds {c : Lit} {x y : Nat} {chosen : Bool} {v w : Word} (sound : s.Sound vs Here)
+theorem Paths.choose_holds {c : Lit} {x y : Nat} {chosen : Bool} {v w : Word} (sound : s.Sound vs course)
     (hc : Settles vs c chosen) (hx : Puts vs x v) (hy : Puts vs y w) :
-    ∃ vs', vs <+: vs' ∧ (s.choose c x y).2.Sound vs' Here ∧ (s.choose c x y).2.places = s.places ∧
+    ∃ vs', vs <+: vs' ∧ (s.choose c x y).2.Sound vs' course ∧ (s.choose c x y).2.places = s.places ∧
       Puts vs' (s.choose c x y).1 (if chosen then v else w) := by
   unfold Paths.choose
   split
@@ -373,9 +393,9 @@ theorem Paths.choose_holds {c : Lit} {x y : Nat} {chosen : Bool} {v w : Word} (s
       exact ⟨chosen, v, w, hc.mono le, hx.mono le, hy.mono le, hz⟩
 
 theorem Paths.chooseAll_holds {c : Lit} {a b : Nat → Nat} {regs : List Nat} {chosen : Bool}
-    {va vb : Nat → Word} (sound : s.Sound vs Here) (hc : Settles vs c chosen)
+    {va vb : Nat → Word} (sound : s.Sound vs course) (hc : Settles vs c chosen)
     (ha : ∀ i ∈ regs, Puts vs (a i) (va i)) (hb : ∀ i ∈ regs, Puts vs (b i) (vb i)) :
-    ∃ vs', vs <+: vs' ∧ (s.chooseAll c a b regs).2.Sound vs' Here ∧
+    ∃ vs', vs <+: vs' ∧ (s.chooseAll c a b regs).2.Sound vs' course ∧
       (s.chooseAll c a b regs).2.places = s.places ∧
       ∀ k i, regs[k]? = some i →
         Puts vs' ((s.chooseAll c a b regs).1.getD k 0) (if chosen then va i else vb i) := by
@@ -393,7 +413,7 @@ theorem Paths.chooseAll_holds {c : Lit} {a b : Nat → Nat} {regs : List Nat} {c
       exact h1.mono le2
     | succ k => exact h2 k j hk
 
-theorem Paths.parts_holds {l a b : Lit} (sound : s.Sound vs Here) (h : s.parts l = some (a, b)) :
+theorem Paths.parts_holds {l a b : Lit} (sound : s.Sound vs course) (h : s.parts l = some (a, b)) :
     (Fact.both a b l).Holds vs := by
   obtain ⟨d, hd, hf⟩ := List.exists_of_findSome?_eq_some h
   split at hf
@@ -405,9 +425,9 @@ theorem Paths.parts_holds {l a b : Lit} (sound : s.Sound vs Here) (h : s.parts l
   · cases hf
 
 /-- The new guard is true if one of the two is. If so, the literal chooses one that is true. -/
-theorem Paths.either_holds {g h : Lit} {v w : Bool} (sound : s.Sound vs Here) (hg : Settles vs g v)
+theorem Paths.either_holds {g h : Lit} {v w : Bool} (sound : s.Sound vs course) (hg : Settles vs g v)
     (hh : Settles vs h w) :
-    ∃ vs', vs <+: vs' ∧ (s.either g h).2.2.Sound vs' Here ∧ (s.either g h).2.2.places = s.places ∧
+    ∃ vs', vs <+: vs' ∧ (s.either g h).2.2.Sound vs' course ∧ (s.either g h).2.2.places = s.places ∧
       Settles vs' (s.either g h).2.1 (v || w) ∧
       ∃ chosen, Settles vs' (s.either g h).1 chosen ∧ ((v || w) = true → (if chosen then v else w) = true) := by
   unfold Paths.either

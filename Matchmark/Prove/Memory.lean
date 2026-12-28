@@ -7,8 +7,9 @@ import Matchmark.Trusted.Claim
 /-!
 # What is stored comes back
 
-Two facts about `readMem` and `writeMem` in the processor model: a number that is stored comes back when it
-is read from the same address, and a store leaves all other bytes alone.
+Facts about `readMem` and `writeMem` in the processor model: a number that is stored comes back when it is
+read from the same address, a store leaves all other bytes alone, and what is read depends on nothing but the
+bytes at the address.
 -/
 
 set_option autoImplicit false
@@ -90,5 +91,52 @@ theorem write_other (m : Mem) (a v b : Word) (n : Nat)
     simp only [BitVec.ofNat_add] at hk'
     rw [BitVec.add_comm (BitVec.ofNat 32 k) 1#32, ← BitVec.add_assoc] at hk'
     exact hk'
+
+/-- What is read depends on nothing but the bytes there. -/
+theorem read_same {m m' : Mem} {a : Word} {n : Nat}
+    (h : ∀ k < n, m (a + BitVec.ofNat 32 k) = m' (a + BitVec.ofNat 32 k)) :
+    readMem m a n = readMem m' a n := by
+  induction n generalizing a with
+  | zero => rfl
+  | succ n ih =>
+    have first : m a = m' a := by simpa using h 0 (Nat.zero_lt_succ n)
+    have rest : readMem m (a + 1#32) n = readMem m' (a + 1#32) n := by
+      refine ih fun k hk => ?_
+      have := h (k + 1) (Nat.succ_lt_succ hk)
+      rwa [show a + BitVec.ofNat 32 (k + 1) = a + 1#32 + BitVec.ofNat 32 k by bv_omega] at this
+    simp only [readMem, first, rest]
+
+/-- Every bit of a byte is one bit of what is read. -/
+theorem read_byte (m : Mem) (a : Word) {n k i : Nat} (hn : n ≤ 4) (hk : k < n) (hi : i < 8) :
+    (readMem m a n).getLsbD (8 * k + i) = (m (a + BitVec.ofNat 32 k)).getLsbD i := by
+  induction n generalizing a k with
+  | zero => omega
+  | succ n ih =>
+    simp only [readMem, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+    cases k with
+    | zero =>
+      have : i < 32 := by omega
+      simp [hi, this]
+    | succ k =>
+      have next := ih (a + 1#32) (k := k) (by omega) (by omega)
+      rw [show a + BitVec.ofNat 32 (k + 1) = a + 1#32 + BitVec.ofNat 32 k by bv_omega, ← next]
+      have inside : 8 * (k + 1) + i < 32 := by omega
+      have behind : ¬ 8 * (k + 1) + i < 8 := by omega
+      have less : 8 * (k + 1) + i - 8 = 8 * k + i := by omega
+      have nothing : (m a).getLsbD (8 * (k + 1) + i) = false := BitVec.getLsbD_of_ge _ _ (by omega)
+      simp [inside, behind, less, nothing]
+
+/-- If the same is read from four bytes, each of them is the same. -/
+theorem same_bytes {m m' : Mem} {a b : Word} (h : readMem m a 4 = readMem m' a 4)
+    (hb : (b - a).toNat < 4) : m b = m' b := by
+  have at_b : b = a + BitVec.ofNat 32 (b - a).toNat := by bv_omega
+  rw [at_b]
+  refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+  rw [← read_byte m a (Nat.le_refl 4) hb hi, ← read_byte m' a (Nat.le_refl 4) hb hi, h]
+
+/-- Four bytes keep their number when four others are stored. -/
+theorem read_write_apart (m : Mem) {a b : Word} (v : Word) (h : 4 ≤ (a - b).toNat) (h' : 4 ≤ (b - a).toNat) :
+    readMem (writeMem m a v 4) b 4 = readMem m b 4 :=
+  read_same fun k hk => write_other _ _ _ _ _ fun j hj => by bv_omega
 
 end Matchmark.Prove

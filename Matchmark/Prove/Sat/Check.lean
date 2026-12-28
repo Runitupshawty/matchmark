@@ -126,9 +126,6 @@ def problem (c : Claim) (left right : List Nat) : Option Problem :=
         some (compare (counts c) ((lefts ++ rights).map (·.guard)) p.row q.row b.next b.families b.known)
       | _, _ => none
 
-/-- The smallest `depth` with `count ≤ 2 ^ depth`. -/
-def depthFor (count : Nat) : Nat := if count ≤ 1 then 0 else (count - 1).log2 + 1
-
 /--
 The clauses of a problem, by family and number. There is room for `2 ^ room` families. Without a
 problem, every clause is one that always holds.

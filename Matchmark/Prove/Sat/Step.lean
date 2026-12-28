@@ -136,18 +136,18 @@ theorem short_holds {op : Op} {x y : Nat} {a b : Option Word} {out : Short} {row
         BitVec.sub_self, BitVec.and_self, BitVec.or_self, BitVec.slt, BitVec.ult, BitVec.srem_self, BitVec.umod_self]
     · cases h
 
-/-- For every register the row that holds what it holds. -/
+/-- For every register, and behind them for every cell of memory, the row that holds what is in it. -/
 abbrev Rows := Index (Nat × Nat)
 
 namespace Rows
 
-/-- The row of register `i`. -/
+/-- The row of register `i`, or of cell `i - 32`. -/
 def rowOf (t : Rows) (i : Nat) : Nat := (Index.find t i).getD 0
 
 instance : CoeFun Rows fun _ => Nat → Nat := ⟨rowOf⟩
 
-/-- Register `i` is in the row with place `i` in the list. -/
-def of (rows : List Nat) : Rows := Index.ofList 5 rows
+/-- Register `i`, or cell `i - 32`, is in the row with place `i` in the list. -/
+def of (rows : List Nat) : Rows := Index.ofList (depthFor rows.length) rows
 
 theorem of_apply (rows : List Nat) (i : Nat) : of rows i = rows.getD i 0 := by
   simp [rowOf, of, Index.find_ofList]
