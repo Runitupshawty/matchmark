@@ -122,11 +122,15 @@ private def uses : List (Claim × Word × Bool × Bool × Bool) := [
   (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩, 4, true, true, true),
   -- the condition is about another part, or about one that does not have the cell
   (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 2, .write⟩, 0, true, true, false),
-  (besides ⟨a0, 4, 4, .scratch⟩ ⟨a1, 0, 4, .write⟩, 0, true, true, false)]
+  (besides ⟨a0, 4, 4, .scratch⟩ ⟨a1, 0, 4, .write⟩, 0, true, true, false),
+  -- and says nothing about a third part, whichever of its two parts has the cell
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩ [⟨a2, 0, 4, .write⟩], 0, true, true, false),
+  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩ [⟨a2, 0, 4, .write⟩], 0, true, true, false)]
 where
-  /-- Eight bytes at `a0` that may differ, four at `a1` that count, and a condition about two parts -/
-  besides (a b : Part) : Claim :=
-    { threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩], assume := [.multipleOf a0 4, .apart a b] }
+  /-- Eight bytes at `a0` that may differ, four at `a1` that count, `more`, and a condition about two parts -/
+  besides (a b : Part) (more : List Part := []) : Claim :=
+    { threeParts with
+      memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] ++ more, assume := [.multipleOf a0 4, .apart a b] }
 
 private def grids : List (List Cell × Bool) := [
   ([], true), ([⟨a0, 0⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, -4⟩], true), ([⟨zero, 0x1000⟩, ⟨zero, 0x1008⟩], true),
