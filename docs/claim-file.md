@@ -220,7 +220,8 @@ Compile with `-mno-relax` or use a linked program to resolve them. It does not r
 fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
 and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. For a 64-bit return, remove `a1` from `mayDiffer`; for a function returning nothing, you may
 add `a0` to it. Edit the claim for a different calling convention or assumptions.
-The generated claim says `"rv32ic"` if either file enables 16-bit instructions, and `"rv32i"` otherwise.
-If the code multiplies or divides, change this to `"rv32imc"` or `"rv32im"`, respectively.
+The generated claim names `"rv32i"`, `"rv32im"`, `"rv32ic"` or `"rv32imc"` to cover both files.
+The ELF header indicates 16-bit instructions; the `.riscv.attributes` section names multiplication
+and division extensions. A file without that section does not add multiplication or division.
 The code may contain instructions that Matchmark cannot yet prove anything about; those yield
 `unknown` during comparison. Inspect the claim with `show` before relying on the answer.
