@@ -26,7 +26,9 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-low-byte](arm-low-byte/) | Armv6-M | equivalent | equivalent | Masking to a byte matches moving it to the top and shifting it back. |
 | [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
 | [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Without the second mask, bits of the second number from outside the mask get into the result. |
+| [arm-negate](arm-negate/) | Armv6-M | equivalent | equivalent | Negation agrees with complement plus one, including the flags. |
 | [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
+| [arm-subtract-zero](arm-subtract-zero/) | Armv6-M | different | different | Subtracting a number differs in flags from adding its negation. |
 | [arm-two-shifts](arm-two-shifts/) | Armv6-M | equivalent | equivalent | Two shifts by eight have the same result and carry as one shift by sixteen. |
 | [arm-xor-from-sums](arm-xor-from-sums/) | Armv6-M | equivalent | equivalent | Both arithmetic expressions calculate the exclusive-or of the inputs. |
 | [assumed-equal](assumed-equal/) | RV32I | equivalent | equivalent | Addition with a fixed second input. |

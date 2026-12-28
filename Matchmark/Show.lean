@@ -134,6 +134,9 @@ def armWord (w : BitVec 16) : String :=
   | some (.bics d m) => s!"bics {r d}, {r m}"
   | some (.mvns d m) => s!"mvns {r d}, {r m}"
   | some (.lsrs d m) => s!"lsrs {r d}, {r m}"
+  | some (.addsConst d n i) => s!"adds {r d}, {r n}, #{i.toNat}"
+  | some (.subsConst d n i) => s!"subs {r d}, {r n}, #{i.toNat}"
+  | some (.rsbs d n) => s!"rsbs {r d}, {r n}, #0"
   | some .bxLr => "bx lr"
 
 def armCode (c : Armv6M.Claim) : String :=

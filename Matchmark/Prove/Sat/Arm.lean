@@ -97,6 +97,20 @@ def translate (flags : Bool) : Instr → List RV32.Instr
       .reg .xor 25#5 24#5 25#5, .reg .and 25#5 25#5 23#5, .reg .and 24#5 24#5 18#5,
       .reg .or 18#5 24#5 25#5 ] ++ signAndZero 20#5 else []) ++
     [.reg .or d 20#5 0#5]
+  | .addsConst d n value =>
+    let (d, n, m) := (place (low d), place (low n), 26#5)
+    [.lui m (value.setWidth 32), .reg .add 20#5 n m] ++
+      (if flags then carryAndOverflow n m ++ signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+  | .subsConst d n value =>
+    let (d, n, m) := (place (low d), place (low n), 26#5)
+    [.lui m (value.setWidth 32), .reg .sub 20#5 n m] ++ (if flags then
+      .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow n 24#5 ++ signAndZero 20#5 else []) ++
+      [.reg .or d 20#5 0#5]
+  | .rsbs d n =>
+    let (d, m) := (place (low d), place (low n))
+    [.reg .sub 20#5 0#5 m] ++ (if flags then
+      .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow 0#5 24#5 ++ signAndZero 20#5 else []) ++
+      [.reg .or d 20#5 0#5]
   | .bxLr => []
 
 /-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
@@ -246,9 +260,11 @@ theorem getLsbD_ones (i : Nat) : (0xffffffff#32).getLsbD i = decide (i < 32) :=
 theorem invert_word (v : Word) : v ^^^ 0xffffffff#32 = ~~~v := by
   rw [show (0xffffffff#32) = BitVec.allOnes 32 by decide, BitVec.xor_allOnes]
 
+theorem read_zero (r : RV32.Regs) : RV32.read r 0#5 = 0#32 := by rfl
+
 /-- What the registers hold after some calculations. -/
 macro "calculate" : tactic => `(tactic| simp only [translate, signAndZero, carryAndOverflow, List.foldl_cons,
-  List.foldl_nil, List.cons_append, List.nil_append, RV32.exec, read_write, place_eq, place_low, low_place,
+  List.foldl_nil, List.cons_append, List.nil_append, RV32.exec, read_write, read_zero, place_eq, place_low, low_place,
   place_ne_zero, RV32.Op.eval, ↓reduceIte, reduceCtorEq, Bool.false_eq_true, BitVec.reduceToNat, BitVec.reduceEq,
   Nat.reduceLeDiff, BitVec.or_zero, BitVec.xor_allOnes])
 
@@ -281,6 +297,30 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
       generalize BitVec.getLsbD (_ - _) _ = c
       cases (s.regs (low a)).getLsbD 31 <;> cases (s.regs (low b)).getLsbD 31 <;> cases c <;> rfl
+    case addsConst.c =>
+      rw [carry_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case addsConst.v _ n value =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]
+      generalize BitVec.getLsbD (_ + _) _ = c
+      cases (s.regs (low n)).getLsbD 31 <;> cases (value.setWidth 32).getLsbD 31 <;> cases c <;> rfl
+    case subsConst.c =>
+      rw [no_borrow_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case subsConst.v _ n value =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
+      generalize BitVec.getLsbD (_ - _) _ = c
+      cases (s.regs (low n)).getLsbD 31 <;> cases (value.setWidth 32).getLsbD 31 <;> cases c <;> rfl
+    case rsbs.c =>
+      rw [no_borrow_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case rsbs.v _ n =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
+      generalize BitVec.getLsbD (_ - _) _ = c
+      cases (s.regs (low n)).getLsbD 31 <;> cases c <;> rfl
     case lsrs.c => exact shift_carry _ _ _ _ carry
     all_goals try simp only [invert_word]
     all_goals first | exact flag .n | exact flag .z | exact flag .c | exact flag .v
