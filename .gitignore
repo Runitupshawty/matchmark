@@ -1,5 +1,6 @@
 .lake/
 /out/
+/benchmarks/arithmetic/results-new.md
 __pycache__/
 *.pyc
 .DS_Store

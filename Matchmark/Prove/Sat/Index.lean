@@ -163,4 +163,13 @@ def ready {α : Type} (n : Nat) (go : Nat → α) : α :=
 theorem ready_eq {α : Type} (n : Nat) (go : Nat → α) : ready n go = go n := by
   cases n <;> rfl
 
+/-- `go t`, with the table worked out first, for the same reason. -/
+def Index.ready {α β : Type} (t : Index α) (go : Index α → β) : β :=
+  match t with
+  | .list all => go (.list all)
+  | .halves even odd => go (.halves even odd)
+
+theorem Index.ready_eq {α β : Type} (t : Index α) (go : Index α → β) : t.ready go = go t := by
+  cases t <;> rfl
+
 end Matchmark.Prove.Sat

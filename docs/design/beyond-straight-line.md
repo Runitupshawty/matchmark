@@ -172,20 +172,19 @@ fail.
 
 ### Which cell an address is
 
-Planned: [sums-with-one-base](../../tasks/sums-with-one-base.md) and [prove-memory](../../tasks/prove-memory.md).
-
 Most addresses are a register at the start plus a constant, but it can take several instructions to get
 there: the stack pointer goes down by 32 and up again, and a pointer moves on by 4 in each round of a loop.
-So the check remembers of each sum with a constant that *this row is always that row plus this constant*.
-The row that it starts from is never such a sum itself, so constants are added up at once:
+So the check remembers of each sum with a constant that *this row is always that row plus this constant*
+([`Offset.lean`](../../Matchmark/Prove/Sat/Offset.lean)). The row that it starts from is never such a sum
+itself, so constants are added up at once:
 
 - A sum that was made before is not made again. `(sp - 32) + 32` is the row of `sp`, without clauses.
 - Two rows with the same start are equal exactly if their constants are, and their difference is a known
   number. A loop that runs until a pointer has reached `a0 + 40` is followed without the solver.
-- A row that starts from a register is an address, and register and constant say which cell it is. A number
-  that is known in every run is an address too, with the register `x0`.
 
-Sums with a constant are useful for code without memory as well.
+That helps code without memory as well. Planned in [prove-memory](../../tasks/prove-memory.md): a row that
+starts from a register is an address, and register and constant say which cell it is. A number that is known
+in every run is an address too, with the register `x0`.
 
 ### Which accesses are allowed
 

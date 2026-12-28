@@ -2,7 +2,7 @@
 title: Remember sums with a constant in the search for proofs
 milestone: 3
 order: 112
-status: open
+status: done
 needs: remove-tactic-search
 size: medium
 touches: Matchmark/Prove/Sat/Step.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Check.lean, Tests/Step.lean, Tests/Paths.lean, Tests/Equivalent.lean, docs/how-it-works.md

@@ -111,6 +111,15 @@ number together take no clauses, and copying a register or adding zero only says
 in the same row. An operation on the same row twice can also simplify without knowing its value:
 XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing
 a row with itself has one way. A branch that compares two known numbers also has one way and not two.
+
+A sum with a constant is remembered as the row that it starts from and the constant. Constants are added up
+right away, so a number that goes up in several steps has one start and one constant. That settles two
+questions without the solver. A sum with the same start and the same constant as an earlier one is in the
+same row: after `addi sp, sp, -32` and `addi sp, sp, 32`, `sp` is in the row that it had before. And two
+numbers with the same start have a known difference. So a branch that asks whether two such pointers are
+equal has one way. Which of the two is smaller depends on where they start, because a sum can pass the
+highest address and go on at zero. The solver decides that.
+
 There are no clauses for the eight instructions that multiply or divide. The search gets past one only
 if it can calculate the result right away from numbers that are the same in every run
 ([planned](../tasks/prove-products.md): proofs for the simple cases).
@@ -127,7 +136,8 @@ this way.
 
 A loop goes back to an earlier instruction. So its start gets its turn again and again, and the loop is
 unrolled round by round. If the number of rounds is the same for every input, the search calculates with the
-counter, follows the branch at the end of the loop one way only, and gets out of the loop by itself.
+counter, follows the branch at the end of the loop one way only, and gets out of the loop by itself. The same
+goes for a loop that moves a pointer until it is equal to an end address, if both have the same start.
 
 If the number depends on the input, there is always a way that stays in the loop, and the code behind the
 loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
@@ -198,6 +208,7 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Bitwise.lean`, `Sum.lean`, `Shift.lean`, `Compare.lean`, `Choice.lean` | The clauses for bitwise operations, sums, shifts, comparisons and for one of two rows, and the proofs that they are true |
 | `Operations.lean` | Which rows and clauses each operation gets |
 | `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
+| `Offset.lean` | Sums with a constant: which row they start from, and what they have more |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |

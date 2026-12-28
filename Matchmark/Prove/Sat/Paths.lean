@@ -37,6 +37,7 @@ def Paths.state (s : Paths) (row : Rows) : State where
   known := s.known
   results := s.results
   constants := s.constants
+  sums := s.sums
 
 /-- The same places and facts, with the rows, clauses and results of `t`. -/
 def Paths.having (s : Paths) (t : State) : Paths where
@@ -46,6 +47,7 @@ def Paths.having (s : Paths) (t : State) : Paths where
   known := t.known
   results := t.results
   constants := t.constants
+  sums := t.sums
   facts := s.facts
 
 /--
@@ -78,7 +80,7 @@ def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool
   if p.row a.toNat = p.row b.toNat then some (c.eval 0#32 0#32) else
   match t.number (p.row a.toNat), t.number (p.row b.toNat) with
   | some v, some w => some (c.eval v w)
-  | _, _ => none
+  | _, _ => (Offset.difference s.sums (p.row a.toNat) (p.row b.toNat)).bind (Offset.decides · c)
 
 /-- A literal that says whether the branch is taken, and the state with the rows that it needs. -/
 def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (Lit × Paths) :=
@@ -135,6 +137,16 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (s : Paths) 
           (s.having t).arrive { p with index := p.index + 1, row := t.row }
       else none
 
+/-- `go s`, with the tables worked out first. A table can stay the same for many steps, and each step reads it. -/
+def Paths.ready {α : Type} (s : Paths) (go : Paths → α) : α :=
+  s.results.ready fun results =>
+  s.constants.ready fun constants =>
+  s.sums.ready fun sums =>
+  s.facts.ready fun facts => go { s with results, constants, sums, facts }
+
+theorem Paths.ready_eq {α : Type} (s : Paths) (go : Paths → α) : s.ready go = go s := by
+  simp only [Paths.ready, Index.ready_eq]
+
 /-- Goes on until nothing but the place behind the last instruction is open, for at most `limit` steps. -/
 def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) : Nat → Paths → Option Paths
   | 0, s => some s
@@ -146,7 +158,7 @@ def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) : Nat → 
       else
         match s.step code at' with
         | none => none
-        | some s => follow code at' limit s
+        | some s => s.ready (follow code at' limit)
 
 /--
 Gives up the first of the open places, if it is in the code. It moves to an index that no run gets to, behind
@@ -183,6 +195,7 @@ def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option 
     known := t.known
     results := t.results
     constants := t.constants
+    sums := t.sums
     facts }
 
 /-! ## What is true for one input -/
@@ -280,7 +293,8 @@ variable {s : Paths} {p : Place} {vs : List Word} {Here : Nat → Regs → Prop}
 
 theorem Paths.Sound.put (sound : s.Sound vs Here) (hp : p.Holds vs Here here r) :
     Paths.Sound { s with places := put p s.places } vs Here :=
-  ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts, fun q hq => by
+  ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.sums, sound.facts,
+    fun q hq => by
     rcases mem_put hq with rfl | hq
     · exact ⟨_, _, hp⟩
     · exact sound.places q hq⟩
@@ -349,7 +363,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs Here) (hp : p.Holds vs Here here 
 theorem Paths.Sound.state (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
     {rows : Nat → Word} (hr : Starts vs rows) : (s.state p.row).Fits rows r :=
   ⟨fun i => hp.row i rows hr, sound.families rows hr, sound.known rows hr, sound.results rows hr,
-    sound.constants rows hr⟩
+    sound.constants rows hr, sound.sums rows hr⟩
 
 /-- An instruction that calculates puts its numbers in new rows, no matter whether the run gets there. -/
 theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs Here)
@@ -364,6 +378,7 @@ theorem Paths.having_holds {t : State} {i : Instr} (sound : s.Sound vs Here)
       exact hr.behind hj
   refine ⟨⟨?_, fun rows hr => (fits rows hr).1.families, fun rows hr => (fits rows hr).1.known,
     fun rows hr => (fits rows hr).1.results, fun rows hr => (fits rows hr).1.constants,
+    fun rows hr => (fits rows hr).1.sums,
     fun d hd => (sound.facts d hd).mono le, fun q hq => ?_⟩, fun rows hr => (fits rows hr).1⟩
   · have := (fits _ (starts_getD _)).2
     rw [List.length_append, ← sound.next]
@@ -390,7 +405,9 @@ theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.S
     · rename_i v w hv hw
       cases h
       rw [(fits.number hv).symm.trans (fits.row a), (fits.number hw).symm.trans (fits.row b)]
-    · cases h
+    · obtain ⟨d, hd, h⟩ := Option.bind_eq_some_iff.1 h
+      have hd := Offset.difference_holds fits.sums hd
+      exact Offset.decides_holds (fits.row a ▸ fits.row b ▸ hd ▸ h)
 
 theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
     (sound : s.Sound vs Here) (hp : p.Holds vs Here here r)
@@ -513,7 +530,7 @@ theorem Paths.step_holds {code : List Encoded} {parts : List Region} {start : RV
     obtain ⟨here, r, hp⟩ := sound.places p (hs ▸ .head _)
     let s0 : Paths := { s with places := rest }
     have sound0 : s0.Sound vs (Gets code parts start) :=
-      ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts,
+      ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.sums, sound.facts,
         fun q hq => sound.places q (hs ▸ .tail _ hq)⟩
     -- the run is at this place, or at one of the others
     have others : s.Open vs (Gets code parts start) → here = true ∨ s0.Open vs (Gets code parts start) := by
@@ -633,6 +650,7 @@ theorem Paths.follow_fits {code : List Encoded} {parts : List Region} {start : R
       · split at h
         · cases h
         · rename_i s1 hs
+          rw [Paths.ready_eq] at h
           obtain ⟨vs1, le1, sound, one⟩ := step_holds fits.sound hs
           obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
           exact ⟨vs2, le1.trans le2, fits'⟩
@@ -648,8 +666,8 @@ theorem Paths.giveUp_fits {code : List Encoded} {parts : List Region} {start : R
           Place.Holds { p with index := code.length + 1 } vs (Gets code parts start) here r :=
         ⟨fun _ => Gets.nowhere, h.guard, h.row⟩
       have ⟨sound, q, hq, r, there⟩ := fits
-      refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts,
-        fun q hq => ?_⟩, ?_⟩
+      refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.sums,
+        sound.facts, fun q hq => ?_⟩, ?_⟩
       · rcases List.mem_append.1 hq with hq | hq
         · exact sound.places q (hs ▸ .tail _ hq)
         · cases List.mem_singleton.1 hq
@@ -698,7 +716,8 @@ theorem Paths.start_fits {code : List Encoded} {parts : List Region} {start : RV
       · have : rows (t.row 0) = 0#32 := (fits rows hr).row 0#5
         simp [Lit.eval, this]
     refine ⟨⟨next, fun rows hr => (fits rows hr).families, fun rows hr => (fits rows hr).known,
-      fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).constants, holds, ?_⟩,
+      fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).constants,
+      fun rows hr => (fits rows hr).sums, holds, ?_⟩,
       ⟨_, .head _, start.regs, here⟩⟩
     intro q hq
     cases List.mem_singleton.1 hq
