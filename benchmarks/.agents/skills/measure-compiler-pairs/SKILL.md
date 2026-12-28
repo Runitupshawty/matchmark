@@ -13,7 +13,7 @@ Measure changes in `Matchmark/Prove/`, judge execution or the pairs; documents, 
 | Question | Run |
 |---|---|
 | Did a change lose a pair or slow it down? | Compare old and new programs on selected pairs on the same machine. |
-| How many pairs does a branch settle? | Run `gh workflow run benchmark.yml --ref BRANCH` and inspect its `arithmetic-results` artifact; allow about 20 minutes. |
+| How many pairs does a branch settle? | Run `gh workflow run benchmark.yml --ref BRANCH` and inspect its `arithmetic-results` artifact; allow about 20 minutes. It fails if a pair loses its recorded verdict. |
 
 From a fork, run the workflow there, or say in the pull request that it was not run.
 

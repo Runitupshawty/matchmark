@@ -38,8 +38,9 @@ python3 tools/pairs.py run --only hash_1-O1-O2 --output one-result.md
 `try` compares ways using a local C compiler, undefined-behavior sanitization, edge cases and one
 million reproducible random inputs. It is a test, not a proof. `run` builds Matchmark first and
 records [results](results.md); each comparison has a 120-second search limit and a 150-second
-process limit. A timeout or process error makes the command fail. Times are elapsed wall-clock
-seconds, not portable performance guarantees. Pairs without branches count for milestone 2; pairs
+process limit. The command fails when a pair does not get the verdict that `results.md` has for it, after a
+second try with nothing else running, and when there is a timeout or process error. Times are elapsed
+wall-clock seconds, not portable performance guarantees. Pairs without branches count for milestone 2; pairs
 with branches or jumps count for milestone 3.
 
 The recorded run uses GitHub's machines, with four comparisons at a time. It settles 100 of 104
