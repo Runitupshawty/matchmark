@@ -50,7 +50,8 @@ python3 tools/links.py
 python3 tools/tasks.py list --here
 ```
 
-- Check the order and that at least one new task is ready.
+- Check the order and that at least one new task is ready when its external prerequisites are done.
+- If none is ready, verify each blocking prerequisite is necessary and can be taken from the queue.
 - Read each task alone as someone who knows only the README: can they start and tell when they are done?
 
 ## If a task has an earlier attempt
