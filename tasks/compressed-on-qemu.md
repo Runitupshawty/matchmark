@@ -1,39 +1,43 @@
 ---
-title: Run the 16-bit instructions of RISC-V on QEMU
+title: Run the 16-bit calculations of RISC-V on QEMU
 milestone: 5
 order: 81
 status: open
 needs: compressed-instructions
 size: small
-touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, tools/plant_mistakes.py, docs/model-check.md
+touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, docs/model-check.md
 check: tools/check.sh
 ---
 
 ## Goal
 
 The model reads a 16-bit instruction as the 32-bit one that it stands for. [The check](../docs/model-check.md)
-compares this with objdump and with the GNU assembler, but no 16-bit instruction was ever run on another
-tool. A run would also show two things that no list of names can: that the next instruction starts two bytes
-later, and where a branch leads in code of both sizes.
+compares this with objdump and with the GNU assembler. Only a run on another tool shows that the next
+instruction starts two bytes later. This task adds such runs for calculations.
+[Loads and stores](compressed-memory-on-qemu.md) and [branches](compressed-branches-on-qemu.md) build on it.
 
 ## Done when
 
-- `python3 tools/model_check.py` runs every kind of 16-bit instruction that the model covers on QEMU, with the
-  numbers and registers that the 32-bit runs use, and records the registers afterwards.
-- It also runs branches and jumps, forward and backward, over code of both sizes, and records which way was
-  taken.
-- `lake test` compares the model with the record and needs neither tool.
-- Running the tool again gives the same files, and `docs/model-check.md` says how many runs there are.
-- At least three of the planted mistakes whose name starts with `compressed` are noticed by the new runs, and
-  one mistake in the size of a 16-bit instruction.
+- `python3 tools/model_check.py verify-half-runs` runs each of the 15 calculations at least 128 times on QEMU
+  and compares with `Tests/data/halves-execute.txt`. `record-half-runs` writes that file, and `record` and
+  `verify` include it. Every other recorded file stays as it is, byte for byte.
+- The tool stops with an error if a register changes that is not the destination, or if the run does not go on
+  exactly two bytes after the instruction.
+- `lake test` compares the model with the record, which instruction comes next and all 32 registers, and needs
+  neither QEMU nor the RISC-V tools.
+- `docs/model-check.md` says how many runs there are, and which 16-bit instructions have none.
+- At least three of the planted mistakes whose name starts with `compressed` are noticed by the new runs alone.
 
 ## Notes
 
-`cases`, `program` and `execute` in `tools/model_check.py` do this for 32-bit instructions, `branch_cases`,
-`branch_program` and `execute_branches` for branches. `Tests/data/halves.txt` lists the covered halfwords with
-what each stands for, so the cases can be chosen from it. The program for QEMU has to be built for `rv32imc`,
-and the assembler must not shorten or replace anything by itself: write the instructions as `.2byte` and
-`.4byte`.
+The calculations, under the names that objdump prints: `c.addi4spn`, `c.addi`, `c.li`, `c.addi16sp`, `c.lui`,
+`c.srli`, `c.srai`, `c.andi`, `c.sub`, `c.xor`, `c.or`, `c.and`, `c.slli`, `c.mv` and `c.add`.
+`Tests/data/halves.txt` lists the covered halfwords with what each stands for. 12,440 of them are calculations,
+so the cases can be chosen from it. Take the numbers and the choices of registers that `cases` in
+`tools/model_check.py` takes, and the smallest and largest constant of each kind.
 
-`c.lwsp`, `c.swsp` and `c.addi16sp` use the stack pointer, so the program cannot use it for anything else
-around them. The same runs on Sail are welcome, but not needed.
+A way that works: for each run, set all registers, write the instruction as `.2byte`, and put `c.ebreak`
+(`.2byte 0x9002`) after it. There the processor stops and goes to the address in `mtvec`. The code at that
+address saves all registers, `mcause`, which is 3 for `c.ebreak`, and `mepc`, the address of the instruction
+that stopped it. Build the program for `rv32imc_zicsr` with `.option norvc`, so that the assembler shortens
+nothing by itself. QEMU goes through about 2,000 such runs in a second.

@@ -46,8 +46,9 @@ The model always has the instructions that multiply and divide, and the 16-bit i
 extension that stand for an instruction it has anyway. Not every RISC-V processor has them, and a proof
 about them says nothing about a processor without them. `Trusted/ClaimFile.lean` looks for them when it reads
 a claim. For code that multiplies or divides there is no verdict if the name of the processor in the claim
-has no `m`, as in `rv32i`. A 16-bit instruction is an error if the name has no `c`. All 65,536 possible
-16-bit instructions are compared with objdump, but none was run on another model.
+has no `m`, as in `rv32i`. A 16-bit instruction is an error if the name has no `c`. All 65,536 halfwords are
+compared with objdump: 16,384 of them are lower halves of 32-bit instructions, and the others are 16-bit
+instructions. None is run on another model.
 
 The model has loads and stores, with the lowest byte first. It covers them only in parts of memory that the
 code may use, and only at an address that is a multiple of the access size. Each part starts at the

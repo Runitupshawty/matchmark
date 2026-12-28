@@ -22,7 +22,7 @@ A reading tries to expose a wrong verdict; it is more than looking at the diff.
 
 | File | Ask and try | Start with |
 |---|---|---|
-| `RV32.lean`, `Armv6M.lean` | From the manual, write the operation independently in Python before reading Lean. Compare many random runs and all pairs of corner values. Try all field combinations of new instructions and ensure uncovered words are refused. | `tools/model_check.py`, `tools/arm_model_check.py`, `tools/arm_decode_check.py` |
+| `RV32.lean`, `Armv6M.lean` | From the manual, write the operation independently in Python before reading Lean. Compare many random runs and all pairs of corner values. Try all field combinations of new instructions and ensure uncovered words are refused. For 16-bit instructions compare all 65,536 halfwords with your own decoder. | `tools/model_check.py`, `tools/arm_model_check.py`, `tools/arm_decode_check.py` |
 | `Claim.lean`, `ArmClaim.lean` | Try a real difference in an omitted register, a byte outside parts, overlapping parts and the return target. Try impossible conditions. | [Tests/Memory.lean](../../../../Tests/Memory.lean), [Tests/ArmClaim.lean](../../../../Tests/ArmClaim.lean) |
 | `Challenge.lean` | Does the written statement mean the same claim for names, negative numbers and empty lists? | [Tests/Project.lean](../../../../Tests/Project.lean) |
 | `ClaimFile.lean` | Try small errors, duplicate and extra keys, and numbers that do not fit. Render then read a claim back. | [Tests/ClaimFile.lean](../../../../Tests/ClaimFile.lean) |
@@ -33,7 +33,8 @@ Compare pure model operations, parsers and rendered text directly for many input
 Use the judge for proof acceptance and rejection, and command tests for final verdicts and exit codes.
 The [memory claim reading](../../../../docs/readings/2026-12-26-memory-in-claim-files.md) and [Markdown reading](../../../../docs/readings/2026-12-27-markdown-report.md) show both kinds of attempts.
 
-- If old behaviour should stay, build `origin/main` in another folder and compare both programs on the same claims, including text and exit codes.
+- If old behaviour should stay, build `origin/main` in another folder (`git clone . <folder>`, then `git -C <folder> checkout $(git rev-parse origin/main)` and `lake build` there). Compare both programs on the same claims, including text and exit codes.
+- In the input of a `different` answer, a register that is not listed holds zero.
 - If `RV32.lean`, `Claim.lean`, `Armv6M.lean` or `ArmClaim.lean` changed, try a certificate made by `origin/main`; check that `recheck` gives a verdict without crashing. A changed statement can require a new proof.
 - For operating-system-specific code, call the function directly if possible (such as `windowsProgram`). Otherwise `gh workflow run check.yml --ref <branch>` runs Windows and macOS tests.
 
