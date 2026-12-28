@@ -2,19 +2,23 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.RV32
+import Std.Data.HashMap
+import Matchmark.Prove.Input
+import Tests.Samples
 
 /-!
-# Instructions by name
+# Code and claims about memory
 
-Code for the tests, written like assembly: `lw a1 (-4) a0` is the word for `lw a1, -4(a0)`.
+Code for the tests is written like assembly: `lw a1 (-4) a0` is the word for `lw a1, -4(a0)`.
 -/
 
 set_option autoImplicit false
 
 namespace Tests.Code
 
-open Matchmark RV32
+open Matchmark Matchmark.Prove RV32
+
+/-! ## Instructions by name -/
 
 abbrev zero : Reg := 0
 abbrev ra : Reg := 1
@@ -80,5 +84,84 @@ def named : List (Word × Instr) := [
   (addi a0 a1 (-1), .imm .add a0 a1 (-1)), (add a0 a1 a2, .reg .add a0 a1 a2), (slli a3 a2 2, .imm .sll a3 a2 2),
   (lui a5 0x20000000, .lui a5 0x20000000),
   (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020)]
+
+/-! ## Claims -/
+
+def fourAt (reg : Reg) : Cond := .multipleOf reg 4
+
+/-- A claim about code that may use these parts of memory -/
+def inMemory (memory : List Part) (left right : List Word) (mayDiffer : List Reg := [])
+    (assume : List Cond := [fourAt a0]) : Claim :=
+  { Samples.claim left right assume mayDiffer with memory }
+
+/-- Two words from `a0`, and with `twoParts` two more from `a1` that are apart from them -/
+def pair (access : Access := .write) : List Part := [⟨a0, 0, 8, access⟩]
+
+def atA0 : Part := ⟨a0, 0, 8, .write⟩
+def atA1 : Part := ⟨a1, 0, 8, .write⟩
+def atA2 : Part := ⟨a2, 0, 8, .write⟩
+
+def twoParts (left right : List Word) (mayDiffer : List Reg := []) : Claim :=
+  inMemory [atA0, atA1] left right mayDiffer [fourAt a0, fourAt a1, .apart atA0 atA1]
+
+def stack (access : Access) : List Part := [⟨sp, -16, 16, access⟩]
+
+/-- Adds up ten words, with a pointer that moves to their end, against this code. -/
+def tenWords (right : List Word) : Claim := inMemory [⟨a0, 0, 40, .read⟩]
+  [addi a5 a0 40, addi a4 zero 0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]
+  right [a2, a3, a4, a5]
+
+/-- Puts one number into ten words, from the first to the last. -/
+def fill : List Word := [addi a5 a0 40, sw a1 0 a0, addi a0 a0 4, bne a0 a5 (-8)]
+
+/-! ## Runs in the model -/
+
+/-- The addresses of the bytes in this part -/
+private def addresses (part : Region) : List Word := (List.range part.size).map (part.base + .ofNat 32 ·)
+
+/--
+Runs code that may use these parts of memory in the model, for at most so many steps. All registers and all bytes
+of the parts are worked out after each step. Otherwise a run would work out the first ones again at each use.
+-/
+def runInModel (code : List Encoded) (parts : List Region) (limit index : Nat) (s : RV32.State) : Option Exit :=
+  let places := parts.flatMap addresses
+  let rec go : Nat → Nat → RV32.State → Option Exit
+    | 0, _, _ => none
+    | n + 1, index, now => match RV32.step code parts index now with
+      | some (.at index now) =>
+        let regs := (Array.range 32).map fun i => now.regs (.ofNat 5 i)
+        let bytes : Std.HashMap Word (BitVec 8) := .ofList (places.map fun place => (place, now.mem place))
+        go n index ⟨fun i => regs[i.toNat]!, fun place => bytes.getD place 0#8⟩
+      | some (.exit e) => some e
+      | none => none
+  go limit index s
+
+/-- What has to be the same at the end and is not -/
+structure Differing where
+  target : Bool
+  registers : List Reg
+  bytes : List Word
+  deriving BEq, Repr
+
+/--
+Compares both sides in the model: the return address, all registers and all bytes in the parts of memory. There is
+nothing to compare if the input breaks a condition or a side does not return within 1000 steps.
+-/
+def differing (c : Claim) (input : Input) : Differing :=
+  let r := input.regs
+  let parts := c.parts r
+  match runInModel c.left parts 1000 0 input.state, runInModel c.right parts 1000 0 input.state with
+  | some a, some b =>
+    if c.assume.all fun cond => decide (cond.Holds r) then
+      let count := (c.memory.filter (·.access != .scratch)).flatMap fun part => addresses (part.region r)
+      { target := a.target != b.target
+        registers := ((List.range 32).map (BitVec.ofNat 5)).filter fun i =>
+          i ∉ c.mayDiffer && read a.regs i != read b.regs i
+        bytes := (count.eraseDups.filter fun place => a.mem place != b.mem place).mergeSort fun a b =>
+          a.toNat ≤ b.toNat }
+    else ⟨false, [], []⟩
+  | _, _ => ⟨false, [], []⟩
+
+def differs (c : Claim) (input : Input) : Bool := differing c input != ⟨false, [], []⟩
 
 end Tests.Code

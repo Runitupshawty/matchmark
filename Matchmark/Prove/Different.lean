@@ -69,11 +69,11 @@ private def Question.outcome (q : Question) (limit : Nat) (input : Values) : Out
     | some left, some right => q.compare (left.foldl step input) (right.foldl step input) 0 0
     | _, _ =>
       match q.left.run limit input with
-      | .late => .late
+      | .late _ => .late
       | .outside _ => .outside
       | .returned a _ m =>
         match q.right.run limit input with
-        | .late => .late
+        | .late _ => .late
         | .outside _ => .outside
         | .returned b _ n => q.compare a b m n
 

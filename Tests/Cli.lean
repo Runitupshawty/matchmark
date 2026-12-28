@@ -294,6 +294,9 @@ def suite : Suite where
       -- `sw s0, -4(sp)` against nothing
       ("stack.json", { claim [0xfe812e23#32] [] [.multipleOf 2#5 4] with
         memory := [memA, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] }),
+      -- `lw a2, 0(a1); sw a2, 0(a0)` against `lw a2, 0(a1)`
+      ("copy.json", { claim [0x0005a603#32, 0x00c52023#32] [0x0005a603#32] [.multipleOf 10#5 4, .multipleOf 11#5 4] with
+        memory := [memA, memB] }),
       -- `sw s0, -8(sp)` against nothing
       ("frame.json", { claim [0xfe812c23#32] [] [.multipleOf 2#5 16, .multipleOf 10#5 16] with
         memory := [memA, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] })]
@@ -419,17 +422,13 @@ def suite : Suite where
       return .all [expect s!"a search for {claim}" made word code "Certificate:",
         expect s!"a certificate for {claim}" (← respond ["recheck", folder]) word code
           "\nMemory: the code may use these parts, with the registers as they are at the start:\n  4 bytes from a0"]
-    let json := do
-      let (text, code) ← respond ["compare", (dir / "orAdd.json").toString, "--json"]
-        fun _ _ _ => return .different orAddInput differs
+    let json (name input differences : String) (search : Search := Prove.propose) := do
+      let (text, code) ← respond ["compare", (dir / name).toString, "--json"] search
       let fields := (Json.parse text).toOption.bind fun j => do
         let get (key : String) := (j.getObjVal? key).toOption
         return (← get "answer", ← get "input", ← get "differences")
-      let expected : Json × Json × Json := (toJson "different",
-        .mkObj [("a0", toJson "0x00000001"), ("a1", toJson "0x00000003")],
-        .arr #[.mkObj [("place", toJson "a0"), ("left", toJson "0x00000003"),
-          ("right", toJson "0x00000004")]])
-      return check s!"JSON for a difference: {text}" (code == 1 && fields == some expected)
+      let expected := do return (toJson "different", ← Json.parse input, ← Json.parse differences)
+      return check s!"JSON for a difference: {text}" (code == 1 && fields.isSome && fields == expected.toOption)
     let full := do
       IO.FS.createDirAll (dir / "full" / "something")
       let answer ← respond ["compare", (dir / "swapped.json").toString, "--certificate",
@@ -485,7 +484,9 @@ def suite : Suite where
       real "apart.json" "unknown" 2 <| "The claim is about every input with no byte in both the 4 bytes from a0 and " ++
         "the 4 bytes from a1. A proof uses this condition only to tell which loads and stores cannot reach the " ++
         "same bytes, and the search for one ended with an input that breaks it: ",
-      real "stack.json" "different" 1 "  memory at 0x",
+      real "stack.json" "different" 1
+        ("\nWith sp = 0x00001010, s0 = 0x00000001, a0 = 0x0000100c, all other registers 0, all memory 0:\n" ++
+          "  memory at 0x0000100c is 01 after the left code and 00 after the right code\n"),
       real "frame.json" "unknown" 2 <| ". A run with it shows no difference. The four bytes at sp - 8 have to be " ++
         "the same at the end, because no condition says that they are apart from the 4 bytes from a0.",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
@@ -515,7 +516,13 @@ def suite : Suite where
           check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) {} == shown),
           check "an input that never does" <|
             differences (claim (sometimes 1) (sometimes 2)) { registers := [(10#5, 1#32)] } == []],
-      json, full, compressed, loopCertificate, armChecks, armSearch dir,
+      json "orAdd.json" "{\"a0\": \"0x00000001\", \"a1\": \"0x00000003\"}"
+        "[{\"place\": \"a0\", \"left\": \"0x00000003\", \"right\": \"0x00000004\"}]"
+        fun _ _ _ => return .different orAddInput differs,
+      json "copy.json" ("{\"a0\": \"0x00001000\", \"a1\": \"0x00002000\", " ++
+          "\"memory\": {\"0x00001000\": \"01 00 00 00\"}}")
+        "[{\"place\": \"memory at 0x00001000\", \"left\": \"00\", \"right\": \"01\"}]",
+      full, compressed, loopCertificate, armChecks, armSearch dir,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",

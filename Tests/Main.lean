@@ -22,6 +22,7 @@ import Tests.Judge
 import Tests.Kept
 import Tests.Load
 import Tests.Memory
+import Tests.MemoryDifferent
 import Tests.ModelCheck
 import Tests.NoVerdict
 import Tests.Paths
@@ -53,6 +54,7 @@ def suites : List Suite := [
   Kept.suite,
   Load.suite,
   Memory.suite,
+  MemoryDifferent.suite,
   ModelCheck.suite,
   NoVerdict.suite,
   Paths.suite,

@@ -101,7 +101,7 @@ inductive End where
   /-- at a `ret`, with these registers, with this memory and after so many steps -/
   | returned (values : Values) (memory : Memory) (steps : Nat)
   /-- not within the limit on steps, or at a place from which the code never returns -/
-  | late
+  | late (memory : Memory)
   /-- at a load or store that the model does not allow. Memory is as it was before. -/
   | outside (memory : Memory)
 
@@ -114,7 +114,7 @@ inductive End where
   let mut noted := start
   for count in [:limit] do
     match code[index]? with
-    | none | some .unsupported => return (.late, noted)
+    | none | some .unsupported => return (.late memory, noted)
     | some .ret => return (.returned values memory (count + 1), noted)
     | some (.ordinary i) =>
       values := step values i
@@ -124,12 +124,12 @@ inductive End where
       if condition.eval (get values a) (get values b) then
         match target with
         | some next => index := next
-        | none => return (.late, noted)
+        | none => return (.late memory, noted)
       else index := index + 1
     | some (.jump target) =>
       match target with
       | some next => index := next
-      | none => return (.late, noted)
+      | none => return (.late memory, noted)
     | some (.load op rd base offset) =>
       let address := get values base + offset
       unless allowed memory.parts address op.size false do return (.outside memory, noted)
@@ -144,7 +144,7 @@ inductive End where
       memory := memory.store address (get values value) op.size
       memory := { memory with accesses := memory.accesses.push ⟨address, op.size, true⟩ }
       index := index + 1
-  return (.late, noted)
+  return (.late memory, noted)
 
 private def runPrepared (code : Array Prepared) (limit : Nat) (input : Values) (memory : Memory) : End :=
   (runWith (fun _ _ => ()) () code limit input memory).1

@@ -114,12 +114,6 @@ private def found : List Result :=
 
 /-! ## Parts at more than one register -/
 
-private def fourAt (reg : Reg) : Cond := .multipleOf reg 4
-
-private def atA0 : Part := ⟨a0, 0, 8, .write⟩
-private def atA1 : Part := ⟨a1, 0, 8, .write⟩
-private def atA2 : Part := ⟨a2, 0, 8, .write⟩
-
 /-- Two words at each of three registers, and what the claim says about them -/
 private def three (assume : List Cond) : Claim :=
   { left := [], right := [], assume := [fourAt a0, fourAt a1, fourAt a2] ++ assume, mayDiffer := []
@@ -160,14 +154,6 @@ private def texts : List (Cell × String) :=
   [(⟨a0, 0⟩, "a0"), (⟨a0, 4⟩, "a0 + 4"), (⟨sp, -8⟩, "sp - 8"), (⟨zero, 0x40010000⟩, "0x40010000")]
 
 /-! ## Made-up code -/
-
-/-- Runs code that may use these parts of memory, for at most so many steps. -/
-private def runWith (code : List Encoded) (parts : List Region) : Nat → Nat → RV32.State → Option Exit
-  | 0, _, _ => none
-  | n + 1, index, s => match RV32.step code parts index s with
-    | some (.at index s) => runWith code parts n index s
-    | some (.exit e) => some e
-    | none => none
 
 /-- Memory with these numbers in these cells, and something else everywhere around them. -/
 private def memoryWith (r : Regs) (cells : List (Cell × Word)) : Mem :=
@@ -222,7 +208,7 @@ private def wrong (seed : Nat) : Option String := Id.run do
   let rows (q : Nat) : Word := all.getD q 0#32
   if !p.guard.eval rows then return some "the place at the end has a guard that is zero"
   let mem := memoryWith r (cells.zip words)
-  let some e := runWith code (fourWords.parts r) 100 0 ⟨r, mem⟩ | return some "the model does not return"
+  let some e := runInModel code (fourWords.parts r) 100 0 ⟨r, mem⟩ | return some "the model does not return"
   for i in [0:32] do
     if rows (p.row i) != read e.regs (.ofNat 5 i) then return some s!"register {i} has another number"
   for (cell, j) in cells.zipIdx do
@@ -230,19 +216,6 @@ private def wrong (seed : Nat) : Option String := Id.run do
   return none
 
 /-! ## The search -/
-
-/-- A claim about code that may use these parts of memory. -/
-private def inMemory (memory : List Part) (left right : List Word) (mayDiffer : List Reg := [])
-    (assume : List Cond := [fourAt a0]) : Claim :=
-  { claim left right assume mayDiffer with memory }
-
-private def pair (access : Access := .write) : List Part := [⟨a0, 0, 8, access⟩]
-
-private def stack (access : Access) : List Part := [⟨sp, -16, 16, access⟩]
-
-/-- A claim about two words at `a0` and two at `a1` that are apart. -/
-private def twoParts (left right : List Word) (mayDiffer : List Reg := []) : Claim :=
-  inMemory [atA0, atA1] left right mayDiffer [fourAt a0, fourAt a1, .apart atA0 atA1]
 
 /-- Whether a proof can follow this load or store, if it names the cell at `a0` plus `offset`. -/
 private def follows (word : Word) (offset : Int := 0) : Bool :=
@@ -254,15 +227,7 @@ private def frame (access : Access) : Claim := inMemory (stack access)
     addi sp sp 16]
   [add a0 a0 a1, add a0 a0 a2] [] [.multipleOf sp 16]
 
-/-- Adds up ten words, with a pointer that moves to their end, against this code. -/
-private def tenWords (right : List Word) : Claim := inMemory [⟨a0, 0, 40, .read⟩]
-  [addi a5 a0 40, addi a4 zero 0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]
-  right [a2, a3, a4, a5]
-
-/-- Puts one number into ten words, from the first to the last. -/
-private def fill : List Word := [addi a5 a0 40, sw a1 0 a0, addi a0 a0 4, bne a0 a5 (-8)]
-
-/-- The same against code that goes from the last word to the first. -/
+/-- One number in ten words, stored from the first to the last and from the last to the first. -/
 private def filled : Claim := inMemory [⟨a0, 0, 40, .write⟩] fill
   [addi a5 a0 40, addi a5 a5 (-4), sw a1 0 a5, bne a5 a0 (-8)] [a0, a5]
 
@@ -334,19 +299,6 @@ private def refuted : List (String × Claim) := [
     [addi a5 a0 40, addi a5 a5 (-4), sw a1 0 a5, addi t0 a0 4, bne a5 t0 (-12)] [t0, a0, a5]),
   ("four bytes that count among those that may differ",
     inMemory [⟨sp, -16, 16, .scratch⟩, ⟨sp, -8, 4, .write⟩] [sw a1 (-8) sp] [sw a2 (-8) sp] [] [.multipleOf sp 16])]
-
-/-- Whether both sides return from this start, and then something is different that has to be the same. -/
-private def differs (c : Claim) (input : Input) : Bool :=
-  let r := input.regs
-  let parts := c.parts r
-  match runWith c.left parts 1000 0 input.state, runWith c.right parts 1000 0 input.state with
-  | some a, some b =>
-    a.target != b.target ||
-    ((List.range 32).map (BitVec.ofNat 5)).any (fun i => i ∉ c.mayDiffer && read a.regs i != read b.regs i) ||
-    c.memory.any fun part => part.access != .scratch && (List.range part.size).any fun k =>
-      let address := (part.region r).base + .ofNat 32 k
-      a.mem address != b.mem address
-  | _, _ => false
 
 /-- Why there is no proof, with the side, the number and the word of the instruction that it is about -/
 private def refused : List (String × Claim × String × Nat × Word × String) :=
@@ -482,7 +434,7 @@ def suite : Suite where
       ← sideBySide <|
         group (settled ++ proved) (fun _ outcome => outcome matches .proved _) ++
         group refuted (fun c outcome => match outcome with
-          | .different input => differs c input && c.assume.all fun cond => decide (cond.Holds input.regs)
+          | .different input => differs c input
           | _ => false) ++
         refused.flatMap fun (label, c, side, number, word, why) => group [(label, c)] fun _ outcome =>
           let last := s!", the {side} code gets to instruction {number}, {word.toHex}, which {why}."

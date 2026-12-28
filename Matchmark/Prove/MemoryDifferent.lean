@@ -103,11 +103,11 @@ private def Question.outcome (q : Question) (limit : Nat) (values : Values) : Ou
   else
     let memory := q.memory values
     match q.left.run limit values memory with
-    | .late => .late
+    | .late _ => .late
     | .outside _ => .outside
     | .returned a after m =>
       match q.right.run limit values memory with
-      | .late => .late
+      | .late _ => .late
       | .outside _ => .outside
       | .returned b after' n =>
         let x := get a 1#5
@@ -121,8 +121,7 @@ private def Question.outcome (q : Question) (limit : Nat) (values : Values) : Ou
 private def Question.accesses (q : Question) (limit : Nat) (values : Values) : Array Fast.Access :=
   let memory := q.memory values
   let of : Fast.End → Array Fast.Access
-    | .returned _ after _ | .outside after => after.accesses
-    | .late => #[]
+    | .returned _ after _ | .late after | .outside after => after.accesses
   of (q.left.run limit values memory) ++ of (q.right.run limit values memory)
 
 /--
