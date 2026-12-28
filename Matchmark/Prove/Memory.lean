@@ -123,17 +123,30 @@ theorem read_write_two (m : Mem) (a v : Word) :
   iterate 32 (rcases i with _ | i; · simp)
   omega
 
+private theorem sub_lt_eight (i k : Nat) : i - k < 8 ↔ i < k + 8 := by omega
+
 /-- Reading four bytes that were stored gets the whole number. -/
-theorem read_write_four (m : Mem) (a v : Word) :
-    readMem (writeMem m a v 4) a 4 = v := by
-  have h2 : a + 1#32 + 1#32 ≠ a := by bv_omega
-  have h3 : a + 1#32 + 1#32 + 1#32 ≠ a := by bv_omega
-  have h32 : a + 1#32 + 1#32 + 1#32 ≠ a + 1#32 := by bv_omega
+theorem read_write_four (m : Mem) (a v : Word) : readMem (writeMem m a v 4) a 4 = v := by
+  have h2 : a + 1#32 + 1#32 ≠ a := by simp [BitVec.add_assoc]
+  have h3 : a + 1#32 + 1#32 + 1#32 ≠ a := by simp [BitVec.add_assoc]
+  have h32 : a + 1#32 + 1#32 + 1#32 ≠ a + 1#32 := by simp [BitVec.add_assoc]
   simp [readMem, writeMem, h2, h3, h32]
   apply BitVec.eq_of_getLsbD_eq
-  intro i _
-  iterate 32 (rcases i with _ | i; · simp)
-  omega
+  intro i hi
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+    BitVec.getLsbD_ushiftRight]
+  simp only [Nat.sub_sub, Nat.reduceAdd, sub_lt_eight]
+  have hs (k : Nat) : i - k < 32 := Nat.lt_of_le_of_lt (Nat.sub_le ..) hi
+  by_cases h8 : i < 8
+  · simp [hi, h8]
+  · by_cases h16 : i < 16
+    · have h : 8 + (i - 8) = i := Nat.add_sub_of_le (Nat.le_of_not_gt h8)
+      simp [hi, h8, h16, h, hs]
+    · by_cases h24 : i < 24
+      · have h : 16 + (i - 16) = i := Nat.add_sub_of_le (Nat.le_of_not_gt h16)
+        simp [hi, h8, h16, h24, h, hs]
+      · have h : 24 + (i - 24) = i := Nat.add_sub_of_le (Nat.le_of_not_gt h24)
+        simp [hi, h8, h16, h24, h, hs]
 
 /-- Storing `n` bytes leaves all other bytes alone. -/
 theorem write_other (m : Mem) (a v b : Word) (n : Nat)

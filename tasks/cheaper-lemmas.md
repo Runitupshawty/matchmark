@@ -2,7 +2,7 @@
 title: Make the lemmas behind every proof cheaper to check
 milestone: 3
 order: 126
-status: open
+status: done
 needs: sums-in-any-order
 size: small
 touches: Matchmark/Prove, Tests
