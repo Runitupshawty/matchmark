@@ -34,6 +34,10 @@ def record():
             continue
         name, args = match[3], match[4].split("@")[0].split(";")[0].strip()
         forms = [
+            ("lsls", r"r([0-7]), r([0-7]), #([0-9]+)", 16),
+            ("movs", r"r([0-7]), r([0-7])", 16),
+            ("lsrs", r"r([0-7]), r([0-7]), #([0-9]+)", 17),
+            ("asrs", r"r([0-7]), r([0-7]), #([0-9]+)", 18),
             ("adds", r"r([0-7]), r([0-7]), r([0-7])", 1),
             ("subs", r"r([0-7]), r([0-7]), r([0-7])", 2),
             ("movs", r"r([0-7]), #([0-9]+)", 3),
@@ -55,6 +59,7 @@ def record():
             operands = re.fullmatch(pattern, args)
             if name == mnemonic and operands:
                 fields = [int(n) for n in operands.groups()]
+                if kind == 16 and len(fields) == 2: fields.append(0)
                 lines.append(" ".join(map(str, [word, kind, *fields])))
                 break
     if len(seen) != 65536:

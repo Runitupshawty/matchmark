@@ -25,12 +25,14 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-average-in-range](arm-average-in-range/) | Armv6-M | equivalent | equivalent | When both inputs are below 2^31 their sum cannot overflow; the split calculation keeps the odd-bit carry. |
 | [arm-clear](arm-clear/) | Armv6-M | equivalent | equivalent | Subtracting a value from itself and loading zero both clear r0; flags are not compared. |
 | [arm-clear-flags](arm-clear-flags/) | Armv6-M | different | different | Both clear r0, but subtraction sets carry while the immediate move preserves it. |
+| [arm-double](arm-double/) | Armv6-M | different | different | Doubling by addition and by shifting differs in the overflow flag. |
 | [arm-lost-carry](arm-lost-carry/) | Armv6-M | different | different | Both add three, but the last addition can report a different carry or signed overflow. |
 | [arm-low-byte](arm-low-byte/) | Armv6-M | equivalent | equivalent | Masking to a byte matches moving it to the top and shifting it back. |
 | [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
 | [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Without the second mask, bits of the second number from outside the mask get into the result. |
 | [arm-negate](arm-negate/) | Armv6-M | equivalent | equivalent | Negation agrees with complement plus one, including the flags. |
 | [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
+| [arm-sign-mask](arm-sign-mask/) | Armv6-M | equivalent | equivalent | Arithmetic shift makes the same sign mask as a logical shift and negation. |
 | [arm-subtract-zero](arm-subtract-zero/) | Armv6-M | different | different | Subtracting a number differs in flags from adding its negation. |
 | [arm-two-shifts](arm-two-shifts/) | Armv6-M | equivalent | equivalent | Two shifts by eight have the same result and carry as one shift by sixteen. |
 | [arm-xor-from-sums](arm-xor-from-sums/) | Armv6-M | equivalent | equivalent | Both arithmetic expressions calculate the exclusive-or of the inputs. |
