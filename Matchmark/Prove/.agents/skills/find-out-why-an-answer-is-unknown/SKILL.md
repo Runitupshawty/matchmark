@@ -11,9 +11,10 @@ Run `matchmark compare` with `--json`; the `reason` field says what stopped the 
 
 | Reason | Where it comes from | Next step |
 |---|---|---|
-| No input meets the conditions; unsuitable return address | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Check assumptions and processor in the claim. |
+| No input meets the conditions, or the search found none; unsuitable return address | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Check assumptions and processor in the claim. |
 | An instruction is outside the model or code has no return | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Inspect the word and processor against the model. |
-| A load or store is not followed; conditions about addresses are not searched | [Input.lean](../../../Input.lean), [Plan.lean](../../../Sat/Plan.lean) | Check which input gets to the load or store, and whether the claim needs the condition. |
+| A load or store is not followed | [Input.lean](../../../Input.lean), [Plan.lean](../../../Sat/Plan.lean) | Check which input gets to the load or store. |
+| The search for a proof ended with an input that breaks a condition | [Prove.lean](../../../../Prove.lean), [Check.lean](../../../Sat/Check.lean) | Find out why the results are the same only under this condition. The solver gets no fact about `apart`. |
 | A run leaves code or exceeds the step limit | [Plan.lean](../../../Sat/Plan.lean), [Different.lean](../../../Different.lean) | Follow the reported input and path. |
 | Too many paths or inputs need more steps | [Plan.lean](../../../Sat/Plan.lean), [Equivalent.lean](../../../Equivalent.lean) | Reduce branching and isolate the path. |
 | Solver has no answer or cannot use a proof step | [Solve.lean](../../../Sat/Solve.lean) | Measure the solver and reduce the calculation. |

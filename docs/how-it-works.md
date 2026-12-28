@@ -108,9 +108,11 @@ compared register, there is no need to ask the solver.
 Some numbers are the same in every run: those in the instructions, `x0`, and a register for which a
 condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
 number together take no clauses, and copying a register or adding zero only says that two registers are
-in the same row. An operation on the same row twice can also simplify without knowing its value:
-XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing
-a row with itself has one way. A branch that compares two known numbers also has one way and not two.
+in the same row. If a condition says that a register is a multiple of 4, its lowest two bits are known to be
+zero, and the same goes for every other power of two. An operation on the same row twice can also simplify
+without knowing its value: XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A
+branch comparing a row with itself has one way. A branch that compares two known numbers also has one way and
+not two.
 
 A sum with a constant is remembered as the row that it starts from and the constant. Constants are added up
 right away, so a number that goes up in several steps has one start and one constant. That settles two
@@ -147,7 +149,9 @@ chosen. That is why a loop that never ends for some input cannot get `equivalent
 
 The search learns from test runs how many rounds are enough. They start with the inputs that took the most
 steps in the first search, and a loop is followed as long as one of them is in it. If another input needs more
-rounds, the solver names it. It becomes a test run too, and the search starts again.
+rounds, the solver names it. It becomes a test run too, and the search starts again. The clauses do not say
+which parts of memory are apart. So if the named input breaks such a condition, the search moves the parts to
+other addresses first and leaves the other registers alone.
 
 The same goes for a way that leads to an instruction that the model does not cover, to one that multiplies or
 divides, or to one that could lead out of the code. If no test run takes it, it is given up, and the solver

@@ -60,12 +60,11 @@ The claim names the parts of memory that the code may use, in the
 
 The model and claim files have memory. The searches for proofs and differences do not follow loads and
 stores. For a claim that names memory, the answer is `equivalent` only if no input gets to a load or a store,
-and `different` only with an input that gets to none. A claim with a `multipleOf` or `apart` condition gets
-`unknown`.
+and `different` only with an input that gets to none. All inputs that the searches use meet the conditions of
+the claim, also those about addresses. A proof uses every condition but `apart`.
 
-Planned for the searches: [conditions-about-addresses](../../tasks/conditions-about-addresses.md) (the conditions),
-[try-inputs-with-memory](../../tasks/try-inputs-with-memory.md) (differences) and [proofs for code with
-memory](#proofs-for-code-with-memory).
+Planned for the searches: [try-inputs-with-memory](../../tasks/try-inputs-with-memory.md) (differences) and
+[proofs for code with memory](#proofs-for-code-with-memory).
 
 In a claim file:
 
