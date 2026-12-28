@@ -356,8 +356,8 @@ def main : IO UInt32 := do
   let decode ← file "Tests/data/decode.txt" 28488 checkDecode
   let halves ← halvesFile
   let halfRuns ← halfRunsFile
-  let execute ← file "Tests/data/execute.txt" 5800 checkExecute
-  let sail ← file "Tests/data/execute-sail.txt" 5800 checkExecute
+  let execute ← file "Tests/data/execute.txt" 6688 checkExecute
+  let sail ← file "Tests/data/execute-sail.txt" 6688 checkExecute
   let branch ← branchFile
   let memory ← memoryFile
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
