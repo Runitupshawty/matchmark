@@ -66,7 +66,7 @@ The first line of an answer is one of these words. --json prints a JSON object i
 /-- What the user asked for. -/
 inductive Command
   | claim (left right : FilePath) (name : String)
-  | builds (old new : FilePath)
+  | builds (old new : FilePath) (claims : Option (FilePath × Nat))
   | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat) (fresh : Bool)
   | recheck (certificate : FilePath) (claim : Option FilePath)
   | show (claim : FilePath)
@@ -87,6 +87,13 @@ def sort (known : List String) :
     if (options.lookup arg).isSome then throw s!"{arg} is given twice"
     return (plain, (arg, value) :: options)
 
+def seconds (options : List (String × String)) : Except String Nat :=
+  match options.lookup "--seconds" with
+  | none => pure 60
+  | some text => match ClaimFile.digits 10 text with
+    | some (n + 1) => pure (n + 1)
+    | _ => throw s!"--seconds needs a whole number above 0, not '{text}'"
+
 def command : List String → Except String Command
   | ["--help"] => return .help
   | ["--version"] => return .version
@@ -96,16 +103,15 @@ def command : List String → Except String Command
     let some name := options.lookup "--function" | throw "claim needs --function NAME"
     return .claim left right name
   | "builds" :: rest => do
-    let ([old, new], _) ← sort [] rest | throw "builds needs two ELF files"
-    return .builds old new
+    let ([old, new], options) ← sort ["--claims", "--seconds"] rest | throw "builds needs two ELF files"
+    if (options.lookup "--seconds").isSome && (options.lookup "--claims").isNone then
+      throw "--seconds needs --claims"
+    let n ← seconds options
+    return .builds old new ((options.lookup "--claims").map fun path => (path, n))
   | "compare" :: rest => do
     let ([claim], options) ← sort ["--certificate", "--seconds"] (rest.filter (· ≠ "--fresh"))
       | throw "compare needs one claim file"
-    let seconds ← match options.lookup "--seconds" with
-      | none => pure 60
-      | some text => match ClaimFile.digits 10 text with
-        | some (n + 1) => pure (n + 1)
-        | _ => throw s!"--seconds needs a whole number above 0, not '{text}'"
+    let seconds ← seconds options
     return .compare claim ((options.lookup "--certificate").map .mk) seconds (rest.contains "--fresh")
   | "recheck" :: rest => do
     let ([certificate], options) ← sort ["--claim"] rest
@@ -301,9 +307,14 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
       let code := match c.claim with | .rv32 claim => Show.code claim | .armv6m claim => Show.armCode claim
       return { answer with text := code :: answer.text }
 
+def printed (line : String) : IO Unit := do
+  let out ← IO.getStdout
+  out.putStrLn line
+  out.flush
+
 /-- What the command prints, and its exit code. Without the folder `answers` no proofs are kept. -/
-def respond (args : List String) (search : Search := Prove.propose) (answers : Option FilePath := none) :
-    IO (String × UInt32) := do
+def respond (args : List String) (search : Search := Prove.propose) (answers : Option FilePath := none)
+    (say : String → IO Unit := printed) : IO (String × UInt32) := do
   let json := args.contains "--json"
   let markdown := args.contains "--markdown"
   let write (a : Answer) : String × UInt32 :=
@@ -322,9 +333,18 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       if json then return write (.without "error" 3 "claim does not accept --json")
       if markdown then return write (.without "error" 3 "claim does not accept --markdown")
       return (← Elf.claim left right name, 0)
-    | .ok (.builds old new) =>
+    | .ok (.builds old new claims) =>
       if json || markdown then return write (.without "error" 3 "builds does not accept --json or --markdown")
-      Builds.list old new
+      match claims with
+      | none => Builds.list old new
+      | some (dir, seconds) =>
+        needJudge
+        let code ← Builds.answer old new dir (fun path => do
+          try
+            let result ← compare path none seconds answers search
+            return (result.word, result.text)
+          catch e => return ("error", [e.toString])) say
+        return ("", code)
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")
       return (Show.loaded (← ClaimFile.loadAny path), 0)

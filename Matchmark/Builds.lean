@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Elf
+import Matchmark.Certificate
 
 /-! Compares functions in ELF files; no verdict rests on this list. -/
 set_option autoImplicit false
@@ -278,5 +279,53 @@ def list (old new : System.FilePath) : IO (String × UInt32) := do
   let rest ← IO.ofExcept <| outside a b |>.mapError IO.userError
   let c : Comparison := ⟨fs, ds, rest⟩
   return (c.text, c.code)
+
+/-- Writes claims and reports each answer in function order. -/
+def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String × List String))
+    (say : String → IO Unit) : IO UInt32 := do
+  let oldBytes ← IO.FS.readBinFile old
+  let newBytes ← IO.FS.readBinFile new
+  let c ← IO.ofExcept <| (compare oldBytes newBytes).mapError IO.userError
+  try
+    Certificate.checkFree dir
+    IO.FS.createDirAll dir
+    let probe := dir / ".matchmark-write-test"
+    IO.FS.writeFile probe ""
+    IO.FS.removeFile probe
+  catch e => throw <| IO.userError s!"{dir}: {e}"
+  let files := fileNames (c.functions.map Prod.fst)
+  let mut answers := []
+  for ((name, state), file) in c.functions.zip files do
+    if state != .changed then
+      say (functionLine name state)
+    else
+      let claim ← (Elf.claim old new name).toBaseIO
+      match claim with
+      | .error e =>
+        let label := "changed, no claim"
+        say <| printable <| label ++ String.ofList (List.replicate (28 - label.length) ' ') ++
+          name ++ ": " ++ e.toString
+        answers := (name, .noClaim) :: answers
+      | .ok contents =>
+        let path := dir / file
+        if ← path.pathExists then throw <| IO.userError s!"{path} already exists"
+        try IO.FS.writeFile path contents
+        catch e => throw <| IO.userError s!"{dir}: {e}"
+        let (word, details) ← ask path
+        let result := match word with
+          | "equivalent" => Answer.equivalent
+          | "different" => Answer.different
+          | "unknown" => Answer.unknown
+          | _ => Answer.error
+        let label := "changed, " ++ word
+        say <| printable <| label ++ String.ofList (List.replicate (28 - label.length) ' ') ++
+          name ++ "  (" ++ path.toString ++ ")"
+        if result != .equivalent then
+          for detail in details do
+            for line in detail.splitOn "\n" do say ("    " ++ line)
+        answers := (name, result) :: answers
+  let rest := (c.text.splitOn "\n").drop c.functions.length
+  for line in rest.dropLast do say line
+  return exitCode c answers
 
 end Matchmark.Builds
