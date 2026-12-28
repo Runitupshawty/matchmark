@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.Calls
+import Matchmark.Prove.Memory
 
 /-!
 # Facts about the definitions for code that calls other functions
@@ -13,11 +14,13 @@ They show that the definitions in `Matchmark/Trusted/Calls.lean` fit together:
 * `Function.Alike.answers`: there is always something that a named function can answer. So a run that goes on
   "for all answers" goes on.
 * `Claim.Equivalent.meets`: what the answer `equivalent` says about runs in which the named functions run too.
+
+`Side.stops_at_call` and `Side.stops_at_exit` follow a run by evaluation, when all values at its start are known.
 -/
 
 namespace Matchmark.Calls
 
-open RV32
+open RV32 Prove
 
 theorem byte_of_has {g : Region} {a : Word} (h : g.Has a 1) : ∃ n < g.size, a = g.base + .ofNat 32 n := by
   refine ⟨(a - g.base).toNat, h, ?_⟩
@@ -83,6 +86,34 @@ theorem Function.Ready.alike {f : Function} {S : Stack} {s : State} (h : f.Ready
   bytes a b hab := by cases hab <;> rfl
   shape a b a' b' hab hab' := by cases hab <;> cases hab' <;> exact Iff.rfl
 
+/-- Two calls on one stack look the same to a function if they differ only in registers that it does not use. -/
+theorem Function.Ready.alike_of_same {f : Function} {S : Stack} {s t : State} (left : f.Ready S s.regs)
+    (right : f.Ready S t.regs) (registers : ∀ i, i ∈ f.args ∨ i ∈ f.mayRead ∨ i = 3#5 ∨ i = 4#5 →
+      read s.regs i = read t.regs i) (parts : ∀ p ∈ f.memory, read s.regs p.reg = read t.regs p.reg)
+    (memory : s.mem = t.mem) : f.Alike S S s t := by
+  have same {memory a b} (sub : ∀ p ∈ memory, p ∈ f.memory) (hab : Partners memory S S s.regs t.regs a b) :
+      a = b := by
+    cases hab with
+    | outside => rfl
+    | part hp => exact congrArg (· + _ + _) (parts _ (sub _ hp))
+  refine ⟨left, right, registers, fun a b hab => ?_, fun a b a' b' hab hab' => ?_⟩
+  · rw [same (fun _ hp => (List.mem_filter.1 hp).1) hab, memory]
+  · rw [same (fun _ hp => hp) hab, same (fun _ hp => hp) hab']
+
+/-- Such a call can end on both sides in states that have the same memory again. -/
+theorem Function.Alike.answers_of_same {f : Function} {S : Stack} {s t s' t' : State} (left : f.Keeps S s s')
+    (right : f.Keeps S t t') (parts : ∀ p ∈ f.memory, read s.regs p.reg = read t.regs p.reg)
+    (results : ∀ i ∈ f.results, read s'.regs i = read t'.regs i) (memory : s'.mem = t'.mem) :
+    f.Answers S S s t s' t' := by
+  refine ⟨left, right, results, fun a b hab => ?_⟩
+  rw [memory]
+  cases hab with
+  | outside => rfl
+  | @part p hp n =>
+    have base : (p.region s.regs).base = (p.region t.regs).base :=
+      congrArg (· + p.offset) (parts p (List.mem_filter.1 hp).1)
+    rw [base]
+
 /-- No claim can get both verdicts. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
   rintro ⟨S, s, ready, differ⟩
@@ -93,6 +124,67 @@ theorem has_byte {g : Region} {n : Nat} (hn : n < g.size) : g.Has (g.base + .ofN
     rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]
     exact Nat.mod_le ..
   exact Nat.le_trans (Nat.succ_le_succ small) hn
+
+/-- Where a run is after at most so many instructions. A call of a function that is only named stops it. -/
+def Side.follow (side : Side) : Nat → Point → Point
+  | n + 1, .at pc back s => side.follow n (side.next pc back s)
+  | _, p => p
+
+/-- Whether a run stops here, because this is a call or the end. -/
+def Point.stops : Point → Bool
+  | .call .. | .exit _ => true
+  | _ => false
+
+theorem Side.stops_of_follow {side : Side} {x : Point} (ends : x.stops = true) :
+    ∀ {n : Nat} {p : Point}, side.follow n p = x → side.Stops p x
+  | 0, .at .., h | 0, .stuck, h | _ + 1, .stuck, h => by cases h; cases ends
+  | 0, .call .., h | _ + 1, .call .., h => by cases h; exact .call
+  | 0, .exit _, h | _ + 1, .exit _, h => by cases h; exact .exit
+  | _ + 1, .at .., h => .next (Side.stops_of_follow ends h)
+
+/-- The registers and the memory of a run at this point -/
+def Point.state : Point → State
+  | .at _ _ s | .call _ _ s => s
+  | .exit e => ⟨e.regs, e.mem⟩
+  | .stuck => ⟨fun _ => 0#32, fun _ => 0#8⟩
+
+/-- The addresses to which the open calls return -/
+def Point.back : Point → List Word
+  | .at _ back _ | .call _ back _ => back
+  | _ => []
+
+/-- The address to which the function that is compared returned, if this is the end -/
+def Point.target : Point → Option Word
+  | .exit e => some e.target
+  | _ => none
+
+/-- Follows a run up to a call. -/
+theorem Side.stops_at_call {side : Side} {p : Point} (n : Nat) {f : Function}
+    (h : (side.follow n p).called = some f) :
+    side.Stops p (.call f (side.follow n p).back (side.follow n p).state) := by
+  refine Side.stops_of_follow rfl (n := n) ?_
+  cases e : side.follow n p <;> rw [e] at h <;> cases h
+  rfl
+
+/-- Follows a run up to its end. -/
+theorem Side.stops_at_exit {side : Side} {p : Point} (n : Nat) {target : Word}
+    (h : (side.follow n p).target = some target) :
+    side.Stops p (.exit ⟨target, (side.follow n p).state.regs, (side.follow n p).state.mem⟩) := by
+  refine Side.stops_of_follow rfl (n := n) ?_
+  cases e : side.follow n p <;> rw [e] at h <;> cases h
+  rfl
+
+instance (S : Stack) (r : Regs) (a : Word) : Decidable (S.Free r a) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- Whether the description covers a call can be tried out, byte by byte. -/
+instance (f : Function) (S : Stack) (r : Regs) : Decidable (f.Ready S r) :=
+  decidable_of_iff ((read r 2#5).toNat % 16 = 0 ∧ S.low + f.stack ≤ (read r 2#5).toNat ∧
+      (read r 2#5).toNat ≤ S.high ∧ (∀ p ∈ f.memory, ∀ n < p.size, ¬ S.Free r ((p.region r).base + .ofNat 32 n)) ∧
+      ∀ cond ∈ f.assume, cond.Holds r)
+    ⟨fun ⟨aligned, room, inside, memory, assume⟩ => ⟨aligned, room, inside, fun p hp a has => by
+        obtain ⟨n, hn, rfl⟩ := byte_of_has has
+        exact memory p hp n hn, assume⟩,
+      fun h => ⟨h.aligned, h.room, h.inside, fun p hp n hn => h.memory p hp _ (has_byte hn), h.assume⟩⟩
 
 /-- Whatever a function gets, there is something that it can answer. -/
 theorem Function.Alike.answers {f : Function} {S T : Stack} {s t : State} (h : f.Alike S T s t) :

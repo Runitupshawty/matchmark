@@ -9,6 +9,7 @@ import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
 import Tests.Builds
+import Tests.Calls
 import Tests.Cells
 import Tests.Choice
 import Tests.ClaimFile
