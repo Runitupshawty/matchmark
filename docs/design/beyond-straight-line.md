@@ -56,7 +56,7 @@ Memory gives a byte for each address. Numbers of two and four bytes are stored w
 first. Addresses go around at 2^32, as the RISC-V manual says.
 
 The claim names the parts of memory that the code may use. The [statement](../../Matchmark/Trusted/Claim.lean)
-and format 2 claim files name them; the searches do not handle them yet. In a claim file:
+and format 2 claim files name them; the searches do not follow loads and stores yet. In a claim file:
 
 ```json
 "memory": [
@@ -217,10 +217,10 @@ test runs, later perhaps with an AI. A wrong guess only costs time.
 2. Branches and jumps in the model, then in the search for proofs. This is done, also for loops with a
    known limit.
 3. Memory in the model and in claim files. This is done.
-4. Memory in the searches. First claims that name [memory the code does not
-   use](../../tasks/unused-memory.md), and the
-   [conditions about addresses](../../tasks/conditions-about-addresses.md). Then
-   [sums with the same start](../../tasks/sums-with-one-base.md) and
+4. Memory in the searches. Claims that name [memory the code does not use](../../tasks/unused-memory.md) get
+   verdicts already. Next are the
+   [conditions about addresses](../../tasks/conditions-about-addresses.md) and
+   [sums with the same start](../../tasks/sums-with-one-base.md), then
    [cells](../../tasks/prove-memory.md), then [separate buffers](../../tasks/separate-buffers.md),
    [bytes and halves](../../tasks/bytes-in-memory.md) and
    [table lookups](../../tasks/calculated-addresses.md). [Differences](../../tasks/try-inputs-with-memory.md)

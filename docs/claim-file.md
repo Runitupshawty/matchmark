@@ -144,8 +144,11 @@ Compared: the return address, all registers except t0-t6, and every byte of memo
 This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
 ```
 
-The searches do not handle memory or these two conditions yet, so `compare` answers `unknown`.
-The judge can check a separately supplied proof of such a claim.
+Matchmark does not follow loads and stores yet. It proves that both sides do the same only if no input gets to
+one, and it finds a difference only with an input that gets to none. Otherwise the answer is `unknown`, and the
+reason names the instruction. The conditions `multipleOf` and `apart` are not searched yet either, so a claim
+with one of them is `unknown`, whatever the code does. The judge can check a separately supplied proof of any
+such claim.
 
 ## Armv6-M claims
 

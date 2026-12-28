@@ -73,7 +73,8 @@ Real functions decide, read and write memory, and repeat. [The
 plan](design/beyond-straight-line.md) adds this in the following order:
 
 1. branches and jumps that only go forward (done),
-2. reading and writing memory that the claim names (claim files can name parts; search is not yet implemented),
+2. reading and writing memory that the claim names (claim files can name parts; the searches do not follow
+   loads and stores yet),
 3. loops with a known largest number of rounds (done, up to 4,096 steps),
 4. loops without one.
 

@@ -188,36 +188,39 @@ def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option 
 /-! ## What is true for one input -/
 
 /--
-The run of the code that starts with the registers `start` gets to instruction `index` with the registers
-`r`: what it ends with from there, it ends with from the start. Behind the last instruction it has returned.
+The run of the code from the state `start` gets to instruction `index` with the registers `r`: what it ends
+with from there, it ends with from the start. Behind the last instruction it has returned. The code may use
+these parts of memory, but no load or store is followed yet, so memory is still as it was at the start.
 -/
-def Gets (code : List Encoded) (start : Regs) (index : Nat) (r : Regs) : Prop :=
-  ∀ mem : Mem, if index = code.length then Returns code [] ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩ 0 ⟨start, mem⟩
-  else ∀ e, Returns code [] e index ⟨r, mem⟩ → Returns code [] e 0 ⟨start, mem⟩
+def Gets (code : List Encoded) (parts : List Region) (start : RV32.State) (index : Nat) (r : Regs) : Prop :=
+  if index = code.length then Returns code parts ⟨read r 1#5 &&& 0xfffffffe#32, r, start.mem⟩ 0 start
+  else ∀ e, Returns code parts e index ⟨r, start.mem⟩ → Returns code parts e 0 start
 
 /-- One step further. -/
-theorem Gets.at {code : List Encoded} {start r r' : Regs} {index index' : Nat} (h : Gets code start index r)
-    (hi : index < code.length) (hi' : index' < code.length)
-    (hs : ∀ mem, RV32.step code [] index ⟨r, mem⟩ = some (.at index' ⟨r', mem⟩)) : Gets code start index' r' := by
-  intro mem
-  have h := h mem
+theorem Gets.at {code : List Encoded} {parts : List Region} {start : RV32.State} {r r' : Regs}
+    {index index' : Nat} (h : Gets code parts start index r) (hi : index < code.length)
+    (hi' : index' < code.length)
+    (hs : RV32.step code parts index ⟨r, start.mem⟩ = some (.at index' ⟨r', start.mem⟩)) :
+    Gets code parts start index' r' := by
+  unfold Gets at h ⊢
   rw [ite_eq_right (by omega)] at h ⊢
-  exact fun e he => h e (.step (hs mem) he)
+  exact fun e he => h e (.step hs he)
 
 /-- A return leads behind the last instruction. -/
-theorem Gets.exit {code : List Encoded} {start r : Regs} {index : Nat} (h : Gets code start index r)
-    (hi : index < code.length)
-    (hs : ∀ mem, RV32.step code [] index ⟨r, mem⟩ = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩)) :
-    Gets code start code.length r := by
-  intro mem
-  have h := h mem
+theorem Gets.exit {code : List Encoded} {parts : List Region} {start : RV32.State} {r : Regs} {index : Nat}
+    (h : Gets code parts start index r) (hi : index < code.length)
+    (hs : RV32.step code parts index ⟨r, start.mem⟩ =
+      some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, start.mem⟩)) :
+    Gets code parts start code.length r := by
+  unfold Gets at h ⊢
   rw [ite_eq_right (by omega)] at h
   rw [ite_eq_left rfl]
-  exact h _ (.ret (hs mem))
+  exact h _ (.ret hs)
 
 /-- Nothing happens behind the place where a run returns. -/
-theorem Gets.nowhere {code : List Encoded} {start r : Regs} : Gets code start (code.length + 1) r := by
-  intro mem
+theorem Gets.nowhere {code : List Encoded} {parts : List Region} {start : RV32.State} {r : Regs} :
+    Gets code parts start (code.length + 1) r := by
+  unfold Gets
   rw [ite_eq_right (by omega)]
   intro e h
   cases h <;> rename_i hs <;> simp [RV32.step] at hs
@@ -498,10 +501,10 @@ theorem target_lt {code : List Encoded} {index j : Nat} {offset : Word}
   · exact startingAt_lt h
   · cases h
 
-theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
-    (sound : s.Sound vs (Gets code start)) (h : s.step code (lines code) = some s') :
-    ∃ vs', vs <+: vs' ∧ s'.Sound vs' (Gets code start) ∧
-      (s.Open vs (Gets code start) → s'.Open vs' (Gets code start)) := by
+theorem Paths.step_holds {code : List Encoded} {parts : List Region} {start : RV32.State} {s' : Paths}
+    (sound : s.Sound vs (Gets code parts start)) (h : s.step code (lines code) = some s') :
+    ∃ vs', vs <+: vs' ∧ s'.Sound vs' (Gets code parts start) ∧
+      (s.Open vs (Gets code parts start) → s'.Open vs' (Gets code parts start)) := by
   unfold Paths.step at h
   simp only [lines, Index.find_ofList] at h
   split at h
@@ -509,11 +512,11 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
   · rename_i p rest hs
     obtain ⟨here, r, hp⟩ := sound.places p (hs ▸ .head _)
     let s0 : Paths := { s with places := rest }
-    have sound0 : s0.Sound vs (Gets code start) :=
+    have sound0 : s0.Sound vs (Gets code parts start) :=
       ⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts,
         fun q hq => sound.places q (hs ▸ .tail _ hq)⟩
     -- the run is at this place, or at one of the others
-    have others : s.Open vs (Gets code start) → here = true ∨ s0.Open vs (Gets code start) := by
+    have others : s.Open vs (Gets code parts start) → here = true ∨ s0.Open vs (Gets code parts start) := by
       rintro ⟨q, hq, r', there⟩
       rw [hs] at hq
       rcases List.mem_cons.1 hq with rfl | hq
@@ -528,10 +531,10 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
     · -- `ret`
       rename_i hd
       cases h
-      have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, mem⟩) := by
-        intro mem
+      have hs : RV32.step code parts p.index ⟨r, start.mem⟩ =
+          some (.exit ⟨read r 1#5 &&& 0xfffffffe#32, r, start.mem⟩) := by
         simp [RV32.step, hd]
-      have there : ({ p with index := code.length } : Place).Holds vs (Gets code start) here r :=
+      have there : ({ p with index := code.length } : Place).Holds vs (Gets code parts start) here r :=
         ⟨fun h => (hp.run h).exit (inside hd) hs, hp.guard, hp.row⟩
       obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
       exact ⟨vs', le, sound', fun h => open' (others h)⟩
@@ -539,10 +542,9 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
       rename_i offset hd
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨index, ht, rfl⟩ := h
-      have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some (.at index ⟨r, mem⟩) := by
-        intro mem
+      have hs : RV32.step code parts p.index ⟨r, start.mem⟩ = some (.at index ⟨r, start.mem⟩) := by
         simp [RV32.step, hd, ht]
-      have there : ({ p with index } : Place).Holds vs (Gets code start) here r :=
+      have there : ({ p with index } : Place).Holds vs (Gets code parts start) here r :=
         ⟨fun h => (hp.run h).at (inside hd) (target_lt ht) hs, hp.guard, hp.row⟩
       obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
       exact ⟨vs', le, sound', fun h => open' (others h)⟩
@@ -553,12 +555,11 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
       · rename_i index ht
         split at h
         · rename_i hnext
-          have go : here = true → Gets code start
+          have go : here = true → Gets code parts start
               (if c.eval (read r a) (read r b) then index else p.index + 1) r := by
             intro h
-            have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some
-                (.at (if c.eval (read r a) (read r b) then index else p.index + 1) ⟨r, mem⟩) := by
-              intro mem
+            have hs : RV32.step code parts p.index ⟨r, start.mem⟩ = some
+                (.at (if c.eval (read r a) (read r b) then index else p.index + 1) ⟨r, start.mem⟩) := by
               cases hb : c.eval (read r a) (read r b) <;> simp [RV32.step, hd, ht, hb]
             refine (hp.run h).at (inside hd) ?_ hs
             split
@@ -570,7 +571,7 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
             cases decided_holds sound0 hp htaken
             have there : Place.Holds
                 { p with index := if c.eval (read r a) (read r b) then index else p.index + 1 } vs
-                (Gets code start) here r := ⟨go, hp.guard, hp.row⟩
+                (Gets code parts start) here r := ⟨go, hp.guard, hp.row⟩
             obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 there
             exact ⟨vs', le, sound', fun h => open' (others h)⟩
           · simp only [Option.map_eq_some_iff] at h
@@ -586,8 +587,8 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
       · rename_i hnext
         simp only [Option.map_eq_some_iff] at h
         obtain ⟨t, ht, rfl⟩ := h
-        have hs : ∀ mem, RV32.step code [] p.index ⟨r, mem⟩ = some (.at (p.index + 1) ⟨exec r i, mem⟩) := by
-          intro mem
+        have hs : RV32.step code parts p.index ⟨r, start.mem⟩ =
+            some (.at (p.index + 1) ⟨exec r i, start.mem⟩) := by
           cases i with
           | ret => exact absurd rfl hret
           | jump offset => exact absurd rfl (hjump offset)
@@ -598,7 +599,7 @@ theorem Paths.step_holds {code : List Encoded} {start : Regs} {s' : Paths}
         have ⟨sound1, fits⟩ := having_holds sound0 hp ht
         have le : vs <+: vs ++ newRows r i := List.prefix_append ..
         have there : ({ p with index := p.index + 1, row := t.row } : Place).Holds
-            (vs ++ newRows r i) (Gets code start) here (exec r i) :=
+            (vs ++ newRows r i) (Gets code parts start) here (exec r i) :=
           ⟨fun h => (hp.run h).at (inside hd) hnext hs, hp.guard.mono le,
             fun i rows hr => (fits rows hr).row i⟩
         obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds sound1 there
@@ -614,9 +615,10 @@ structure Paths.Fits (s : Paths) (vs : List Word) (Here : Nat → Regs → Prop)
   sound : s.Sound vs Here
   one : s.Open vs Here
 
-theorem Paths.follow_fits {code : List Encoded} {start : Regs} {limit : Nat} {s' : Paths}
-    (fits : s.Fits vs (Gets code start)) (h : Paths.follow code (lines code) limit s = some s') :
-    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code start) := by
+theorem Paths.follow_fits {code : List Encoded} {parts : List Region} {start : RV32.State} {limit : Nat}
+    {s' : Paths} (fits : s.Fits vs (Gets code parts start))
+    (h : Paths.follow code (lines code) limit s = some s') :
+    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code parts start) := by
   induction limit generalizing s vs with
   | zero =>
     cases h
@@ -635,15 +637,15 @@ theorem Paths.follow_fits {code : List Encoded} {start : Regs} {limit : Nat} {s'
           obtain ⟨vs2, le2, fits'⟩ := ih ⟨sound, one fits.one⟩ h
           exact ⟨vs2, le1.trans le2, fits'⟩
 
-theorem Paths.giveUp_fits {code : List Encoded} {start : Regs} (fits : s.Fits vs (Gets code start)) :
-    (s.giveUp code).Fits vs (Gets code start) := by
+theorem Paths.giveUp_fits {code : List Encoded} {parts : List Region} {start : RV32.State}
+    (fits : s.Fits vs (Gets code parts start)) : (s.giveUp code).Fits vs (Gets code parts start) := by
   unfold Paths.giveUp
   split
   · exact fits
   · rename_i p rest hs
     split
-    · have moved {here : Bool} {r : Regs} (h : p.Holds vs (Gets code start) here r) :
-          Place.Holds { p with index := code.length + 1 } vs (Gets code start) here r :=
+    · have moved {here : Bool} {r : Regs} (h : p.Holds vs (Gets code parts start) here r) :
+          Place.Holds { p with index := code.length + 1 } vs (Gets code parts start) here r :=
         ⟨fun _ => Gets.nowhere, h.guard, h.row⟩
       have ⟨sound, q, hq, r, there⟩ := fits
       refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.constants, sound.facts,
@@ -659,9 +661,9 @@ theorem Paths.giveUp_fits {code : List Encoded} {start : Regs} (fits : s.Fits vs
         · exact ⟨q, List.mem_append_left _ hq, r, there⟩
     · exact fits
 
-theorem Paths.along_fits {code : List Encoded} {start : Regs} {plan : List Nat} {s' : Paths}
-    (fits : s.Fits vs (Gets code start)) (h : s.along code (lines code) plan = some s') :
-    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code start) := by
+theorem Paths.along_fits {code : List Encoded} {parts : List Region} {start : RV32.State} {plan : List Nat}
+    {s' : Paths} (fits : s.Fits vs (Gets code parts start)) (h : s.along code (lines code) plan = some s') :
+    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Gets code parts start) := by
   induction plan generalizing s vs with
   | nil =>
     cases h
@@ -675,10 +677,10 @@ theorem Paths.along_fits {code : List Encoded} {start : Regs} {plan : List Nat} 
       obtain ⟨vs2, le2, fits2⟩ := ih (giveUp_fits fits1) h
       exact ⟨vs2, le1.trans le2, fits2⟩
 
-theorem Paths.start_fits {code : List Encoded} {t : State} {facts : Index Fact}
-    (h : Paths.start code t facts = some s) (next : t.next = vs.length)
-    (fits : ∀ rows, Starts vs rows → t.Fits rows r) (holds : ∀ d ∈ facts, d.Holds vs) :
-    s.Fits vs (Gets code r) := by
+theorem Paths.start_fits {code : List Encoded} {parts : List Region} {start : RV32.State} {t : State}
+    {facts : Index Fact} (h : Paths.start code t facts = some s) (next : t.next = vs.length)
+    (fits : ∀ rows, Starts vs rows → t.Fits rows start.regs) (holds : ∀ d ∈ facts, d.Holds vs) :
+    s.Fits vs (Gets code parts start) := by
   unfold Paths.start at h
   split at h
   · cases h
@@ -688,19 +690,18 @@ theorem Paths.start_fits {code : List Encoded} {t : State} {facts : Index Fact}
       intro h
       exact hc (by simpa using List.eq_nil_of_length_eq_zero h.symm)
     have here : ({ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row } : Place).Holds vs
-        (Gets code r) true r := by
+        (Gets code parts start) true start.regs := by
       refine ⟨fun _ => ?_, ⟨by simp, fun rows hr => ?_⟩, fun i rows hr => (fits rows hr).row i⟩
       · unfold Gets
-        intro mem
         rw [ite_eq_right hc]
         exact fun _ h => h
       · have : rows (t.row 0) = 0#32 := (fits rows hr).row 0#5
         simp [Lit.eval, this]
     refine ⟨⟨next, fun rows hr => (fits rows hr).families, fun rows hr => (fits rows hr).known,
       fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).constants, holds, ?_⟩,
-      ⟨_, .head _, r, here⟩⟩
+      ⟨_, .head _, start.regs, here⟩⟩
     intro q hq
     cases List.mem_singleton.1 hq
-    exact ⟨true, r, here⟩
+    exact ⟨true, start.regs, here⟩
 
 end Matchmark.Prove.Sat

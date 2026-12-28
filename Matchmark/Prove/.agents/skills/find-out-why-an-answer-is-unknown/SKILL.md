@@ -13,7 +13,7 @@ Run `matchmark compare` with `--json`; the `reason` field says what stopped the 
 |---|---|---|
 | No input meets the conditions; unsuitable return address | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Check assumptions and processor in the claim. |
 | An instruction is outside the model or code has no return | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Inspect the word and processor against the model. |
-| Memory or memory conditions are not searched | [Input.lean](../../../Input.lean) | Check whether the claim needs memory and the model covers it. |
+| A load or store is not followed; conditions about addresses are not searched | [Input.lean](../../../Input.lean), [Plan.lean](../../../Sat/Plan.lean) | Check which input gets to the load or store, and whether the claim needs the condition. |
 | A run leaves code or exceeds the step limit | [Plan.lean](../../../Sat/Plan.lean), [Different.lean](../../../Different.lean) | Follow the reported input and path. |
 | Too many paths or inputs need more steps | [Plan.lean](../../../Sat/Plan.lean), [Equivalent.lean](../../../Equivalent.lean) | Reduce branching and isolate the path. |
 | Solver has no answer or cannot use a proof step | [Solve.lean](../../../Sat/Solve.lean) | Measure the solver and reduce the calculation. |
