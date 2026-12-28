@@ -61,8 +61,8 @@ theorem sub_split (p q r : Word) : p - r = p - q + (q - r) := by
 theorem add_next (a : Word) (k : Nat) : a + BitVec.ofNat 32 (k + 1) = a + 1#32 + BitVec.ofNat 32 k := by
   rw [BitVec.ofNat_add, BitVec.add_comm (BitVec.ofNat 32 k), BitVec.add_assoc]
 
-/-- A few bytes more than `x - y` do not go past the last address, if `y` is not just behind `x`. -/
-theorem toNat_near_add {d x y : Word} (near : d.toNat < 4) (far : 4 ≤ (y - x).toNat) :
+/-- Less than `n` more than `x - y` does not go past the last address, if `y` is at least `n` behind `x`. -/
+theorem toNat_near_add {d x y : Word} {n : Nat} (near : d.toNat < n) (far : n ≤ (y - x).toNat) :
     (d + (x - y)).toNat = d.toNat + (x - y).toNat := by
   refine BitVec.toNat_add_of_lt ?_
   rw [show y - x = -(x - y) by rw [BitVec.neg_sub, BitVec.add_comm, ← BitVec.sub_eq_add_neg],
@@ -70,38 +70,32 @@ theorem toNat_near_add {d x y : Word} (near : d.toNat < 4) (far : 4 ≤ (y - x).
   have small := (x - y).isLt
   generalize (x - y).toNat = e at *
   rcases Nat.eq_zero_or_pos e with rfl | pos
-  · exact absurd far (by decide)
+  · rw [Nat.sub_zero, Nat.mod_self] at far
+    exact absurd (Nat.lt_of_lt_of_le near far) (Nat.not_lt_zero _)
   · rw [Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos 32) pos)] at far
-    omega
+    exact Nat.add_lt_of_lt_sub (Nat.lt_of_lt_of_le near far)
 
-theorem toNat_ofNat_near {n : Nat} (hn : n < 4) : (BitVec.ofNat 32 n).toNat = n :=
-  (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide)))
+theorem toNat_ofNat_lt {k n : Nat} (hk : k < n) : (BitVec.ofNat 32 k).toNat < n :=
+  Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_of_eq (BitVec.toNat_ofNat ..)) (Nat.mod_le ..)) hk
 
-/-- An address that is not among the four from `a` on is none of them. -/
-theorem ne_of_far {a b : Word} {k : Nat} (far : 4 ≤ (b - a).toNat) (hk : k < 4) :
+/-- An address that is not among the first `n` from `a` on is none of them. -/
+theorem ne_of_far {a b : Word} {n k : Nat} (far : n ≤ (b - a).toNat) (hk : k < n) :
     b ≠ a + BitVec.ofNat 32 k := by
   rintro rfl
-  rw [BitVec.add_comm, BitVec.add_sub_cancel, toNat_ofNat_near hk] at far
-  exact Nat.not_lt.2 far hk
+  rw [BitVec.add_comm, BitVec.add_sub_cancel] at far
+  exact Nat.not_lt.2 far (toNat_ofNat_lt hk)
 
-/-- Four bytes from `a` on and four from `b` on have none in common, if neither address is just behind the other. -/
-theorem ne_of_apart {a b : Word} (h : 4 ≤ (a - b).toNat) (h' : 4 ≤ (b - a).toNat) {k j : Nat} (hk : k < 4)
-    (hj : j < 4) : b + BitVec.ofNat 32 k ≠ a + BitVec.ofNat 32 j := by
+/--
+The first `m` bytes from `a` on and the first `n` from `b` on have none in common, if neither address is just
+behind the other.
+-/
+theorem ne_of_apart {a b : Word} {m n : Nat} (h : n ≤ (a - b).toNat) (h' : m ≤ (b - a).toNat) {k j : Nat}
+    (hk : k < n) (hj : j < m) : b + BitVec.ofNat 32 k ≠ a + BitVec.ofNat 32 j := by
   refine ne_of_far ?_ hj
   rw [BitVec.add_comm b, show BitVec.ofNat 32 k + b - a = BitVec.ofNat 32 k + (b - a) by
       rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc],
-    toNat_near_add (by rwa [toNat_ofNat_near hk]) h]
+    toNat_near_add (toNat_ofNat_lt hk) h]
   exact Nat.le_trans h' (Nat.le_add_left ..)
-
-/-- Two different multiples of four are at least four apart, in either direction. -/
-theorem four_apart {a b : Word} (ha : a.toNat % 4 = 0) (hb : b.toNat % 4 = 0) (h : a ≠ b) :
-    4 ≤ (a - b).toNat := by
-  refine Nat.le_of_dvd (Nat.pos_of_ne_zero fun zero => h ?_) (Nat.dvd_of_mod_eq_zero ?_)
-  · have := BitVec.sub_eq_iff_eq_add.1 (BitVec.eq_of_toNat_eq (y := 0#32) zero)
-    rwa [BitVec.zero_add] at this
-  · rw [BitVec.toNat_sub, Nat.mod_mod_of_dvd _ (by decide)]
-    exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add (Nat.dvd_sub (by decide) (Nat.dvd_of_mod_eq_zero hb))
-      (Nat.dvd_of_mod_eq_zero ha))
 
 /-! ## Reading and writing -/
 
@@ -184,18 +178,18 @@ theorem read_byte (m : Mem) (a : Word) {n k i : Nat} (hn : n ≤ 4) (hk : k < n)
       have nothing : (m a).getLsbD (8 * (k + 1) + i) = false := BitVec.getLsbD_of_ge _ _ (by omega)
       simp [inside, behind, less, nothing]
 
-/-- If the same is read from four bytes, each of them is the same. -/
-theorem same_bytes {m m' : Mem} {a b : Word} (h : readMem m a 4 = readMem m' a 4)
-    (hb : (b - a).toNat < 4) : m b = m' b := by
+/-- If the same is read from up to four bytes, each of them is the same. -/
+theorem same_bytes {m m' : Mem} {a b : Word} {n : Nat} (hn : n ≤ 4) (h : readMem m a n = readMem m' a n)
+    (hb : (b - a).toNat < n) : m b = m' b := by
   have at_b : b = a + BitVec.ofNat 32 (b - a).toNat := by
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_comm, BitVec.sub_add_cancel]
   rw [at_b]
   refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
-  rw [← read_byte m a (Nat.le_refl 4) hb hi, ← read_byte m' a (Nat.le_refl 4) hb hi, h]
+  rw [← read_byte m a hn hb hi, ← read_byte m' a hn hb hi, h]
 
-/-- Four bytes keep their number when four others are stored. -/
-theorem read_write_apart (m : Mem) {a b : Word} (v : Word) (h : 4 ≤ (a - b).toNat) (h' : 4 ≤ (b - a).toNat) :
-    readMem (writeMem m a v 4) b 4 = readMem m b 4 :=
+/-- Bytes keep their number when others are stored. -/
+theorem read_write_apart (mem : Mem) {a b : Word} (v : Word) {m n : Nat} (h : n ≤ (a - b).toNat)
+    (h' : m ≤ (b - a).toNat) : readMem (writeMem mem a v m) b n = readMem mem b n :=
   read_same fun _ hk => write_other _ _ _ _ _ fun _ hj => ne_of_apart h h' hk hj
 
 end Matchmark.Prove
