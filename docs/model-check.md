@@ -9,6 +9,7 @@ compares the model with three tools that were written by other people for other 
 | Which instruction does this word stand for? | GNU objdump | 28,488 words |
 | Which instruction does this 16-bit halfword stand for? | GNU objdump | all 65,536 halfwords |
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 5,800 runs each, 200 for each operation |
+| What does a 16-bit calculation do, and where is the next instruction? | QEMU | 2,400 runs |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 | What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
 
@@ -86,13 +87,13 @@ those.
 Some covered halfwords are hints, such as an addition to `x0`. The manual lets a processor use them to run
 faster, but not to change a register. The model says that they change nothing.
 
-Not checked: no 16-bit instruction is run on QEMU or Sail. That the instruction it stands for does the right
-thing is checked for the 32-bit form only. Where branches lead in code of both sizes is not compared with
-another tool either. Direct tests go through every offset in a piece of code of both sizes, and
-[proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
-Three tasks add runs on QEMU: [calculations](../tasks/compressed-on-qemu.md),
-[loads and stores](../tasks/compressed-memory-on-qemu.md) and
-[branches](../tasks/compressed-branches-on-qemu.md).
+QEMU runs 2,400 16-bit calculations, 160 each of `c.addi4spn`, `c.addi`, `c.li`, `c.addi16sp`,
+`c.lui`, `c.srli`, `c.srai`, `c.andi`, `c.sub`, `c.xor`, `c.or`, `c.and`, `c.slli`, `c.mv` and `c.add`.
+The test compares all registers and the next instruction address. Sail does not run 16-bit instructions.
+QEMU does not run `c.lw`, `c.sw`, `c.lwsp` or `c.swsp` ([loads and stores task](../tasks/compressed-memory-on-qemu.md)),
+or `c.beqz`, `c.bnez`, `c.j` or `c.jr` ([branches task](../tasks/compressed-branches-on-qemu.md)).
+Direct tests cover branch offsets in code of both sizes, and [proofs](../Tests/Compressed.lean) show that a
+branch leads to the start of an instruction or nowhere.
 
 ## Recording again
 
@@ -106,6 +107,9 @@ python3 tools/model_check.py record    # replace the files
 
 `verify-halves` and `record-halves` do the same for the 16-bit instructions only, and need nothing but
 binutils.
+
+`record-half-runs` and `verify-half-runs` write and check the 16-bit calculation runs and their own
+tool versions in `halves-execute.txt` and `halves-versions.txt`.
 
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.

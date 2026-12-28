@@ -2,7 +2,7 @@
 title: Run the 16-bit calculations of RISC-V on QEMU
 milestone: 5
 order: 81
-status: open
+status: done
 needs: compressed-instructions
 size: small
 touches: tools/model_check.py, Tests/ModelCheck.lean, Tests/data, docs/model-check.md
