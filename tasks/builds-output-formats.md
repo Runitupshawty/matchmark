@@ -11,7 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-A user can consume build-comparison results as JSON or Markdown with the same meaning as the text output.
+`matchmark builds`, which compares every function of two builds of a program, should also write its result as
+JSON and as Markdown, with the same content as the text.
 
 ## Done when
 

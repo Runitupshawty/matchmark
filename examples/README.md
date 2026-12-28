@@ -9,6 +9,9 @@ package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs
 that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
 from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
 
+RV32I is 32-bit RISC-V without extensions. RV32IC also has the 16-bit instructions (the C extension), and RV32IM the
+ones that multiply and divide (the M extension). Armv6-M is the instruction set of the Cortex-M0 and M0+.
+
 Some examples use instructions that the model does not cover. Their truth is what a real processor does.
 
 | Example | Processor | Truth | Answer | What it is |

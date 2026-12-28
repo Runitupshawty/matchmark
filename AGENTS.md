@@ -81,8 +81,8 @@ The Lean version is pinned in `lean-toolchain`. The project depends on nothing b
 ## "Do the next task"
 
 You are finished when your pull request is merged, not when you have a plan, a finding or a first
-part. A task often takes an hour or more, and there is nobody to ask: what it leaves open, you decide,
-and you say in the pull request what you decided and why.
+part. A task often takes an hour or more. What it leaves open, you decide, and you say in the pull
+request what you decided and why.
 
 1. `python3 tools/tasks.py next` shows what comes next: a [reading](#reading-trusted-code) of
    finished work, or the first task that is ready and that nobody has taken.

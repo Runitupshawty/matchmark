@@ -24,7 +24,7 @@ how a function gets its arguments and returns, and which results are compared.
   the same for both, what is the same with other numbers, and what is different.
 - It gives the statement, and what a processor brings to it, as Lean definitions that are tried out with both
   models.
-- It says where an answer and a certificate name a model that nobody else has read, and say that it is
+- It says where an answer and a certificate name a model that nobody else has read and mark it
   `not reviewed`.
 - New tasks cut the change into pieces for one sitting each. No piece changes an answer of an example or of the
   benchmark. The last one brings [the guide for adding a processor](../docs/adding-a-processor.md) up to date.
