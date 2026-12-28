@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: If you use Matchmark in your work, please cite it with this entry.
+title: Matchmark
+abstract: >-
+  Matchmark proves that two pieces of machine code do the same, or shows an input for which they differ.
+  Lean's kernel checks the proofs.
+type: software
+authors:
+  - name: The Matchmark Authors
+repository-code: https://github.com/Runitupshawty/matchmark
+license: Apache-2.0
+keywords:
+  - equivalence checking
+  - formal verification
+  - Lean
+  - machine code
+  - translation validation
