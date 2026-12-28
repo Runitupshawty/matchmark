@@ -63,6 +63,14 @@ def suite : Suite := ⟨"Elf", do
   let mixedRead ← readClaim mixed
   let reverseRead ← readClaim mixedReverse
   let plainRead ← readClaim plain
+  let headerBeforeAttributes ← IO.FS.withTempDir fun dir => do
+    let path := dir / "unsupported.o"
+    let unsupported := fileM.set! 18 40
+    IO.FS.writeBinFile path unsupported
+    let good ← Cli.respond ["claim", path.toString, "Tests/data/elf-left.o", "--function", "example"]
+    IO.FS.writeBinFile path (unsupported.set! 0x9f 0)
+    let broken ← Cli.respond ["claim", path.toString, "Tests/data/elf-left.o", "--function", "example"]
+    return good == broken && good.1.contains "Arm (ELF machine 40)"
   let claimM ← Elf.claim "Tests/data/elf-m.o" "Tests/data/elf-left.o" "example"
   let claimMReverse ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-m.o" "example"
   let noSection ← IO.FS.withTempDir fun dir => do
@@ -159,6 +167,7 @@ def suite : Suite := ⟨"Elf", do
     | .error e => e.contains "no function"
     | .ok _ => false
   return .all [
+    check "header error precedes damaged attributes" headerBeforeAttributes,
     check "attributes m" ((Elf.attributesMultiply handM).toOption == some true),
     check "attributes zmmul" ((Elf.attributesMultiply handZ).toOption == some true),
     check "attributes without m" ((Elf.attributesMultiply handPlain).toOption == some false),

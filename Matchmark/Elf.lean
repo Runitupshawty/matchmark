@@ -84,6 +84,7 @@ def processorName (machine : Nat) : Option String :=
 
 private def attrError := "damaged .riscv.attributes section"
 
+/-- Reads an unsigned variable-length integer and returns the next position. -/
 private def attrNumber (b : ByteArray) (pos limit : Nat) : Parse (Nat × Nat) := do
   let mut value := 0
   let mut factor := 1
@@ -94,6 +95,7 @@ private def attrNumber (b : ByteArray) (pos limit : Nat) : Parse (Nat × Nat) :=
     factor := factor * 128
   throw attrError
 
+/-- Reads a zero-terminated UTF-8 string within its container. -/
 private def attrText (b : ByteArray) (pos limit : Nat) : Parse (String × Nat) := do
   for i in [pos:limit] do
     if b[i]! == 0 then
@@ -101,12 +103,14 @@ private def attrText (b : ByteArray) (pos limit : Nat) : Parse (String × Nat) :
       return (text, i + 1)
   throw attrError
 
+/-- Checks a length that includes its container header and returns the end position. -/
 private def attrLength (b : ByteArray) (pos limit head : Nat) : Parse Nat := do
   unless pos + 4 ≤ limit do throw attrError
   let n ← number b pos 4
   unless n ≥ head && n ≤ limit - (pos + 4 - head) do throw attrError
   return pos + 4 - head + n
 
+/-- Finds multiplication extensions in a 32-bit RISC-V architecture name. -/
 private def archMultiply (name : String) : Parse Bool := do
   unless name.startsWith "rv32" do throw attrError
   let parts := name.splitOn "_"
@@ -117,6 +121,8 @@ private def archMultiply (name : String) : Parse Bool := do
     ext == "m" || ext == "g" || ext == "zmmul"
   return letters.contains 'm' || letters.contains 'g' || named
 
+/-- Reads RISC-V ELF attributes and reports whether they name multiplication support.
+A missing attributes section returns false; a malformed section is an error. -/
 def attributesMultiply (b : ByteArray) : Parse Bool := do
   let start ← number b 32 4
   let stride ← number b 46 2
