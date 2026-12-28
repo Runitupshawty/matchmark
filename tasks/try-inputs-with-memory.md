@@ -2,7 +2,7 @@
 title: Find differences in code with memory
 milestone: 3
 order: 110
-status: open
+status: done
 needs: memory-in-claim-files, try-inputs-with-branches, unused-memory, conditions-about-addresses
 size: medium
 touches: Matchmark/Prove/Run.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Prove/Sat/Plan.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples

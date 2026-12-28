@@ -19,7 +19,8 @@ structure Result where
 /-- A named group of checks. -/
 structure Suite where
   name : String
-  run : IO Result
+  /-- a function, so that what the checks need is worked out in the group and not when the program starts -/
+  run : Unit → IO Result
 
 /-- One check for a `Result`: `label` is reported when `ok` is false. -/
 def check (label : String) (ok : Bool) : Result :=

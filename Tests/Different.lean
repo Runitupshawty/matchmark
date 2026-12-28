@@ -109,7 +109,7 @@ def different : List (String × Claim) := [
   ("a long chain of results", claim (chain ++ [0x00b54533#32]) (chain ++ [0x00b56533#32]))]
 
 /-- Claims for which the search must not report a difference, and what its runs come to. -/
-def same : List (String × Claim × (Different.Trials → Bool)) := [
+def same : List (String × Claim × (Search.Trials Input → Bool)) := [
   ("the same code", claim [] [], fun t => t.same == 1 && t.late == 0 && t.longest == []),
   -- `sltu a0, a0, a1` against `li a0, 0`
   ("a difference that the condition rules out",
@@ -154,13 +154,6 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- `beqz a0, 8; ecall` against itself
   ("an instruction that the model does not cover, but for one input",
     claim [0x00050463#32, 0x00000073#32] [0x00050463#32, 0x00000073#32], fun t => t.same > 0 && t.late > 0),
-  -- `lw a0, 0(a0)` against nothing
-  ("a load in memory that the claim names", withMemory (claim [0x00052503#32] []),
-    fun t => t.same == 0 && t.late == 0 && t.text ==
-      "There were no trial runs, because they cover only code without loads and stores."),
-  -- `beqz a0, 8; lw a1, 0(a0)` against itself: only the run with zero in `a0` counts
-  ("a load for all inputs but one", withMemory (claim [0x00050463#32, 0x00052583#32]
-    [0x00050463#32, 0x00052583#32]), fun t => t.same > 0 && t.late == 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
     t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
     t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]
@@ -204,30 +197,30 @@ def pickCase : StateM Nat (Claim × Input) := do
   let assume := if (← pick 4) = 0 then [.below 10#5 3#32] else []
   let mayDiffer := if (← pick 2) = 0 then [5#5] else []
   return (claim left right assume mayDiffer,
-    [(1#5, .ofNat 32 (4 * (← pick 100))), (5#5, ← value), (10#5, ← value), (11#5, ← value)])
+    { registers := [(1#5, .ofNat 32 (4 * (← pick 100))), (5#5, ← value), (10#5, ← value), (11#5, ← value)] })
 
 /--
 The search has its own way to run code, which is fast. `shows` is slow, and a difference that it shows is
 proved. Both have to say the same.
 -/
-def madeUp : Result := Id.run do
+def madeUp (count : Nat) : Result := Id.run do
   let mut seed := 1
   let mut results := []
   -- how often both sides return, and how often they then differ
   let mut returned := 0
   let mut differed := 0
-  for _ in [:800] do
+  for _ in [:count] do
     let ((c, input), next) := pickCase.run seed
     seed := next
-    let ends (code : List RV32.Encoded) := (runFor code searchStepLimit 0 ⟨input.regs, fun _ => 0#8⟩).isSome
-    let real := shows c input.regs searchStepLimit
+    let ends (code : List RV32.Encoded) := (runFor code [] searchStepLimit 0 input.state).isSome
+    let real := shows c input.state searchStepLimit none
     if ends c.left && ends c.right then returned := returned + 1
     if real then differed := differed + 1
     let simplified := Different.simplify c input
     results := check s!"{repr c} with {repr input}: {repr simplified}" (simplified.isSome == real &&
-      simplified.all fun simpler => shows c simpler.regs searchStepLimit) :: results
+      simplified.all fun simpler => shows c simpler.state searchStepLimit none) :: results
   return .all <| check s!"both sides return {returned} times and differ {differed} times"
-    (50 ≤ differed && differed + 50 ≤ returned && returned + 50 ≤ 800) :: results
+    (50 ≤ differed && differed + 50 ≤ returned && returned + 50 ≤ count) :: results
 
 /-- A search for two numbers, of which the second one has to be a multiple of four. -/
 def twoNumbers : Search.Question where
@@ -241,8 +234,9 @@ def twoNumbers : Search.Question where
 
 def suite : Suite where
   name := "search for differences"
-  run := do
-    let simplified := Different.simplify orAdd [(10#5, 0x7ff#32), (11#5, 0xfff#32), (12#5, 5#32)]
+  run _ := do
+    let simplified := Different.simplify orAdd
+      { registers := [(10#5, 0x7ff#32), (11#5, 0xfff#32), (12#5, 5#32)] }
     let found := different.map fun (label, c) => do
       let some input := (← Different.find c 10000).input | return check s!"{label} is found" false
       IO.FS.withTempDir fun dir => do
@@ -255,10 +249,10 @@ def suite : Suite where
       let late := match trials.lateInput with
         | none => trials.late == 0
         | some input => trials.late > 0 && [c.left, c.right].any fun code =>
-          (runFor code searchStepLimit 0 ⟨input.regs, fun _ => 0#8⟩).isNone
-      return check s!"{label} is no difference: {repr trials.input}. {trials.text} {repr trials.lateInput}"
+          (runFor code [] searchStepLimit 0 input.state).isNone
+      return check s!"{label} is no difference: {repr trials.input}. {Different.text trials} {repr trials.lateInput}"
         (trials.input.isNone && right trials && late)
-    let refused := [(orAdd, []), (misaligned, [(1#5, 2#32)])].map fun (c, input) => do
+    let refused := [(orAdd, {}), (misaligned, { registers := [(1#5, 2#32)] })].map fun (c, (input : Input)) => do
       IO.FS.withTempDir fun dir => do
         let answer ← Different.prove (← Workshop.setUp dir c) input 120
         return check s!"{repr input} shows nothing and is not proved" (answer matches .error _)
@@ -272,30 +266,31 @@ def suite : Suite where
       check "it tries other numbers in the other place" (← tried (· == #[3, 4])).isSome,
       check "a conditional write preserves an initial value" preserved.input.isSome,
       check "a difference in the last step that the limit allows" <|
-        (← Different.find lastStep 100).input == some [] &&
-          shows lastStep (Input.regs []) searchStepLimit,
-      check "runs without an end are named" <| ({ same := 3, late := 2 } : Different.Trials).text ==
+        (← Different.find lastStep 100).input == some {} &&
+          shows lastStep ({} : Input).state searchStepLimit none,
+      check "runs without an end are named" <| Different.text { same := 3, late := 2 } ==
         "In 3 trial runs both sides gave the same results, and in 2 a side did not return within 4096 steps.",
       check "runs without an end are not named if there are none" <|
-        ({ same := 3 } : Different.Trials).text == "In 3 trial runs both sides gave the same results.",
+        Different.text { same := 3 } == "In 3 trial runs both sides gave the same results.",
       check "the longer one of two searches counts" <|
-        (({ same := 3, late := 1 } : Different.Trials).or { same := 2, late := 4 }).text ==
-          ({ same := 3, late := 4 } : Different.Trials).text,
+        Different.text (({ same := 3, late := 1 } : Search.Trials Input).or { same := 2, late := 4 }) ==
+          Different.text { same := 3, late := 4 },
       check "two searches together have the longest runs of both" <|
-        (({ longest := [[(10, 1)], []] } : Different.Trials).or { longest := [[], [(10, 2)]] }).longest ==
-          [[(10, 1)], [], [(10, 2)]],
+        (({ longest := ["a", "b"] } : Search.Trials String).or { longest := ["b", "c"] }).longest == ["a", "b", "c"],
       check "two searches together have the input without an end from either one" <|
-        [(some [(10, 1)], none), (none, some [(10, 1)])].all fun (a, b) =>
-          (({ lateInput := a } : Different.Trials).or { lateInput := b }).lateInput == some [(10, 1)],
-      madeUp,
+        [(some "a", none), (none, some "a")].all fun (a, b) =>
+          (({ lateInput := a } : Search.Trials String).or { lateInput := b }).lateInput == some "a",
+      check "and the one that uses other memory" <| [(some "a", none), (none, some "a")].all fun (a, b) =>
+        (({ outsideInput := a } : Search.Trials String).or { outsideInput := b }).outsideInput == some "a",
+      madeUp 800,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
-        (simplified == some [(10#5, 1#32), (11#5, 1#32)]),
+        (simplified == some { registers := [(10#5, 1#32), (11#5, 1#32)] }),
       check "an input gets a return address that is a multiple of four"
-        (Different.simplify orAdd [(1#5, 7#32), (10#5, 1#32), (11#5, 1#32)] ==
-          some [(10#5, 1#32), (11#5, 1#32)]),
+        (Different.simplify orAdd { registers := [(1#5, 7#32), (10#5, 1#32), (11#5, 1#32)] } ==
+          some { registers := [(10#5, 1#32), (11#5, 1#32)] }),
       check "an input that shows nothing is not made simpler" <|
-        (Different.simplify orAdd [(10#5, 1#32), (11#5, 2#32)]).isNone &&
-          (Different.simplify misaligned [(1#5, 2#32)]).isNone]
+        (Different.simplify orAdd { registers := [(10#5, 1#32), (11#5, 2#32)] }).isNone &&
+          (Different.simplify misaligned { registers := [(1#5, 2#32)] }).isNone]
 
 end Tests.Different

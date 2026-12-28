@@ -19,7 +19,7 @@ def handAttributes (file : ByteArray) (arch : String) : ByteArray := Id.run do
     result := result.set! (0x9f + i) bytes[i]!
   return result
 
-def suite : Suite := ⟨"Elf", do
+def suite : Suite := ⟨"Elf", fun _ => do
   let fileM ← IO.FS.readBinFile "Tests/data/elf-m.o"
   let compressed ← IO.FS.readBinFile "Tests/data/elf-compressed.o"
   let compressedEdge ← IO.FS.readBinFile "Tests/data/elf-compressed-edge.o"

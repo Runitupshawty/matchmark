@@ -164,7 +164,7 @@ def refuted : List (String × Armv6M.Claim) := [
 
 def suite : Suite where
   name := "search for equivalence proofs of Arm code"
-  run := do
+  run _ := do
     let search (c : Armv6M.Claim) : IO ArmEquivalent.Outcome := IO.FS.withTempDir fun dir => do
       -- if nothing meets the conditions, the search gets an input that does not count
       let start := (ArmDifferent.meeting c.assume).getD (.replicate 19 1)

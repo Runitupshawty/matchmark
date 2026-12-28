@@ -23,6 +23,8 @@ into shifts and masks.
 - The same with the bytes in the wrong order is not `equivalent`, and neither is `lb` in place of `lbu`.
 - A copy of 16 bytes, byte by byte and word by word, is `equivalent`. An example shows it.
 - Code that uses only bytes needs no condition that the address is a multiple of 4.
+- Code that compares four bytes with a fixed word, byte by byte, and code that always answers 0 are `different`. The
+  trial runs hardly ever have the right four bytes, so the solver has to give them.
 - A byte that is stored next to another one leaves that one alone: a test for each place in a cell and each size.
 
 ## Notes

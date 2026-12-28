@@ -204,7 +204,7 @@ def recordedText : List Nat → Option (Nat × String)
 
 def suite : Suite where
   name := "text for people"
-  run := do
+  run _ := do
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let arm := lines.toList.filterMap fun line => do
       let (w, expected) ← (line.splitOn " ").mapM String.toNat? >>= recordedText
@@ -239,9 +239,19 @@ def suite : Suite where
       (Show.markdownClaim (.rv32 memorySample) == memoryMarkdown),
     check "code of both sizes" (Show.code ⟨[0x952e#16, 0x00b50533#32, 0x8082#16], [], [], [], []⟩ ==
       "Left:\n  952e      add a0, a0, a1\n  00b50533  add a0, a0, a1\n  8082      ret\nRight:"),
-    check "an input" (Show.input [(10#5, 5#32), (2#5, 0x80000000#32)] ==
+    check "an input" (Show.input sample { registers := [(10#5, 5#32), (2#5, 0x80000000#32)] } ==
       "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),
-    check "the input of zeros" (Show.input [] == "all registers 0")] ++
+    check "the input of zeros" (Show.input sample {} == "all registers 0"),
+    check "the input of zeros for a claim with memory" (Show.input memorySample {} == "all registers 0, all memory 0"),
+    check "an input with memory" (Show.input memorySample
+        { registers := [(10#5, 0x1000#32)], bytes := [(0x1004#32, 1#8), (0x1005#32, 0xff#8), (0x1007#32, 0#8)] } ==
+      "a0 = 0x00001000, all other registers 0, memory at 0x00001004 = 01 ff, memory at 0x00001007 = 00, " ++
+        "all other memory 0"),
+    check "bytes in rows" (Show.rows ((List.range 20).map fun i => (0x100c#32 + .ofNat 32 i, i)) ==
+      [(0x100c#32, List.range 4), (0x1010#32, (List.range 16).map (· + 4))]),
+    check "a row ends with the memory" (Show.rows [(0xffffffff#32, 'a'), (0#32, 'b')] ==
+      [(0xffffffff#32, ['a']), (0#32, ['b'])]),
+    check "no rows" (Show.rows ([] : List (Word × Nat)) == [])] ++
     instructions.map fun (word, expected) =>
       check s!"{word.toHex} is {expected}, not {Show.word word}" (Show.word word == expected)
 

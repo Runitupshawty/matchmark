@@ -16,12 +16,10 @@ inductive Outcome where
   | same (left right : Nat)
   /-- A side does not return within the limit on steps. -/
   | late
-  /--
-  A condition does not hold, a run comes to a load or store, or there is a difference but a return address is not
-  a multiple of four.
-  -/
+  /-- A side loads or stores where the claim does not let it. -/
+  | outside
+  /-- A condition does not hold, or there is a difference but a return address is not a multiple of four. -/
   | nothing
-
 
 /-- What the search needs from a processor. -/
 structure Question where
@@ -90,45 +88,77 @@ def Question.simplify (q : Question) (input : Values) : Option Values := do
     | some v => values.set! i v
     | none => values
 
-structure Trials where
-  input : Option Values := none
+/-- What came out of trying inputs. -/
+structure Trials (α : Type) where
+  /-- an input that shows a difference -/
+  input : Option α := none
+  /-- the number of runs in which both sides gave the same results -/
   same : Nat := 0
+  /-- the number of runs in which a side did not return within the limit on steps -/
   late : Nat := 0
-  /-- one of the inputs that `late` counts -/
-  lateInput : Option Values := none
-  longest : List Values := []
+  /-- the input of one of these runs -/
+  lateInput : Option α := none
+  /-- the number of runs in which a side loads or stores where the claim does not let it -/
+  outside : Nat := 0
+  /-- the input of one of these runs -/
+  outsideInput : Option α := none
+  /--
+  Of the inputs with the same results, one for which the left side takes the most steps, and one for the
+  right side. There are none if neither side has a branch or a jump.
+  -/
+  longest : List α := []
 
-def Trials.or (a b : Trials) : Trials where
+/-- Two searches together. Both go through the same inputs from the start, one of them further. -/
+def Trials.or {α : Type} [BEq α] (a b : Trials α) : Trials α where
   input := a.input <|> b.input
   same := max a.same b.same
   late := max a.late b.late
   lateInput := a.lateInput <|> b.lateInput
+  outside := max a.outside b.outside
+  outsideInput := a.outsideInput <|> b.outsideInput
   longest := (a.longest ++ b.longest).eraseDups
 
-def Question.find (q : Question) (start : Values) (milliseconds : Nat) : IO Trials := do
+/-- The same with every input written in another way. -/
+def Trials.map {α β : Type} [BEq β] (t : Trials α) (f : α → β) : Trials β :=
+  { t with
+    input := t.input.map f
+    lateInput := t.lateInput.map f
+    outsideInput := t.outsideInput.map f
+    longest := (t.longest.map f).eraseDups }
+
+/-- Runs both sides with every input that `walk` comes to, until one shows a difference. -/
+def trials (walk : (Values → IO Bool) → IO (Option Values)) (outcome : Values → Outcome) : IO (Trials Values) := do
+  let same ← IO.mkRef 0
+  let late ← IO.mkRef (0, none)
+  let outside ← IO.mkRef (0, none)
+  let left ← IO.mkRef (0, #[])
+  let right ← IO.mkRef (0, #[])
+  let found ← walk fun values => do
+    match outcome values with
+    | .difference => return true
+    | .same m n =>
+      same.modify (· + 1)
+      if (← left.get).1 < m then left.set (m, values)
+      if (← right.get).1 < n then right.set (n, values)
+    | .late => late.modify fun (count, input) => (count + 1, input <|> some values)
+    | .outside => outside.modify fun (count, input) => (count + 1, input <|> some values)
+    | .nothing => pure ()
+    return false
+  return {
+    input := found
+    same := ← same.get
+    late := (← late.get).1
+    lateInput := (← late.get).2
+    outside := (← outside.get).1
+    outsideInput := (← outside.get).2
+    longest := ([← left.get, ← right.get].filterMap fun (steps, values) =>
+      if steps = 0 then none else some values).eraseDups }
+
+def Question.find (q : Question) (start : Values) (milliseconds : Nat) : IO (Trials Values) := do
   let began ← IO.monoMsNow
-  let go (limit deadline : Nat) : IO Trials := do
-    let same ← IO.mkRef 0
-    let late ← IO.mkRef (0, none)
-    let left ← IO.mkRef (0, #[])
-    let right ← IO.mkRef (0, #[])
-    let found ← q.search start deadline fun values => do
-      match q.outcome limit values with
-      | .difference => return true
-      | .same m n =>
-        same.modify (· + 1)
-        if (← left.get).1 < m then left.set (m, values)
-        if (← right.get).1 < n then right.set (n, values)
-      | .late => late.modify fun (count, input) => (count + 1, input <|> some values)
-      | .nothing => pure ()
-      return false
-    return {
-      input := found.bind q.simplify
-      same := ← same.get
-      late := (← late.get).1
-      lateInput := (← late.get).2
-      longest := ([← left.get, ← right.get].filterMap fun (steps, values) =>
-        if steps = 0 then none else some values).eraseDups }
+  let go (limit deadline : Nat) : IO (Trials Values) := do
+    let t ← trials (q.search start deadline) (q.outcome limit)
+    return { t with input := t.input.bind q.simplify }
   let deadline := began + milliseconds
   if q.straight then return ← go searchStepLimit deadline
   let first ← go 256 (began + milliseconds / 2)

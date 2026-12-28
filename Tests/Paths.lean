@@ -58,11 +58,11 @@ private def wrong (code : List Encoded) (after : Paths) (r : Array Word) : Optio
   let rows (q : Nat) : Word := all.getD q 0#32
   let regs (row : Nat → Nat) : Regs := fun i => rows (row i.toNat)
   let same (a b : Regs) : Bool := (List.range 32).all fun i => read a (.ofNat 5 i) == read b (.ofNat 5 i)
-  match after.places.filter (·.guard.eval rows), runFor code 1000 0 ⟨regs id, fun _ => 0#8⟩ with
+  match after.places.filter (·.guard.eval rows), runFor code [] 1000 0 ⟨regs id, fun _ => 0#8⟩ with
     | [p], some e =>
       if code.length < p.index then none else
       let last := if p.index = code.length then some (regs p.row)
-        else (runFor code 1000 p.index ⟨regs p.row, fun _ => 0#8⟩).map (·.regs)
+        else (runFor code [] 1000 p.index ⟨regs p.row, fun _ => 0#8⟩).map (·.regs)
       if last.any (same · e.regs) then none else some "the place holds wrong registers"
     | _, none => some "the model does not return"
     | here, _ => some s!"{here.length} guards are one"
@@ -229,7 +229,7 @@ private def noChoice (name : String) (code : List Encoded) : Result :=
 
 def suite : Suite where
   name := "Paths clauses"
-  run := return Result.all <| [
+  run _ := return Result.all <| [
     oneWay "equal branch on the same register" [0x00a50463, 0x00008067, 0x00008067],
     oneWay "unequal branch on the same register" [0x00a51463, 0x00008067, 0x00008067],
     toTheEnd "absolute" absolute 1000,

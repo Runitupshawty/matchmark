@@ -14,7 +14,8 @@ from exhaustive import CASES, branch_offset, destination, jump_offset, layout, v
 
 ROOT = Path(__file__).resolve().parent
 MASK = (1 << 32) - 1
-NAMES = {'sp': 2, 'a0': 10, 'a1': 11}
+NAMES = {name: register for register, name in enumerate(
+    'zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6'.split())}
 MEMORY = 32  # the memory's place behind the registers
 
 
@@ -409,8 +410,13 @@ def main():
                     read = sorted({number(address + i) for condition, address, size, store in uses
                                    if not store and z3.is_true(model.eval(condition, model_completion=True))
                                    for i in range(size)} | ({number(byte)} if not differences else set()))
-                    held = [(place, number(regs[MEMORY][num(place)])) for place in read]
-                    bytes_held = ''.join(f', 0x{value:02x} in the byte at 0x{place:08x}' for place, value in held if value)
+                    rows = []  # neighbours together
+                    for place in read:
+                        if not rows or place != rows[-1][0] + len(rows[-1][1]):
+                            rows.append((place, []))
+                        rows[-1][1].append(number(regs[MEMORY][num(place)]))
+                    bytes_held = ''.join(f', {bytes(row).hex(" ")} in memory from 0x{place:08x} on'
+                                         for place, row in rows if any(row))
                 else:
                     bytes_held = ''
                 if differences:

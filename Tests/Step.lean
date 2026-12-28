@@ -243,7 +243,7 @@ private def wrongSums (seed : Nat) : Option String := Id.run do
 
 def suite : Suite where
   name := "Step clauses"
-  run := return Result.all <| [
+  run _ := return Result.all <| [
     .all <| ([.xor, .sub, .slt, .sltu, .rem, .remu] : List Op).map fun op =>
       check s!"{repr op} same row is zero" (match short op 1 1 none none with | some (.number v) => v == 0#32 | _ => false),
     .all <| ([.and, .or] : List Op).map fun op =>
