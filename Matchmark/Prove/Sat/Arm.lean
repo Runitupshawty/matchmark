@@ -84,6 +84,33 @@ def translate (flags : Bool) : Instr → List RV32.Instr
   | .mvns d m =>
     .imm .xor (place (low d)) (place (low m)) 0xffffffff#32 ::
       if flags then signAndZero (place (low d)) else []
+  | .lsls d m =>
+    let (d, m) := (place (low d), place (low m))
+    [ .imm .and 21#5 m 255#32,
+      .reg .sll 20#5 d m, .imm .sltu 22#5 21#5 32#32, .reg .sub 22#5 0#5 22#5, .reg .and 20#5 20#5 22#5 ] ++
+    (if flags then [
+      .imm .add 24#5 21#5 0xffffffff#32, .imm .add 25#5 21#5 0xffffffdf#32,
+      .reg .sll 23#5 d 24#5,
+      .reg .xor 25#5 24#5 25#5, .reg .and 25#5 25#5 23#5, .reg .and 24#5 24#5 18#5,
+      .reg .or 18#5 24#5 25#5 ] ++ signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+  | .asrs d m =>
+    let (d, m) := (place (low d), place (low m))
+    [ .imm .and 21#5 m 255#32,
+      .imm .sltu 22#5 21#5 32#32, .imm .add 22#5 22#5 0xffffffff#32,
+      .reg .or 23#5 22#5 m, .reg .sra 20#5 d 23#5 ] ++
+    (if flags then [
+      .imm .add 24#5 21#5 0xffffffff#32, .reg .or 25#5 24#5 22#5,
+      .reg .sra 25#5 d 25#5, .imm .sll 25#5 25#5 31#32,
+      .reg .and 23#5 24#5 18#5, .imm .xor 24#5 24#5 0xffffffff#32,
+      .reg .and 24#5 24#5 25#5, .reg .or 18#5 23#5 24#5 ] ++ signAndZero 20#5 else []) ++
+    [.reg .or d 20#5 0#5]
+  | .rors d m =>
+    let (d, m) := (place (low d), place (low m))
+    [ .reg .srl 20#5 d m, .reg .sub 23#5 0#5 m, .reg .sll 23#5 d 23#5, .reg .or 20#5 20#5 23#5 ] ++
+    (if flags then [
+      .imm .and 21#5 m 255#32, .imm .add 24#5 21#5 0xffffffff#32, .reg .and 23#5 24#5 18#5,
+      .imm .xor 24#5 24#5 0xffffffff#32, .reg .and 24#5 24#5 20#5, .reg .or 18#5 23#5 24#5 ] ++
+      signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
   | .lsrs d m =>
     let (d, m) := (place (low d), place (low m))
     [ .imm .and 21#5 m 255#32,
@@ -241,6 +268,26 @@ theorem shift_result (x y : Word) :
       refine Nat.div_eq_of_lt (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
     simp [h, this]
 
+/-- A left shift by the lowest eight bits. -/
+theorem left_result (x y : Word) :
+    (x <<< (y &&& 31#32)) &&& (0#32 - if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) =
+      x <<< (y.extractLsb' 0 8).toNat := by
+  have hn := amount_mod y
+  rw [BitVec.ult, amount_and, BitVec.shiftLeft_eq', five_and, hn]
+  by_cases h : y.toNat % 256 < 32
+  · have heq : y.toNat % 32 = y.toNat % 256 := by omega
+    have ones : (0#32 - 1#32) = BitVec.allOnes 32 := by decide
+    simp only [BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod, h, heq, decide_true, ↓reduceIte, ones]
+    exact BitVec.and_allOnes
+  · have hz : x <<< (y.toNat % 256) = 0#32 := by
+      apply BitVec.eq_of_getLsbD_eq
+      intro i
+      simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_zero]
+      by_cases hi : i < 32
+      · simp [hi, show ¬ y.toNat % 256 ≤ i by omega]
+      · simp [hi]
+    simp [h, hz]
+
 /-- The highest bit after subtracting `k` from a small number says whether it was less than `k`. -/
 theorem below_bit (y : Word) (k : Nat) (hk : k ≤ 256) (c : Word) (hc : c.toNat = 2 ^ 32 - k) (h0 : 0 < k) :
     ((y &&& 255#32) + c).getLsbD 31 = decide ((y.extractLsb' 0 8).toNat < k) := by
@@ -351,7 +398,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
   have regs := h.regs
   refine ⟨fun j => ?_, fun hf f => ?_⟩
   · cases flags <;> cases i <;> calculate <;>
-      simp only [regs, exec, write, arithmetic, shift, shift_result, invert_word, Bool.false_eq_true, ↓reduceIte]
+      simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, invert_word, Bool.false_eq_true, ↓reduceIte]
     case false.lslsConst d m n =>
       have hn := n.isLt
       simp only [const_left _ _ (by omega)]
@@ -375,7 +422,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
     have flag := h.flag rfl
     have carry := flag .c
     cases i <;> cases f <;> simp only [flagPlace, flagBit] <;> calculate <;>
-      simp only [regs, exec, arithmetic, shift, nz, Flag.read, shift_result, sltu_one,
+      simp only [regs, exec, arithmetic, shift, registerAmount, nz, Flag.read, shift_result, sltu_one,
         Bool.false_eq_true, ↓reduceIte]
     case adds.c a b =>
       rw [carry_bit]
