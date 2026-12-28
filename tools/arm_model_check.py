@@ -61,6 +61,46 @@ def cases():
             regs[m] = values[i // 32]
             word = kind << 11 | amount << 6 | m << 3 | d
             out.append((word, turn % 16, regs))
+    high_pairs = [(n, m) for n in range(15) for m in range(15) if n >= 8 or m >= 8]
+    mixed = [(n, m) for n, m in high_pairs if (n < 8) != (m < 8)]
+    fixed = [0x12340000 + r for r in range(8, 13)] + [0x20004000, 0x12345679]
+    for kind in range(5):
+        for i in range(COUNT):
+            n, m = rng.sample(range(8), 2)
+            regs = [rng.getrandbits(32) for _ in range(8)]
+            x, y = rng.getrandbits(32), rng.getrandbits(32)
+            group = i // 16
+            imm = {3: 0, 4: 1, 5: 1, 6: 255, 8: 1}.get(group, i % 256)
+            if group == 0: y = x
+            elif group == 1: y = (x + 1) & 0xffffffff
+            elif group == 2: y = (x - 1) & 0xffffffff
+            elif group == 3: x, y = 0, 0
+            elif group == 4: x, y = 0, 1
+            elif group == 5: x, y = 0x80000000, 1
+            elif group == 6: x, y = 0x7fffffff, 0xffffffff
+            elif group == 7: x, y = 0x80000000, 0x80000000
+            elif group == 8: x, y = 0xffffffff, 1
+            elif group == 9: y = (-x) & 0xffffffff
+            elif group == 10: x, y = 0xaaaaaaaa, 0x55555555
+            elif group == 12: m = n
+            if kind == 0:
+                values = [imm, (imm + 1) & 0xffffffff, (imm - 1) & 0xffffffff, 0, 0,
+                          0x80000000, 0x7fffffff, 0x80000000, 0xffffffff, (-imm) & 0xffffffff,
+                          0xaaaaaaaa, x, imm]
+                regs[n] = values[group]
+                word = 0x2800 | n << 8 | imm
+            elif kind < 4:
+                regs[n], regs[m] = x, y
+                word = [0, 0x4280, 0x42c0, 0x4200][kind] | m << 3 | n
+            else:
+                n, m = high_pairs[i] if i < len(high_pairs) else mixed[i - len(high_pairs)]
+                if (n < 8) != (m < 8):
+                    high, lo = (m, n) if n < 8 else (n, m)
+                    v = fixed[high - 8]
+                    regs[lo] = [v, (v + 1) & 0xffffffff, (v - 1) & 0xffffffff,
+                                0, 0x80000000, 0x7fffffff][i % 6]
+                word = 0x4500 | (n >> 3) << 7 | m << 3 | (n & 7)
+            out.append((word, i % 16, regs))
     return out
 
 

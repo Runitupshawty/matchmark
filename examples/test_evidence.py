@@ -48,6 +48,23 @@ class ArmEvidenceTest(unittest.TestCase):
                 regs, flags, returned = self.run_arm([word], inputs, before)
                 self.assertEqual((regs[0], flags[2], flags[3], returned), (result, carry, before[3], True))
 
+    def test_comparisons_preserve_registers(self):
+        cases = [('4288', [0, 1], [True, False, False, False]),
+                 ('2805', [5], [False, True, True, False]),
+                 ('42c8', [0xffffffff, 1], [False, True, True, False]),
+                 ('4208', [1, 2], [False, True, True, True]),
+                 ('4588', [0, 0], [False, True, True, False])]
+        for word, inputs, expected in cases:
+            if word == '4588':
+                inputs = [0, 0] + [0] * 6 + [0]
+            with self.subTest(word=word):
+                regs, flags, returned = self.run_arm([word], inputs, (False, False, True, True))
+                self.assertEqual(regs[:len(inputs)], inputs)
+                self.assertEqual((flags, returned), (expected, True))
+        for word in ('4508', '4578', '4587'):
+            with self.assertRaises(ValueError):
+                self.run_arm([word], [0, 0])
+
     def test_unknown_instruction_and_missing_return_are_errors(self):
         for words in (['be00'], ['2000']):
             with self.assertRaises(ValueError):

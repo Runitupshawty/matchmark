@@ -91,8 +91,8 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
   that ends with `bx lr`
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
-- [ ] The other instructions that calculate: shifts by a constant, shifts by a register except `lsrs`, comparisons, sums
-  with a carry, bytes, high registers and multiplication
+- [ ] The other instructions that calculate: shifts by a register except `lsrs`, sums with a carry, bytes, high
+  registers and multiplication
 - [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
 - [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 

@@ -158,6 +158,25 @@ def arm_execute(words, initial, flags):
         d, n, m = w & 7, (w >> 3) & 7, (w >> 6) & 7
         if w == 0x4770:
             return regs, f, (regs[14] & num(1)) == num(1), regs[14] & num(0xfffffffe)
+        if (w & 0xf800 == 0x2800 or w & 0xffc0 in (0x4280, 0x42c0, 0x4200)
+                or w & 0xff00 == 0x4500):
+            if w & 0xf800 == 0x2800:
+                x, y, kind = regs[(w >> 8) & 7], num(w & 255), 'cmp'
+            elif w & 0xff00 == 0x4500:
+                rn, rm = (w & 7) | ((w >> 4) & 8), (w >> 3) & 15
+                if rn == 15 or rm == 15 or (rn < 8 and rm < 8):
+                    raise ValueError('unsupported Arm instruction: ' + word)
+                x, y, kind = regs[rn], regs[rm], 'cmp'
+            else:
+                x, y = regs[d], regs[n]
+                kind = {0x4280: 'cmp', 0x42c0: 'cmn', 0x4200: 'tst'}[w & 0xffc0]
+            v = x - y if kind == 'cmp' else x + y if kind == 'cmn' else x & y
+            f[0], f[1] = z3.Extract(31, 31, v) == 1, v == num(0)
+            if kind != 'tst':
+                sx, sy, sv = (z3.Extract(31, 31, a) for a in (x, y, v))
+                f[2] = z3.UGE(x, y) if kind == 'cmp' else z3.ULT(v, x)
+                f[3] = z3.And(sx != sy if kind == 'cmp' else sx == sy, sx != sv)
+            continue
         if w & 0xfe00 in (0x1800, 0x1a00, 0x1c00, 0x1e00) or w & 0xf800 in (0x3000, 0x3800) or w & 0xffc0 == 0x4240:
             if w & 0xffc0 == 0x4240:
                 x, y, subtract = num(0), regs[n], True

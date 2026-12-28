@@ -141,6 +141,10 @@ def armWord (w : BitVec 16) : String :=
     if i = 0#5 then s!"movs {r d}, {r m}" else s!"lsls {r d}, {r m}, #{i.toNat}"
   | some (.lsrsConst d m i) => s!"lsrs {r d}, {r m}, #{Armv6M.rightAmount i}"
   | some (.asrsConst d m i) => s!"asrs {r d}, {r m}, #{Armv6M.rightAmount i}"
+  | some (.cmpConst n i) => s!"cmp {r n}, #{i.toNat}"
+  | some (.cmp n m) => s!"cmp {ClaimFile.armRegName n}, {ClaimFile.armRegName m}"
+  | some (.cmn n m) => s!"cmn {r n}, {r m}"
+  | some (.tst n m) => s!"tst {r n}, {r m}"
   | some .bxLr => "bx lr"
 
 def armCode (c : Armv6M.Claim) : String :=

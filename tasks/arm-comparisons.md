@@ -2,7 +2,7 @@
 title: Cover the Armv6-M comparisons cmp, cmn and tst
 milestone: 4
 order: 120
-status: open
+status: done
 needs: arm-model-mistakes
 size: small
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs

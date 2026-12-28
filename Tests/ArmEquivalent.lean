@@ -55,6 +55,17 @@ def shifted (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Con
   flags [0x40c8] right (.eq 1 amount :: assume)
 
 def proved : List (String × Armv6M.Claim) := [
+  ("cmp and subtract", flags [0x4288] [0x1a42] [] [2]),
+  ("cmn and add", flags [0x42c8] [0x1842] [] [2]),
+  ("cmn commutes", flags [0x42c8] [0x42c1]),
+  ("cmp constant", flags [0x4288] [0x2805] [.eq 1 5]),
+  ("tst and ands", flags [0x4208] [0x4008] [] [0]),
+  ("cmp high register", flags [0x4588] [0x4288] [.eq 0 7, .eq 8 7]),
+  ("cmp zero and tst", flags [0x2800] [0x4200] [.flag .c true, .flag .v false]),
+  ("cmp constant preserves registers", registers (flags [0x2805] [])),
+  ("cmp preserves registers", registers (flags [0x4288] [])),
+  ("cmn preserves registers", registers (flags [0x42c8] [])),
+  ("tst preserves registers", registers (flags [0x4208] [])),
   ("constant lsrs 3", shifted 3 [0x08c0]),
   ("constant lsrs 32", shifted 32 [0x0800]),
   ("register move and add zero", flags [0x0008] [0x1c08] [.flag .c false, .flag .v false]),
@@ -110,6 +121,16 @@ def proved : List (String × Armv6M.Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
+  ("cmp reversed", flags [0x4281] [0x4288]),
+  ("cmn differs from cmp", flags [0x42c8] [0x4288]),
+  ("cmp different constants", flags [0x2805] [0x2806]),
+  ("cmp zero changes carry", flags [0x2800] [0x4200] [.flag .v false]),
+  ("cmp zero changes overflow", flags [0x2800] [0x4200] [.flag .c true]),
+  ("cmp high differs", flags [0x4588] [0x4288]),
+  ("cmp constant changes flags", flags [0x2805] []),
+  ("cmp changes flags", flags [0x4288] []),
+  ("cmn changes flags", flags [0x42c8] []),
+  ("tst changes flags", flags [0x4208] []),
   ("different left shift amounts", registers (flags [0x0040] [0x0080])),
   ("different right shift amounts", registers (flags [0x0840] [0x0880])),
   ("different signed shift amounts", registers (flags [0x1040] [0x1080])),
