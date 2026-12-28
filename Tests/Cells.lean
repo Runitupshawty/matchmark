@@ -144,6 +144,7 @@ private def found : List Result :=
   let l := layout threeParts cells
   -- a store is allowed only if no other cell can have the same bytes
   let mixed := layout threeParts [⟨a0, 0⟩, ⟨a1, 0⟩]
+  let turned := layout threeParts [⟨a0, 4⟩, ⟨a0, 0⟩]
   [check "the number of registers and cells" (l.width == 37),
     .all <| cells.zipIdx.map fun (cell, j) =>
       let slot := l.find cell.reg.toNat cell.offset
@@ -155,7 +156,8 @@ private def found : List Result :=
       check s!"no cell is at {(⟨reg, plus⟩ : Cell).text}" (l.find reg.toNat plus).isNone,
     -- an address can start from any row, and this one has the same key as `a0`, too
     check "no cell is at the number in row 266" (l.find 266 0).isNone,
-    check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store]
+    check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store,
+    check "cells in the wrong order" <| (turned.find 10 0).any fun slot => slot.load && !slot.store]
 
 /-! ## Parts at more than one register -/
 
