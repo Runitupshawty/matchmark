@@ -23,5 +23,8 @@ of them as examples, and write tasks for what stands in their way.
 
 ## Notes
 
+Two of the three are there: [absolute-branch](../examples/absolute-branch/), with and without a branch, and
+[c-without-optimization](../examples/c-without-optimization/), with and without a stack frame.
+
 The table for CRC-32 is constant memory. A claim cannot say what a part of memory holds, so one of the new
 tasks is to add that.

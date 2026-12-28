@@ -17,7 +17,8 @@ Read [Proofs from a SAT solver](../../../../../docs/how-it-works.md#proofs-from-
 | Known bit | `Known` in [Rows.lean](../../../Sat/Rows.lean) | `Known.Holds.allFalse` | [Step.lean](../../../../../Tests/Step.lean) |
 | Reused comparison or choice | `Paths.equal`, `Paths.choose` in [Place.lean](../../../Sat/Place.lean) | `Paths.equal_holds`, `Paths.choose_holds` | [Place.lean](../../../../../Tests/Place.lean) |
 | Another path | `Paths.along` in [Paths.lean](../../../Sat/Paths.lean) | `Paths.along_fits` | [Paths.lean](../../../../../Tests/Paths.lean) |
-| Loop plan | [Plan.lean](../../../Sat/Plan.lean) | no proof there | [Plan.lean](../../../../../Tests/Plan.lean) |
+| What code may do with a cell of memory | `layout` in [Memory.lean](../../../Sat/Memory.lean) | `layout_holds` | [Cells.lean](../../../../../Tests/Cells.lean) |
+| Loop plan and list of cells | [Plan.lean](../../../Sat/Plan.lean) | no proof there | [Plan.lean](../../../../../Tests/Plan.lean) |
 | Solver question | [Solve.lean](../../../Sat/Solve.lean) | no proof there | [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 | Proof term | `load_steps` in [Load.lean](../../../Sat/Load.lean) | check its generated term | [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 

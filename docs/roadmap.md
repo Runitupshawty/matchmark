@@ -69,13 +69,17 @@ outside of what the claim names gets no verdict.
 - [x] Branches and jumps
 - [x] Loops with a known largest number of rounds, up to 4,096 steps
 - [x] Parts of memory in the model and in claim files
-- [ ] Loads and stores in the search for proofs and in the search for differences
+- [x] Proofs about loads and stores of whole words at a register's first value plus a constant
+- [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md), [several buffers](../tasks/separate-buffers.md)
+  and [calculated addresses](../tasks/calculated-addresses.md)
+- [ ] Loads and stores in the [search for differences](../tasks/try-inputs-with-memory.md)
 - [ ] Loops without a known limit
 
 **Done when** these pairs get a verdict, each with a certificate:
 
 - [x] an absolute value with a branch and one without,
-- [ ] the same C function with a stack frame, compiled at two optimization levels,
+- [x] the same C function [with a stack frame](../examples/c-without-optimization/README.md), compiled at two
+  optimization levels,
 - [ ] a checksum (CRC-32) bit by bit and with a table,
 - [ ] a copy loop byte by byte and word by word, for every length,
 - [x] 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch (all 16 do).

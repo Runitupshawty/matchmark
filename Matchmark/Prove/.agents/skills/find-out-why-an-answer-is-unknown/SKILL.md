@@ -13,7 +13,7 @@ Run `matchmark compare` with `--json`; the `reason` field says what stopped the 
 |---|---|---|
 | No input meets the conditions, or the search found none; unsuitable return address | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Check assumptions and processor in the claim. |
 | An instruction is outside the model or code has no return | [Input.lean](../../../Input.lean), [ArmDifferent.lean](../../../ArmDifferent.lean), [ArmEquivalent.lean](../../../ArmEquivalent.lean) | Inspect the word and processor against the model. |
-| A load or store is not followed | [Input.lean](../../../Input.lean), [Plan.lean](../../../Sat/Plan.lean) | Check which input gets to the load or store. |
+| A load or store is not followed | [Input.lean](../../../Input.lean), [Memory.lean](../../../Sat/Memory.lean), [Plan.lean](../../../Sat/Plan.lean) | Compare its address with the claim: a part around all four bytes, `multipleOf` 4, and one register for all parts if the code stores anything. [How it works](../../../../../docs/how-it-works.md#memory) lists what is not covered. |
 | The search for a proof ended with an input that breaks a condition | [Prove.lean](../../../../Prove.lean), [Check.lean](../../../Sat/Check.lean) | Find out why the results are the same only under this condition. The solver gets no fact about `apart`. |
 | A run leaves code or exceeds the step limit | [Plan.lean](../../../Sat/Plan.lean), [Different.lean](../../../Different.lean) | Follow the reported input and path. |
 | Too many paths or inputs need more steps | [Plan.lean](../../../Sat/Plan.lean), [Equivalent.lean](../../../Equivalent.lean) | Reduce branching and isolate the path. |
