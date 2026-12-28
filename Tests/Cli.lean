@@ -495,9 +495,9 @@ def suite : Suite where
         "input. Matchmark cannot prove that such code does the same.",
       real "product.json" "unknown" 2 "the left code gets to instruction 1, 02b50533, which multiplies or divides",
       named "named.json" "equivalent" 0, named "named-differs.json" "different" 1,
-      real "loads.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, all memory 0, the left code " ++
-        "gets to instruction 2, 00052503, which loads from the four bytes at a0, and no condition says that this " ++
-        "is a multiple of 4.",
+      real "loads.json" "unknown" 2 <| "With sp = 0x00002020, a0 = 0x00000001, all other registers 0, all memory 0, " ++
+        "the left code gets to instruction 2, 00052503, which loads from the four bytes at a0, and no condition " ++
+        "says that this is a multiple of 4.",
       real "quotients.json" "different" 1 " after the left code and ",
       real "memory.json" "equivalent" 0 "every input with a0 a multiple of 4",
       real "apart.json" "unknown" 2 <| "The claim is about every input with no byte in both the 4 bytes from a0 and " ++

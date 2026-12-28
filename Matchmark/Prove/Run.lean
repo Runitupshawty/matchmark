@@ -21,8 +21,8 @@ open Sat (Index ready)
 
 /--
 The most steps that code with branches or jumps gets for one input, in the search and when a proved
-difference is shown. A loop of 4094 steps took 52 seconds for the whole comparison, with all the
-judge's checkers, on a busy computer.
+difference is shown. A proof about two loops of 4,000 steps that load and store takes each checker 4 to 8
+seconds and up to 1.2 GB on GitHub's machines, and the whole comparison takes 45 seconds.
 -/
 def searchStepLimit : Nat := 4096
 
