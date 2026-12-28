@@ -317,12 +317,17 @@ private def Question.keep (q : Question) (limit : Nat) (change : Values → Valu
   set (if kept then changed else values, left - 1)
   return kept
 
-/-- Makes the number in one place smaller. -/
+/-- Makes the number in one place smaller: 0, 1 or 2, or it loses bits at the top and then at the bottom. -/
 private def Question.reduce (q : Question) (limit place : Nat) : Simplifying Unit := do
-  let value := (← get).1.getD place 0#32
-  for smaller in [0#32, 1#32, 2#32] ++ (List.range 32).reverse.map fun n => value >>> n <<< n do
-    if smaller.toNat < value.toNat then
-      if ← q.keep limit (·.set! place smaller) then return
+  let first (numbers : Word → List Word) : Simplifying Bool := do
+    let value := (← get).1.getD place 0#32
+    for smaller in ((numbers value).filter (·.toNat < value.toNat)).eraseDups do
+      if ← q.keep limit (·.set! place smaller) then return true
+    return false
+  let most := (List.range 32).reverse
+  unless ← first fun _ => [0#32, 1#32, 2#32] do
+    discard <| first fun value => most.map fun n => value <<< n >>> n
+    discard <| first fun value => most.map fun n => value >>> n <<< n
 
 /-- Sets as many cells to zero as possible, first many of them together. -/
 private def Question.clear (q : Question) (limit : Nat) : Simplifying Unit := do

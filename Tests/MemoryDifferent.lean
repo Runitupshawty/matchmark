@@ -98,7 +98,7 @@ private def different :
   ("a register that one side clears", inMemory (pair .read) [addi a1 zero 0] [],
     [(a0, 0x1000), (a1, 1)], [], [("a1", "0x00000000", "0x00000001")]),
   ("a return address that one side clears", inMemory (pair .read) [addi ra zero 0] [] [ra],
-    [(ra, 0x80000000), (a0, 0x1000)], [], [("the return address", "0x00000000", "0x80000000")]),
+    [(ra, 8), (a0, 0x1000)], [], [("the return address", "0x00000000", "0x00000008")]),
   ("a register that a condition fixes", inMemory (pair .read) [lw a1 0 a0] [lw a1 4 a0] [] [.eq a0 0x40010000],
     [(a0, 0x40010000)], [(0x40010004, "01 00 00 00")], [("a1", "0x00000000", "0x00000001")]),
   ("nine or ten words up to the first zero", inMemory [⟨a0, 0, 40, .read⟩] (untilZero 10) (untilZero 9) [a0, a3, a5],
@@ -120,7 +120,7 @@ private def different :
   ("eight words below zero", inMemory [⟨a0, 0, 32, .read⟩] (largest (lw a1 0 a0)) (largest (addi a1 zero 0)),
     [(a0, 0x1000)], [(0x1000, " ".intercalate (.replicate 8 "00 00 00 80"))], [("a1", "0x80000000", "0x00000000")]),
   ("a return address from memory", inMemory (stack .scratch) [lw ra (-4) sp] [] [ra] [.multipleOf sp 16],
-    [(sp, 0x1010)], [(0x100c, "00 00 00 01")], [("the return address", "0x01000000", "0x00000000")]),
+    [(sp, 0x1010)], [(0x100c, "00 01 00 00")], [("the return address", "0x00000100", "0x00000000")]),
   ("a number that memory has to hold behind a zero", inMemory (pair .read)
     [lw a1 0 a0, bne a1 zero 20, lw a1 4 a0, lui a2 0x12345000, bne a1 a2 8, addi a3 zero 1]
     [lw a1 0 a0, bne a1 zero 12, lw a1 4 a0, lui a2 0x12345000],
@@ -137,13 +137,31 @@ private def different :
     [lw a1 0 a0, lw a2 4 a1] [lw a1 0 a0, lw a2 0 a1],
     [(a0, 0x1000)], [(0x1000, "00 00 00 20"), (0x20000000, "01 00 00 00")], [("a2", "0x00000000", "0x00000001")])]
 
+/-- Whether bits 4 to 7 of the word at `a0` are 6. No number in the code or in its first steps shows this. -/
+private def hidden : Claim := inMemory [⟨a0, 0, 4, .read⟩]
+  [lw a1 0 a0, slli a1 a1 24, lui a2 0x60000000, sub a1 a1 a2, lui a2 0x10000000, addi a3 zero 0,
+    branch 7 a1 a2 8, addi a3 zero 1] [addi a3 zero 0] [a1, a2]
+
+private def fortyTwice : List Word := (List.range 40).flatMap fun (k : Nat) => [lw a2 (4 * k) a0, lw a2 (4 * k) a0]
+
 /-- Claims with a difference, and how many inputs without one the search may try before -/
 private def soon : List (String × Claim × Nat) := [
   ("ten words without the last one", tenWords
     [addi a5 a0 36, addi a4 zero 0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0], 1),
   -- the fifth word is in none of the first runs
   ("the last word if there are five", inMemory [⟨a0, 0, 20, .read⟩]
-    [addi a3 zero 5, bne a1 a3 8, lw a2 16 a0] [addi a3 zero 5, bne a1 a3 8, addi a2 zero 0], 250)]
+    [addi a3 zero 5, bne a1 a3 8, lw a2 16 a0] [addi a3 zero 5, bne a1 a3 8, addi a2 zero 0], 250),
+  -- only the third part is large enough, and the code does not calculate its address
+  ("an address in memory that leads to another part", inMemory
+    [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩, ⟨a4, 0, 12, .read⟩]
+    [lw a3 0 a0, lw a2 4 a3] [lw a3 0 a0, lw a2 8 a3] [] [fourAt a0, fourAt a1, fourAt a4], 4000),
+  ("two parts at addresses that conditions fix", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩]
+    [lw a2 0 a0] [lw a2 0 a1] [] [.eq a0 0x20000000, .eq a1 0x20000100], 5),
+  ("a number that only random inputs have", hidden, 10000),
+  -- 80 loads from 40 addresses, and one more unless the last word is zero
+  ("a word after many loads of others", inMemory [⟨a0, 0, 164, .read⟩]
+    (fortyTwice ++ [addi a3 zero 0, beq a2 zero 20, lw a4 160 a0, addi a5 zero 77, bne a4 a5 8, addi a3 zero 1])
+    (fortyTwice ++ [addi a3 zero 0]) [a4, a5], 20000)]
 
 /-- Claims, an input that shows a difference, and what it becomes -/
 private def simpler : List (String × Claim × Input × Input) := [
@@ -151,6 +169,8 @@ private def simpler : List (String × Claim × Input × Input) := [
     inMemory [⟨a0, 0, 40, .read⟩] (sumWithout 0) (sumWithout 1) [a0, a1, a3],
     made [(a0, 0x2340), (a1, 5)] [(0x2340, "07 00 00 00 08 00 00 00 09 00 00 00 0a 00 00 00 0b 00 00 00")],
     made [(a0, 0x1000), (a1, 1)] [(0x1000, "01 00 00 00")]),
+  ("a word with bits that do not count", hidden,
+    made [(a0, 0x1000)] [(0x1000, "65 0c 34 12")], made [(a0, 0x1000)] [(0x1000, "60 00 00 00")]),
   ("a number that can be smaller once memory holds less", inMemory (pair .read)
     [lw a2 0 a0, bge a2 a1 8, addi a3 zero 1] [lw a2 0 a0],
     made [(a0, 0x1000), (a1, 100)] [(0x1000, "32 00 00 00")], made [(a0, 0x1000), (a1, 1)] []),
