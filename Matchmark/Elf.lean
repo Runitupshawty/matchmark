@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Lean
+import Matchmark.Trusted.ClaimFile
 
 /-! Reading function code from 32-bit little-endian RISC-V ELF files. -/
 set_option autoImplicit false
@@ -53,8 +54,13 @@ def stringAt (b : ByteArray) (s : Section) (i : Nat) : Parse String := do
 
 structure Function where
   name : String
-  words : Array Nat
+  code : List RV32.Encoded
   deriving Repr, Inhabited
+
+/-- Whether the header says that the code has 16-bit instructions: the flag
+[`EF_RISCV_RVC`](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-elf.adoc). -/
+def usesHalves (b : ByteArray) : Parse Bool := do
+  return (← number b 36 4) % 2 == 1
 
 /-- The processors that the roadmap names, by their number in the
 [public list](https://gabi.xinuos.com/elf/a-emachine.html). Files for RH850 and V850
@@ -103,7 +109,8 @@ def whyNotReadable (b : ByteArray) : Parse String := do
   let mut msg := s!"this file is for {name}"
   unless elfClass == 1 do msg := msg ++ "; it is 64-bit"
   unless data == 1 do msg := msg ++ "; it stores the highest byte of a number first"
-  return msg ++ s!"; matchmark claim reads 32-bit little-endian RISC-V files today; see {processorGuide} to add your processor"
+  return msg ++ "; matchmark claim reads 32-bit little-endian RISC-V files today; see " ++
+    s!"{processorGuide} to add your processor"
 
 /-- List all defined, sized function symbols and their instruction words. -/
 def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
@@ -115,7 +122,7 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
   let typ ← number b 16 2
   unless typ == 1 || typ == 2 || typ == 3 do throw "ELF is not an object or linked program"
   unless (← number b 18 2) == 243 do throw (← whyNotReadable b)
-  unless (← number b 36 4) % 2 == 0 do throw "ELF uses compressed RISC-V instructions"
+  let compressed ← usesHalves b
   let start ← number b 32 4
   let stride ← number b 46 2
   let count ← number b 48 2
@@ -140,12 +147,15 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
         if info % 16 == 2 && idx != 0 && wanted == name then
           let size ← number b (p+8) 4
           if size == 0 then throw s!"function {name} has no size"
-          unless size % 4 == 0 do throw s!"function {name} has a size that is not a whole number of instructions"
+          unless size % (if compressed then 2 else 4) == 0 do
+            throw s!"function {name} has a size that is not a whole number of instructions"
           let some code := sections[idx]? | throw "invalid function section"
           unless code.kind == 1 do throw "function is not in a code section"
           let value ← number b (p+4) 4
           let base := if typ == 1 then 0 else code.addr
           unless value ≥ base do throw "function address is before its section"
+          unless value % (if compressed then 2 else 4) == 0 do
+            throw s!"function {name} starts at an invalid address {value}"
           let rel := value - base
           unless rel ≤ code.size && size ≤ code.size - rel do throw "function extends past its section"
           bounded b code.offset code.size
@@ -158,32 +168,41 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
               for j in [0:reloc.size / reloc.entry] do
                 let addr ← number b (reloc.offset + j * reloc.entry) 4
                 let kind ← number b (reloc.offset + j * reloc.entry + 4) 1
-                let width := if kind == 18 || kind == 19 then 8 else 4
+                let width := if kind == 18 || kind == 19 then 8 else if kind == 44 || kind == 45 then 2 else 4
                 let pos := if typ == 1 then addr else addr - base
                 if addr ≥ (if typ == 1 then 0 else base) && pos + width > rel && pos < rel + size then
-                  throw s!"function {name} has code that needs relocation by the linker; compile with -mno-relax or use a linked program"
+                  throw (s!"function {name} has code that needs relocation by the linker; " ++
+                    "compile with -mno-relax or use a linked program")
           let mut words := #[]
-          for j in [0:size / 4] do
-            words := words.push (← number b (code.offset + rel + j*4) 4)
-          result := result.push ⟨name, words⟩
+          if compressed then
+            let mut halves := #[]
+            for j in [0:size / 2] do
+              halves := halves.push (BitVec.ofNat 16 (← number b (code.offset + rel + j*2) 2))
+            words := (← (ClaimFile.split halves.toList).mapError fun e => s!"function {name}: {e}").toArray
+          else
+            for j in [0:size / 4] do
+              words := words.push (.word (BitVec.ofNat 32 (← number b (code.offset + rel + j*4) 4)))
+          result := result.push ⟨name, words.toList⟩
   return result
 
-def select (b : ByteArray) (name : String) : Parse (Array Nat) := do
+def select (b : ByteArray) (name : String) : Parse (List RV32.Encoded) := do
   let found := (← functions b name).filter (·.name == name)
   if found.isEmpty then throw s!"no function named {name}"
   if found.size != 1 then throw s!"more than one function named {name}"
   let some first := found[0]? | throw s!"no function named {name}"
-  return first.words
+  return first.code
 
 def claim (left right : System.FilePath) (name : String) : IO String := do
-  let read (path : System.FilePath) : IO (Array String) := do
+  let read (path : System.FilePath) : IO (Array String × Bool) := do
     let bytes ← IO.FS.readBinFile path
     let words ← IO.ofExcept <| (select bytes name).mapError fun e => IO.userError s!"{path}: {e}"
-    return words.map fun word => (BitVec.ofNat 32 word).toHex
+    let compressed ← IO.ofExcept <| (usesHalves bytes).mapError IO.userError
+    return (words.toArray.map RV32.Encoded.toHex, compressed)
   let a ← read left
   let b ← read right
-  return (Lean.Json.mkObj [("format", Lean.toJson (1 : Nat)), ("processor", Lean.toJson "rv32i"),
-    ("left", Lean.toJson a), ("right", Lean.toJson b),
+  let processor := if a.2 || b.2 then "rv32ic" else "rv32i"
+  return (Lean.Json.mkObj [("format", Lean.toJson (1 : Nat)), ("processor", Lean.toJson processor),
+    ("left", Lean.toJson a.1), ("right", Lean.toJson b.1),
     ("mayDiffer", Lean.toJson #["a1-a7", "t0-t6"])]).pretty ++ "\n"
 
 end Matchmark.Elf

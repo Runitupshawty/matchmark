@@ -2,7 +2,7 @@
 title: Take 16-bit instructions from ELF files
 milestone: 5
 order: 82
-status: open
+status: done
 needs: compressed-instructions, elf-functions
 size: small
 touches: Matchmark/Elf.lean, Matchmark/Cli.lean, Tests/Elf.lean, docs/claim-file.md

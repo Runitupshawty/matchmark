@@ -9,6 +9,8 @@ namespace Tests.Elf
 open Matchmark
 
 def suite : Suite := ⟨"Elf", do
+  let compressed ← IO.FS.readBinFile "Tests/data/elf-compressed.o"
+  let compressedEdge ← IO.FS.readBinFile "Tests/data/elf-compressed-edge.o"
   let object ← IO.FS.readBinFile "Tests/data/elf-left.o"
   let right ← IO.FS.readBinFile "Tests/data/elf-right.o"
   let other ← IO.FS.readBinFile "Tests/data/elf-c-assembly.o"
@@ -22,20 +24,38 @@ def suite : Suite := ⟨"Elf", do
     0x333337b7, 0x33378793, 0x00f57733, 0x00255513, 0x00f57533, 0x00a70733,
     0x00475793, 0x00e787b3, 0x0f0f1737, 0xf0f70713, 0x00e7f7b3, 0x0087d713,
     0x00f707b3, 0x0107d513, 0x00f50533, 0x03f57513, 0x00008067]
+  let compressedExpected : List RV32.Encoded := [
+    .word 0x00155793#32, .word 0x55555737#32, .word 0x55570713#32, .half 0x8ff9#16, .half 0x8d1d#16,
+    .word 0x333337b7#32, .word 0x33378793#32, .word 0x00f57733#32, .half 0x8109#16, .half 0x8d7d#16,
+    .half 0x972a#16, .word 0x00475793#32, .half 0x97ba#16, .word 0x0f0f1737#32, .word 0xf0f70713#32,
+    .half 0x8ff9#16, .word 0x0087d713#32, .half 0x97ba#16, .word 0x0107d513#32, .half 0x953e#16,
+    .word 0x03f57513#32, .half 0x8082#16]
   let expectedRight := #[0x55555737, 0x00155793, 0x55570713, 0x00e7f7b3, 0x40f50533,
     0x333337b7, 0x33378793, 0x00255713, 0x00f77733, 0x00f57533, 0x00e50533,
     0x00455793, 0x0f0f1737, 0x00a787b3, 0xf0f70713, 0x00e7f7b3, 0x0087d713,
     0x00f707b3, 0x0107d513, 0x00f50533, 0x03f57513, 0x00008067]
   let wordsAre (b : ByteArray) (want : Array Nat) := match Elf.select b "example" with
-    | .ok words => words == want
+    | .ok words => words == (want.toList.map fun n => .word (BitVec.ofNat 32 n))
     | .error _ => false
   let answer ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example"]
-  let jsonClaim ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example", "--json"]
+  let jsonClaim ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o",
+    "--function", "example", "--json"]
+  let mixed ← Elf.claim "Tests/data/elf-compressed.o" "Tests/data/elf-left.o" "example"
+  let mixedReverse ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-compressed.o" "example"
+  let plain ← Elf.claim "Tests/data/elf-left.o" "Tests/data/elf-right.o" "example"
+  let readClaim (text : String) : IO Bool := IO.FS.withTempDir fun dir => do
+    let path := dir / "claim.json"
+    IO.FS.writeFile path text
+    let result ← (ClaimFile.loadAny path).toBaseIO
+    return result.isOk
+  let mixedRead ← readClaim mixed
+  let reverseRead ← readClaim mixedReverse
+  let plainRead ← readClaim plain
   let adjacentWords := match Elf.select adjacent "next" with
-    | .ok words => words == #[0x00008067]
+    | .ok words => words == [.word 0x00008067#32]
     | .error _ => false
   let matchesWords (b : ByteArray) := match Elf.select b "example" with
-    | .ok words => words == expected
+    | .ok words => words == (expected.toList.map fun n => .word (BitVec.ofNat 32 n))
     | .error _ => false
   let message (b : ByteArray) : String := match Elf.select b "example" with
     | .error e => e
@@ -60,7 +80,7 @@ def suite : Suite := ⟨"Elf", do
   let mut changedOk := true
   for n in [0:object.size] do
     match Elf.select (object.extract 0 n) "example" with
-    | .ok words => if words != expected then truncatedOk := false
+    | .ok words => if words != (expected.toList.map fun n => .word (BitVec.ofNat 32 n)) then truncatedOk := false
     | .error _ => pure ()
     for bit in [0:8] do
       let some byte := object[n]? | throw <| IO.userError "bad test index"
@@ -68,8 +88,23 @@ def suite : Suite := ⟨"Elf", do
       match Elf.select changed "example" with
       | .ok words =>
         match Elf.number changed 0x154 4 with
-        | .ok size => if words.size * 4 != size then changedOk := false
+        | .ok size => if words.length * 4 != size then changedOk := false
         | .error _ => changedOk := false
+      | .error _ => pure ()
+  let mut compressedTruncated := true
+  let mut compressedChanged := true
+  for n in [0:compressed.size] do
+    match Elf.select (compressed.extract 0 n) "example" with
+    | .ok code => if code != compressedExpected then compressedTruncated := false
+    | .error _ => pure ()
+    for bit in [0:8] do
+      let some byte := compressed[n]? | throw <| IO.userError "bad test index"
+      let changed := compressed.set! n (byte ^^^ (1 <<< bit).toUInt8)
+      match Elf.select changed "example" with
+      | .ok code =>
+        match Elf.number changed 0x14c 4 with
+        | .ok size => if (code.map RV32.Encoded.size).sum != size then compressedChanged := false
+        | .error _ => compressedChanged := false
       | .error _ => pure ()
   let relocation := match Elf.select reloc "calls_other" with
     | .error e => e.contains "relocation"
@@ -84,6 +119,23 @@ def suite : Suite := ⟨"Elf", do
     | .error e => e.contains "no function"
     | .ok _ => false
   return .all [
+    check "mixed claim names rv32ic" (mixed.contains "rv32ic" && mixedRead),
+    check "reversed mixed claim names rv32ic" (mixedReverse.contains "rv32ic" && reverseRead),
+    check "plain claim names rv32i" (plain.contains "rv32i" && !(plain.contains "rv32ic") && plainRead),
+    check "compressed truncation" compressedTruncated,
+    check "compressed bit changes" compressedChanged,
+    check "compressed instructions match objdump"
+      ((Elf.select compressed "example").toOption == some compressedExpected),
+    check "even address" ((Elf.select compressedEdge "even").toOption == some [.half 0x8082#16]),
+    check "odd address" (match Elf.select compressedEdge "odd" with
+      | .error e => e.startsWith "function odd starts at an invalid address"
+      | _ => false),
+    check "incomplete instruction" (match Elf.select compressedEdge "incomplete" with
+      | .error e => e.startsWith "function incomplete: the code ends in the middle"
+      | _ => false),
+    check "compressed relocation before function"
+      ((Elf.select compressedEdge "after").toOption == some [.half 0x8082#16]),
+    check "compressed relocation inside function" (!(Elf.select compressedEdge "before").isOk),
     check "object words match objdump" (matchesWords object),
     check "right C example words match objdump" (wordsAre right expectedRight),
     check "other C example words match objdump" (wordsAre other #[0x00b56533, 0x00008067]),
@@ -107,14 +159,15 @@ def suite : Suite := ⟨"Elf", do
     check "both header bytes damaged" (bothDamaged == "damaged ELF header: byte 4 has value 3"),
     check "64-bit big-endian file" (both64Big.startsWith
       "this file is for RISC-V (ELF machine 243); it is 64-bit; it stores the highest byte of a number first;"),
-    check "compressed instructions" (!(Elf.select (object.set! 36 1) "example").isOk),
+    check "compressed flag accepts ordinary instructions" ((Elf.select (object.set! 36 1) "example").isOk),
     check "missing function" missing,
     check "unsized function" unsized,
     check "duplicate functions" repeated,
     check "unresolved relocation" relocation,
     check "preceding single-instruction relocation does not overlap" adjacentWords,
     check "preceding call relocation overlaps" (!(Elf.select overlap "next").isOk),
-    check "claim rejects --json" (jsonClaim.2 == 3 && jsonClaim.1.contains "error" && !(jsonClaim.1.contains "mayDiffer")),
+    check "claim rejects --json"
+      (jsonClaim.2 == 3 && jsonClaim.1.contains "error" && !(jsonClaim.1.contains "mayDiffer")),
     check "claim command produces JSON" (answer.2 == 0 && answer.1.contains "00155793"),
     check "truncation never changes accepted words" truncatedOk,
     check "single-bit changes preserve the declared word count" changedOk]⟩
