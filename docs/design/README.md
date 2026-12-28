@@ -106,7 +106,8 @@ with the same results.
   the function, the call is an event: the same function, with the same arguments and the same memory. Scratch memory
   can differ between the two sides, so the claim names the scratch memory that the function uses: arguments on the
   stack, and a number of bytes behind a pointer, as when a call gets the address of a local variable. These bytes
-  belong to the event. After it both sides go on with the same unknown values in the registers and the memory that the
+  belong to the event. If the code gives away an address in scratch memory that the claim does not name, the answer is
+  `unknown`. After the event both sides go on with the same unknown values in the registers and the memory that the
   function may change. The function can overwrite its arguments on the stack and everything below the stack pointer, so
   what is there afterwards is unknown and can differ between the sides. Functions are matched by their names and not by
   their addresses. The answer lists for each function that is only named what it takes for granted: the function

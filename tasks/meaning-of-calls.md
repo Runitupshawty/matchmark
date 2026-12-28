@@ -21,15 +21,18 @@ gets `unknown`. A call to a function that the claim only names is an
   memory. After it both sides go on with the same unknown values in the registers and the memory that the
   function may change.
 - Scratch memory can differ between the two sides. So the claim names the scratch memory that the function uses:
-  arguments on the stack, and a number of bytes behind a pointer, as when a call gets the address of a local
-  variable. These bytes belong to the event, and the function may change them.
+  arguments on the stack, counted from the stack pointer of each side, and a number of bytes behind a pointer, as
+  when a call gets the address of a local variable. These bytes belong to the event, and the function may change
+  them.
 - Such a pointer has the same value on both sides, because the function can also use the address itself. If the
-  values differ, or if an argument is calculated from the stack pointer and the claim names no bytes behind it, the
-  answer is `unknown`, and the reason names the call.
+  values differ, the answer is `unknown`. A claim can say that the function uses the address only to reach the bytes
+  behind it. Then the two addresses can differ, and the answer lists this as a condition.
+- If an address that is calculated from the stack pointer is an argument, or is stored outside of scratch memory, the
+  claim has to name the bytes behind it. Otherwise the answer is `unknown`, and the reason names the call.
 - The function can overwrite its arguments on the stack and everything below the stack pointer. What is there
   after the call is unknown, and can differ between the sides. Other scratch memory stays as it is.
-- At each call the stack pointer is a multiple of 16 on RISC-V and of 8 on Arm, as their calling conventions (the
-  rules for how functions use registers and the stack) demand.
+- At the start and at each call the stack pointer is a multiple of 16 on RISC-V and of 8 on Arm, as their calling
+  conventions (the rules for how functions use registers and the stack) demand.
 - Both sides have to produce the same events in the same order, whatever comes back from each, and end with
   the same results.
 - Functions are matched by name, not by address, because the same function is usually at another place in the
