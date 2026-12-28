@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0xc5802000, x11=0xc5802000 (all other registers zero), 02 in memory from 0xc5802000 on; at the end the byte at 0xc5802000 is 0x02 on the left and 0x01 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "Two stores in the other order, to addresses that may be the same."
+}

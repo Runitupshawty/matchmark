@@ -52,7 +52,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [c-versus-assembly](c-versus-assembly/) | RV32I | equivalent | equivalent | Hand-written assembly against compiled C. |
 | [c-without-optimization](c-without-optimization/) | RV32I | equivalent | equivalent | The same C function with its variables on the stack, and optimized. |
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
-| [clear-nine-of-ten](clear-nine-of-ten/) | RV32I | different | unknown | One side sets ten words of memory to zero, the other one only nine. |
+| [clear-nine-of-ten](clear-nine-of-ten/) | RV32I | different | different | One side sets ten words of memory to zero, the other one only nine. |
 | [clear-ten-words](clear-ten-words/) | RV32I | equivalent | equivalent | Ten words of memory set to zero from the first to the last, and from the last to the first. |
 | [compare-sign](compare-sign/) | RV32I | different | different | Signed and unsigned comparisons differ. |
 | [complement](complement/) | RV32I | equivalent | equivalent | Two ways to complement a word. |
@@ -60,7 +60,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [compressed-stale-branch](compressed-stale-branch/) | RV32IC | different | different | An instruction was shortened to 16 bits, but the branch over it still skips four bytes. |
 | [copy-forward-and-backward](copy-forward-and-backward/) | RV32I | equivalent | equivalent | Ten words copied from the first to the last, and from the last to the first. |
 | [copy-four-words](copy-four-words/) | RV32I | equivalent | equivalent | Four words copied one after another, and all loaded before the first is stored. |
-| [copy-overlapping](copy-overlapping/) | RV32I | different | unknown | The same two ways to copy four words, but the two places may overlap. |
+| [copy-overlapping](copy-overlapping/) | RV32I | different | different | The same two ways to copy four words, but the two places may overlap. |
+| [copy-until-byte](copy-until-byte/) | RV32I | different | different | A copy that ends after a given byte, with an argument that is cut to a byte on one side only. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
 | [digit-range](digit-range/) | RV32I | different | different | A bug in a C library: a test for the digits 1 to 9 that also accepts every smaller character. |
 | [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
@@ -68,6 +69,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [divide-by-two-shift](divide-by-two-shift/) | RV32IM | different | different | Signed division and arithmetic shift differ on negative odd numbers. |
 | [double](double/) | RV32I | equivalent | equivalent | Double a word. |
 | [early-return](early-return/) | RV32I | equivalent | equivalent | Limit a number to 255, with a return for each case against a single one. |
+| [first-zero-word](first-zero-word/) | RV32I | equivalent | equivalent | How many of ten words in memory come before the first zero, with one end of the loop and with two. |
 | [float-compare](float-compare/) | RV32I | equivalent | equivalent | Comparing two floating-point numbers with integer instructions, at two optimization levels. |
 | [float-compare-nan](float-compare-nan/) | RV32I | different | different | Two comparisons of floating-point numbers that differ only when one of them is not a number (NaN). |
 | [isolate-low-bit](isolate-low-bit/) | RV32I | equivalent | equivalent | Isolate the lowest set bit. |
@@ -91,8 +93,10 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [sign](sign/) | RV32I | equivalent | equivalent | Sign as -1, 0 or 1. |
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
+| [stores-in-other-order](stores-in-other-order/) | RV32I | different | different | Two stores in the other order, to addresses that may be the same. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |
 | [sum-forward-and-backward](sum-forward-and-backward/) | RV32I | equivalent | equivalent | The sum of ten words in memory, from the first to the last and from the last to the first. |
+| [sum-nine-of-ten](sum-nine-of-ten/) | RV32I | different | different | One side adds up ten words of memory, the other one leaves out the last. |
 | [sum-ten-words](sum-ten-words/) | RV32I | equivalent | equivalent | The sum of ten words in memory, by index and by pointer. |
 | [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |
 | [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |

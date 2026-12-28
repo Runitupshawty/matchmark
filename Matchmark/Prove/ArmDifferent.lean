@@ -150,7 +150,7 @@ def showsFast (c : Armv6M.Claim) (v : Values) : Bool :=
   | _, _ => false
 
 /-- Search only when both sides return and some starting state can count. -/
-def find (c : Armv6M.Claim) (milliseconds : Nat) : IO Search.Trials := do
+def find (c : Armv6M.Claim) (milliseconds : Nat) : IO (Search.Trials Search.Values) := do
   let some start := meeting c.assume | return {}
   let some left := prepare c.left | return {}
   let some right := prepare c.right | return {}

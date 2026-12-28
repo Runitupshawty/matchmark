@@ -232,7 +232,7 @@ def orderProof : Draft where
 
 def suite : Suite where
   name := "judge"
-  run := IO.FS.withTempDir fun dir => do
+  run _ := IO.FS.withTempDir fun dir => do
     -- every proof gets its own folder, because an export always has the same name in it
     let export' (name : String) (d : Draft) (modules : Option FilePath := none) :=
       IO.asTask <| proofOf do

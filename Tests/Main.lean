@@ -9,6 +9,7 @@ import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
 import Tests.Builds
+import Tests.Calls
 import Tests.Cells
 import Tests.Choice
 import Tests.ClaimFile
@@ -18,11 +19,13 @@ import Tests.Decode
 import Tests.Different
 import Tests.Elf
 import Tests.Equivalent
+import Tests.Fast
 import Tests.Input
 import Tests.Judge
 import Tests.Kept
 import Tests.Load
 import Tests.Memory
+import Tests.MemoryDifferent
 import Tests.ModelCheck
 import Tests.NoVerdict
 import Tests.Paths
@@ -50,11 +53,13 @@ def suites : List Suite := [
   Different.suite,
   Elf.suite,
   Equivalent.suite,
+  Fast.suite,
   Input.suite,
   Judge.suite,
   Kept.suite,
   Load.suite,
   Memory.suite,
+  MemoryDifferent.suite,
   ModelCheck.suite,
   NoVerdict.suite,
   Paths.suite,
@@ -66,7 +71,7 @@ def suites : List Suite := [
   Step.suite]
 
 def runAll (selected : List Suite) : IO UInt32 := do
-  let running ← selected.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
+  let running ← selected.mapM fun s => return (s, ← IO.asTask (s.run ()) .dedicated)
   let mut failed := 0
   for (s, task) in running do
     let result := match task.get with

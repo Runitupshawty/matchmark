@@ -46,7 +46,7 @@ def reserved (w : Nat) : Bool :=
 
 def suite : Suite where
   name := "Arm decode against objdump"
-  run := do
+  run _ := do
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []

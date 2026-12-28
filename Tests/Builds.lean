@@ -8,7 +8,7 @@ import Tests.Suite
 namespace Tests.Builds
 open Matchmark
 
-def suite : Suite := ⟨"builds", do
+def suite : Suite := ⟨"builds", fun _ => do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
   let newBytes ← IO.FS.readBinFile "Tests/data/elf-builds-new.elf"
   let tableBytes ← IO.FS.readBinFile "Tests/data/elf-table.elf"
