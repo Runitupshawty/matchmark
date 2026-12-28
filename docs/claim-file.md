@@ -149,11 +149,25 @@ Compared: the return address, all registers except t0-t6, and every byte of memo
 This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
 ```
 
-The search does not follow loads and stores. It proves that both sides do the same only if no input gets to
-one, and it finds a difference only with an input that gets to none. Otherwise the answer is `unknown`, and the
-reason names the instruction ([planned](../tasks/prove-memory.md): proofs, and
-[differences](../tasks/try-inputs-with-memory.md)). The judge, the part of Matchmark that has a proof
-checked, can check a proof about loads and stores that is supplied separately.
+`equivalent` is possible for code that loads and stores whole words (`lw` and `sw`) at addresses that are a
+register's first value plus a constant, as in a stack frame or in a loop through an array of fixed length. The
+claim has to say what the code relies on:
+
+- `memory` has a part around every word that the code uses, and those that it stores to are `write` or
+  `scratch`.
+- `assume` has `multipleOf` for the register, with 4 or a larger number. An access at an address that is not a
+  multiple of its size has no verdict.
+- If the code stores anything, all parts that it uses have the same register
+  ([planned](../tasks/separate-buffers.md): several).
+
+The examples [`c-without-optimization`](../examples/c-without-optimization/),
+[`clear-ten-words`](../examples/clear-ten-words/) and [`sum-ten-words`](../examples/sum-ten-words/) have such
+claims. For [bytes and halfwords](../tasks/bytes-in-memory.md) and for
+[addresses that are calculated](../tasks/calculated-addresses.md) in another way, proofs are planned. A
+difference is found only with an input for which the code gets to no load or store
+([planned](../tasks/try-inputs-with-memory.md): all others). In all other cases the answer is `unknown`, and the
+reason names the instruction. The judge, the part of Matchmark that has a proof checked, can check a proof
+about any load or store that is supplied separately.
 
 `multipleOf` also counts for code that uses no memory: `andi a0, a0, 3` and `li a0, 0` are
 [`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof does not use `apart`: if the

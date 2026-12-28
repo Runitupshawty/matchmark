@@ -29,6 +29,23 @@ inductive Proposal
   /-- no proof, and why -/
   | none (reason : String)
 
+/-- Why there is no verdict, although a SAT solver has named an input: these registers and cells of memory. -/
+private def refutedText (claim : Claim) (input : Input) (memory : List (Sat.Cell × RV32.Word)) : String :=
+  match claim.assume.find? fun c => !decide (c.Holds input.regs) with
+  | some broken =>
+    s!"The claim is about {Show.inputs { claim with assume := [broken] }}. Matchmark cannot use this " ++
+      s!"condition in a proof, and the search for one ended with an input that breaks it: {Show.input input}."
+  | none =>
+    if memory.isEmpty then
+      s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
+        "address is not a multiple of four."
+    else
+      let cells := (memory.filter fun (_, value) => value ≠ 0#32).map fun (cell, value) =>
+        s!"0x{value.toHex} at {cell.text}"
+      s!"The search for a proof ended with an input for which the results may differ: {Show.input input}, and " ++
+        (if cells.isEmpty then "only zeros in memory" else ", ".intercalate cells) ++
+        ". Matchmark does not run code with such an input."
+
 /--
 Looks for a proof of either verdict for about `seconds` at most, using the empty folder `dir` for
 its work.
@@ -50,15 +67,9 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   let inputs := first.lateInput.toList ++ first.longest
   let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported
-    | .refuted input =>
+    | .refuted input memory =>
       if let some input := Different.simplify claim input then return ← different input
-      match claim.assume.find? fun c => !decide (c.Holds input.regs) with
-      | some broken =>
-        pure <| s!"The claim is about {Show.inputs { claim with assume := [broken] }}. Matchmark cannot use this " ++
-          s!"condition in a proof, and the search for one ended with an input that breaks it: {Show.input input}."
-      | none =>
-        pure <| s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
-          "address is not a multiple of four."
+      pure (refutedText claim input memory)
     | .failed reason => pure reason
   let trials := first.or (← Different.find claim (min 10000 (← left)))
   if let some input := trials.input then return ← different input

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Check the supported examples with Z3: pip install z3-solver.
 
-This independent bit-vector interpreter checks actual instruction words and every
-compared register. It is evidence, not part of Matchmark's trusted proof checker.
+This independent bit-vector interpreter checks actual instruction words, every
+compared register and every compared byte of memory. It is evidence, not part of
+Matchmark's trusted proof checker.
 """
 import argparse
 import json
@@ -13,7 +14,8 @@ from exhaustive import CASES, branch_offset, destination, jump_offset, layout, v
 
 ROOT = Path(__file__).resolve().parent
 MASK = (1 << 32) - 1
-NAMES = {'a0': 10, 'a1': 11}
+NAMES = {'sp': 2, 'a0': 10, 'a1': 11}
+MEMORY = 32  # the memory's place behind the registers
 
 
 def num(x):
@@ -30,7 +32,33 @@ def meets(condition, regs):
     return value == num(int(condition['equals'], 0))
 
 
-def execute(code, initial, seconds=120):
+def has(part, regs, address, size):
+    """Whether all these bytes are in a part of memory that a claim names."""
+    offset = part.get('offset', 0)
+    first = regs[NAMES[part['at']]] + num(int(offset, 0) if isinstance(offset, str) else offset)
+    # 33 bits, because a part may have 2^32 bytes
+    return z3.ULE(z3.ZeroExt(1, address - first) + size, z3.BitVecVal(part['bytes'], 33))
+
+
+def may_use(claim, regs, address, size, store):
+    return z3.And(z3.URem(address, num(size)) == num(0),
+                  z3.Or(*[has(part, regs, address, size) for part in claim['memory']
+                          if not store or part['access'] != 'read']))
+
+
+def may_change(claim, regs, address):
+    """Whether this byte may be different at the end."""
+    inside = [(part['access'], has(part, regs, address, 1)) for part in claim['memory']]
+    return z3.And(z3.Or(*[here for _, here in inside]),
+                  *[z3.Not(here) for access, here in inside if access != 'scratch'])
+
+
+def execute(code, initial, seconds=120, uses=None):
+    """For each way through the code its condition and what the registers hold at the end.
+
+    With the list `uses`, the code may load and store. Then the memory is behind the registers, in `initial`
+    as at the end, and the list gets each access: the condition of its path, address, size, whether it stores.
+    """
     words, starts = layout(code)
     paths = [(0, initial[:], z3.BoolVal(True), 0)]
     exits = []
@@ -41,7 +69,7 @@ def execute(code, initial, seconds=120):
         if not 0 <= index < len(words):
             raise ValueError('execution leaves the code')
         w = words[index]
-        validate(w, multiply=True)
+        validate(w, multiply=True, memory=uses is not None)
         if w == 0x8067:
             exits.append((condition, regs))
             continue
@@ -66,7 +94,22 @@ def execute(code, initial, seconds=120):
         if opcode == 0x6f and rd == 0:
             paths.append((destination(starts, index, jump_offset(w)), regs, condition, steps + 1))
             continue
-        if opcode == 0x37:
+        if opcode in (0x03, 0x23):
+            size, store = 1 << (f3 & 3), opcode == 0x23
+            offset = f7 << 5 | rd if store else w >> 20
+            places = [x + num(offset - (offset >> 11 << 12) + i) for i in range(size)]
+            uses.append((condition, places[0], size, store))
+            if store:
+                for i, place in enumerate(places):
+                    regs[MEMORY] = z3.Store(regs[MEMORY], place, z3.Extract(8 * i + 7, 8 * i, regs[rs2]))
+                paths.append((index + 1, regs, condition, steps + 1))
+                continue
+            v = regs[MEMORY][places[0]]
+            for place in places[1:]:
+                v = z3.Concat(regs[MEMORY][place], v)
+            if size < 4:
+                v = (z3.ZeroExt if f3 & 4 else z3.SignExt)(32 - 8 * size, v)
+        elif opcode == 0x37:
             v = num(w & 0xfffff000)
         else:
             imm = (w >> 20) - (4096 if w & 0x80000000 else 0)
@@ -244,16 +287,29 @@ def main():
             expected['evidence'] = arm_evidence(claim, expected, args.seconds)
         elif path.parent.name.startswith('unsupported-'):
             assert claim['left'] == claim['right']
-            expected['evidence'] = 'The instruction sequences are identical; the model does not execute this instruction. This is equality of the code, not a verdict under the current model.'
+            reason = {'unsupported-load': 'the claim names no memory that the code may use',
+                      'unsupported-multiply': 'the claim is about an RV32I processor, which does not have this instruction'}
+            expected['evidence'] = f'The instruction sequences are identical; {reason[path.parent.name]}. This is equality of the code, not a verdict about the claim.'
         elif path.parent.name == 'missing-ret':
             expected['evidence'] = 'Neither sequence has a ret, so in the model both run past their end and never return. Neither verdict is true.'
         else:
             regs = [num(0)] + [z3.BitVec('r%d' % i, 32) for i in range(1, 32)]
-            left, right = execute(claim['left'], regs, args.seconds), execute(claim['right'], regs, args.seconds)
+            uses = [] if claim.get('memory') else None
+            if uses is not None:
+                regs.append(z3.Array('memory', z3.BitVecSort(32), z3.BitVecSort(8)))
+            left, right = (execute(claim[side], regs, args.seconds, uses) for side in ('left', 'right'))
             solver = z3.Solver()
             solver.set(timeout=args.seconds * 1000)
             for condition in claim.get('assume', []):
                 solver.add(meets(condition, regs))
+            if uses:
+                solver.push()
+                solver.add(z3.Or(*[z3.And(condition, z3.Not(may_use(claim, regs, address, size, store)))
+                                   for condition, address, size, store in uses]))
+                result = solver.check()
+                assert result != z3.unknown, (path, solver.reason_unknown())
+                assert result == z3.unsat, (path, 'a load or store that the claim does not allow')
+                solver.pop()
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
                       'a1-a7': set(range(11, 18))}
@@ -262,25 +318,44 @@ def main():
                 assert group in groups, (path, group)
                 ignored.update(groups[group])
             alternatives = [(lc, l, rc, r) for lc, l in left for rc, r in right]
-            solver.add(z3.Or(*[z3.And(lc, rc, z3.Or(*[l[i] != r[i]
-                for i in range(32) if i not in ignored])) for lc, l, rc, r in alternatives]))
+            byte = z3.BitVec('byte', 32)  # any address
+            compared = z3.BoolVal(False) if uses is None else z3.Not(may_change(claim, regs, byte))
+            solver.add(z3.Or(*[z3.And(lc, rc, z3.Or(*[l[i] != r[i] for i in range(32) if i not in ignored],
+                *([] if uses is None else [z3.And(compared, l[MEMORY][byte] != r[MEMORY][byte])])))
+                for lc, l, rc, r in alternatives]))
             result = solver.check()
             assert result != z3.unknown, (path, solver.reason_unknown())
             truth = 'equivalent' if result == z3.unsat else 'different'
             assert truth == expected['truth'], (path, truth)
             if truth == 'equivalent':
                 expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py.'.format(z3.get_version_string())
+                if uses is not None:
+                    expected['evidence'] = 'Z3 {} found no differing compared register or byte for any registers and memory satisfying the claim, and no load or store that the claim does not allow; reproduce with examples/evidence.py.'.format(z3.get_version_string())
                 if path.parent.name in CASES:
                     expected['evidence'] += ' Native exhaustive check: all 2^32 input values were checked, applying any assumption; reproduce with examples/exhaustive.py.'
             else:
                 model = solver.model()
-                vals = [model.eval(v, model_completion=True).as_long() for v in regs]
+                vals = [model.eval(v, model_completion=True).as_long() for v in regs[:32]]
                 _, left, _, right = next((lc, l, rc, r) for lc, l, rc, r in alternatives
                     if z3.is_true(model.eval(z3.And(lc, rc), model_completion=True)))
                 differences = [(i, model.eval(left[i], model_completion=True).as_long(), model.eval(right[i], model_completion=True).as_long()) for i in range(32) if i not in ignored and model.eval(left[i] != right[i], model_completion=True)]
                 initial = ', '.join('x{}=0x{:08x}'.format(i, v) for i,v in enumerate(vals) if v)
-                i, a, b = differences[0]
-                expected['evidence'] = 'Concrete input: {} (all other registers zero); x{} is 0x{:08x} on the left and 0x{:08x} on the right. Reproduce with examples/evidence.py and Z3 {}.'.format(initial or 'all registers zero', i, a, b, z3.get_version_string())
+                reproduce = 'Reproduce with examples/evidence.py and Z3 {}.'.format(z3.get_version_string())
+                if uses is not None:
+                    number = lambda term: model.eval(term, model_completion=True).as_long()
+                    read = sorted({number(address + i) for condition, address, size, store in uses
+                                   if not store and z3.is_true(model.eval(condition, model_completion=True))
+                                   for i in range(size)} | ({number(byte)} if not differences else set()))
+                    held = [(place, number(regs[MEMORY][num(place)])) for place in read]
+                    bytes_held = ''.join(f', 0x{value:02x} in the byte at 0x{place:08x}' for place, value in held if value)
+                else:
+                    bytes_held = ''
+                if differences:
+                    i, a, b = differences[0]
+                    expected['evidence'] = 'Concrete input: {} (all other registers zero){}; x{} is 0x{:08x} on the left and 0x{:08x} on the right. '.format(initial or 'all registers zero', bytes_held, i, a, b) + reproduce
+                else:
+                    a, b = number(left[MEMORY][byte]), number(right[MEMORY][byte])
+                    expected['evidence'] = f'Concrete input: {initial or "all registers zero"} (all other registers zero){bytes_held}; at the end the byte at 0x{number(byte):08x} is 0x{a:02x} on the left and 0x{b:02x} on the right. ' + reproduce
         expected_path.write_text(json.dumps(expected, indent=2) + '\n')
         print(path.parent.name, expected['truth'])
 

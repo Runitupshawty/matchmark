@@ -82,8 +82,8 @@ def Claim.Different (c : Claim) : Prop :=
 starts at instruction 0, follows covered steps and gets to a `ret`. Code that runs past its end or reaches an
 unsupported instruction does not return in this sense. `Agree` compares the return address, selected
 registers, and all memory bytes except those covered only by scratch parts. Both sides start with the same
-memory. Claim files can name parts of memory, but the searches do not follow loads and stores
-([planned](../tasks/prove-memory.md)). The judge can check a proof about them.
+memory. [Below](#memory) it says which loads and stores the searches follow. The judge can check a proof about
+any of them.
 
 `a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
 those without compressed instructions can jump to no other address. So a difference that Matchmark
@@ -154,8 +154,8 @@ which parts of memory are apart. So if the named input breaks such a condition, 
 other addresses first and leaves the other registers alone.
 
 The same goes for a way that leads to an instruction that the model does not cover, to one that multiplies or
-divides, or to one that could lead out of the code. If no test run takes it, it is given up, and the solver
-has to show that no input takes it.
+divides, to a load or store that the search does not follow, or to a branch that could lead out of the code. If
+no test run takes it, it is given up, and the solver has to show that no input takes it.
 
 There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
@@ -170,6 +170,40 @@ and it recognizes the same choice turned around: `if (a < b) x = c; else x = d;`
 guard from before the branch when they meet, so the code behind an `if` is no harder than the code before it.
 Two builds of a function that make the same decisions in the same order therefore end in the same rows, no
 matter how many branches they have.
+
+### Memory
+
+A *cell* is four bytes of memory that the code uses. It has a row, as if it were one more register. At the start
+this row is the number that is there, and it is the same on both sides. A store puts the row of the register
+into the cell, and a load puts the row of the cell into the register. So loads and stores take no clauses. A
+register that is saved on the stack and restored is back in the row that it had, and two stores to different
+cells may come in either order.
+
+The address of a cell is what a register holds at the start, plus a constant. A sum with a constant remembers
+both, so the search knows the cell of each load and store, also in a loop that moves a pointer through an array.
+It goes through both sides to collect the cells before it asks the solver. The constants and the claim answer
+three questions about each cell:
+
+- Are all its bytes in a part of memory that the claim names? For a store, this has to be a part that the code
+  may write to.
+- Is its address a multiple of four? This takes a condition of the claim about the register.
+- Can a store change another cell? It cannot if all cells have the same register and their constants are
+  multiples of four.
+
+At the end the cells are compared like registers. A cell does not count if all its bytes are in `scratch` parts
+and in no others.
+
+If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
+missing. The same goes for what the search does not follow:
+
+- a store in code that uses memory at several registers ([planned](../tasks/separate-buffers.md)),
+- loads and stores of one or two bytes ([planned](../tasks/bytes-in-memory.md)),
+- an address that depends on the input in another way, as in a table lookup
+  ([planned](../tasks/calculated-addresses.md)),
+- a loop whose number of rounds depends on what is in memory ([planned](../tasks/try-inputs-with-memory.md)).
+
+The search for a difference uses only inputs for which the code gets to no load or store
+([planned](../tasks/try-inputs-with-memory.md)).
 
 ### Arm code
 
@@ -215,12 +249,13 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
 | `Offset.lean` | Sums with a constant: which row they start from, and what they have more |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
+| `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
-| `Plan.lean` | Decides from test runs how far to follow a loop. It needs no proof |
+| `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |
 

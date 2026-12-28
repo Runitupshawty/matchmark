@@ -154,9 +154,13 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- `beqz a0, 8; ecall` against itself
   ("an instruction that the model does not cover, but for one input",
     claim [0x00050463#32, 0x00000073#32] [0x00050463#32, 0x00000073#32], fun t => t.same > 0 && t.late > 0),
-  -- `lw a0, 0(a0)` against nothing: memory is not tried, so no run may count
+  -- `lw a0, 0(a0)` against nothing
   ("a load in memory that the claim names", withMemory (claim [0x00052503#32] []),
-    fun t => t.same == 0 && t.late > 0),
+    fun t => t.same == 0 && t.late == 0 && t.text ==
+      "There were no trial runs, because they cover only code without loads and stores."),
+  -- `beqz a0, 8; lw a1, 0(a0)` against itself: only the run with zero in `a0` counts
+  ("a load for all inputs but one", withMemory (claim [0x00050463#32, 0x00052583#32]
+    [0x00050463#32, 0x00052583#32]), fun t => t.same > 0 && t.late == 0),
   ("loops whose rounds depend on the input", rounds, fun t => t.late == 0 &&
     t.longest.any (fun input => input.regs 10#5 &&& 7#32 == 7#32) &&
     t.longest.any (fun input => input.regs 11#5 &&& 15#32 == 15#32))]

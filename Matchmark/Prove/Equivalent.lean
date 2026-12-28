@@ -27,23 +27,24 @@ open System (FilePath)
 inductive Outcome
   | proved (exported : FilePath)
   /--
-  a SAT solver found an input that may show a difference. It can break a condition of which the clauses say too
-  little, and then it does not count
+  a SAT solver found an input that may show a difference: what the registers hold, and what is in the cells of
+  memory. It can break a condition of which the clauses say too little, and then it does not count
   -/
-  | refuted (input : Input)
+  | refuted (input : Input) (memory : List (Sat.Cell × RV32.Word))
   /-- no proof, and what was in the way -/
   | failed (reason : String)
 
 /-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
-private def draft (start : Input) (left right : List Nat) (families : Nat) : Draft :=
+private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :=
   let room := Sat.depthFor families
+  let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
     lemmas :=
-s!"load_steps last (Matchmark.Prove.Sat.problem claim {left} {right}) {room} \"steps.txt\"\n"
+s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plans.left} {plans.right}) {room} \"steps.txt\"\n"
     proof :=
-s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim ({start.source})
-    (by decide +kernel) {left} {right} {room} last (by decide +kernel)" }
+s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.source})
+    (by decide +kernel) {plans.left} {plans.right} {room} last (by decide +kernel)" }
 
 /--
 Looks for a proof for about this long at most. A loop is followed as far as one of the `inputs` needs it, so
@@ -59,28 +60,32 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
   let mut inputs := start :: inputs
   let mut before := none
   let mut named := start
+  let mut memory := []
   -- every further input makes a plan longer
   for _ in [:searchStepLimit] do
-    let (leftPlan, rightPlan) ← match Sat.plans w.claim inputs with
+    let plans ← match Sat.plans w.claim inputs with
       | .ok plans => pure plans
       | .error reason => return .failed reason
     -- or it got to the end with the last plan already, and the solver says that something differs there
-    if before = some (leftPlan, rightPlan) then return .refuted named
-    let some problem := Sat.problem w.claim leftPlan rightPlan | return .failed "The plans do not fit."
-    match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) with
+    if before = some plans then return .refuted named memory
+    let some problem := Sat.problem w.claim plans.cells plans.left plans.right
+      | return .failed "The plans do not fit."
+    match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) (32 + plans.cells.length) with
     | .failed reason => return .failed reason
     | .contradiction steps =>
-      match ← w.trySteps steps (draft start leftPlan rightPlan problem.families.length) (← left) with
+      match ← w.trySteps steps (draft start plans problem.families.length) (← left) with
       | .ok exported => return .proved exported
       | .error reason => return .failed reason
     | .input rows =>
-      named := rows.zipIdx.filterMap fun (value, i) => if value = 0#32 then none else some (.ofNat 5 i, value)
+      named := (rows.take 32).zipIdx.filterMap fun (value, i) =>
+        if value = 0#32 then none else some (.ofNat 5 i, value)
+      memory := plans.cells.zip (rows.drop 32)
       -- the clauses do not say which parts of memory are apart, so some may have to move
-      let some input := named.moved w.claim.assume | return .refuted named
-      if shows w.claim input.regs searchStepLimit then return .refuted input
+      let some input := named.moved w.claim.assume | return .refuted named memory
+      if shows w.claim input.regs searchStepLimit then return .refuted input memory
       if deadline ≤ (← IO.monoMsNow) then
         return .failed s!"The time was up when {Show.input input} turned out to need more steps."
-      before := some (leftPlan, rightPlan)
+      before := some plans
       inputs := inputs ++ [input]
   return .failed "Too many inputs turned out to need more steps."
 

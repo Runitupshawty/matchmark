@@ -1,0 +1,36 @@
+{
+  "format": 2,
+  "processor": "rv32i",
+  "left": [
+    "00050293",
+    "02850313",
+    "0002a023",
+    "00428293",
+    "fe629ce3",
+    "00008067"
+  ],
+  "right": [
+    "02850293",
+    "ffc28293",
+    "0002a023",
+    "fea29ce3",
+    "00008067"
+  ],
+  "memory": [
+    {
+      "name": "words",
+      "at": "a0",
+      "bytes": 40,
+      "access": "write"
+    }
+  ],
+  "assume": [
+    {
+      "register": "a0",
+      "multipleOf": 4
+    }
+  ],
+  "mayDiffer": [
+    "t0-t6"
+  ]
+}

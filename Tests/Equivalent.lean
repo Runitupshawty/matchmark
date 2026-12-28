@@ -358,14 +358,14 @@ def refuted : List (String × Claim) := [
 def tooLong : List (String × Claim × List String) := [
   -- `lw a0, 0(a0)` against itself
   ("a load in memory that the claim names", withMemory (claim [0x00052503#32] [0x00052503#32]),
-    ["With all registers 0", "the left code gets to instruction 1, 00052503, which uses memory, and Matchmark " ++
-      "does not follow loads and stores"]),
+    ["With all registers 0", "the left code gets to instruction 1, 00052503, which loads from the four bytes at " ++
+      "a0, and no condition says that this is a multiple of 4"]),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; bne t0, t1, 1f; sw a0, 0(a0); 1:` against itself: only one
   -- input in four billion gets to the store, and the solver has to find it
   ("a store for a rare input", withMemory (claim
       [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00629463#32, 0x00a52023#32]
       [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00629463#32, 0x00a52023#32]),
-    ["a0 = 0x", "the left code gets to instruction 5, 00a52023, which uses memory"]),
+    ["a0 = 0x", "the left code gets to instruction 5, 00a52023, which stores to the four bytes at a0"]),
   -- `1: addi a0, a0, -1; bnez a0, 1b` against itself
   ("a loop with 2 ^ 32 rounds", claim [0xfff50513#32, 0xfe051ee3#32] [0xfff50513#32, 0xfe051ee3#32],
     ["With all registers 0", "the left code does not return within 4096 steps"]),
@@ -406,7 +406,7 @@ there are inputs for which the code needs more than that.
 def everyLimit (label : String) (c : Claim) (needed : Nat) : IO Result := IO.FS.withTempDir fun dir => do
   let w ← Workshop.setUp dir c
   let results ← (List.range 41).mapM fun limit => do
-    let settled ← match Sat.problem c [limit, 100] [100] with
+    let settled ← match Sat.problem c [] [limit, 100] [100] with
       -- not even one way through the code has got to a `ret`
       | none => pure false
       | some p => pure ((← Sat.solve dir (w.programs / "cadical") p 60) matches .contradiction _)
@@ -415,7 +415,7 @@ def everyLimit (label : String) (c : Claim) (needed : Nat) : IO Result := IO.FS.
 
 /-- How many clauses the solver gets for a claim. -/
 def clauses (c : Claim) : Option Nat :=
-  (Sat.problem c [c.left.length] [c.right.length]).map (·.cnf.clauses.size)
+  (Sat.problem c [] [c.left.length] [c.right.length]).map (·.cnf.clauses.size)
 
 def suite : Suite where
   name := "search for equivalence proofs"
@@ -424,7 +424,7 @@ def suite : Suite where
       Equivalent.prove (← Workshop.setUp dir c) seconds
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
-      | .refuted input => s!"refuted: {repr input}"
+      | .refuted input _ => s!"refuted: {repr input}"
       | .failed reason => s!"failed: {reason}"
     let group (cases : List (String × Claim)) (good : Claim → Equivalent.Outcome → Bool) :
         List (IO Result) :=
@@ -433,28 +433,28 @@ def suite : Suite where
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
       [do
-        let some problem := Sat.problem swapped [swapped.left.length] [swapped.right.length]
+        let some problem := Sat.problem swapped [] [swapped.left.length] [swapped.right.length]
           | return check "solver input has a problem" false
         let cnf := problem.cnf
         let some i := cnf.bits.findIdx? (· < 1024)
           | return check "solver input has an input bit" false
-        let unix := problem.input cnf s!"v {i + 1}\n"
-        let windows := problem.input cnf s!"v {i + 1}\r\n"
-        return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf "")] ++
+        let unix := problem.input cnf 32 s!"v {i + 1}\n"
+        let windows := problem.input cnf 32 s!"v {i + 1}\r\n"
+        return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf 32 "")] ++
       group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
       group (refuted ++ mixedRefuted) (fun c outcome => match outcome with
-        | .refuted input => (Different.simplify c input).isSome
+        | .refuted input _ => (Different.simplify c input).isSome
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help
       group [("a return address that is not a multiple of four", misaligned)]
-        (fun _ outcome => outcome matches .refuted _) ++
+        (fun _ outcome => outcome matches .refuted ..) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
         (fun _ outcome => outcome matches .failed "No input meets the conditions.") ++
       -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`: the same if the two words do not start at one place
       group [("a condition that the solver does not know", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]
           [.apart ⟨10#5, 0#32, 4, .read⟩ ⟨11#5, 0#32, 4, .read⟩])] (fun c outcome => match outcome with
-        | .refuted input => (Different.simplify c input).isNone &&
+        | .refuted input _ => (Different.simplify c input).isNone &&
           c.assume.any fun cond => !decide (cond.Holds input.regs)
         | _ => false) ++
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
@@ -476,7 +476,7 @@ def suite : Suite where
       -- if one clause is empty, there is nothing left for the solver
       (("three rounds", threeRounds) :: nothingNew).map (fun (label, c) =>
         return check s!"{label}: the solver has something to do" <|
-          (Sat.problem c [1000] [1000]).any (·.cnf.clauses.any (·.isEmpty))) ++
+          (Sat.problem c [] [1000] [1000]).any (·.cnf.clauses.any (·.isEmpty))) ++
       -- the numbers from before there were branches, which must not make other claims harder
       [("swapped", swapped, 437), ("absolute", absolute, 1577), ("larger", larger, 1965)].map
         fun (label, c, most) => do

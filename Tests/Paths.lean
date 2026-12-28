@@ -33,15 +33,18 @@ private def input (seed : Nat) : Array Word := Id.run do
     r := r.push (.ofNat 32 (special.getD kind any))
   return if seed % 3 == 0 then r.set! 11 (r.getD 10 0#32) else r
 
-private def begun (code : List Encoded) : Option Paths := Paths.start code (Sat.start []) .empty
+private def begun (code : List Encoded) : Option Paths := Paths.start code (Sat.start 32 []) .empty
+
+/-- Code that uses no memory has no cells. -/
+private def noCells : Layout := { width := 32, slots := .empty }
 
 /-- Follows code from its start, for at most `limit` steps. -/
 private def followed (code : List Encoded) (limit : Nat := 100) : Option Paths :=
-  (begun code).bind (·.follow code (lines code) limit)
+  (begun code).bind (·.follow code (lines code) noCells limit)
 
 /-- Follows code by a plan, as a proof does. -/
 private def planned (code : List Word) (plan : List Nat) : Option Paths :=
-  (begun code).bind (·.along code (lines code) plan)
+  (begun code).bind (·.along code (lines code) noCells plan)
 
 /--
 What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
@@ -97,7 +100,7 @@ private def shares (name : String) (code other : List Encoded) (limit : Nat := 1
   let places (s : Paths) := s.places.map fun p => (p.guard, (List.range 32).map p.row)
   let found := do
     let a ← followed code limit
-    let b ← (← Paths.start other (a.state (Sat.start []).row) a.facts).follow other (lines other) limit
+    let b ← (← Paths.start other (a.state (Sat.start 32 []).row) a.facts).follow other (lines other) noCells limit
     return (b.families.length - a.families.length, places a == places b)
   check s!"{name}: new clauses, and whether the places are the same: {found}" (found == some (0, true))
 
@@ -106,7 +109,7 @@ private def straight (name : String) (code : List Encoded) : Result :=
   let lits (ls : List Lit) := ls.map fun l => (l.row, l.bit, l.value)
   let families (fs : List Family) := fs.map fun f => (f.count, lits f.fixed, lits f.moving)
   let known (ks : List Known) := ks.map fun k => (k.row, k.zeros, k.ones)
-  let expected := do (← instructions code).foldlM Sat.step (Sat.start [])
+  let expected := do (← instructions code).foldlM Sat.step (Sat.start 32 [])
   check s!"{name}: not the same as without places" <| match expected, followed code with
     | some a, some b => families a.families == families b.families && known a.known == known b.known &&
       a.next == b.next && b.places.map (fun p => (List.range 32).map p.row) == [(List.range 32).map a.row]

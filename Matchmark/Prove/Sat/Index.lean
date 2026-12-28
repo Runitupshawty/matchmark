@@ -151,6 +151,9 @@ theorem find_ofList (depth : Nat) (all : List α) (i : Nat) : (ofList depth all)
 
 end Index
 
+/-- The smallest `depth` with `count ≤ 2 ^ depth`. With it, `count` numbers in a row have a list each. -/
+def depthFor (count : Nat) : Nat := if count ≤ 1 then 0 else (count - 1).log2 + 1
+
 /--
 `go n`, with the number worked out first. Lean's kernel puts off work until something needs it. If a number
 is only handed on many times, it turns into a long chain of such work, and every reader goes along all of it.

@@ -58,13 +58,10 @@ first. Addresses go around at 2^32, as the RISC-V manual says.
 The claim names the parts of memory that the code may use, in the
 [statement](../../Matchmark/Trusted/Claim.lean) and in format 2 claim files.
 
-The model and claim files have memory. The searches for proofs and differences do not follow loads and
-stores. For a claim that names memory, the answer is `equivalent` only if no input gets to a load or a store,
-and `different` only with an input that gets to none. All inputs that the searches use meet the conditions of
-the claim, also those about addresses. A proof uses every condition but `apart`.
-
-Planned for the searches: [try-inputs-with-memory](../../tasks/try-inputs-with-memory.md) (differences) and
-[proofs for code with memory](#proofs-for-code-with-memory).
+The search for proofs follows loads and stores of whole words at a register's first value plus a constant
+([below](#proofs-for-code-with-memory)). The search for differences uses only inputs for which the code gets to
+no load or store ([planned](../../tasks/try-inputs-with-memory.md): all others). All inputs that the searches
+use meet the conditions of the claim, also those about addresses. A proof uses every condition but `apart`.
 
 In a claim file:
 
@@ -109,7 +106,8 @@ structure Place where
   row : Nat → Nat      -- which row holds each register, if it does
 ```
 
-In the code, `row` has the type `Rows`, a table of these numbers.
+In the code, `row` has the type `Rows`, a table of these numbers. The 32 registers come first, and then the
+[cells of memory](#proofs-for-code-with-memory).
 
 The search and the check go through the code in the same way: take the open place with the smallest
 index, and do one instruction there.
@@ -139,11 +137,8 @@ branch at the end of the loop one way only, and the loop gets the rows that the 
 
 ## Proofs for code with memory
 
-The search for proofs does not follow loads and stores. This section has the design for that. The tasks are
-[prove-memory](../../tasks/prove-memory.md), [separate-buffers](../../tasks/separate-buffers.md),
-[bytes-in-memory](../../tasks/bytes-in-memory.md) and [calculated-addresses](../../tasks/calculated-addresses.md).
-
-The way through the solver is the same as above. What an open place knows about the registers it also knows
+The code is in [`Memory.lean`](../../Matchmark/Prove/Sat/Memory.lean) and in the files named above. It follows
+whole words. The way through the solver is the same as above. What an open place knows about the registers it also knows
 about memory, in pieces of four bytes:
 
 ```lean
@@ -153,7 +148,8 @@ structure Cell where
   offset : Word
 ```
 
-The search names the cells that the code uses, one list for both sides, such as `sp - 4` and `sp - 8`.
+The search names the cells that the code uses, one list for both sides, such as `sp - 4` and `sp - 8`. It finds
+them by going through the code: when it comes to an address without a cell, it adds one.
 A place then has a row for each register and one for each cell. At the start the row of a cell is a new
 one that nothing is known about, because memory may hold anything. After that:
 
@@ -181,9 +177,9 @@ itself, so constants are added up at once:
 - Two rows with the same start are equal exactly if their constants are, and their difference is a known
   number. A loop that runs until a pointer has reached `a0 + 40` is followed without the solver.
 
-That helps code without memory as well. Planned in [prove-memory](../../tasks/prove-memory.md): a row that
-starts from a register is an address, and register and constant say which cell it is. A number that is known
-in every run is an address too, with the register `x0`.
+That helps code without memory as well. For a load or a store, the start and the constant say which cell it
+uses. A number that is known in every run is an address too, with the register `x0`. The same goes for a
+register whose value is a condition of the claim. So one address has one name.
 
 ### Which accesses are allowed
 
@@ -200,18 +196,25 @@ is there.
 
 ### Two cells that may be the same
 
-A store to one cell must not change another. For cells of the same register the constants decide that.
-Two different registers may hold the same address, so a store also needs a condition of the claim: the cells
-are inside two parts that are `apart`. The check finds out once for each cell whether it is separate from
-all others. Loads do not need that. As long as nobody writes, two cells may be the same bytes.
+A store to one cell must not change another. For cells of the same register the constants decide that. Two
+different registers may hold the same address, so a proof has no stores if its cells have several registers.
+Loads do not need that. As long as nobody writes, two cells may be the same bytes.
+
+Planned in [separate-buffers](../../tasks/separate-buffers.md): cells of two registers are separate if they are
+inside two parts that a condition of the claim keeps `apart`. The check finds out once for each cell whether it
+is separate from all others.
 
 ### The end
 
 Both sides start with the same memory and change nothing outside of the cells. So only cells are compared. A
-cell is left out if it is inside a `scratch` part and separate from every part of another kind. With a stack
-and a buffer in one claim, this takes the condition that they are apart.
+cell is left out if it is inside a `scratch` part and outside of every part of another kind. The constants
+decide that if the parts have the same register. With a stack and a buffer at two registers, it takes the
+condition that they are apart ([planned](../../tasks/separate-buffers.md)).
 
 ### Smaller and calculated addresses
+
+Both are planned: [bytes-in-memory](../../tasks/bytes-in-memory.md) and
+[calculated-addresses](../../tasks/calculated-addresses.md).
 
 - **Bytes and halves** are taken out of a cell, and put into one, with shifts and masks, for which there are
   clauses.

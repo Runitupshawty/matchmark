@@ -42,7 +42,7 @@ def knownBits (row : Nat → Nat) (assume : List Armv6M.Cond) : List Known :=
 
 /-- The start: register `i` is in row `i`, with the flags in the rows from 16 on. -/
 def start (assume : List Armv6M.Cond) : State :=
-  let s := Sat.start (limits assume)
+  let s := Sat.start 32 (limits assume)
   { s with known := knownBits s.row assume ++ s.known }
 
 /-- Does calculations one after the other. -/
@@ -69,7 +69,7 @@ def problem (c : Armv6M.Claim) : Option Problem :=
       match calculate right { a with row := s.row } with
       | none => none
       | some b =>
-        some (compare (counts c) [⟨s.row (place ⟨14, by decide⟩).toNat, 0, false⟩] a.row b.row b.next
+        some (compare 32 (counts c) [⟨s.row (place ⟨14, by decide⟩).toNat, 0, false⟩] a.row b.row b.next
           b.families b.known)
   | _, _ => none
 
@@ -90,11 +90,13 @@ theorem start_rows {assume : List Armv6M.Cond} {s : Armv6M.State} (hs : ∀ cond
     ∃ vs, (start assume).next = vs.length ∧
       ∀ rows, Starts vs rows → (start assume).Fits rows (registers s) := by
   have like := registers_like true s
-  obtain ⟨vs, next, fits⟩ := Sat.start_rows (assume := limits assume) (r := registers s) (by
-    intro cond hcond
-    obtain ⟨given, hgiven, same⟩ := List.mem_filterMap.1 hcond
-    have := hs given hgiven
-    cases given <;> cases same <;> simpa [Cond.Holds, Armv6M.Cond.Holds, like.regs] using this)
+  obtain ⟨vs, next, _, fits⟩ := Sat.start_rows (width := 32) (assume := limits assume) (r := registers s)
+    (holds := fun i => RV32.read (registers s) (.ofNat 5 i)) (by
+      intro cond hcond
+      obtain ⟨given, hgiven, same⟩ := List.mem_filterMap.1 hcond
+      have := hs given hgiven
+      cases given <;> cases same <;> simpa [Cond.Holds, Armv6M.Cond.Holds, like.regs] using this)
+    (Nat.le_refl _) (by simp)
   refine ⟨vs, next, fun rows hrows => ?_⟩
   have fits := fits rows hrows
   refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.constants, fits.sums⟩
@@ -129,6 +131,25 @@ theorem calculate_fits {is : List RV32.Instr} {s s' : State} {vs : List Word} {r
         (by rw [(done _ (starts_getD _)).2, next, List.length_append]) fun rows hrows => (done rows hrows).1
       exact ⟨vs', le.trans le', next', fits'⟩
 
+/-- What a contradiction means if the places are the 32 registers. -/
+theorem registers_same {counts : Nat → Bool} {others : List Lit} {a b : Nat → Nat} {next : Nat}
+    {families : List Family} {known : List Known} {vs : List Word} {ra rb : RV32.Regs}
+    (contradiction : ∀ rows,
+      (∀ f ∈ (compare 32 counts others a b next families known).families, f.Holds rows) →
+      (∀ k ∈ (compare 32 counts others a b next families known).known, k.Holds rows) → False)
+    (hnext : next = vs.length) (hfamilies : ∀ rows, Starts vs rows → ∀ f ∈ families, f.Holds rows)
+    (hknown : ∀ rows, Starts vs rows → ∀ k ∈ known, k.Holds rows)
+    (rowa : ∀ i : RV32.Reg, Puts vs (a i.toNat) (RV32.read ra i))
+    (rowb : ∀ i : RV32.Reg, Puts vs (b i.toNat) (RV32.read rb i)) :
+    (∀ l ∈ others, ¬ Settles vs l true) ∧
+      ∀ i : RV32.Reg, counts i.toNat = true → RV32.read ra i = RV32.read rb i := by
+  have number (i : Nat) (hi : i < 32) : (BitVec.ofNat 5 i).toNat = i := by simp; omega
+  obtain ⟨returned, same⟩ := compare_same (va := fun i => RV32.read ra (.ofNat 5 i))
+    (vb := fun i => RV32.read rb (.ofNat 5 i)) contradiction hnext hfamilies hknown
+    (fun i hi => by simpa only [number i hi] using rowa (.ofNat 5 i))
+    (fun i hi => by simpa only [number i hi] using rowb (.ofNat 5 i))
+  exact ⟨returned, fun i hi => by simpa using same i.toNat i.isLt hi⟩
+
 /--
 The theorem behind every proof about Arm code: if the empty clause follows from the clauses for the claim,
 and some input counts, then both pieces of code do the same.
@@ -156,7 +177,7 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
   obtain ⟨vb, leb, nextb, fb⟩ := calculate_fits hb nexta fun rows hrows =>
     ⟨(began rows (hrows.of_prefix lea)).row, (fa rows hrows).families, (fa rows hrows).known,
       (fa rows hrows).results, (fa rows hrows).constants, (fa rows hrows).sums⟩
-  obtain ⟨returned, same⟩ := compare_same contradiction nextb (fun rows hrows => (fb rows hrows).families)
+  obtain ⟨returned, same⟩ := registers_same contradiction nextb (fun rows hrows => (fb rows hrows).families)
     (fun rows hrows => (fb rows hrows).known)
     (fun i rows hrows => (fa rows (hrows.of_prefix leb)).row i) fun i rows hrows => (fb rows hrows).row i
   -- so both sides return, and nothing that counts can differ

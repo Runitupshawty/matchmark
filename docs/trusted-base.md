@@ -59,10 +59,9 @@ code may use, and only at an address that is a multiple of the access size. Each
 value of its register plus an offset, even if the code changes that register. A `read` part cannot authorize a
 store; `write` and `scratch` parts can. A byte is excluded from the final comparison only if it belongs to at
 least one part and every part containing it is scratch. All other bytes are compared, including bytes outside
-every part and bytes shared by scratch and read or write parts. Claim files can name memory parts, but the
-searches do not follow loads and stores ([planned](../tasks/prove-memory.md)). The judge can check a proof
-that is written by hand. Memory is plain memory: devices, other threads, interrupts, and code that changes
-itself are outside these verdicts.
+every part and bytes shared by scratch and read or write parts. The judge can check a proof about all of this,
+also where [the searches](claim-file.md#memory) find none. Memory is plain memory: devices, other threads,
+interrupts, and code that changes itself are outside these verdicts.
 
 The model covers conditional branches and jumps without a link. The search for a difference follows them
 for a limited number of steps. The search for a proof that both do the same unrolls loops, also for a limited

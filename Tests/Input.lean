@@ -29,7 +29,11 @@ def claim (left right : List Encoded) (assume : List Cond := []) : Claim :=
 /-- With four bytes of memory from `a0` that the code may use. -/
 def withMemory (c : Claim) : Claim := { c with memory := [⟨10#5, 0#32, 4, .write⟩] }
 
-def notFollowed : String := "and Matchmark does not follow loads and stores"
+/-- Loads and stores of less than a word, and what they do: `lb`, `lh`, `lbu` and `lhu` with `a0, 0(a0)`, and `sb`
+and `sh` with `a0, 0(a1)` -/
+def narrow : List (Word × String) := [
+  (0x00050503#32, "loads a byte"), (0x00051503#32, "loads a halfword"), (0x00054503#32, "loads a byte"),
+  (0x00055503#32, "loads a halfword"), (0x00a58023#32, "stores a byte"), (0x00a59023#32, "stores a halfword")]
 
 def meets (conditions : List Cond) : Bool :=
   match Input.meeting conditions with
@@ -103,10 +107,17 @@ def suite : Suite where
     check "a store needs memory" (obstacle (claim [0x00a5a023#32, ret] [ret]) ==
       some "instruction 1 of the left code, 00a5a023, uses memory, and the claim names none"),
     check "memory that the code does not use is no obstacle" (obstacle (withMemory (claim [add, ret] [ret])) == none),
-    check "a load is one, also in memory that the claim names" (obstacle (withMemory (claim [add, ret] [load, ret])) ==
-      some ("instruction 1 of the right code, 00052503, uses memory, " ++ notFollowed)),
-    check "a store is one too" (obstacle (withMemory (claim [add, 0x00a5a023#32, ret] [ret])) ==
-      some ("instruction 2 of the left code, 00a5a023, uses memory, " ++ notFollowed)),
+    check "nor is a load of a word in memory that the claim names" (obstacle
+      (withMemory (claim [add, ret] [load, ret])) == none),
+    check "nor is a store of a word" (obstacle (withMemory (claim [add, 0x00a5a023#32, ret] [ret])) == none),
+    .all <| narrow.map fun (word, does) =>
+      let found := obstacle (withMemory (claim [add, ret] [load, word, ret]))
+      check s!"{word.toHex} in memory that the claim names: {found}" (found ==
+        some s!"instruction 2 of the right code, {word.toHex}, {does}, and proofs cover only whole words"),
+    .all <| narrow.map fun (word, _) =>
+      let found := obstacle (claim [word, ret] [ret])
+      check s!"{word.toHex} without memory: {found}" (found ==
+        some s!"instruction 1 of the left code, {word.toHex}, uses memory, and the claim names none"),
     check "conditions about addresses are no obstacle" (obstacle (withMemory
       (claim [ret] [ret] threeParts)) == none),
     check "one branch reaches ret" (obstacle (claim [0x00b50463#32, ret] [ret]) == none),
@@ -118,6 +129,8 @@ def suite : Suite where
       (claim [0x00050463#32, load, ret] [ret]) == none),
     check "nor does it in memory that the claim names" (obstacle
       (withMemory (claim [0x00050463#32, load, ret] [ret])) == none),
+    check "nor does a load of a byte" (obstacle
+      (withMemory (claim [0x00050463#32, 0x00054503#32, ret] [ret])) == none),
     check "a loop with no exit cannot return" (obstacle (claim [0x0000006f#32] [ret]) ==
       some "the left code does not get to a `ret`"),
     check "code without ret" (obstacle (claim [add] [ret]) ==

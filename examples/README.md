@@ -46,7 +46,10 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [byte-swap](byte-swap/) | RV32I | equivalent | equivalent | Reverse the four bytes of a word. |
 | [c-optimization-levels](c-optimization-levels/) | RV32I | equivalent | equivalent | Counting one bits in C at two optimization levels. |
 | [c-versus-assembly](c-versus-assembly/) | RV32I | equivalent | equivalent | Hand-written assembly against compiled C. |
+| [c-without-optimization](c-without-optimization/) | RV32I | equivalent | equivalent | The same C function with its variables on the stack, and optimized. |
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
+| [clear-nine-of-ten](clear-nine-of-ten/) | RV32I | different | unknown | One side sets ten words of memory to zero, the other one only nine. |
+| [clear-ten-words](clear-ten-words/) | RV32I | equivalent | equivalent | Ten words of memory set to zero from the first to the last, and from the last to the first. |
 | [compare-sign](compare-sign/) | RV32I | different | different | Signed and unsigned comparisons differ. |
 | [complement](complement/) | RV32I | equivalent | equivalent | Two ways to complement a word. |
 | [compressed-bit-count](compressed-bit-count/) | RV32IC | equivalent | equivalent | Count the one bits of a byte in a loop, with 32-bit instructions only and with 16-bit ones where they exist. |
@@ -81,6 +84,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |
+| [sum-ten-words](sum-ten-words/) | RV32I | equivalent | equivalent | The sum of ten words in memory, by index and by pointer. |
 | [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |
 | [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |
 | [unsupported-multiply](unsupported-multiply/) | RV32I | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |

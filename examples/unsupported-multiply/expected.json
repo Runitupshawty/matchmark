@@ -1,6 +1,6 @@
 {
   "truth": "equivalent",
   "answer": "unknown",
-  "evidence": "The instruction sequences are identical; the claim is about an RV32I processor, which does not have this instruction. This is equality of the code, not a verdict about that processor.",
+  "evidence": "The instruction sequences are identical; the claim is about an RV32I processor, which does not have this instruction. This is equality of the code, not a verdict about the claim.",
   "description": "Identical multiplication instructions, for a processor that does not have them."
 }

@@ -112,12 +112,13 @@ def test(f, x, y):
     return '{} {} {}'.format(x, {0: '==', 1: '!=', 4: '<', 5: '>=', 6: '<', 7: '>='}[f], y)
 
 
-def validate(w, multiply=False):
+def validate(w, multiply=False, memory=False):
     """Accept only fully specified encodings used by the interpreters."""
     op, rd, f, f7 = w & 127, (w >> 7) & 31, (w >> 12) & 7, w >> 25
     valid = (w == 0x8067 or op == 0x37 or
              (op == 0x63 and f in (0, 1, 4, 5, 6, 7)) or
              (op == 0x6f and rd == 0) or
+             (memory and (op == 0x03 and f in (0, 1, 2, 4, 5) or op == 0x23 and f in (0, 1, 2))) or
              (op == 0x33 and (f7 == 0 or (f7 == 32 and f in (0, 5)) or
                               (multiply and f7 == 1))) or
              (op == 0x13 and (f not in (1, 5) or f7 == 0 or (f == 5 and f7 == 32))))

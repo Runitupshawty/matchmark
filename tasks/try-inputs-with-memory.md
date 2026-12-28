@@ -5,7 +5,7 @@ order: 110
 status: open
 needs: memory-in-claim-files, try-inputs-with-branches, unused-memory, conditions-about-addresses
 size: medium
-touches: Matchmark/Prove/Run.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples
+touches: Matchmark/Prove/Run.lean, Matchmark/Prove/Different.lean, Matchmark/Prove/Input.lean, Matchmark/Prove/Sat/Plan.lean, Matchmark/Certificate.lean, Matchmark/Cli.lean, Matchmark/Show.lean, Tests/Different.lean, Tests/Input.lean, docs/certificate.md, examples
 check: tools/check.sh
 ---
 
@@ -21,6 +21,9 @@ memory that the claim names hold.
 - Inputs meet the conditions, also `multipleOf` and `apart`. If parts may overlap, inputs where they do are
   tried too: a copy that is only right for separate buffers gets `different` without the condition `apart`.
 - Two stores to different addresses in the other order get `different` if the addresses may be the same.
+- The example [clear-nine-of-ten](../examples/clear-nine-of-ten/) gets `different`.
+- A loop through ten words that ends early at the first zero is followed for all ten rounds in the search for a
+  proof, which learns the number of rounds from such inputs.
 - A proof for one input takes at most 10 seconds on GitHub's machines.
 
 ## Notes
@@ -28,6 +31,8 @@ memory that the claim names hold.
 `runFor` in `Matchmark/Prove/Run.lean` runs without any parts of memory, so it stops at every load and store. It
 needs the parts of the claim and the memory of the input. `differences` in `Matchmark/Cli.lean` runs the code
 in the same way and has to change with it.
+
+The test runs in `Matchmark/Prove/Sat/Plan.lean` have memory, and all of it is zero at the start.
 
 Memory in an input can be a short list of addresses and bytes, with zero everywhere else. For a difference in
 memory it is enough to name one address: the bytes differ there, and `Claim.mayDifferAt` does not hold.
