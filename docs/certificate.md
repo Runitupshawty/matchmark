@@ -16,7 +16,7 @@ the question in the folder, and you have to compare that question with yours by 
 |---|---|
 | `claim.json` | The [claim](claim-file.md), with all code written out |
 | `certificate.json` | The verdict and what goes with it |
-| `proof.export` | The proof, in the format read by the proof checkers of Lean, the language Matchmark is written in. About 8 to 9 MB for `different`, and 23 MB or more for `equivalent` |
+| `proof.export` | The proof, in the format read by the proof checkers of Lean, the language Matchmark is written in. About 8 to 11 MB for `different`, and 23 MB or more for `equivalent` |
 
 `certificate.json` has these keys:
 

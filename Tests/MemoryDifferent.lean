@@ -360,7 +360,10 @@ private def written : List (Input × String) := [
   ({ registers := [(a0, 0x1000#32)] }, "{\"a0\":\"0x00001000\"}"),
   ({ registers := [(a0, 0x1000#32), (a1, 5#32)],
      bytes := [(0x1003#32, 0x0f#8), (0x1004#32, 0xf0#8), (0x2000#32, 1#8)] },
-    "{\"a0\":\"0x00001000\",\"a1\":\"0x00000005\",\"memory\":{\"0x00001003\":\"0f f0\",\"0x00002000\":\"01\"}}")]
+    "{\"a0\":\"0x00001000\",\"a1\":\"0x00000005\",\"memory\":{\"0x00001003\":\"0f f0\",\"0x00002000\":\"01\"}}"),
+  -- a row that is longer than a word
+  ({ bytes := (List.range 6).map fun i => (0x1001#32 + .ofNat 32 i, .ofNat 8 (i + 1)) },
+    "{\"memory\":{\"0x00001001\":\"01 02 03 04 05 06\"}}")]
 
 /-- Inputs that are not written like that, and what is wrong with them -/
 private def misread : List (String × String) := [
