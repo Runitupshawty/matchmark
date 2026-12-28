@@ -63,12 +63,23 @@ def conditions : List Cond → State → State
 
 /--
 The start: the first `width` rows are the 32 registers and the cells of memory, each in the row with its own
-number. `x0` is zero.
+number. `x0` is zero, and the rows `bytes` have numbers below 256.
 -/
-def start (width : Nat) (assume : List Cond) : State :=
+def start (width : Nat) (assume : List Cond) (bytes : List Nat := []) : State :=
   conditions assume
-    { row := .of (List.range width), next := width, families := [], known := [.value 0 0#32],
+    { row := .of (List.range width), next := width, families := []
+      known := .value 0 0#32 :: bytes.map (.within · 255#32)
       results := .empty, sums := Total.learn .empty 0 0 }
+
+/-- The rows of those cells that are a single byte. The first of the cells is in row `z`. -/
+def byteRows : (z : Nat) → List Cell → List Nat
+  | _, [] => []
+  | z, cell :: rest => bif cell.word then byteRows (z + 1) rest else z :: byteRows (z + 1) rest
+
+/-- The lowest byte of each of these rows is what the row holds. -/
+def ownBytes : List Nat → Index Fact → Index Fact
+  | [], facts => facts
+  | z :: rest, facts => (facts.add (.byte z 0 z) z).ready (ownBytes rest)
 
 /-- Follows one side by a plan, from the rows of `t`. -/
 def side (code : List Encoded) (layout : Layout) (plan : List Nat) (t : State) (facts : Index Fact) :
@@ -126,8 +137,9 @@ def counts (c : Claim) (cells : List Cell) (i : Nat) : Bool :=
 /-- The clauses for a claim, with these cells of memory and each side followed by its plan. -/
 def problem (c : Claim) (cells : List Cell) (left right : List Nat) : Option Problem :=
   let layout := layout c cells
-  let s := start layout.width c.assume
-  match side c.left layout left s .empty with
+  let bytes := byteRows 32 cells
+  let s := start layout.width c.assume bytes
+  match side c.left layout left s (ownBytes bytes .empty) with
   | none => none
   | some a =>
     -- the right side starts with the same numbers, and may use what the left side calculated
@@ -255,8 +267,8 @@ theorem conditions_row (assume : List Cond) (s : State) : (conditions assume s).
   | nil => rfl
   | cons cond rest ih => cases cond <;> simp only [conditions] <;> exact ih _
 
-theorem start_row {width : Nat} {assume : List Cond} {i : Nat} (hi : i < width) :
-    (start width assume).row i = i := by
+theorem start_row {width : Nat} {assume : List Cond} {bytes : List Nat} {i : Nat} (hi : i < width) :
+    (start width assume bytes).row i = i := by
   rw [start, conditions_row, Rows.of_apply]
   simp [List.getD, hi]
 
@@ -264,17 +276,18 @@ theorem start_row {width : Nat} {assume : List Cond} {i : Nat} (hi : i < width) 
 The numbers in the rows at the start: what each place holds, first of all the registers, and what the conditions
 need.
 -/
-theorem start_rows {width : Nat} {assume : List Cond} {r : Regs} {holds : Nat → Word}
-    (hr : ∀ cond ∈ assume, cond.Holds r) (hw : 32 ≤ width) (regs : ∀ i : Reg, holds i.toNat = read r i) :
-    ∃ vs, (start width assume).next = vs.length ∧ (∀ i < width, Puts vs i (holds i)) ∧
-      ∀ rows, Starts vs rows → (start width assume).Fits rows r := by
+theorem start_rows {width : Nat} {assume : List Cond} {bytes : List Nat} {r : Regs} {holds : Nat → Word}
+    (hr : ∀ cond ∈ assume, cond.Holds r) (hw : 32 ≤ width) (regs : ∀ i : Reg, holds i.toNat = read r i)
+    (small : ∀ z ∈ bytes, z < width ∧ byteOf (holds z) 0 = holds z) :
+    ∃ vs, (start width assume bytes).next = vs.length ∧ (∀ i < width, Puts vs i (holds i)) ∧
+      ∀ rows, Starts vs rows → (start width assume bytes).Fits rows r := by
   let first := (List.range width).map holds ++ conditionRows assume r
   have places (i : Nat) (hi : i < width) : Puts first i (holds i) := fun rows hrows => by
     rw [hrows.of_prefix (List.prefix_append ..) i (by simpa using hi)]
     simp [List.getD, hi]
   have began (rows : Nat → Word) (hrows : Starts first rows) :
-      (start width assume).Fits rows r ∧
-        (start width assume).next = width + (conditionRows assume r).length := by
+      (start width assume bytes).Fits rows r ∧
+        (start width assume bytes).next = width + (conditionRows assume r).length := by
     have row (i : Reg) : rows i.toNat = read r i :=
       (places i.toNat (Nat.lt_of_lt_of_le i.isLt hw) rows hrows).trans (regs i)
     have zero : rows 0 = Total.value rows 0 := (row 0#5).trans Total.value_zero.symm
@@ -283,12 +296,47 @@ theorem start_rows {width : Nat} {assume : List Cond} {r : Regs} {holds : Nat �
     · have := Nat.lt_of_lt_of_le i.isLt hw
       simpa [Rows.of_apply, List.getD, this] using row i
     · intro k hk
-      cases List.mem_singleton.1 hk
-      exact Known.value_holds (row 0#5)
+      rcases List.mem_cons.1 hk with rfl | hk
+      · exact Known.value_holds (row 0#5)
+      · obtain ⟨z, hz, rfl⟩ := List.mem_map.1 hk
+        obtain ⟨short, own⟩ := small z hz
+        refine Known.within_holds fun i hi => ?_
+        rw [places z short rows hrows, ← own] at hi
+        exact (Bool.and_eq_true_iff.1 ((BitVec.getLsbD_and ..).symm.trans hi)).2
     · simpa using hrows.behind hj
   refine ⟨first, ?_, places, fun rows hrows => (began rows hrows).1⟩
   rw [(began _ (starts_getD first)).2]
   simp [first]
+
+theorem byteRows_mem {first z : Nat} {cells : List Cell} (h : z ∈ byteRows first cells) :
+    ∃ j cell, cells[j]? = some cell ∧ cell.word = false ∧ z = first + j := by
+  induction cells generalizing first with
+  | nil => cases h
+  | cons cell rest ih =>
+    unfold byteRows at h
+    cases word : cell.word with
+    | true =>
+      rw [word, Bool.cond_true] at h
+      obtain ⟨j, other, hj, single, rfl⟩ := ih h
+      exact ⟨j + 1, other, hj, single, Nat.add_right_comm ..⟩
+    | false =>
+      rw [word, Bool.cond_false] at h
+      rcases List.mem_cons.1 h with rfl | h
+      · exact ⟨0, cell, rfl, word, rfl⟩
+      · obtain ⟨j, other, hj, single, rfl⟩ := ih h
+        exact ⟨j + 1, other, hj, single, Nat.add_right_comm ..⟩
+
+theorem ownBytes_hold {vs : List Word} {bytes : List Nat} {facts : Index Fact}
+    (own : ∀ z ∈ bytes, (Fact.byte z 0 z).Holds vs) (holds : ∀ d ∈ facts, d.Holds vs) :
+    ∀ d ∈ ownBytes bytes facts, d.Holds vs := by
+  induction bytes generalizing facts with
+  | nil => exact holds
+  | cons z rest ih =>
+    rw [ownBytes, Index.ready_eq]
+    refine ih (fun z hz => own z (List.mem_cons_of_mem _ hz)) fun d hd => ?_
+    rcases Index.mem_add hd with rfl | hd
+    · exact own z (List.mem_cons_self ..)
+    · exact holds d hd
 
 theorem side_fits {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)} {layout : Layout}
     {start : RV32.State} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths} {vs : List Word}
@@ -467,16 +515,26 @@ theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : Regs) (al
   have holds := layout_holds hr cells
   have width := holds.width
   let addresses := cells.map (·.span s.regs)
+  have small : ∀ z ∈ byteRows 32 cells,
+      z < (layout c cells).width ∧ byteOf (held addresses s z) 0 = held addresses s z := by
+    intro z hz
+    obtain ⟨j, cell, hj, single, rfl⟩ := byteRows_mem hz
+    have here : addresses[j]? = some (cell.address s.regs, 1) := by
+      simp [addresses, hj, Cell.span, Cell.size, single]
+    have own := byteOf_read s.mem (cell.address s.regs) (n := 1) (k := 0) (by decide) (by decide)
+    rw [BitVec.add_zero, ← read_one] at own
+    exact ⟨width ▸ Nat.add_lt_add_left (List.getElem?_eq_some_iff.1 here).1 32, held_cell s here ▸ own⟩
   obtain ⟨first, next, places, began⟩ := start_rows (holds := held addresses s) hr
-    (width ▸ Nat.le_add_right ..) (held_reg addresses s)
+    (width ▸ Nat.le_add_right ..) (held_reg addresses s) small
   have row (i : Nat) (hi : i < 32 + addresses.length) :
-      Puts first ((start (layout c cells).width c.assume).row i) (held addresses s i) := by
+      Puts first ((start (layout c cells).width c.assume (byteRows 32 cells)).row i) (held addresses s i) := by
     rw [start_row (width ▸ hi)]
     exact places i (width ▸ hi)
   have start : Began (layout c cells) (c.parts s.regs) addresses s first :=
     ⟨fun i => held_reg addresses s i ▸ places i.toNat (by have := i.isLt; omega), holds⟩
   -- then what each side puts there
-  obtain ⟨va, lea, fa⟩ := side_fits ha start next began row (by simp)
+  obtain ⟨va, lea, fa⟩ := side_fits ha start next began row <|
+    ownBytes_hold (fun z hz => ⟨_, places z (small z hz).1, (small z hz).2.symm ▸ places z (small z hz).1⟩) (by simp)
   obtain ⟨vb, leb, fb⟩ := side_fits hb (start.mono lea) fa.sound.next (fun rows hrows =>
     ⟨(began rows (hrows.of_prefix lea)).row, fa.sound.families rows hrows, fa.sound.known rows hrows,
       fa.sound.results rows hrows, fa.sound.sums rows hrows⟩)
