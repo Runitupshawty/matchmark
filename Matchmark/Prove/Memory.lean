@@ -75,6 +75,9 @@ theorem toNat_near_add {d x y : Word} {n : Nat} (near : d.toNat < n) (far : n â‰
   Â· rw [Nat.mod_eq_of_lt (Nat.sub_lt (Nat.two_pow_pos 32) pos)] at far
     exact Nat.add_lt_of_lt_sub (Nat.lt_of_lt_of_le near far)
 
+theorem toNat_ofNat_near {n : Nat} (hn : n < 4) : (BitVec.ofNat 32 n).toNat = n :=
+  (BitVec.toNat_ofNat ..).trans (Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide)))
+
 theorem toNat_ofNat_lt {k n : Nat} (hk : k < n) : (BitVec.ofNat 32 k).toNat < n :=
   Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_of_eq (BitVec.toNat_ofNat ..)) (Nat.mod_le ..)) hk
 

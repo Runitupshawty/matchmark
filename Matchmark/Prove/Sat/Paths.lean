@@ -124,13 +124,13 @@ def Paths.address (s : Paths) (p : Place) (reg : Reg) (offset : Word) : Nat × W
 
 /-- Behind a `lw` of this cell, if the code may load it: `rd` is in the row of the cell. -/
 def Place.load (p : Place) (rd : Reg) (slot : Slot) : Option Place :=
-  if slot.load then
+  bif slot.cell.word && Nat.ble 4 slot.load then
     ready (p.row slot.number) fun z => some { p with index := p.index + 1, row := setRow p.row rd z }
   else none
 
 /-- Behind a `sw` to this cell, if the code may store to it: the cell is in the row of `rs2`. -/
 def Place.store (p : Place) (rs2 : Reg) (slot : Slot) : Option Place :=
-  if slot.store then
+  bif slot.cell.word && Nat.ble 4 slot.store then
     ready (p.row rs2.toNat) fun z =>
       some { p with index := p.index + 1, row := Index.put p.row z slot.number }
   else none
@@ -246,28 +246,30 @@ def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option 
 /--
 The run of the code from the state `start` gets to instruction `index` in the state `now`: what it ends with
 from there, it ends with from the start. Behind the last instruction it has returned. The code may use these
-parts of memory. It has changed nothing but the cells, which are at the addresses `cells`.
+parts of memory. It has changed nothing but the cells, which are at these addresses and have these sizes.
 -/
-structure Gets (code : List Encoded) (parts : List Region) (cells : List Word) (start : RV32.State)
+structure Gets (code : List Encoded) (parts : List Region) (cells : List (Word × Nat)) (start : RV32.State)
     (index : Nat) (now : RV32.State) : Prop where
   run : if index = code.length then
       Returns code parts ⟨read now.regs 1#5 &&& 0xfffffffe#32, now.regs, now.mem⟩ 0 start
     else ∀ e, Returns code parts e index now → Returns code parts e 0 start
-  rest : ∀ address, (∀ cell ∈ cells, 4 ≤ (address - cell).toNat) → now.mem address = start.mem address
+  rest : ∀ address, (∀ cell ∈ cells, cell.2 ≤ (address - cell.1).toNat) → now.mem address = start.mem address
 
 /-- What the rows are about when this code is followed from the state `start`. -/
-def Course.of (code : List Encoded) (parts : List Region) (cells : List Word) (start : RV32.State) : Course :=
+def Course.of (code : List Encoded) (parts : List Region) (cells : List (Word × Nat)) (start : RV32.State) :
+    Course :=
   ⟨cells, Gets code parts cells start⟩
 
 section Gets
 
-variable {code : List Encoded} {parts : List Region} {cells : List Word} {start now now' : RV32.State}
+variable {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)} {start now now' : RV32.State}
   {index index' : Nat}
 
 /-- One step further. -/
 theorem Gets.at (h : Gets code parts cells start index now) (hi : index < code.length)
     (hi' : index' < code.length) (hs : RV32.step code parts index now = some (.at index' now'))
-    (rest : ∀ address, (∀ cell ∈ cells, 4 ≤ (address - cell).toNat) → now'.mem address = now.mem address) :
+    (rest : ∀ address, (∀ cell ∈ cells, cell.2 ≤ (address - cell.1).toNat) →
+      now'.mem address = now.mem address) :
     Gets code parts cells start index' now' := by
   refine ⟨?_, fun address ha => (rest address ha).trans (h.rest address ha)⟩
   have run := h.run
@@ -577,14 +579,15 @@ theorem target_lt {code : List Encoded} {index j : Nat} {offset : Word}
 
 /--
 What stays true from the start on: the first 32 rows hold what the registers held then, and what the layout says
-about its cells is true. The cells are at the addresses `cells`.
+about its cells is true. The cells are at these addresses and have these sizes.
 -/
-structure Began (layout : Layout) (parts : List Region) (cells : List Word) (start : RV32.State)
+structure Began (layout : Layout) (parts : List Region) (cells : List (Word × Nat)) (start : RV32.State)
     (vs : List Word) : Prop where
   row : ∀ i : Reg, Puts vs i.toNat (read start.regs i)
   layout : layout.Holds parts start.regs cells
 
-variable {code : List Encoded} {parts : List Region} {cells : List Word} {start : RV32.State} {layout : Layout}
+variable {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)} {start : RV32.State}
+  {layout : Layout}
 
 theorem Began.mono {vs' : List Word} (h : Began layout parts cells start vs) (le : vs <+: vs') :
     Began layout parts cells start vs' := ⟨fun i => (h.row i).mono le, h.layout⟩
@@ -615,23 +618,26 @@ theorem Place.load_holds {rd rs1 : Reg} {offset : Word} {slot : Slot} {q : Place
     (hnext : p.index + 1 < code.length) (h : p.load rd slot = some q) :
     ∃ now', q.Holds vs (.of code parts cells start) here now' := by
   unfold Place.load at h
-  split at h
-  · rename_i ok
-    rw [ready_eq] at h
+  cases ok : slot.cell.word && Nat.ble 4 slot.load with
+  | false => rw [ok] at h; cases h
+  | true =>
+    rw [ok, Bool.cond_true, ready_eq] at h
     cases h
+    obtain ⟨word, four⟩ := Bool.and_eq_true_iff.1 ok
+    have size : slot.cell.size = 4 := by rw [Cell.size, word, Bool.cond_true]
     have cell := hp.cell hs.address
-    rw [Nat.add_sub_cancel' hs.number, address] at cell
-    have allowed := hs.load ok
+    rw [Nat.add_sub_cancel' hs.number, address, size] at cell
+    have allowed := hs.load 4 (by decide) (Nat.le_of_ble_eq_true four)
     rw [address] at allowed
     let now' : RV32.State :=
       ⟨write now.regs rd (readMem now.mem (read now.regs rs1 + offset) 4), now.mem⟩
     have hs : RV32.step code parts p.index now = some (.at (p.index + 1) now') := by
       simp [RV32.step, hd, Load.size, Load.extend, allowed, now']
     refine ⟨now', fun h => (hp.run h).at (by omega) hnext hs fun _ _ => rfl, hp.guard,
-      holds_rows (fun i rows hr => setRow_fits (fun i => hp.reg i rows hr) (cell rows hr) i) fun i a ha => ?_⟩
+      holds_rows (fun i rows hr => setRow_fits (fun i => hp.reg i rows hr) (cell rows hr) i)
+        fun i a n ha => ?_⟩
     simp only [setRow_behind _ _ _ (Nat.le_add_right ..)]
     exact hp.cell ha
-  · cases h
 
 theorem Place.store_holds {rs1 rs2 : Reg} {offset : Word} {slot : Slot} {q : Place}
     (hp : p.Holds vs (.of code parts cells start) here now) (hs : slot.Holds parts start.regs cells)
@@ -640,21 +646,26 @@ theorem Place.store_holds {rs1 rs2 : Reg} {offset : Word} {slot : Slot} {q : Pla
     (hnext : p.index + 1 < code.length) (h : p.store rs2 slot = some q) :
     ∃ now', q.Holds vs (.of code parts cells start) here now' := by
   unfold Place.store at h
-  split at h
-  · rename_i ok
-    rw [ready_eq] at h
+  cases ok : slot.cell.word && Nat.ble 4 slot.store with
+  | false => rw [ok] at h; cases h
+  | true =>
+    rw [ok, Bool.cond_true, ready_eq] at h
     cases h
+    obtain ⟨word, four⟩ := Bool.and_eq_true_iff.1 ok
+    have four := Nat.le_of_ble_eq_true four
+    have size : slot.cell.size = 4 := by rw [Cell.size, word, Bool.cond_true]
     have number := hs.number
     have at_cell := hs.address
-    have apart := hs.apart ok
-    have allowed := hs.store ok
-    rw [address] at at_cell apart allowed
+    have apart := hs.apart (Nat.lt_of_lt_of_le (by decide) four)
+    have allowed := hs.store 4 (by decide) four
+    rw [address, size] at at_cell apart
+    rw [address] at allowed
     let now' : RV32.State :=
       ⟨now.regs, writeMem now.mem (read now.regs rs1 + offset) (read now.regs rs2) 4⟩
     have hs : RV32.step code parts p.index now = some (.at (p.index + 1) now') := by
       simp [RV32.step, hd, Store.size, allowed, now']
     refine ⟨now', fun h => (hp.run h).at (by omega) hnext hs fun address ha => ?_, hp.guard,
-      holds_rows (fun i => ?_) fun i a ha => ?_⟩
+      holds_rows (fun i => ?_) fun i a n ha => ?_⟩
     · -- no other byte changes
       have := ha _ (List.mem_of_getElem? at_cell)
       exact write_other _ _ _ _ _ fun _ hk => ne_of_far this hk
@@ -667,9 +678,8 @@ theorem Place.store_holds {rs1 rs2 : Reg} {offset : Word} {slot : Slot} {q : Pla
         cases Option.some.inj (ha.symm.trans at_cell)
         rw [ite_eq_left (by omega), read_write_four]
         exact hp.reg rs2
-      · rw [ite_eq_right (by omega), read_write_apart _ _ (apart i a same ha).2 (apart i a same ha).1]
+      · rw [ite_eq_right (by omega), read_write_apart _ _ (apart i a n same ha).2 (apart i a n same ha).1]
         exact hp.cell ha
-  · cases h
 
 /-- The run goes on behind a load or store. -/
 theorem Paths.access_holds {i : Instr} {q : Place} (sound : s.Sound vs (.of code parts cells start))
@@ -801,7 +811,7 @@ theorem Paths.step_holds {s' : Paths} (sound : s.Sound vs (.of code parts cells 
           have there : ({ p with index := p.index + 1, row := t.row } : Place).Holds
               (vs ++ newRows now.regs i) (.of code parts cells start) here ⟨exec now.regs i, now.mem⟩ := by
             refine ⟨fun h => (hp.run h).at (inside hd) hnext hs fun _ _ => rfl, hp.guard.mono le,
-              holds_rows (fun i rows hr => (fits rows hr).row i) fun i a ha => ?_⟩
+              holds_rows (fun i rows hr => (fits rows hr).row i) fun i a n ha => ?_⟩
             simp only [step_behind ht (Nat.le_add_right ..)]
             exact (hp.cell ha).mono le
           obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds sound1 width there

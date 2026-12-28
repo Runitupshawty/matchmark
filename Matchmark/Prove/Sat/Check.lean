@@ -290,7 +290,7 @@ theorem start_rows {width : Nat} {assume : List Cond} {r : Regs} {holds : Nat �
   rw [(began _ (starts_getD first)).2]
   simp [first]
 
-theorem side_fits {code : List Encoded} {parts : List Region} {cells : List Word} {layout : Layout}
+theorem side_fits {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)} {layout : Layout}
     {start : RV32.State} {plan : List Nat} {t : State} {facts : Index Fact} {s : Paths} {vs : List Word}
     (h : side code layout plan t facts = some s) (began : Began layout parts cells start vs)
     (next : t.next = vs.length) (fits : ∀ rows, Starts vs rows → t.Fits rows start.regs)
@@ -306,7 +306,7 @@ theorem side_fits {code : List Encoded} {parts : List Region} {cells : List Word
 The place behind the last instruction has the registers and cells of some state in its rows. The code returns
 in that state, or the run is still at one of the other places.
 -/
-theorem Paths.ended_fits {code : List Encoded} {parts : List Region} {cells : List Word}
+theorem Paths.ended_fits {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)}
     {start : RV32.State} {s : Paths} {p : Place} {others : List Place} {vs : List Word}
     (h : s.ended code = some (p, others)) (fits : s.Fits vs (.of code parts cells start)) :
     ∃ now, (∀ i < 32 + cells.length, Puts vs (p.row i) (held cells now i)) ∧
@@ -421,16 +421,16 @@ theorem compare_same {width : Nat} {counts : Nat → Bool} {others : List Lit} {
 
 /-- If the cells that count hold the same, every byte does that may not differ by the claim. -/
 theorem same_memory {c : Claim} {cells : List Cell} {s a b : RV32.State} (allows : c.Allows s.regs)
-    (resta : ∀ address, (∀ cell ∈ cells.map (·.address s.regs), 4 ≤ (address - cell).toNat) →
+    (resta : ∀ address, (∀ cell ∈ cells.map (·.span s.regs), cell.2 ≤ (address - cell.1).toNat) →
       a.mem address = s.mem address)
-    (restb : ∀ address, (∀ cell ∈ cells.map (·.address s.regs), 4 ≤ (address - cell).toNat) →
+    (restb : ∀ address, (∀ cell ∈ cells.map (·.span s.regs), cell.2 ≤ (address - cell.1).toNat) →
       b.mem address = s.mem address)
     (same : ∀ (i : Nat) (cell : Cell), cells[i]? = some cell → cell.scratch c = false →
-      readMem a.mem (cell.address s.regs) 4 = readMem b.mem (cell.address s.regs) 4)
+      readMem a.mem (cell.address s.regs) cell.size = readMem b.mem (cell.address s.regs) cell.size)
     {address : Word} (h : ¬ c.mayDifferAt s.regs address) : a.mem address = b.mem address := by
-  by_cases far : ∀ cell ∈ cells.map (·.address s.regs), 4 ≤ (address - cell).toNat
+  by_cases far : ∀ cell ∈ cells.map (·.span s.regs), cell.2 ≤ (address - cell.1).toNat
   · rw [resta address far, restb address far]
-  · have ⟨cell, hc, near⟩ : ∃ cell ∈ cells, (address - cell.address s.regs).toNat < 4 := by
+  · have ⟨cell, hc, near⟩ : ∃ cell ∈ cells, (address - cell.address s.regs).toNat < cell.size := by
       apply Classical.byContradiction
       intro none
       refine far fun a ha => ?_
@@ -439,7 +439,7 @@ theorem same_memory {c : Claim} {cells : List Cell} {s a b : RV32.State} (allows
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hc
     cases scratch : cell.scratch c with
     | true => exact absurd (cell.scratch_holds allows scratch near) h
-    | false => exact same_bytes (same i cell hi scratch) near
+    | false => exact same_bytes cell.size_most (same i cell hi scratch) near
 
 /--
 The theorem behind every proof made here: if the empty clause follows from the clauses for the
@@ -466,7 +466,7 @@ theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : Regs) (al
   -- the numbers in the rows: first the registers and cells at the start, and the conditions
   have holds := layout_holds hr cells
   have width := holds.width
-  let addresses := cells.map (·.address s.regs)
+  let addresses := cells.map (·.span s.regs)
   obtain ⟨first, next, places, began⟩ := start_rows (holds := held addresses s) hr
     (width ▸ Nat.le_add_right ..) (held_reg addresses s)
   have row (i : Nat) (hi : i < 32 + addresses.length) :
@@ -504,8 +504,8 @@ theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : Regs) (al
   refine ⟨_, _, enda', endb', ?_, (fun i hi => equal i (.inr hi)), fun address differ =>
     same_memory hr enda.rest endb.rest (fun i cell hi scratch => ?_) differ⟩
   · rw [equal 1#5 (.inl rfl)]
-  · have here : addresses[i]? = some (cell.address s.regs) := by simp [addresses, hi]
-    have short : i < (cells.map (·.address s.regs)).length := (List.getElem?_eq_some_iff.1 here).1
+  · have here : addresses[i]? = some (cell.address s.regs, cell.size) := by simp [addresses, hi, Cell.span]
+    have short : i < (cells.map (·.span s.regs)).length := (List.getElem?_eq_some_iff.1 here).1
     rw [← held_cell nowa here, ← held_cell nowb here]
     refine same (32 + i) (by omega) ?_
     simp [counts, hi, scratch]

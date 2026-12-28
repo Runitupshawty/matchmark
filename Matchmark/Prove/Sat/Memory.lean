@@ -42,6 +42,9 @@ def Cell.size (cell : Cell) : Nat := bif cell.word then 4 else 1
 
 def Cell.address (cell : Cell) (r : Regs) : Word := read r cell.reg + cell.offset
 
+/-- Where the cell is: its address, and the number of its bytes. -/
+def Cell.span (cell : Cell) (r : Regs) : Word × Nat := (cell.address r, cell.size)
+
 /-- What the register holds at the start, if a condition says so. -/
 def fixedTo (assume : List Cond) (reg : Reg) : Option Word :=
   assume.findSome? fun
@@ -168,6 +171,10 @@ variable {assume : List Cond} {r : Regs}
 theorem read_x0 (r : Regs) : read r 0#5 = 0#32 := by simp [RV32.read]
 
 theorem Cell.size_pos (cell : Cell) : 0 < cell.size := by
+  unfold Cell.size
+  cases cell.word <;> decide
+
+theorem Cell.size_most (cell : Cell) : cell.size ≤ 4 := by
   unfold Cell.size
   cases cell.word <;> decide
 
@@ -429,7 +436,7 @@ theorem Layout.Holds.find {l : Layout} {parts : List Region} {cells : List (Word
   exact ⟨h.slots _ (Index.mem_of_mem_get there), here⟩
 
 theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
-    (layout c cells).Holds (c.parts r) r (cells.map fun cell => (cell.address r, cell.size)) := by
+    (layout c cells).Holds (c.parts r) r (cells.map (·.span r)) := by
   have from_list {α β : Type} (f : α → β) (n : α → Nat) (all : List α) (t : Index β) :
       ∀ b ∈ all.foldl (fun t a => t.add (f a) (n a)) t, b ∈ t ∨ ∃ a ∈ all, b = f a := by
     induction all generalizing t with
@@ -445,7 +452,7 @@ theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
   rcases from_list _ _ _ _ slot hs with hs | ⟨⟨cell, j⟩, hj, rfl⟩
   · exact absurd hs Index.not_mem_empty
   · have here : cells[j]? = some cell := List.mem_zipIdx_iff_getElem?.1 hj
-    refine ⟨Nat.le_add_right .., by simp [here], fun n hn le => cell.most_holds allows hn le, fun n hn le => ?_,
+    refine ⟨Nat.le_add_right .., by simp [here, Cell.span], fun n hn le => cell.most_holds allows hn le, fun n hn le => ?_,
       fun ok i a n hi ha => ?_⟩
     · cases both : grid 0 cells && isApart (apartSets c cells) (members (fun _ => true) cells) j with
       | true =>
@@ -459,7 +466,7 @@ theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
       | true =>
         obtain ⟨grid, apart⟩ := Bool.and_eq_true_iff.1 both
         simp only [Nat.add_sub_cancel_left] at hi
-        simp only [List.getElem?_map, Option.map_eq_some_iff, Prod.mk.injEq] at ha
+        simp only [List.getElem?_map, Option.map_eq_some_iff, Cell.span, Prod.mk.injEq] at ha
         obtain ⟨other, ho, rfl, rfl⟩ := ha
         obtain ⟨own, others, member, mine, its⟩ := isApart_holds apart (testBit_members.2 ⟨other, ho, rfl⟩)
         simp only [apartSets, List.mem_append, List.mem_map, List.mem_flatMap] at member

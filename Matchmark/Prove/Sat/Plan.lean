@@ -103,12 +103,12 @@ private def Walk.widen (c : Claim) (at' : Index (Encoded × Nat)) (w : Walk) : W
   match w.access at' with
   | none => w
   | some (base, plus, store) =>
-    let cell : Cell := ⟨.ofNat 5 base, plus⟩
-    if 32 ≤ base || (w.layout.find base plus).isSome || !cell.allowed c store then w
+    let cell : Cell := ⟨.ofNat 5 base, plus, true⟩
+    if 32 ≤ base || (w.layout.find base plus).isSome || !cell.allowed c store 4 then w
     else
       let number := w.layout.width
       let more (row : Rows) : Rows := .of ((List.range number).map row ++ [w.s.next])
-      let slot : Slot := ⟨cell, number, cell.allowed c false, cell.allowed c true⟩
+      let slot : Slot := ⟨cell, number, cell.most c false, cell.most c true⟩
       { s := { w.s with next := w.s.next + 1, places := w.s.places.map fun p => { p with row := more p.row } }
         row := more w.row
         cells := w.cells ++ [cell]
@@ -126,13 +126,13 @@ private def notWhole (i : Instr) : Option String :=
 /-- Why there is no cell for this load or store. -/
 private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (store : Bool) : String :=
   let use := if store then "stores to" else "loads from"
-  let cell : Cell := ⟨.ofNat 5 base, plus⟩
+  let cell : Cell := ⟨.ofNat 5 base, plus, true⟩
   let there := s!"{use} the four bytes at {cell.text}"
-  let parts := c.memory.filter (cell.inside c.assume ·)
+  let parts := c.memory.filter (cell.inside c.assume · 4)
   if 32 ≤ base then s!"{use} an address that is not a register's first value plus a constant"
   else if parts.isEmpty then s!"{there}, and the claim names no part of memory that has all of them"
   else if store && parts.all (·.access == .read) then s!"{there}, which the claim only lets the code read"
-  else if !cell.aligned c.assume then s!"{there}, and no condition says that this is a multiple of 4"
+  else if !cell.aligned c.assume 4 then s!"{there}, and no condition says that this is a multiple of 4"
   else
     let other := w.cells.find? fun other => other != cell && !isApart (apartSets c [cell, other]) 3 0
     s!"{there}. Another load or store uses the four bytes at {(other.getD cell).text}, " ++
