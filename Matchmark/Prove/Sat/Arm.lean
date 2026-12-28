@@ -346,13 +346,13 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       have hn := n.isLt
       by_cases hz : n = 0#5
       all_goals simp only [hz, ↓reduceIte, List.nil_append] <;> calculate <;>
-        try simp only [regs, const_left _ _ (by omega), BitVec.and_zero, BitVec.zero_and,
+        try simp only [regs, const_left _ _ (by omega), BitVec.zero_and,
           BitVec.shiftLeft_zero, BitVec.shiftLeft_zero']
     case false.lsrsConst d m n | true.lsrsConst d m n =>
       have hn := n.isLt
       have hn32 : n.toNat ≠ 32 := by omega
       by_cases hz : n = 0#5
-      all_goals simp only [rightAmount, hz, ↓reduceIte, BitVec.reduceToNat, hn32] <;>
+      all_goals simp only [rightAmount, hz, ↓reduceIte, hn32] <;>
         try calculate <;> try calculate
       all_goals simp only [regs, const_right _ n.toNat (by omega),
         BitVec.ushiftRight_eq_zero (x := s.regs (low m)) (n := 32) (by decide)]
@@ -410,18 +410,21 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]
       by_cases hz : n = 0#5
       · subst n
-        simp only [↓reduceIte, BitVec.reduceEq, BitVec.reduceToNat, List.nil_append]
+        simp only [↓reduceIte, BitVec.reduceToNat, List.nil_append]
         try calculate
         try calculate
-        try simp only [regs, sltu_one, BitVec.zero_and, BitVec.shiftLeft_zero, BitVec.shiftLeft_zero']
-        all_goals first | simpa only [flagPlace, flagBit, Flag.read] using carry | simpa only [flagPlace, flagBit, Flag.read] using flag .v
+        try simp only [sltu_one, BitVec.zero_and, BitVec.shiftLeft_zero, BitVec.shiftLeft_zero']
+        all_goals first
+          | simpa only [flagPlace, flagBit, Flag.read] using carry
+          | simpa only [flagPlace, flagBit, Flag.read] using flag .v
       · have hp : 1 ≤ n.toNat := by have : n.toNat ≠ 0 := fun h => hz (hzero.mp h); omega
         simp only [hz, ↓reduceIte]
         try calculate
         try calculate
         try simp only [regs, const_left _ n.toNat (by omega), const_outLeft _ n.toNat hp (by omega),
-          sltu_one, show n.toNat ≠ 0 by omega, show n.toNat ≤ 32 by omega,
-          flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+          sltu_one, show n.toNat ≠ 0 by omega, show n.toNat ≤ 32 by omega]
+          <;> try simp only [↓reduceIte]
+          <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
         try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
       all_goals try simp only [↓reduceIte]
       all_goals first | simpa only [flagPlace, flagBit, Flag.read] using flag .v | assumption
@@ -431,18 +434,22 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]
       by_cases hz : n = 0#5
       · subst n
-        simp only [rightAmount, BitVec.reduceEq, ↓reduceIte]
+        simp only [rightAmount, ↓reduceIte]
         try calculate
         try calculate
-        try simp only [regs, sltu_one, BitVec.ushiftRight_eq_zero (x := s.regs (low m)) (n := 32) (by decide),
-          const_out _ 32 (by decide) (by decide), flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+        try simp only [regs, BitVec.ushiftRight_eq_zero (x := s.regs (low m)) (n := 32) (by decide),
+          const_out _ 32 (by decide) (by decide)]
+          <;> try simp only [↓reduceIte]
+          <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
         try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
       · have hp : 1 ≤ n.toNat := by have : n.toNat ≠ 0 := fun h => hz (hzero.mp h); omega
         simp only [rightAmount, hz, ↓reduceIte, hn32]
         try calculate
         try calculate
-        try simp only [regs, const_right _ n.toNat (by omega), const_out _ n.toNat hp (by omega), sltu_one,
-          show n.toNat ≠ 0 by omega, show n.toNat ≤ 32 by omega, flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+        try simp only [regs, const_right _ n.toNat (by omega), const_out _ n.toNat hp (by omega),
+          show n.toNat ≠ 0 by omega, show n.toNat ≤ 32 by omega]
+          <;> try simp only [↓reduceIte]
+          <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
         try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
       all_goals try simp only [↓reduceIte]
       all_goals first | simpa only [flagPlace, flagBit, Flag.read] using flag .v | assumption
@@ -459,9 +466,11 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
             apply BitVec.eq_of_toNat_eq
             simpa using h0
           omega
-      try simp only [regs, const_signed _ _ (right_bound n),
-        const_out _ (rightAmount n) hp (right_bound n), sltu_one,
-        show rightAmount n ≠ 0 by omega, Nat.min_eq_left (right_bound n), flag, flagPlace, flagBit, Flag.read] <;> try simp only [↓reduceIte] <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
+      try simp only [const_signed _ _ (right_bound n),
+        const_out _ (rightAmount n) hp (right_bound n),
+        show rightAmount n ≠ 0 by omega, Nat.min_eq_left (right_bound n)]
+          <;> try simp only [↓reduceIte]
+          <;> try (simpa only [flagPlace, flagBit, Flag.read] using flag .v)
 
       try (simpa only [flagPlace, flagBit, Flag.read] using (flag .v))
       all_goals try simp only [↓reduceIte]
