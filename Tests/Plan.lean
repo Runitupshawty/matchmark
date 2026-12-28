@@ -87,8 +87,8 @@ def refused : List (String × Claim × List Input × List String) := [
   ("a run to a load", claim [] [0x00052503#32], [[]],
     ["the right code gets to instruction 1, 00052503, which uses memory, and the claim names none"]),
   ("a run to a load in memory that the claim names", withMemory (claim [] [0x00052503#32]), [[]],
-    ["the right code gets to instruction 1, 00052503, which uses memory, and Matchmark does not follow loads " ++
-      "and stores"]),
+    ["the right code gets to instruction 1, 00052503, which loads from the four bytes at a0, and no condition " ++
+      "says that this is a multiple of 4"]),
   -- `mul a0, a0, a1`, where the claim fixes one of the two numbers
   ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [[(10#5, 2#32)]],
     ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),
@@ -110,7 +110,7 @@ def suite : Suite where
   run := return .all <|
     (planned.map fun (label, c, inputs, left, right) =>
       let found := Sat.plans c inputs
-      check s!"{label}: {repr found}" (found.toOption == some (left, right))) ++
+      check s!"{label}: {repr found}" (found.toOption == some ⟨[], left, right⟩)) ++
     refused.map fun (label, c, inputs, words) =>
       let found := Sat.plans c inputs
       check s!"{label}: {repr found}" <| match found with

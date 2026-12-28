@@ -89,7 +89,7 @@ private def shortLists : Result :=
     (filled.get n).length == 4 && (filled.get n).contains n
 
 /-- Does these instructions. At the start, register `i` is in row `i`. -/
-private def after (code : List Instr) : Option Matchmark.Prove.Sat.State := code.foldlM step (Sat.start [])
+private def after (code : List Instr) : Option Matchmark.Prove.Sat.State := code.foldlM step (Sat.start 32 [])
 
 private def sums : List Result := [
     -- `addi sp, sp, -32; addi sp, sp, 32`
@@ -144,7 +144,7 @@ so it is known which registers have to be in the same row, and which instruction
 -/
 private def wrongSums (seed : Nat) : Option String := Id.run do
   let first := (List.range 32).map fun i => if i = 0 then 0#32 else .ofNat 32 ((seed + i) * 2654435761)
-  let mut s := Sat.start []
+  let mut s := Sat.start 32 []
   let mut regs : Regs := fun i => first.getD i.toNat 0#32
   let mut held : Array Sum := (Array.range 32).map (⟨·, 0#32⟩)
   -- every number so far, and the calculations that gave a new start

@@ -33,7 +33,7 @@ structure Plans where
   cells : List Cell
   left : List Nat
   right : List Nat
-  deriving DecidableEq
+  deriving DecidableEq, Repr
 
 /-- A test run on its way: the next instruction, what registers and memory hold, and the steps so far. -/
 private structure Run where

@@ -1,0 +1,427 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.Equivalent
+import Tests.Place
+import Tests.Samples
+
+/-!
+# Cells of memory in the search for a proof
+
+A cell is four bytes at an address that is a register's first value plus a constant. The checks compare what
+the search says about cells with the addresses that they stand for. They run made-up code in the model and
+through the clauses, and they search for proofs about code that loads and stores.
+-/
+
+set_option autoImplicit false
+
+namespace Tests.Cells
+
+open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Samples Place
+
+/-! ## Instructions by name -/
+
+private abbrev zero : Reg := 0
+private abbrev sp : Reg := 2
+private abbrev t0 : Reg := 5
+private abbrev t1 : Reg := 6
+private abbrev s0 : Reg := 8
+private abbrev s1 : Reg := 9
+private abbrev a0 : Reg := 10
+private abbrev a1 : Reg := 11
+private abbrev a2 : Reg := 12
+private abbrev a3 : Reg := 13
+private abbrev a4 : Reg := 14
+private abbrev a5 : Reg := 15
+
+/-- An instruction with its registers at their places. -/
+private def withRegs (word : Word) (rd rs1 rs2 : Reg) : Word :=
+  word ||| rd.setWidth 32 <<< 7 ||| rs1.setWidth 32 <<< 15 ||| rs2.setWidth 32 <<< 20
+
+/-- `lw rd, offset(rs1)` -/
+private def lw (rd : Reg) (offset : Int) (rs1 : Reg) : Word :=
+  withRegs (0x2003#32 ||| BitVec.ofInt 32 offset <<< 20) rd rs1 0
+
+/-- `sw rs2, offset(rs1)` -/
+private def sw (rs2 : Reg) (offset : Int) (rs1 : Reg) : Word :=
+  let offset : Word := .ofInt 32 offset
+  withRegs (0x2023#32 ||| offset >>> 5 <<< 25) (offset.setWidth 5) rs1 rs2
+
+private def addi (rd rs1 : Reg) (value : Int) : Word := withRegs (0x13#32 ||| BitVec.ofInt 32 value <<< 20) rd rs1 0
+private def add (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 rd rs1 rs2
+private def slli (rd rs1 : Reg) (places : Nat) : Word :=
+  withRegs (0x1013#32 ||| BitVec.ofNat 32 places <<< 20) rd rs1 0
+
+/-- A branch by less than 1024 bytes: `beq` for 0, `bne` for 1 and `bge` for 5 -/
+private def branch (kind : Nat) (rs1 rs2 : Reg) (offset : Int) : Word :=
+  let offset : Word := .ofInt 32 offset
+  withRegs (0x63#32 ||| BitVec.ofNat 32 kind <<< 12 ||| offset >>> 12 <<< 31 ||| (offset >>> 5 &&& 63#32) <<< 25)
+    ((offset >>> 1).setWidth 4 ++ (offset >>> 11).setWidth 1) rs1 rs2
+
+private def beq := branch 0
+private def bne := branch 1
+
+/-- The words above are the instructions that their names say. -/
+private def named : List (Word × Instr) := [
+  (lw a1 (-4) a0, .load .word a1 a0 (-4)), (lw zero 2044 sp, .load .word zero sp 2044),
+  (sw a1 (-4) a0, .store .word a0 a1 (-4)), (sw s1 2044 sp, .store .word sp s1 2044),
+  (addi a0 a1 (-1), .imm .add a0 a1 (-1)), (add a0 a1 a2, .reg .add a0 a1 a2), (slli a3 a2 2, .imm .sll a3 a2 2),
+  (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020)]
+
+/-! ## What is said about cells -/
+
+/-- Around zero, and where a sum of two of them passes 2 ^ 32 -/
+private def offsets : List Word := [-20, -8, -4, -3, -1, 0, 1, 2, 3, 4, 5, 8, 12, 0x7ffffffc, 0x80000000]
+
+private def sizes : List Nat := [0, 1, 3, 4, 5, 8, 12, 2 ^ 32 - 4, 2 ^ 32 - 1, 2 ^ 32]
+
+/--
+A cell and a part of memory that count from the same place. What is said about them has to be true for the
+addresses, and it has to be said whenever it is true. A load or store does not go from the last byte of a part
+to its first one, even if the part is all of memory.
+-/
+private def onePlace (assume : List Cond) (reg partReg : Reg) (r : Regs) : Result :=
+  .all <| offsets.flatMap fun offset => offsets.flatMap fun first => sizes.map fun size =>
+    let cell := Cell.of assume reg offset
+    let part : Part := ⟨partReg, first, size, .write⟩
+    let has (k n : Nat) : Bool := decide ((part.region r).Has (read r reg + offset + .ofNat 32 k) n)
+    check s!"{repr cell} and {repr part}: inside {cell.inside assume part}, outside {cell.outside assume part}" <|
+      cell.address r == read r reg + offset &&
+      cell.inside assume part == has 0 4 && cell.outside assume part == !(List.range 4).any (has · 1)
+
+/-- Which conditions say that a cell at `a0` and one at a fixed address are at multiples of four. -/
+private def aligned : List (List Cond × Cell × Bool) := [
+  ([.multipleOf a0 4], ⟨a0, 0⟩, true), ([.multipleOf a0 4], ⟨a0, -8⟩, true), ([.multipleOf a0 16], ⟨a0, 4⟩, true),
+  ([.multipleOf a1 4, .multipleOf a0 4], ⟨a0, 4⟩, true), ([], ⟨zero, 0x40010000⟩, true),
+  ([.multipleOf a0 4], ⟨a0, 2⟩, false), ([.multipleOf a0 4], ⟨a0, 1⟩, false), ([], ⟨zero, 0x40010002⟩, false),
+  ([], ⟨a0, 0⟩, false), ([.multipleOf a0 2], ⟨a0, 0⟩, false), ([.multipleOf a0 6], ⟨a0, 0⟩, false),
+  ([.multipleOf a1 4], ⟨a0, 0⟩, false), ([.below a0 4], ⟨a0, 0⟩, false)]
+
+/-- Eight bytes that count, four that may only be read, and eight that may differ, one after the other. -/
+private def threeParts : Claim :=
+  { left := [], right := [], assume := [.multipleOf a0 4], mayDiffer := []
+    memory := [⟨a0, 0, 8, .write⟩, ⟨a0, 8, 4, .read⟩, ⟨a0, 12, 8, .scratch⟩] }
+
+/-- For cells at these places: whether the code may load, whether it may store, and whether the bytes may differ -/
+private def uses : List (Claim × Word × Bool × Bool × Bool) := [
+  (threeParts, 0, true, true, false), (threeParts, 4, true, true, false), (threeParts, 8, true, false, false),
+  (threeParts, 12, true, true, true), (threeParts, 16, true, true, true), (threeParts, 20, false, false, false),
+  (threeParts, -4, false, false, false), (threeParts, 2, false, false, false),
+  -- no part has all four bytes, although each byte is in one
+  ({ threeParts with memory := [⟨a0, 0, 2, .write⟩, ⟨a0, 2, 2, .write⟩] }, 0, false, false, false),
+  -- two parts have the bytes, and one of them says what is allowed, or that they count
+  ({ threeParts with memory := [⟨a0, 0, 8, .read⟩, ⟨a0, 0, 4, .write⟩] }, 0, true, true, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 3, 1, .read⟩] }, 0, true, true, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 4, 1, .write⟩] }, 0, true, true, true),
+  -- a part at another register could be anywhere
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] }, 0, true, true, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 0, .write⟩] }, 0, true, true, true)]
+
+private def grids : List (List Cell × Bool) := [
+  ([], true), ([⟨a0, 0⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, -4⟩], true), ([⟨zero, 0x1000⟩, ⟨zero, 0x1008⟩], true),
+  ([⟨a0, 2⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩], false), ([⟨a0, 4⟩, ⟨a0, 0⟩], false), ([⟨a0, 4⟩, ⟨a0, 4⟩], false),
+  ([⟨a0, 0⟩, ⟨a1, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 8⟩], false)]
+
+/-- The cells of `threeParts`, which have different numbers, and neighbours that have none. -/
+private def found : List Result :=
+  let cells : List Cell := [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, 8⟩, ⟨a0, 12⟩]
+  let l := layout threeParts cells
+  -- a store is allowed only if no other cell can have the same bytes
+  let mixed := layout threeParts [⟨a0, 0⟩, ⟨a1, 0⟩]
+  [check "the number of registers and cells" (l.width == 36),
+    .all <| cells.zipIdx.map fun (cell, j) =>
+      let slot := l.find cell.reg.toNat cell.offset
+      check s!"cell {cell.text} is found" <| slot.any fun slot =>
+        slot.cell == cell && slot.number == 32 + j && slot.load && slot.store == cell.allowed threeParts true,
+    -- some of these have the same key as `a0`
+    .all <| [(a0, 16), (a0, -4), (a0, 1), (a1, -4), (a1, 0), (9, 4), (zero, 40)].map fun ((reg, plus) : Reg × Word) =>
+      check s!"no cell is at {(⟨reg, plus⟩ : Cell).text}" (l.find reg.toNat plus).isNone,
+    check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store]
+
+private def texts : List (Cell × String) :=
+  [(⟨a0, 0⟩, "a0"), (⟨a0, 4⟩, "a0 + 4"), (⟨sp, -8⟩, "sp - 8"), (⟨zero, 0x40010000⟩, "0x40010000")]
+
+/-! ## Made-up code -/
+
+/-- Runs code that may use these parts of memory, for at most so many steps. -/
+private def runWith (code : List Encoded) (parts : List Region) : Nat → Nat → RV32.State → Option Exit
+  | 0, _, _ => none
+  | n + 1, index, s => match RV32.step code parts index s with
+    | some (.at index s) => runWith code parts n index s
+    | some (.exit e) => some e
+    | none => none
+
+/-- Memory with these numbers in these cells, and something else everywhere around them. -/
+private def memoryWith (r : Regs) (cells : List (Cell × Word)) : Mem :=
+  cells.foldl (fun m (cell, v) => writeMem m (cell.address r) v 4) fun a => a.setWidth 8 ^^^ 0x5a#8
+
+/-- Four words from `a0`. -/
+private def fourWords : Claim :=
+  { left := [], right := [], assume := [.multipleOf a0 4], mayDiffer := [], memory := [⟨a0, 0, 16, .write⟩] }
+
+/--
+Loads and stores of these four words, with sums and branches between them. The addresses count from `a0`, or from
+`t0`, which moves from word to word.
+-/
+private def madeUp (seed : Nat) : List Encoded := Id.run do
+  let mut g := mkStdGen seed
+  let mut at' : Int := 0
+  let mut code := [addi t0 a0 0]
+  let reg (n : Nat) : Reg := [a1, a2, a3, a4, zero].getD n zero
+  for _ in [0:14] do
+    let (kind, g1) := randNat g 0 9
+    let (x, g2) := randNat g1 0 4
+    let (y, g3) := randNat g2 0 4
+    let (word, g4) := randNat g3 0 7
+    g := g4
+    let to : Int := 4 * (word % 4)
+    let (base, offset) := if word < 4 then (a0, to) else (t0, to - at')
+    let use := if x < y then lw (reg x) offset base else sw (reg x) offset base
+    if kind < 5 then code := code ++ [use]
+    else if kind < 7 then code := code ++ [branch (kind - 5) (reg x) (reg y) 8, use]
+    else if kind = 7 then
+      code := code ++ [addi t0 t0 (to - at')]
+      at' := to
+    else code := code ++ [add (reg x) (reg x) (reg y)]
+  return code ++ [ret]
+
+/-- What is wrong with the rows and clauses for made-up code, compared with a run in the model. -/
+private def wrong (seed : Nat) : Option String := Id.run do
+  let code := madeUp seed
+  let cells : List Cell := [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, 8⟩, ⟨a0, 12⟩]
+  let l := layout fourWords cells
+  let some after := (Paths.start code (Sat.start l.width fourWords.assume) .empty).bind
+    (·.follow code (lines code) l 100) | return some "gives up"
+  let [p] := after.places | return some "not one place at the end"
+  let number (i : Nat) : Word := .ofNat 32 ((seed + i) * 2654435761)
+  -- the four registers hold small numbers, so that a branch goes either way
+  let start := (List.range 32).map fun i => if i = 0 then 0#32 else if i = 10 then number i <<< 2 else number i % 3#32
+  let words := (List.range 4).map fun j => number (32 + j)
+  let r : Regs := fun i => start.getD i.toNat 0#32
+  let all := numbers after (start ++ words).toArray
+  let rows (q : Nat) : Word := all.getD q 0#32
+  if !satisfied after all then return some "a clause is false"
+  if !p.guard.eval rows then return some "the place at the end has a guard that is zero"
+  let mem := memoryWith r (cells.zip words)
+  let some e := runWith code (fourWords.parts r) 100 0 ⟨r, mem⟩ | return some "the model does not return"
+  for i in [0:32] do
+    if rows (p.row i) != read e.regs (.ofNat 5 i) then return some s!"register {i} has another number"
+  for (cell, j) in cells.zipIdx do
+    if rows (p.row (32 + j)) != readMem e.mem (cell.address r) 4 then return some s!"{cell.text} has another number"
+  if !(loose after all seed).isEmpty then return some "a row can hold another number"
+  return none
+
+/-! ## The search -/
+
+private def fourAt (reg : Reg) : Cond := .multipleOf reg 4
+
+/-- A claim about code that may use these parts of memory. -/
+private def inMemory (memory : List Part) (left right : List Word) (mayDiffer : List Reg := [])
+    (assume : List Cond := [fourAt a0]) : Claim :=
+  { claim left right assume mayDiffer with memory }
+
+private def pair (access : Access := .write) : List Part := [⟨a0, 0, 8, access⟩]
+
+private def stack (access : Access) : List Part := [⟨sp, -16, 16, access⟩]
+
+/-- `a0 + a1 + a2`, once with two registers that the code saves in a stack frame and takes back -/
+private def frame (access : Access) : Claim := inMemory (stack access)
+  [addi sp sp (-16), sw s0 8 sp, sw s1 4 sp, add s0 a0 a1, add s1 s0 a2, addi a0 s1 0, lw s0 8 sp, lw s1 4 sp,
+    addi sp sp 16]
+  [add a0 a0 a1, add a0 a0 a2] [] [.multipleOf sp 16]
+
+/-- Adds up ten words, once with a pointer that moves to their end, and once with an index. -/
+private def tenWords : Claim := inMemory [⟨a0, 0, 40, .read⟩]
+  [addi a5 a0 40, addi a4 zero 0, lw a3 0 a0, addi a0 a0 4, add a4 a4 a3, bne a0 a5 (-12), addi a0 a4 0]
+  [addi a5 zero 10, addi a4 zero 0, addi a2 zero 0, slli a3 a2 2, add a3 a0 a3, lw a3 0 a3, addi a2 a2 1,
+    add a4 a4 a3, bne a2 a5 (-20), addi a0 a4 0] [a2, a3, a4, a5]
+
+/-- Puts one number into ten words, from the first to the last. -/
+private def fill : List Word := [addi a5 a0 40, sw a1 0 a0, addi a0 a0 4, bne a0 a5 (-8)]
+
+/-- The same against code that goes from the last word to the first. -/
+private def filled : Claim := inMemory [⟨a0, 0, 40, .write⟩] fill
+  [addi a5 a0 40, addi a5 a5 (-4), sw a1 0 a5, bne a5 a0 (-8)] [a0, a5]
+
+/-- Both sides come to the same rows, so nothing is left for the solver. -/
+private def settled : List (String × Claim) := [
+  ("two stores in the other order", inMemory (pair .write) [sw a1 0 a0, sw a2 4 a0] [sw a2 4 a0, sw a1 0 a0]),
+  ("a stack frame", frame .scratch),
+  ("ten words added up", tenWords),
+  ("ten words filled from both ends", filled),
+  ("two loads in the other order", inMemory (pair .read) [lw a1 0 a0, lw a2 4 a0] [lw a2 4 a0, lw a1 0 a0]),
+  -- the two words may be at the same place
+  ("loads at two registers", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [lw a2 0 a0, lw a3 0 a1]
+    [lw a3 0 a1, lw a2 0 a0] [] [fourAt a0, fourAt a1]),
+  ("a number that is stored and loaded again", inMemory (pair .write) [sw a1 0 a0, lw a2 0 a0]
+    [sw a1 0 a0, addi a2 a1 0]),
+  ("a store that the next one replaces", inMemory (pair .write) [sw a1 0 a0, sw a2 0 a0] [sw a2 0 a0]),
+  ("a store of what is there", inMemory (pair .write) [lw t0 0 a0, sw t0 0 a0] [] [t0]),
+  ("a load whose number may differ", inMemory (pair .read) [lw t0 0 a0] [] [t0]),
+  ("other numbers in memory that may differ", inMemory (stack .scratch) [sw a1 (-4) sp] [sw a2 (-4) sp] []
+    [.multipleOf sp 16]),
+  ("a load to `x0`, and a store of zero", inMemory (pair .write) [lw zero 4 a0, sw zero 0 a0]
+    [addi a5 zero 0, sw a5 0 a0] [a5]),
+  -- `lui a5, 0x40010`
+  ("a fixed address, and a register that holds it", inMemory (pair .write) [0x400107b7#32, sw a1 4 a5] [sw a1 4 a0]
+    [a5] [.eq a0 0x40010000]),
+  ("addresses below a register's value", inMemory [⟨a0, -8, 8, .write⟩] [sw a1 (-8) a0, sw a2 (-4) a0]
+    [addi a5 a0 (-8), sw a2 4 a5, sw a1 0 a5] [a5]),
+  ("a part to read and one to write", inMemory [⟨a0, 0, 4, .read⟩, ⟨a0, 4, 4, .write⟩]
+    [lw t0 0 a0, sw t0 4 a0, addi a1 t0 0] [lw a1 0 a0, sw a1 4 a0] [t0]),
+  ("a store on one of two ways", inMemory (pair .write) [beq a1 zero 8, sw a2 0 a0]
+    [lw t0 0 a0, beq a1 zero 8, addi t0 a2 0, sw t0 0 a0] [t0]),
+  -- `j .+8` between the two stores on the left
+  ("a store on each of two ways", inMemory (pair .write) [beq a1 zero 12, sw a2 0 a0, 0x0080006f#32, sw a3 0 a0]
+    [addi t0 a3 0, beq a1 zero 8, addi t0 a2 0, sw t0 0 a0] [t0])]
+
+/-- The solver has to show that both sides end with the same numbers. -/
+private def proved : List (String × Claim) := [
+  -- `srai t0, a1, 31; not t0, t0; lw t1, 0(a0); and t1, t1, t0; sw t1, 0(a0)` on the right
+  ("a store on one of two ways, and no branch", inMemory (pair .write) [branch 5 a1 zero 8, sw zero 0 a0]
+    [0x41f5d293#32, 0xfff2c293#32, lw t1 0 a0, 0x00537333#32, sw t1 0 a0] [t0, t1]),
+  -- `or a3, a1, a2` against `xor a3, a1, a2; and a4, a1, a2; add a3, a3, a4`
+  ("the same number is stored, but calculated in another way", inMemory (pair .write)
+    [lw a1 0 a0, 0x00c5e6b3#32, sw a3 4 a0]
+    [lw a1 0 a0, 0x00c5c6b3#32, 0x00c5f733#32, add a3 a3 a4, sw a3 4 a0] [a4])]
+
+/-- Claims that do not hold, and the solver has to name registers and memory that show it. -/
+private def refuted : List (String × Claim) := [
+  ("another number is stored", inMemory (pair .write) [sw a1 0 a0, sw a2 4 a0] [sw a2 4 a0, sw a2 0 a0]),
+  ("a stack frame that counts", frame .write),
+  ("a store is missing", inMemory (pair .write) [sw a1 0 a0, sw a2 4 a0] [sw a1 0 a0]),
+  ("two stores to one address in the other order", inMemory (pair .write) [sw a1 0 a0, sw a2 0 a0]
+    [sw a2 0 a0, sw a1 0 a0]),
+  ("a load before a store and behind it", inMemory (pair .write) [lw a2 0 a0, sw a1 0 a0] [sw a1 0 a0, lw a2 0 a0]),
+  ("a load from the next word", inMemory (pair .read) [lw a1 0 a0] [lw a1 4 a0]),
+  ("one word too few", inMemory [⟨a0, 0, 40, .write⟩] fill
+    [addi a5 a0 40, addi a5 a5 (-4), sw a1 0 a5, addi t0 a0 4, bne a5 t0 (-12)] [t0, a0, a5]),
+  ("four bytes that count among those that may differ",
+    inMemory [⟨sp, -16, 16, .scratch⟩, ⟨sp, -8, 4, .write⟩] [sw a1 (-8) sp] [sw a2 (-8) sp] [] [.multipleOf sp 16])]
+
+/-- Whether both sides return from this start, and then something is different that has to be the same. -/
+private def differs (c : Claim) (input : Input) (memory : List (Cell × Word)) : Bool :=
+  let r := input.regs
+  let start : RV32.State := ⟨r, memoryWith r memory⟩
+  let parts := c.parts r
+  match runWith c.left parts 1000 0 start, runWith c.right parts 1000 0 start with
+  | some a, some b =>
+    a.target != b.target ||
+    ((List.range 32).map (BitVec.ofNat 5)).any (fun i => i ∉ c.mayDiffer && read a.regs i != read b.regs i) ||
+    c.memory.any fun part => part.access != .scratch && (List.range part.size).any fun k =>
+      let address := (part.region r).base + .ofNat 32 k
+      a.mem address != b.mem address
+  | _, _ => false
+
+/-- Why there is no proof, with the side, the number and the word of the instruction that it is about -/
+private def refused : List (String × Claim × String × Nat × Word × String) :=
+  let one (code : List Word) := inMemory (pair .write) code code
+  let none' := ", and the claim names no part of memory that has all of them"
+  let four := ", and no condition says that this is a multiple of 4"
+  let calculated := "loads from an address that is not a register's first value plus a constant"
+  [("no condition on the register", inMemory (pair .write) [sw a1 0 a0] [sw a1 0 a0] [] [], "left", 1, sw a1 0 a0,
+      "stores to the four bytes at a0" ++ four),
+    ("a condition on another register", inMemory (pair .write) [lw a1 0 a0] [lw a1 0 a0] [] [fourAt a1], "left", 1,
+      lw a1 0 a0, "loads from the four bytes at a0" ++ four),
+    ("an address between two words", one [sw a1 2 a0], "left", 1, sw a1 2 a0,
+      "stores to the four bytes at a0 + 2" ++ four),
+    ("an address behind the part", one [sw a1 0 a0, sw a2 8 a0], "left", 2, sw a2 8 a0,
+      "stores to the four bytes at a0 + 8" ++ none'),
+    ("an address before the part", one [lw a1 (-4) a0], "left", 1, lw a1 (-4) a0,
+      "loads from the four bytes at a0 - 4" ++ none'),
+    ("a part that ends inside the word", inMemory [⟨a0, 0, 6, .write⟩] [sw a1 0 a0] [sw a1 0 a0, lw a2 4 a0],
+      "right", 2, lw a2 4 a0, "loads from the four bytes at a0 + 4" ++ none'),
+    ("a store to a part to read", inMemory (pair .read) [lw a1 0 a0] [lw a1 0 a0, sw a1 0 a0], "right", 2, sw a1 0 a0,
+      "stores to the four bytes at a0, which the claim only lets the code read"),
+    ("stores at two registers", inMemory [⟨a0, 0, 4, .write⟩, ⟨a1, 0, 4, .write⟩] [sw a2 0 a0, sw a3 0 a1]
+      [sw a3 0 a1, sw a2 0 a0] [] [fourAt a0, fourAt a1], "left", 1, sw a2 0 a0, "stores to the four bytes at a0. " ++
+        "Matchmark does not know whether memory at a0 and at a1 is the same, so it cannot say what the store changes"),
+    ("a store beside a fixed address", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .write⟩] [lw a2 0 a0, sw a2 0 a1]
+      [lw a2 0 a0, sw a2 0 a1] [] [.eq a0 0x40010000, fourAt a1], "left", 2, sw a2 0 a1,
+      "stores to the four bytes at a1. Matchmark does not know whether memory at fixed addresses and at a1 is the " ++
+        "same, so it cannot say what the store changes"),
+    ("a sum of two registers as an address", one [add a5 a0 a1, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
+    ("an address from memory", one [lw a5 0 a0, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
+    ("an address that depends on a branch", one [beq a1 zero 8, addi a0 a0 4, lw a2 0 a0], "left", 3, lw a2 0 a0,
+      calculated),
+    ("no memory", inMemory [] [lw a2 0 a0] [lw a2 0 a0], "left", 1, lw a2 0 a0,
+      "uses memory, and the claim names none"),
+    -- `lbu a1, 0(a0)` and `sh a1, 0(a0)`
+    ("a load of a byte", one [0x00054583#32], "left", 1, 0x00054583#32,
+      "loads a byte, and proofs cover only whole words"),
+    ("a store of a halfword", one [0x00b51023#32], "left", 1, 0x00b51023#32,
+      "stores a halfword, and proofs cover only whole words")]
+
+/-- The cells for a claim, in their order. -/
+private def cellsOf : List (String × Claim × List Cell) := [
+  ("ten words", tenWords, (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
+  ("ten words from both ends", filled, (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
+  ("a stack frame", frame .scratch, [⟨sp, -12⟩, ⟨sp, -8⟩]),
+  ("both sides of a register's value", inMemory [⟨a0, -8, 16, .write⟩] [sw a1 (-8) a0] [sw a1 4 a0],
+    [⟨a0, 4⟩, ⟨a0, -8⟩]),
+  ("two registers", inMemory [⟨a1, 0, 4, .read⟩, ⟨a0, 0, 4, .read⟩] [lw a2 0 a1] [lw a2 0 a0] [] [fourAt a0, fourAt a1],
+    [⟨a0, 0⟩, ⟨a1, 0⟩]),
+  ("a register that a condition fixes", inMemory (pair .write) [sw a1 4 a0] [] [] [.eq a0 0x40010000],
+    [⟨zero, 0x40010004⟩]),
+  ("no memory", swapped, [])]
+
+/-- The first question for the solver: whether both sides can end in different ways. -/
+private def question (c : Claim) : Option Sat.Problem := do
+  let input ← (Input.meeting c.assume).toOption
+  let plans ← (Sat.plans c [input]).toOption
+  Sat.problem c plans.cells plans.left plans.right
+
+def suite : Suite where
+  name := "cells of memory"
+  run := do
+    let search (c : Claim) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
+      Equivalent.prove (← Workshop.setUp dir c) 120
+    let describe : Equivalent.Outcome → String
+      | .proved _ => "proved"
+      | .refuted input memory => s!"refuted: {repr input}, {repr memory}"
+      | .failed reason => s!"failed: {reason}"
+    let group (cases : List (String × Claim)) (good : Claim → Equivalent.Outcome → Bool) : List (IO Result) :=
+      cases.map fun (label, c) => do
+        let outcome ← search c
+        return check s!"{label}: {describe outcome}" (good c outcome)
+    return .all [
+      .all <| named.map fun (word, instr) =>
+        check s!"{word.toHex} is {repr (decode word)}" (decode word == some instr),
+      onePlace [] a0 a0 fun _ => 0x1004,
+      onePlace [] a0 a0 fun _ => 0xfffffffe,
+      onePlace [.eq a0 0x1000, .eq a1 0x0ff8] a0 a1 fun i => if i = a0 then 0x1000 else if i = a1 then 0x0ff8 else 0,
+      check "nothing is known about parts at another register" <| offsets.all fun offset =>
+        let cell := Cell.of [] a0 offset
+        !cell.inside [] ⟨a1, 0, 2 ^ 32, .write⟩ && !cell.outside [] ⟨a1, 0, 1, .write⟩,
+      .all <| aligned.map fun (assume, cell, right) =>
+        check s!"{cell.text} is a multiple of four with {repr assume}: {!right}" (cell.aligned assume == right),
+      .all <| uses.map fun (c, offset, load, store, scratch) =>
+        let cell : Cell := ⟨a0, offset⟩
+        let found := (cell.allowed c false, cell.allowed c true, cell.scratch c)
+        check s!"{cell.text} in {repr c.memory}: {found}" (found == (load, store, scratch)),
+      .all <| grids.map fun (cells, right) => check s!"{repr cells} is a grid: {!right}" (grid cells == right),
+      .all found,
+      .all <| texts.map fun (cell, text) => check s!"{cell.text} is {text}" (cell.text == text),
+      .all <| (List.range 400).map fun seed =>
+        let found := wrong seed
+        check s!"made-up code {seed}: {found.getD ""}" found.isNone,
+      .all <| cellsOf.map fun (label, c, right) =>
+        let found := (Input.meeting c.assume).bind fun input => Sat.plans c [input]
+        check s!"cells for {label}: {repr found}" ((found.toOption.map (·.cells)) == some right),
+      .all <| settled.map fun (label, c) => check s!"{label}: the solver has something to do" <|
+        (question c).any (·.cnf.clauses.any (·.isEmpty)),
+      .all <| proved.map fun (label, c) => check s!"{label}: the solver has nothing to do" <|
+        (question c).any (!·.cnf.clauses.any (·.isEmpty)),
+      ← sideBySide <|
+        group (settled ++ proved) (fun _ outcome => outcome matches .proved _) ++
+        group refuted (fun c outcome => match outcome with
+          | .refuted input memory => differs c input memory && c.assume.all fun cond => decide (cond.Holds input.regs)
+          | _ => false) ++
+        refused.flatMap fun (label, c, side, number, word, why) => group [(label, c)] fun _ outcome =>
+          let last := s!", the {side} code gets to instruction {number}, {word.toHex}, which {why}."
+          match outcome with
+          | .failed reason => reason.startsWith "With " && reason.endsWith last
+          | _ => false]
+
+end Tests.Cells
