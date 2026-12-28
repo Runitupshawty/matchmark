@@ -107,7 +107,7 @@ with the same results.
   sides go on with the same unknown values in what the function returns and in the memory that it may change. Each side
   has a stack of its own, so the claim names the parts of its stack that a caller gives away: arguments on the stack,
   and the bytes behind the address of a local variable. If the code gives away an address in the stack without them,
-  the answer is `unknown`. Functions are matched by their names and not by their addresses. The answer lists for each
+  the answer is not `equivalent`. Functions are matched by their names and not by their addresses. The answer lists for each
   function that is only named what it takes for granted, such as that the function returns and keeps the registers
   that the calling convention protects. A call into a shared library is such a call. [Calls](calls.md) has the exact
   definitions and examples.

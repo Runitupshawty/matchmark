@@ -319,7 +319,7 @@ private theorem AtCall.ready (h : AtCall s frame c) (ready : twice.function.Read
   have aligned := ready.aligned
   have room : S.low + 64 ≤ _ := ready.room
   have inside := ready.inside
-  refine ⟨?_, ?_, ?_, nofun, nofun⟩ <;> rw [h.sp] <;> rcases h.size with rfl | rfl
+  refine ⟨?_, ?_, ?_, nofun, nofun, nofun⟩ <;> rw [h.sp] <;> rcases h.size with rfl | rfl
   · bv_omega
   · bv_omega
   · show S.low + 32 ≤ _; bv_omega
@@ -517,5 +517,190 @@ theorem same_calls : twice.Equivalent := by
     · cases hab with
       | part hp => cases hp
       | outside notS notT => exact answers.bytes a a (.outside notS notT)
+
+/-! ## The edges of the definitions -/
+
+/-- A function keeps `sp`, `gp`, `tp`, `s0`, `s1` and `s2` to `s11`, as the calling convention asks. -/
+theorem kept_registers : kept.map (·.toNat) = [2, 3, 4, 8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27] := by decide
+
+/-- A stack has its lowest address, but not the address `high`. -/
+theorem stack_ends : ¬ stack.Has 0x6fff#32 ∧ stack.Has 0x7000#32 ∧ stack.Has 0x7fff#32 ∧ ¬ stack.Has 0x8000#32 := by
+  decide
+
+/-! ## What counts of the stack of the caller -/
+
+/-- `f` gets one argument on the stack. -/
+private def fArgument : Function := { f with stack := 16, memory := [⟨2#5, 0#32, 4, .scratch⟩] }
+
+/-- The left side overwrites the argument with `li t0, 1; sw t0, 0(sp)` and returns. The right side only returns. -/
+private def overwritten : Matchmark.Calls.Claim := claim fArgument
+  [0x00100293#32, 0x00512023#32, 0x00008067#32] [0x00008067#32] []
+
+/-- The stack cannot end below an argument that lies on it. -/
+theorem argument_in_stack : ¬ fArgument.Ready ⟨0x7000, 0x7f00⟩ start.regs := by decide +kernel
+
+/-- What a function leaves in its arguments on the stack does not count, wherever the stacks are. -/
+theorem overwritten_argument : overwritten.Equivalent := by
+  refine ⟨⟨stack, stack, start, start, Function.Ready.alike (by decide +kernel)⟩, fun S T s t alike => ?_⟩
+  have aligned := alike.left.aligned
+  let a := RV32.read s.regs 2#5 + 0#32
+  let r := exec s.regs (.imm .add 5#5 0#5 1#32)
+  let m := writeMem s.mem a (RV32.read r 5#5) 4
+  have writable : allowed (overwritten.leftSide s.regs).memory a 4 true = true := by
+    have multiple : a.toNat % 4 = 0 := by
+      show (RV32.read s.regs 2#5 + 0#32).toNat % 4 = 0
+      rw [BitVec.add_zero]; omega
+    have inside : (a - a).toNat + 4 ≤ 4 := by simp
+    exact Bool.and_eq_true_iff.2 ⟨decide_eq_true multiple, List.any_eq_true.2 ⟨_, .tail _ (.head _),
+      Bool.and_eq_true_iff.2 ⟨decide_eq_true inside, rfl⟩⟩⟩
+  have leftRun : (overwritten.leftSide s.regs).Stops (.at 0x1000#32 [] s)
+      (.exit ⟨RV32.read r 1#5 &&& 0xfffffffe#32, r, m⟩) :=
+    stops_plain (pc' := 0x1004#32) (.imm .add 5#5 0#5 1#32) rfl rfl rfl rfl (fun _ => rfl) <|
+    stops_store (pc' := 0x1008#32) (op := .word) (base := 2#5) (source := 5#5) (offset := 0#32) rfl rfl rfl
+      (fun _ => rfl) writable <|
+    stops_ret rfl rfl rfl
+  have rightRun : (overwritten.rightSide t.regs).Stops (.at 0x2000#32 [] t)
+      (.exit ⟨RV32.read t.regs 1#5 &&& 0xfffffffe#32, t.regs, t.mem⟩) := stops_ret rfl rfl rfl
+  have inPart : ∀ k < 4, (fArgument.memory[0].region s.regs).Has (a + .ofNat 32 k) 1 := fun k hk => by
+    show (a + BitVec.ofNat 32 k - a).toNat + 1 ≤ 4
+    rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]
+    omega
+  have untouched : ∀ b, (∀ k < 4, b ≠ a + .ofNat 32 k) → m b = s.mem b := fun b h =>
+    Prove.write_other _ _ _ _ _ h
+  refine .exit leftRun rightRun ?_ rfl ⟨⟨fun i hi _ => ?_, fun b _ _ only => untouched b fun k hk same => ?_⟩,
+    ⟨fun _ _ _ => rfl, fun _ _ _ _ => rfl⟩, nofun, fun x y hxy => ?_⟩
+  · show RV32.read r 1#5 &&& _ = _
+    simp [r, exec, RV32.read, write]
+  · have other : i ≠ 5#5 := by
+      rintro rfl
+      exact absurd hi (by decide)
+    simp [r, exec, RV32.read, write, other]
+  · cases only _ (.head _) (same ▸ inPart k hk)
+  · cases hxy with
+    | part hp => cases hp
+    | outside notS notT =>
+      refine (untouched x fun k hk same => ?_).trans (alike.bytes x x (.outside notS notT))
+      exact notS (alike.left.arguments _ (.head _) rfl _ (same ▸ inPart k hk))
+
+/-- `f` gets the address of a place that it may use as it likes. -/
+private def scratched : Matchmark.Calls.Claim := claim { f with memory := [⟨10#5, 0#32, 4, .scratch⟩] }
+  [0x00100293#32, 0x00552023#32, 0x00008067#32] [0x00008067#32] []
+
+/-- The same as `start`, with an address outside of the stack in `a0` -/
+private def pointed : State :=
+  ⟨fun i => if i = 10#5 then 0x9000#32 else start.regs i, fun _ => 0#8⟩
+
+/-- What a `scratch` part holds in the end does not count, also outside of the stack. -/
+theorem scratch_outside_the_stack :
+    ¬ scratched.Differ stack pointed (.at 0x1000#32 [] pointed) (.at 0x2000#32 [] pointed) := by
+  have l := Side.stops_at_exit (side := scratched.leftSide pointed.regs) (p := .at 0x1000#32 [] pointed) 3
+    (target := 0x100#32) (by decide +kernel)
+  have r := Side.stops_at_exit (side := scratched.rightSide pointed.regs) (p := .at 0x2000#32 [] pointed) 1
+    (target := 0x100#32) (by decide +kernel)
+  intro h
+  cases h with
+  | exit left right _ _ differ =>
+    cases left.unique l
+    cases right.unique r
+    rcases differ with h | ⟨i, _, h⟩ | ⟨b, h, ⟨_, none⟩ | ⟨p, hp, _, use⟩⟩
+    · exact h rfl
+    · have other : i ≠ 5#5 := by
+        rintro rfl
+        rename_i hi
+        exact absurd hi (by decide)
+      exact h (by
+        show RV32.read (exec pointed.regs (.imm .add 5#5 0#5 1#32)) i = RV32.read pointed.regs i
+        simp [exec, RV32.read, write, other])
+    · refine h (Prove.write_other _ _ _ _ _ fun k hk same => none _ (.head _) ?_)
+      subst same
+      show (0x9000#32 + BitVec.ofNat 32 k - 0x9000#32).toNat + 1 ≤ 4
+      rw [BitVec.add_comm, BitVec.add_sub_cancel, BitVec.toNat_ofNat]
+      have : k < 4 := hk
+      omega
+    · obtain rfl := List.mem_singleton.1 hp
+      exact use rfl
+  | event left right _ _ differ =>
+    cases left.unique l
+    cases right.unique r
+    exact differ rfl
+  | arguments left => cases left.unique l
+  | later left => cases left.unique l
+
+/-! ## Attempts to pass what a called function could tell apart -/
+
+/-- Both sides have the same code: a stack frame, one instruction and a call of `g`. -/
+private def around (f g : Function) (instruction : Word) : Matchmark.Calls.Claim :=
+  let code := [0xff010113#32, 0x00112623#32, instruction, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  claim f code code [g]
+
+/-- `start` with another stack pointer -/
+private def lower : State :=
+  ⟨fun i => if i = 2#5 then 0x7e00#32 else start.regs i, start.mem⟩
+
+/-- `g(&x)` with `a0` as an argument that `g` reads: the address is another one on each side. -/
+private def givenAddress : Matchmark.Calls.Claim := around f { g with args := [10#5] } 0x00010513#32
+
+theorem address_as_argument : ¬ givenAddress.Equivalent := by
+  intro h
+  have l := Side.stops_at_call (side := givenAddress.leftSide start.regs) (p := .at 0x1000#32 [] start) 4
+    (f := { g with args := [10#5] }) (by decide +kernel)
+  have r := Side.stops_at_call (side := givenAddress.rightSide lower.regs) (p := .at 0x2000#32 [] lower) 4
+    (f := { g with args := [10#5] }) (by decide +kernel)
+  cases h.sameResult stack stack start lower
+      (Function.Ready.alike_of_same (by decide +kernel) (by decide +kernel) (by decide +kernel) nofun rfl) with
+  | exit left => cases l.unique left
+  | call left right alike =>
+    cases l.unique left
+    cases r.unique right
+    exact absurd (alike.registers 10#5 (.inl (.head _))) (by decide +kernel)
+
+/-- `sw sp, 0(a0)` before the call: an address in the stack is in memory outside of the stacks. -/
+private def storedAddress : Matchmark.Calls.Claim :=
+  around { f with memory := [⟨10#5, 0#32, 4, .write⟩] } g 0x00252023#32
+
+/-- The same as `start` and `lower`, with an address outside of the stack in `a0` -/
+private def to (s : State) : State :=
+  ⟨fun i => if i = 10#5 then 0x9000#32 else s.regs i, s.mem⟩
+
+theorem address_in_memory : ¬ storedAddress.Equivalent := by
+  intro h
+  have l := Side.stops_at_call (side := storedAddress.leftSide (to start).regs) (p := .at 0x1000#32 [] (to start)) 4
+    (f := g) (by decide +kernel)
+  have r := Side.stops_at_call (side := storedAddress.rightSide (to lower).regs) (p := .at 0x2000#32 [] (to lower)) 4
+    (f := g) (by decide +kernel)
+  cases h.sameResult stack stack (to start) (to lower)
+      (Function.Ready.alike_of_same (by decide +kernel) (by decide +kernel) (by decide +kernel)
+        (by decide +kernel) rfl) with
+  | exit left => cases l.unique left
+  | call left right alike =>
+    cases l.unique left
+    cases r.unique right
+    exact absurd (alike.bytes 0x9001#32 0x9001#32 (.outside (fun h => absurd h.2 (by decide))
+      (fun h => absurd h.2 (by decide)))) (by decide +kernel)
+
+/-- `g(p, q)` reads a number behind each. Only the left side gives it one address twice. -/
+private def gTwo : Function := { g with memory := [⟨10#5, 0#32, 4, .read⟩, ⟨11#5, 0#32, 4, .read⟩] }
+
+private def overlapping : Matchmark.Calls.Claim :=
+  claim { f with memory := [⟨10#5, 0#32, 4, .read⟩, ⟨10#5, 8#32, 4, .read⟩] }
+    [0xff010113#32, 0x00112623#32, 0x00050593#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+    [0xff010113#32, 0x00112623#32, 0x00850593#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+    [gTwo]
+
+theorem overlap_on_one_side : ¬ overlapping.Equivalent := by
+  intro h
+  have l := Side.stops_at_call (side := overlapping.leftSide (to start).regs) (p := .at 0x1000#32 [] (to start)) 4
+    (f := gTwo) (by decide +kernel)
+  have r := Side.stops_at_call (side := overlapping.rightSide (to start).regs) (p := .at 0x2000#32 [] (to start)) 4
+    (f := gTwo) (by decide +kernel)
+  cases h.sameResult stack stack (to start) (to start) (Function.Ready.alike (by decide +kernel)) with
+  | exit left => cases l.unique left
+  | call left right alike =>
+    cases l.unique left
+    cases r.unique right
+    have both := alike.shape 0x9000#32 0x9000#32 0x9000#32 0x9008#32
+      (.part (p := ⟨10#5, 0#32, 4, .read⟩) (.head _) (n := 0) (by decide))
+      (.part (p := ⟨11#5, 0#32, 4, .read⟩) (.tail _ (.head _)) (n := 0) (by decide))
+    exact absurd (both.1 rfl) (by decide)
 
 end Tests.Calls

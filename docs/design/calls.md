@@ -47,6 +47,12 @@ bytes at `sp` for the ninth argument. Its use says what counts:
 | `fill` | Can differ | Unknown, the same on both sides. The function writes every byte and reads none before | `read_sensor(&value)` |
 | `scratch` | Same bytes on both sides | Unknown, can differ | Arguments on the stack |
 
+The table is about a part in a stack. A part outside of both stacks is memory outside of the stacks: it has
+the same bytes on both sides at each call, `fill` or not, and a call can change it to the same unknown bytes,
+also with the use `read` or `scratch`. A part whose register is `sp` is in the stack. A part behind another
+register can be anywhere, so a called function that does not get it can still change it, in the case that it
+is outside of the stack.
+
 Bytes that no code gives a value, such as the padding in a `struct`, are left out by naming the parts around
 them.
 
@@ -54,7 +60,7 @@ them.
 
 The two sides keep different numbers in their stack frames, so a local variable has another address on each
 side. Each side therefore has a stack of its own, a range of addresses, and `equivalent` holds for every
-place of the two ranges. A number that is calculated from the stack pointer is another one on each side. It
+place of the two ranges. An address in the stack is therefore another number on each side. It
 can never pass for the same argument, for the same result or for the same number in memory outside of the
 stacks.
 
@@ -65,7 +71,8 @@ At the start and at each call (`Function.Ready`):
 
 - the stack pointer is a multiple of 16,
 - it is inside of the stack, with at least `stack` bytes below it,
-- no byte of a named part is below it,
+- no byte of a named part is in the stack below it,
+- every byte of a part whose register is `sp`, such as an argument on the stack, is in the stack,
 - the conditions in `assume` hold.
 
 Memory outside of both stacks belongs to both sides. It is the same at the start, it has to be the same at
@@ -82,8 +89,8 @@ each call, and a call can change any of it.
 
 `Function.Answers` says what both sides know after it:
 
-- `sp`, `gp`, `tp` and `s0` to `s11` are as before. So is the stack from the stack pointer on, except for
-  the parts that the function may write to.
+- `sp`, `gp`, `tp` and `s0` to `s11` are as before, except for those in `results`. So is the stack from the
+  stack pointer on, except for the parts that the function may write to.
 - The registers in `results` have the same unknown values on both sides, and so do the named parts, except
   for those with the use `scratch`, and all memory outside of both stacks.
 - Everything else is unknown and can differ: the other registers, what is below the stack pointer, and
@@ -107,29 +114,41 @@ functions,
 - both call the same function with another value in `args`, or with other bytes in a part that it reads, or
 - both return, with another value in a register or a byte that counts, or to another address.
 
+Only calls that meet the conditions at a call, and returns to a multiple of four, count here. The registers
+that count are those in `results` and those that a function has to leave as they were. The bytes that count are
+those outside of the stack and in the named parts, except for those that only `scratch` parts have. A claim
+names at most one function at each address of a side. The definitions do not check this: a run takes the first
+name, and another name at the same address is never called.
+
 The answers of the named functions are a part of what is shown, as in "if `g` returns 5". Both sides get the
 same from each call, also in registers and bytes that do not count.
 
-**`unknown`** is the answer for a difference that perhaps does not count: in a `mayRead` register, in memory
-that the description of the called function does not name, or in an address in the stack. The reason names
-the call and the place.
+**`unknown`** is the answer for a difference that perhaps does not count, such as one in a `mayRead` register
+or in memory that the description of the called function does not name. The reason names the call and the
+place. An address in the stack is a number like any other where the description says that it counts: in a
+register of `args` or `results`, in a part that is read, or in memory outside of the stacks when the function
+returns. Two builds with stack frames of other sizes then differ.
 
 [`Matchmark/Prove/Calls.lean`](../../Matchmark/Prove/Calls.lean) proves that no claim gets both verdicts,
 and that the same code, at the same addresses on both sides, is never `different`.
 
 ## What the answer takes for granted
 
-The description of a function that is only named is a condition of the answer. The answer lists it for each
-of them. For the same arguments, memory and earlier calls, on both sides, `g`
+The description of the compared function says what counts. A register in which the code returns something and
+that `results` does not name is not compared.
+
+The description of each function that is only named is a condition of the answer, and the answer lists it for
+each of them. For the same arguments, memory and earlier calls, on both sides, a function `g`
 
 - returns, with the same values in `results`, in the named parts and in memory outside of the stacks,
 - leaves the registers and the stack of its caller as described above,
 - depends on nothing else, such as other registers, or an address in the stack that it gets,
-- writes every byte of a `fill` part, and needs at most `stack` bytes of stack.
+- writes every byte of a `fill` part, and needs at most `stack` bytes of stack,
+- does not keep an address in the stack of its caller to use it in a later call.
 
-The theorem `Claim.Equivalent.meets` says what follows. If every named function meets its description on
-both sides, then the compared function meets its own when they all run together. In the other direction, an
-`equivalent` for `g` is a proof that `g` meets its description.
+The theorem `Claim.Equivalent.meets` says what follows. If every named function returns and meets its
+description on both sides, then the compared function meets its own when they all run together. So an
+`equivalent` for `g` shows that `g` meets its description, as far as the functions that it names meet theirs.
 
 ## Examples
 
@@ -149,8 +168,8 @@ both sides, then the compared function meets its own when they all run together.
 
 ## How a claim names a function
 
-In a claim file each side has its pieces of code with their addresses. The compared function and each
-function that is only named have an entry of the same form:
+Claim files do not hold calls. The form for them gives each side its pieces of code with their addresses, and
+the compared function and each function that is only named an entry of the same kind:
 
 ```json
 {
@@ -168,7 +187,7 @@ function that is only named have an entry of the same form:
 }
 ```
 
-`matchmark claim` writes such a file from two compiled programs (ELF files):
+Such a file can be filled from two compiled programs (ELF files) like this:
 
 - The symbol table of a program has the name and the address of each function, so the address in a `jal`
   leads to a name.
@@ -180,14 +199,21 @@ function that is only named have an entry of the same form:
 
 ## Arm
 
-Armv6-M has the same definitions with other registers. The stack pointer is `r13` and a multiple of 8. `bl`
-is a call and puts the return address into `r14`, with the lowest bit set. Arguments are in `r0` to `r3`,
-results in `r0` and `r1`, and a function leaves `r4` to `r11` as they were.
+The definitions are for RV32 only. For Armv6-M they need other registers: the stack pointer is `r13` and a
+multiple of 8, `bl` is a call and puts the return address into `r14`, with the lowest bit set, arguments are in
+`r0` to `r3`, results in `r0` and `r1`, and a function leaves `r4` to `r11` as they were.
 
 ## Not covered
 
-- Calls through a register (`jalr` with another register than `ra`), such as those of function pointers, and
+- Calls and jumps through a register (every `jalr` but `ret`), such as those of function pointers, and
   code that calculates addresses with `auipc`.
+- A called function that gets other parts of memory at each call: a buffer whose size is an argument, a
+  variable number of arguments on the stack, or memory that it finds through a pointer in memory.
+- A called function that keeps an address in the stack and reads or writes there in a later call.
+- A copy that belongs to the called function alone and is behind a pointer, such as a large `struct` passed by
+  value. A `scratch` part says that its bytes do not count at the end, not that it is in the stack.
+- A register of which only some bits count, such as one that carries a small `struct` with padding. A
+  register in `args` or `results` counts as a whole, so a difference in the other bits is one for Matchmark.
 - A function that comes back to another place than the latest open call, such as `longjmp`.
 - Functions that return an address in the stack of their caller, as `memcpy` does.
 - Global variables and functions whose addresses the code uses as numbers, when the new build has them at

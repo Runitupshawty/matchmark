@@ -44,7 +44,7 @@ theorem Claim.Differ.not_same {c : Claim} {S : Stack} {s₀ : State} {p q : Poin
     | exit left' right' backLeft backRight answers =>
       cases left.unique left'
       cases right.unique right'
-      rcases differ with h | ⟨i, hi, h⟩ | ⟨address, h, out | ⟨p, hp, has, use⟩⟩
+      rcases differ with h | ⟨i, hi, h⟩ | ⟨address, h, ⟨out, _⟩ | ⟨p, hp, has, use⟩⟩
       · exact h (backLeft.trans backRight.symm)
       · by_cases result : i ∈ c.function.results
         · exact h (answers.results i result)
@@ -175,17 +175,23 @@ theorem Side.stops_at_exit {side : Side} {p : Point} (n : Nat) {target : Word}
   cases e : side.follow n p <;> rw [e] at h <;> cases h
   rfl
 
+instance (S : Stack) (a : Word) : Decidable (S.Has a) := inferInstanceAs (Decidable (_ ∧ _))
+
 instance (S : Stack) (r : Regs) (a : Word) : Decidable (S.Free r a) := inferInstanceAs (Decidable (_ ∧ _))
 
 /-- Whether the description covers a call can be tried out, byte by byte. -/
 instance (f : Function) (S : Stack) (r : Regs) : Decidable (f.Ready S r) :=
   decidable_of_iff ((read r 2#5).toNat % 16 = 0 ∧ S.low + f.stack ≤ (read r 2#5).toNat ∧
       (read r 2#5).toNat ≤ S.high ∧ (∀ p ∈ f.memory, ∀ n < p.size, ¬ S.Free r ((p.region r).base + .ofNat 32 n)) ∧
+      (∀ p ∈ f.memory, p.reg = 2#5 → ∀ n < p.size, S.Has ((p.region r).base + .ofNat 32 n)) ∧
       ∀ cond ∈ f.assume, cond.Holds r)
-    ⟨fun ⟨aligned, room, inside, memory, assume⟩ => ⟨aligned, room, inside, fun p hp a has => by
+    ⟨fun ⟨aligned, room, inside, memory, arguments, assume⟩ => ⟨aligned, room, inside, fun p hp a has => by
         obtain ⟨n, hn, rfl⟩ := byte_of_has has
-        exact memory p hp n hn, assume⟩,
-      fun h => ⟨h.aligned, h.room, h.inside, fun p hp n hn => h.memory p hp _ (has_byte hn), h.assume⟩⟩
+        exact memory p hp n hn, fun p hp sp a has => by
+        obtain ⟨n, hn, rfl⟩ := byte_of_has has
+        exact arguments p hp sp n hn, assume⟩,
+      fun h => ⟨h.aligned, h.room, h.inside, fun p hp n hn => h.memory p hp _ (has_byte hn),
+        fun p hp sp n hn => h.arguments p hp sp _ (has_byte hn), h.assume⟩⟩
 
 /-- Whatever a function gets, there is something that it can answer. -/
 theorem Function.Alike.answers {f : Function} {S T : Stack} {s t : State} (h : f.Alike S T s t) :

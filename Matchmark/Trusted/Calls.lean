@@ -190,6 +190,8 @@ structure Function.Ready (f : Function) (S : Stack) (r : Regs) : Prop where
   room : S.low + f.stack ≤ (read r 2#5).toNat
   inside : (read r 2#5).toNat ≤ S.high
   memory : ∀ p ∈ f.memory, ∀ a, (p.region r).Has a 1 → ¬ S.Free r a
+  /-- a part that is found from `sp` is in the stack -/
+  arguments : ∀ p ∈ f.memory, p.reg = 2#5 → ∀ a, (p.region r).Has a 1 → S.Has a
   assume : ∀ cond ∈ f.assume, cond.Holds r
 
 /--
@@ -302,8 +304,9 @@ inductive Claim.Differ (c : Claim) (S : Stack) (s₀ : State) : Point → Point 
       (left : (c.leftSide s₀.regs).Stops p (.exit a)) (right : (c.rightSide s₀.regs).Stops q (.exit b))
       (alignedLeft : a.Aligned) (alignedRight : b.Aligned)
       (differ : a.target ≠ b.target ∨ (∃ i, (i ∈ kept ∨ i ∈ c.function.results) ∧ read a.regs i ≠ read b.regs i) ∨
-        ∃ address, a.mem address ≠ b.mem address ∧ (¬ S.Has address ∨
-          ∃ p ∈ c.function.memory, (p.region s₀.regs).Has address 1 ∧ p.use ≠ .scratch)) : c.Differ S s₀ p q
+        ∃ address, a.mem address ≠ b.mem address ∧
+          ((¬ S.Has address ∧ ∀ p ∈ c.function.memory, ¬ (p.region s₀.regs).Has address 1) ∨
+            ∃ p ∈ c.function.memory, (p.region s₀.regs).Has address 1 ∧ p.use ≠ .scratch)) : c.Differ S s₀ p q
   /-- one side calls a function, and the other side calls another one or returns -/
   | event {p q x y : Point} (left : (c.leftSide s₀.regs).Stops p x) (right : (c.rightSide s₀.regs).Stops q y)
       (coveredLeft : x.Covered S) (coveredRight : y.Covered S) (differ : x.called ≠ y.called) : c.Differ S s₀ p q
