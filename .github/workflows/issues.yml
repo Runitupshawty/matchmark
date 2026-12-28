@@ -16,8 +16,9 @@ permissions:
   issues: write
   pull-requests: write
 
-concurrency: # one after the other; a run brings everything, so of those that wait the last one is enough
+concurrency: # one after the other; without `queue: max`, a run that does nothing can cancel one that waits
   group: ${{ github.workflow }}
+  queue: max
 
 jobs:
   issues:
