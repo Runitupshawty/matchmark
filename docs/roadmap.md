@@ -111,6 +111,9 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Functions that call others. A call is an [event](design/README.md#events)
 - [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
   [answer for each of them](../tasks/builds-claims.md)
+- [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
+  [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
+  [a condition](../tasks/suggest-a-condition.md) under which two versions agree
 - [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
 - [x] [Releases](https://github.com/Runitupshawty/matchmark/releases) that install with one command
 
@@ -133,6 +136,7 @@ or `not reviewed` if nobody but its author has read it.
 - [ ] Armv7-M
 - [ ] Comparisons with [a real board](../tasks/compare-with-a-board.md) and with [Ghidra's descriptions of
   processors](../tasks/draft-from-sleigh.md)
+- [ ] [Proofs](../tasks/prove-against-sail.md) that the RISC-V model does the same as the official one
 - [ ] [A page](../tasks/coverage-page.md) that shows for every processor what is covered and how it was checked
 
 **Done when**
