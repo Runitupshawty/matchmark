@@ -148,7 +148,9 @@ each of them. For the same arguments, memory and earlier calls, on both sides, a
 
 The theorem `Claim.Equivalent.meets` says what follows. If every named function returns and meets its
 description on both sides, then the compared function meets its own when they all run together. So an
-`equivalent` for `g` shows that `g` meets its description, as far as the functions that it names meet theirs.
+`equivalent` for `g` shows that `g` meets its description, if the functions that it names return and meet
+theirs. If `g` names a function that never returns, such as `abort`, `g` perhaps does not return either, and
+the answer does not say when. The answer also does not check `returns` of the compared function.
 
 ## Examples
 
