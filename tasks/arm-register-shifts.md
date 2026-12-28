@@ -29,7 +29,3 @@ the
 Only the lowest eight bits of the amount count. `asrs` by 32 or more fills the result and the C flag with the
 sign. `rors` by a multiple of 32 other than 0 keeps the number and sets C to its bit 31.
 
-The model, decoder record and QEMU execution record cover the three instructions. Their three model test groups
-pass. The proof search translation has draft cases and a left-shift result lemma; the full build fails because the
-translation still needs proofs for results and carry flags. The difference search and instruction text have draft
-cases. The search tests, planted mistakes, example and documentation remain to be completed.
