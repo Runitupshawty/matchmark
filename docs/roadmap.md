@@ -110,7 +110,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
   [answer for each of them](../tasks/builds-claims.md)
 - [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
-- [ ] [Releases](../tasks/first-release.md) that install with one command
+- [x] [Releases](https://github.com/Runitupshawty/matchmark/releases) that install with one command
 
 **Done when** another open-source firmware project uses it on its own changes.
 

@@ -68,3 +68,14 @@ place for questions about it.
 - Do not copy text or tables from processor manuals. Link to them.
 - Only offer code that you may give away. By opening a pull request you put it under the
   [Apache License 2.0](LICENSE), as its section 5 says.
+
+## Releases
+
+A release is a tag on a commit of `main`. Making one needs the right to push.
+
+1. Raise the version in `lakefile.toml` and in the test of `--version` in `Tests/Cli.lean`, and merge that.
+2. Wait until GitHub's checks have passed for that commit. Then give it a tag and push the tag:
+   `git tag v0.2.0 <commit>` and `git push origin v0.2.0`.
+3. The [release workflow](.github/workflows/release.yml) builds the program on each system, tries it, and publishes it
+   with checksums and with notes from the pull requests. At the end it installs the release on each system with the
+   command from the README.
