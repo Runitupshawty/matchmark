@@ -2,7 +2,7 @@
 title: Read the name of the processor from a compiled file
 milestone: 5
 order: 85
-status: open
+status: done
 needs: elf-compressed
 size: small
 touches: Matchmark/Elf.lean, Tests/Elf.lean, Tests/data, docs/claim-file.md

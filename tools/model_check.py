@@ -473,6 +473,25 @@ def signed(n):
     return (n ^ 2**31) - 2**31
 
 
+def choose_half_lines(name, lines, features, rng):
+    """Choose 160 lines covering all available features."""
+    available = [(line, features(line)) for line in lines]
+    needed = set().union(*(f for _, f in available))
+    selected = []
+    rng.shuffle(available)
+    while needed:
+        line, covered = max(available, key=lambda item: len(item[1] & needed))
+        if not covered & needed:
+            sys.exit(f"{name}: missing coverage {needed}")
+        selected.append(line)
+        needed -= covered
+        available.remove((line, covered))
+    if len(selected) > 160:
+        sys.exit(f"{name}: coverage needs more than 160 runs")
+    selected += [rng.choice(lines) for _ in range(160 - len(selected))]
+    return selected
+
+
 def half_cases(folder):
     """Choose runs covering each form's registers, constants and hints."""
     rng = random.Random(SEED + 5)
@@ -506,20 +525,7 @@ def half_cases(folder):
                     found.add(("zero",))
             return found
 
-        available = [(line, features(line)) for line in lines]
-        needed = set().union(*(f for _, f in available))
-        selected = []
-        rng.shuffle(available)
-        while needed:
-            line, covered = max(available, key=lambda item: len(item[1] & needed))
-            if not covered & needed:
-                sys.exit(f"{name}: missing coverage {needed}")
-            selected.append(line)
-            needed -= covered
-            available.remove((line, covered))
-        if len(selected) > 160:
-            sys.exit(f"{name}: coverage needs more than 160 runs")
-        selected += [rng.choice(lines) for _ in range(160 - len(selected))]
+        selected = choose_half_lines(name, lines, features, rng)
         for i, (half, kind, _, rd, rs1, last) in enumerate(selected):
             rs2 = last if kind == REGISTER else 0
             x, y = (corners[i % 8], corners[i // 8 % 8]) if i < 64 else (rng.getrandbits(32), rng.getrandbits(32))
@@ -581,7 +587,118 @@ def record_half_runs():
     with tempfile.TemporaryDirectory() as name:
         folder = Path(name)
         executed = execute_halves(half_cases(folder), folder)
-    return {"halves-execute.txt": text(executed), "halves-versions.txt": "\n".join([*tool_versions(), ""])}
+        memory = execute_half_memory(half_memory_cases(folder), folder)
+    return {"halves-execute.txt": text(executed), "halves-memory.txt": text(memory),
+            "halves-versions.txt": "\n".join([*tool_versions(), ""])}
+
+
+
+def half_memory_cases(folder):
+    """Choose compressed loads and stores covering registers and offset bits."""
+    rng = random.Random(SEED + 6)
+    names = disassemble(range(2**16), folder)
+    counts = {"c.lw": 2048, "c.sw": 2048, "c.lwsp": 1984, "c.swsp": 2048}
+    groups = {name: [] for name in counts}
+    for line in halves(folder):
+        name = names[line[0]][0]
+        if name in groups and line[1] in (LOAD, STORE):
+            groups[name].append(line)
+    patterns = [0, 0xffffffff, 0x80808080, 0x7f7f7f7f, 0x80007fff, 0x7fff8000, 0x00ff00ff, 0xff00ff00]
+    result = []
+    for name, lines in groups.items():
+        if len(lines) != counts[name]:
+            sys.exit(f"{name}: expected {counts[name]} halfwords, got {len(lines)}")
+        offsets = {line[5] for line in lines}
+        def features(line):
+            _, _, _, reg, base, offset = line
+            found = {("reg", reg), ("base", base), ("offset", offset) if offset in (min(offsets), max(offsets))
+                     or offset and offset & (offset - 1) == 0 else ("ordinary",)}
+            found |= {("bit", bit, offset >> bit & 1) for bit in range(8)}
+            if reg == base:
+                found.add(("same",))
+            return found
+        selected = choose_half_lines(name, lines, features, rng)
+        chosen = set().union(*(features(line) for line in selected))
+        limit = 124 if name in ("c.lw", "c.sw") else 252
+        required = {("offset", 0), ("offset", limit)}
+        required |= {("offset", 1 << bit) for bit in range(2, limit.bit_length())}
+        required |= {("bit", bit, value) for bit in range(2, limit.bit_length()) for value in (0, 1)}
+        if name in ("c.lw", "c.sw"):
+            required.add(("same",))
+        if name == "c.swsp":
+            required |= {("reg", 0), ("reg", 2)}
+        if not required <= chosen:
+            sys.exit(f"{name}: missing coverage {required - chosen}")
+        for i, (half, kind, _, reg, rs1, offset) in enumerate(selected):
+            store = kind == STORE
+            window = WINDOWS + 4 * rng.randrange(1024)
+            k = rng.choice([4, 8])
+            base = window + k - offset
+            before = bytearray(rng.randbytes(WINDOW))
+            value = rng.getrandbits(32) if store else 0
+            if i < len(patterns):
+                if store:
+                    value = patterns[i]
+                else:
+                    before[k:k + 4] = struct.pack("<I", patterns[i])
+            if store and reg == 0:
+                value = 0
+            elif store and reg == rs1:
+                value = base
+            result.append((half, store, reg, rs1, base, value, window, bytes(before)))
+    return result
+
+
+def half_memory_program(all_cases):
+    """Run compressed memory instructions and save registers, exception and memory."""
+    block = HALF_BLOCK + WINDOW
+    lines = [".option norvc", ".option norelax", ".globl _start", "_start:"]
+    for i, (half, store, reg, rs1, base, value, window, before) in enumerate(all_cases):
+        lines += [f"li x31, {window}"]
+        for j, part in enumerate(struct.unpack("<4I", before)):
+            lines += [f"li x30, {part}", f"sw x30, {j * 4}(x31)"]
+        lines += [f"la x31, after{i}", "csrw mtvec, x31"]
+        start = memory_start(rs1, reg, store, base, value)
+        lines += [f"li x{r}, {start[r]}" for r in range(1, 32)]
+        lines += [f"half{i}: .2byte {half}", ".2byte 0x9002", f"after{i}:"]
+        lines += ["csrw mscratch, x31", f"li x31, {RESULTS + i * block}"]
+        lines += [f"sw x{r}, {r * 4}(x31)" for r in range(31)]
+        lines += ["csrr x30, mscratch", "sw x30, 124(x31)", "csrr x30, mepc", f"la x29, half{i}",
+                  "sub x30, x30, x29", "sw x30, 128(x31)", "csrr x30, mcause", "sw x30, 132(x31)",
+                  f"li x30, {window}"]
+        for j in range(4):
+            lines += [f"lw x29, {j * 4}(x30)", f"sw x29, {HALF_BLOCK + j * 4}(x31)"]
+    lines += [f"li x5, {RESULTS}", f"li x6, {len(all_cases) * block}", f"li x7, {SERIAL_PORT}",
+              "1: lbu x8, 0(x5)", "sb x8, 0(x7)", "addi x5, x5, 1", "addi x6, x6, -1",
+              "bnez x6, 1b", f"li x5, {POWER_OFF}", "li x6, 0x5555", "sw x6, 0(x5)", "2: j 2b", ""]
+    return "\n".join(lines)
+
+
+def execute_half_memory(all_cases, folder):
+    """Record compressed memory runs and reject unexpected exceptions or register changes."""
+    source, binary = folder / "half-memory.S", folder / "half-memory.elf"
+    source.write_text(half_memory_program(all_cases))
+    output(["riscv64-elf-gcc", "-march=rv32imc_zicsr", "-mabi=ilp32", "-nostdlib", "-nostartfiles",
+            f"-Wl,-Ttext={RAM:#x}", "-Wl,--no-relax", str(source), "-o", str(binary)])
+    machine = ["-M", "virt", "-bios", "none", "-nographic", "-monitor", "none", "-serial", "stdio"]
+    sent = subprocess.run(["qemu-system-riscv32", *machine, "-kernel", str(binary)],
+                          check=True, capture_output=True, timeout=120).stdout
+    block = HALF_BLOCK + WINDOW
+    if len(sent) != len(all_cases) * block:
+        sys.exit(f"QEMU sent {len(sent)} bytes instead of {len(all_cases) * block}")
+    lines = []
+    for i, (half, store, reg, rs1, base, value, window, before) in enumerate(all_cases):
+        after = struct.unpack_from("<34I", sent, i * block)
+        if after[32:] != (2, 3):
+            sys.exit(f"{half:04x}: unexpected exception distance and cause {after[32:]}")
+        expected = memory_start(rs1, reg, store, base, value)
+        for r in range(32):
+            if (store or r != reg) and after[r] != expected[r]:
+                sys.exit(f"{half:04x} unexpectedly changed x{r}")
+        memory = sent[i * block + HALF_BLOCK:(i + 1) * block]
+        lines.append([half, window, base, value, int.from_bytes(before, "little"),
+                      int.from_bytes(memory, "little"), 0 if store else after[reg], after[32]])
+    return lines
 
 
 def branch_program(all_cases):

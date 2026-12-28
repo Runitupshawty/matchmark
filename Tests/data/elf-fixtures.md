@@ -74,3 +74,6 @@ after:
 .short 0x8082
 .size after,.-after
 ```
+
+`elf-m.o` and `elf-mac.o` are compiled from `examples/c-optimization-levels/left.c` with
+`riscv64-elf-gcc -mabi=ilp32 -O1 -c`, using `-march=rv32im` and `-march=rv32imac` respectively.

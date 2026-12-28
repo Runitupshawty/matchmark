@@ -11,6 +11,7 @@ So `lake test` compares each model with tools that were written by other people 
 | Which instruction does this 16-bit halfword stand for? | GNU objdump | all 65,536 halfwords |
 | What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 6,688 runs each, at least 200 for each operation |
 | What does a 16-bit calculation do, and where is the next instruction? | QEMU | 2,400 runs |
+| What does a 16-bit load or store do to registers and memory? | QEMU | 640 runs |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 | What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
 
@@ -97,12 +98,15 @@ QEMU runs 2,400 of the 16-bit calculations, 160 of each kind: `c.addi4spn`, `c.a
 run with every register that it can name in each place, with both values of every bit of its constant that can change,
 and with its smallest and largest constant. The test compares all registers and the address of the next instruction.
 
-Not checked: the 16-bit loads, stores, branches and jumps are not run on QEMU, and no 16-bit instruction is run on Sail.
-That the instruction they stand for does the right thing is checked for the 32-bit form only. Where branches lead in
-code of both sizes is not compared with another tool either. Direct tests go through every offset in a piece of code of
-both sizes, and [proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
-Runs on QEMU are planned for [loads and stores](../tasks/compressed-memory-on-qemu.md) and
-[branches](../tasks/compressed-branches-on-qemu.md).
+QEMU runs 160 each of `c.lw`, `c.sw`, `c.lwsp` and `c.swsp`. The runs cover every register in each
+place, the smallest and largest offsets, and each offset bit. They include a load into its base register,
+a store of its base register, and stack stores of `x0` and `x2`. The test compares all registers,
+the 16-byte memory window, the eight bytes on each side, and the next instruction address.
+
+Not checked: 16-bit branches and jumps are not run on QEMU, and no 16-bit instruction is run on Sail.
+Where branches lead in code of both sizes is not compared with another tool. Direct tests go through every
+offset in a piece of code of both sizes, and [proofs](../Tests/Compressed.lean) show that a branch leads
+to the start of an instruction or nowhere.
 
 ## Recording again
 
@@ -117,8 +121,8 @@ python3 tools/model_check.py record    # replace the files
 `verify-halves` and `record-halves` do the same for the 16-bit instructions only, and need nothing but
 binutils.
 
-`verify-half-runs` and `record-half-runs` do it for the runs of 16-bit calculations, which are in `halves-execute.txt`,
-with their own versions in `halves-versions.txt`.
+`verify-half-runs` and `record-half-runs` do it for 16-bit calculations in `halves-execute.txt` and
+loads and stores in `halves-memory.txt`, with their own versions in `halves-versions.txt`.
 
 The random numbers start from a fixed value, so the same tool versions give the same files.
 `Tests/data/versions.txt` names the versions.
