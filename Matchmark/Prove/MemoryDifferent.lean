@@ -174,8 +174,8 @@ def ends (c : Claim) (input : Input) (limit : Nat) : Option (Nat × Option Word)
   return (max m n, (q.differing values after after').head?)
 
 /--
-Values that put the parts of memory far from each other and from address zero, each register on a multiple of
-sixteen. Conditions can rule them out.
+The same values with the parts of memory far from each other and from address zero, each register on a multiple of
+sixteen. Nothing changes if the conditions rule that out.
 -/
 private def Question.apart (q : Question) (start : Values) : Values := Id.run do
   let c := q.claim
@@ -199,12 +199,11 @@ private def Question.apart (q : Question) (start : Values) : Values := Id.run do
     let value := up (next + before) unit
     values := values.set! reg.toNat (.ofNat 32 value)
     next := up (value + behind) 0x1000
-  return values
+  return if decide (c.Allows (regs values)) then values else start
 
 /-- The input with its parts of memory far from each other, if the conditions allow that. Bytes do not move. -/
 def apart (c : Claim) (input : Input) : Input :=
-  let registers := Fast.registersOf ((Question.of c).apart (Fast.valuesOf input))
-  if decide (c.Allows ({ registers } : Input).regs) then { input with registers } else input
+  { input with registers := Fast.registersOf ((Question.of c).apart (Fast.valuesOf input)) }
 
 /-- A number that meets the conditions about this register alone. That is this one if it meets them. -/
 def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
@@ -219,9 +218,7 @@ Inputs with which the search begins, and the question with the cells that they u
 each other, the other registers hold 1, and the simplest contents of memory come first.
 -/
 private def Question.starts (q : Question) (start : Values) : Question × Array Values :=
-  let placed := q.apart start
-  let placed := if decide (q.claim.Allows (regs placed)) then placed else start
-  let numbered := (q.numbers.filter (· ≠ 1#5)).foldl (init := placed) fun values reg =>
+  let numbered := (q.numbers.filter (· ≠ 1#5)).foldl (init := q.apart start) fun values reg =>
     values.set! reg.toNat (fit q.claim reg 1#32)
   let starts := #[0#32, 1#32, 2#32].map numbered.push
   let cells := starts.foldl (init := #[]) fun cells values =>
