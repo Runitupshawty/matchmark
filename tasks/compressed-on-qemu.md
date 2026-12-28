@@ -37,3 +37,8 @@ and the assembler must not shorten or replace anything by itself: write the inst
 
 `c.lwsp`, `c.swsp` and `c.addi16sp` use the stack pointer, so the program cannot use it for anything else
 around them. The same runs on Sail are welcome, but not needed.
+
+The existing halfword record stores the expansion, not the compressed mnemonic. A run sampler needs to
+classify the encodings separately so that, for example, `c.li` and `c.addi` are counted independently.
+For mixed-size branches, compare the trap's `mepc` with a separately computed list of byte starts; a target
+in the second half of a word must be recorded as a processor landing but refused by the model.
