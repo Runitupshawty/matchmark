@@ -164,16 +164,14 @@ private def Question.withInput (q : Question) (input : Input) : Question × Valu
 
 /--
 How both sides end with this input, if they do within the limit: after how many steps at most, and a byte that differs,
-unless a register or the return address does.
+if there is one.
 -/
 def ends (c : Claim) (input : Input) (limit : Nat) : Option (Nat × Option Word) := do
   let (q, values) := (Question.of c).withInput input
   let memory := q.memory values
-  let .returned a after m := q.left.run limit values memory | none
-  let .returned b after' n := q.right.run limit values memory | none
-  let sameRegisters := (get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 = 0#32 &&
-    q.watched.all fun reg => get a reg = get b reg
-  return (max m n, if sameRegisters then (q.differing values after after').head? else none)
+  let .returned _ after m := q.left.run limit values memory | none
+  let .returned _ after' n := q.right.run limit values memory | none
+  return (max m n, (q.differing values after after').head?)
 
 /--
 Values that put the parts of memory far from each other and from address zero, each register on a multiple of
