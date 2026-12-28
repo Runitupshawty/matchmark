@@ -86,11 +86,13 @@ those.
 Some covered halfwords are hints, such as an addition to `x0`. The manual lets a processor use them to run
 faster, but not to change a register. The model says that they change nothing.
 
-Not checked: no 16-bit instruction was run on QEMU or Sail. That the instruction it stands for does the right
-thing is checked for the 32-bit form only. Where branches lead in code of both sizes was not compared with
+Not checked: no 16-bit instruction is run on QEMU or Sail. That the instruction it stands for does the right
+thing is checked for the 32-bit form only. Where branches lead in code of both sizes is not compared with
 another tool either. Direct tests go through every offset in a piece of code of both sizes, and
 [proofs](../Tests/Compressed.lean) show that a branch leads to the start of an instruction or nowhere.
-[A task](../tasks/compressed-on-qemu.md) adds such runs.
+Three tasks add runs on QEMU: [calculations](../tasks/compressed-on-qemu.md),
+[loads and stores](../tasks/compressed-memory-on-qemu.md) and
+[branches](../tasks/compressed-branches-on-qemu.md).
 
 ## Recording again
 
