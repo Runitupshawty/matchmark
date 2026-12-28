@@ -51,7 +51,8 @@ def lessTheNegative (assume : List Armv6M.Cond) : Armv6M.Claim :=
   flags [0x1842] [0x2300, 0x1a5b, 0x1ac2] assume [3]
 
 /-- Compare code when `r1` holds `amount`. -/
-def shifted (left : List (BitVec 16)) (amount : Word) (right : List (BitVec 16)) (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
+def shifted (left : List (BitVec 16)) (amount : Word) (right : List (BitVec 16))
+    (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
   flags left right (.eq 1 amount :: assume)
 
 def proved : List (String × Armv6M.Claim) := [

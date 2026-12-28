@@ -459,7 +459,8 @@ theorem signed_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
     (((y &&& 255#32) + 0xffffffff#32) &&& c |||
       ~~~((y &&& 255#32) + 0xffffffff#32) &&&
       ((x.sshiftRight' ((((y &&& 255#32) + 0xffffffff#32) |||
-        ((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32)) &&& 31#32)) <<< (31#32 &&& 31#32))).getLsbD 31 =
+        ((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32)) &&& 31#32)) <<<
+        (31#32 &&& 31#32))).getLsbD 31 =
       if (y.extractLsb' 0 8).toNat = 0 then old else x.getLsbD (min (y.extractLsb' 0 8).toNat 32 - 1) := by
   rw [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_and, BitVec.getLsbD_not,
     below_bit y 1 (by decide) 0xffffffff#32 (by decide) (by decide), hc]
@@ -473,7 +474,8 @@ theorem signed_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
   · simp only [h, ↓reduceIte, Nat.zero_lt_succ, Nat.reduceLT, decide_true, Bool.not_true, Bool.true_and,
       Bool.false_and, Bool.or_false]
   · rw [last h]
-    simp only [h, ↓reduceIte, show ¬ n < 1 by omega, Nat.reduceLT, decide_true, decide_false, Bool.not_false, Bool.false_and,
+    simp only [h, ↓reduceIte, show ¬ n < 1 by omega, Nat.reduceLT, decide_true, decide_false,
+      Bool.not_false, Bool.false_and,
       Bool.true_and, Bool.false_or]
 
 theorem shift_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
@@ -564,7 +566,8 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
   have regs := h.regs
   refine ⟨fun j => ?_, fun hf f => ?_⟩
   · cases flags <;> cases i <;> calculate <;>
-      simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, left_result, signed_result, rotate_result, invert_word, Bool.false_eq_true, ↓reduceIte]
+      simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, left_result, signed_result,
+        rotate_result, invert_word, Bool.false_eq_true, ↓reduceIte]
     case false.lslsConst d m n =>
       have hn := n.isLt
       simp only [const_left _ _ (by omega)]
@@ -588,7 +591,8 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
     have flag := h.flag rfl
     have carry := flag .c
     cases i <;> cases f <;> simp only [flagPlace, flagBit] <;> calculate <;>
-      simp only [regs, exec, arithmetic, shift, registerAmount, nz, Flag.read, shift_result, left_result, signed_result, rotate_result, sltu_one,
+      simp only [regs, exec, arithmetic, shift, registerAmount, nz, Flag.read, shift_result, left_result,
+        signed_result, rotate_result, sltu_one,
         Bool.false_eq_true, ↓reduceIte]
     case adds.c a b =>
       rw [carry_bit]
