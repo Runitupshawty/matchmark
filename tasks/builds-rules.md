@@ -1,5 +1,5 @@
 ---
-title: Apply rules to build comparison claims
+title: Set the rules for all claims of a build comparison in one file
 milestone: 5
 order: 87
 status: open
@@ -11,8 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-A user can state assumptions, memory and register exclusions once for build comparison claims and override
-them for named functions.
+`matchmark builds` compares every function of two builds of a program. It should take one file of rules: which
+registers may differ, which conditions the inputs meet, and which memory the functions use. The rules hold for
+every function, and a named function can have its own.
 
 ## Done when
 

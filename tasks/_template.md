@@ -11,7 +11,7 @@ check: tools/check.sh
 
 ## Goal
 
-Explain the change and link to the document that says why it is needed.
+State the wanted behaviour and link to the document that explains it.
 
 ## Done when
 

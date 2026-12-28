@@ -18,7 +18,7 @@ which results have to be the same. It is a JSON file.
 answer:
 
 ```console
-$ .lake/build/bin/matchmark show examples/assumed-nonnegative/claim.json
+$ matchmark show examples/assumed-nonnegative/claim.json
 Left:
   40155513  srai a0, a0, 1
   00008067  ret
@@ -41,26 +41,13 @@ Compared: the return address and all registers except t0-t6
 | `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
 | `compareFlags` | no | Arm only: whether final flags must match; defaults to `false` |
 
-**Code** is either a list of instruction words, each written as eight hexadecimal digits the way
-`objdump` prints them, or the path of a binary file, seen from the folder of the claim file. In a
-binary file the lowest byte of each word comes first, as in memory. To get one from a compiled
-object file:
+**Code** is either a list of instruction words, each written as eight hexadecimal digits the way the
+disassembler `objdump` prints them, or the path of a binary file, seen from the folder of the claim file. In a
+binary file the lowest byte of each word comes first, as in memory. To get one from a compiled object file:
 
 ```sh
 riscv64-elf-objcopy -O binary -j .text code.o code.bin
 ```
-
-For a difference, both sides must reach a `ret` for the same input within the search's step limit.
-The search follows conditional branches and jumps as well as RV32I arithmetic and `lui`. A path
-that leaves the code, does not return in time, or reaches an unsupported instruction gives no result
-for that input.
-
-`equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
-for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
-is `unknown` even when both sides always do the same. A condition such as `below` can give the limit.
-[How it works](how-it-works.md#loops) says how far a loop is followed. An unsupported instruction does no
-harm as long as no input gets there. A conditional branch that could lead out of the code is another matter:
-if any input gets to it, the answer is `unknown`, even when no input takes it that way.
 
 **Conditions** say which inputs count, by what the registers hold at the start. All of them have to hold
 at the same time.
@@ -80,8 +67,8 @@ long.
 
 ### 16-bit instructions
 
-Nearly all RISC-V firmware has 16-bit instructions. They belong to the
-[C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) of the processor, and only
+The 16-bit instructions of RISC-V belong to the
+[C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) of the processor. Only
 `"processor": "rv32ic"` and `"rv32imc"` accept them. Each is written as four hexadecimal digits, again the
 way `objdump` prints them, and may stand next to 32-bit ones:
 
@@ -106,10 +93,26 @@ processor has. With `"processor": "rv32im"` or `"rv32imc"` the code may use them
 `"rv32ic"` the answer is `unknown` as soon as one of them is anywhere in the code, even where no input gets
 to it.
 
-Matchmark finds and proves differences in code with these instructions. It cannot prove yet that a
-multiplication or division gives the same on both sides, not even for identical code. So when it finds no
-difference, the answer is `unknown`, unless no input gets to such an instruction or both of its numbers are
-the same in every run.
+Matchmark finds and proves differences in code with these instructions. It does not prove that a
+multiplication or division gives the same on both sides, not even for identical code
+([planned](../tasks/prove-products.md)). So when it finds no difference, the answer is `unknown`, unless no
+input gets to such an instruction or both of its numbers are the same in every run.
+
+## Code with branches and loops
+
+For a difference, both sides must reach a `ret` for the same input within the search's step limit.
+The search follows conditional branches and jumps as well as RV32I arithmetic and `lui`. A path
+that leaves the code, does not return in time, or reaches an unsupported instruction gives no result
+for that input.
+
+`equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
+for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
+is `unknown` even when both sides always do the same ([planned](../tasks/loops-without-a-limit.md): loops
+without a limit). A condition such as `below` can give the limit.
+[How it works](how-it-works.md#loops) says how far a loop is followed. An unsupported instruction does no
+harm as long as no input gets there. A conditional branch that could lead out of the code is another matter:
+if any input gets to it, the answer cannot be `equivalent`, even when no input takes it that way
+([planned](../tasks/branches-out-of-the-code.md)).
 
 ## Memory
 
@@ -146,18 +149,20 @@ Compared: the return address, all registers except t0-t6, and every byte of memo
 This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
 ```
 
-Matchmark does not follow loads and stores yet. It proves that both sides do the same only if no input gets to
+The search does not follow loads and stores. It proves that both sides do the same only if no input gets to
 one, and it finds a difference only with an input that gets to none. Otherwise the answer is `unknown`, and the
-reason names the instruction. The conditions `multipleOf` and `apart` are not searched yet either, so a claim
-with one of them is `unknown`, whatever the code does. The judge can check a separately supplied proof of any
-such claim.
+reason names the instruction ([planned](../tasks/prove-memory.md): proofs, and
+[differences](../tasks/try-inputs-with-memory.md)). The search does not use the conditions `multipleOf` and
+`apart` either: a claim with one of them gets `unknown`, whatever the code does
+([planned](../tasks/conditions-about-addresses.md)). The judge, the part of Matchmark that has a proof
+checked, can check a proof of any such claim that is supplied separately.
 
 ## Armv6-M claims
 
-Arm code is a list of four-digit hexadecimal halfwords, or a binary file with the low byte first.
-A 32-bit instruction occupies two list entries; the current model does not cover such instructions.
-Registers are `r0` through `r12`, `sp` (`r13`) and `lr` (`r14`). The program counter `pc` (`r15`)
-is not a register in a claim. Ranges such as `r0-r3` are accepted in `mayDiffer`.
+Arm code is a list of halfwords (16-bit values) written as four hexadecimal digits, or a binary file with the
+low byte first. A 32-bit instruction occupies two list entries; the Arm model does not cover such
+instructions. Registers are `r0` through `r12`, `sp` (`r13`) and `lr` (`r14`). The program counter `pc`
+(`r15`) is not a register in a claim. Ranges such as `r0-r3` are accepted in `mayDiffer`.
 
 Whole-register `equals` and `below` conditions use strings as above. A bit condition uses a number
 from 0 to 31 and a numeric 0 or 1, for example `{"register": "lr", "bit": 0, "equals": 1}`.
@@ -166,16 +171,16 @@ A flag condition uses `N`, `Z`, `C` or `V`, for example `{"flag": "C", "equals":
 
 A return requires bit 0 of `lr` to be one. Put that condition in the claim yourself: Matchmark
 never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
-there can be no `equivalent` verdict. The code is entered in Thumb state; see
-[State and results](design/cortex-m.md#state-and-results) for exceptions that are not modeled.
+there can be no `equivalent` verdict. When that is the only obstacle that the search finds, the answer
+names the missing condition. The code is entered in Thumb state, the only instruction set state that
+Arm Cortex-M processors have. See [State and results](design/cortex-m.md#state-and-results) for what
+is not modeled about exceptions.
 
 For an ordinary Arm function, `"mayDiffer": ["r2", "r3", "r12", "lr"]` is a starting point;
 include or exclude registers according to the function and its calling convention. The return
 address is always compared separately. Flags normally do not count after a call. See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
-For Arm claims `compare` finds and proves differences, and it proves that two pieces of code do the
-same. If the conditions do not require bit 0 of `lr` to be one, the answer cannot be `equivalent`.
-When the search identifies this as the only obstacle, it reports the missing condition.
+`compare` gives both verdicts, `equivalent` and `different`, for Arm claims.
 
 ## What to put under `mayDiffer`
 
@@ -198,8 +203,8 @@ the conditions, the answer is `unknown`: nothing can be said about code that is 
 
 ## From compiled functions
 
-To extract a named function from two 32-bit, little-endian RISC-V ELF object files or linked
-programs, write the command's output to a file:
+`matchmark claim` extracts a named function from two 32-bit, little-endian (lowest byte first) RISC-V
+ELF files (object files or linked programs). Write its output to a file:
 
 ```sh
 matchmark claim old.o new.o --function example > claim.json
@@ -210,18 +215,29 @@ matchmark compare claim.json
 If that does not work, the reason goes to standard error, and the output file stays empty.
 
 When a file is not one that `claim` can read, the reason names the processor it is for, for example
-`this file is for AArch64 (ELF machine 183)`, says that `claim` reads 32-bit little-endian RISC-V files
-today, and links [the guide for adding a processor](adding-a-processor.md). A file with 64 bits, or one
+`this file is for AArch64 (ELF machine 183)`, says that `claim` reads 32-bit little-endian RISC-V files,
+and links [the guide for adding a processor](adding-a-processor.md). A file with 64 bits, or one
 that stores the highest byte of a number first, is named the same way.
 
-The files need symbol tables with a unique, defined function of that name and a nonzero size.
+Each file needs a symbol table with a unique, defined function of that name and a nonzero size.
 The command rejects code that still needs relocation by the linker, including branch relocations.
 Compile with `-mno-relax` or use a linked program to resolve them. It does not run a linker or
 fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
-and `t0-t6` to differ, as for an ordinary ILP32 function returning one 32-bit value. For a 64-bit return, remove `a1` from `mayDiffer`; for a function returning nothing, you may
-add `a0` to it. Edit the claim for a different calling convention or assumptions.
+and `t0-t6` to differ, as for an ordinary function that returns one 32-bit value under the usual 32-bit
+calling convention (ILP32). For a 64-bit return, remove `a1` from `mayDiffer`; for a function that returns
+nothing, you may add `a0` to it. Edit the claim for a different calling convention or assumptions.
+
+An argument with fewer than 32 bits arrives in a register of 32 bits, and the caller
+[fills the rest](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention):
+with zeros for `unsigned char`, `unsigned short` and plain `char`, and with copies of the sign bit for `signed char`
+and `short`. The generated claim does not know these types, so an answer `different` can name an input that no caller
+passes. For an unsigned argument, add a condition: `{"register": "a0", "below": "0x100"}` for 8 bits, with `"0x10000"`
+for 16 bits and `"2"` for `bool` ([example](../examples/byte-argument/)). There is no such condition for a signed
+argument.
+
 The generated claim names `"rv32i"`, `"rv32im"`, `"rv32ic"` or `"rv32imc"` to cover both files.
 The ELF header indicates 16-bit instructions; the `.riscv.attributes` section names multiplication
-and division extensions. A file without that section does not add multiplication or division.
-The code may contain instructions that Matchmark cannot yet prove anything about; those yield
-`unknown` during comparison. Inspect the claim with `show` before relying on the answer.
+and division extensions. A file without that section does not add multiplication or division. The code may contain instructions that the
+model does not cover. If an input gets to one, the answer cannot be `equivalent`. Inspect the claim with `show`
+before relying on the answer.
+

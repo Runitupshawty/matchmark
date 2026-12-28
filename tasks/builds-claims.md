@@ -1,5 +1,5 @@
 ---
-title: Answer claims for changed functions
+title: Give an answer for each function that differs between two builds
 milestone: 5
 order: 85
 status: open

@@ -20,7 +20,7 @@ description: Use when adding or changing a Matchmark example and independently c
 | `left.s`, `right.s` | The two assembler sources. |
 | `build.json` | How the sources are built. |
 | `claim.json` | Assembled words, processor, assumptions and compared registers. |
-| `expected.json` | `truth`, `today`, `description` and independent `evidence`. |
+| `expected.json` | `truth`, `answer`, `description` and independent `evidence`. |
 | `README.md` | What it shows, the code's source and licence, how it was built, and what is compared. |
 
 - Let only registers used as scratch differ.
@@ -32,8 +32,8 @@ description: Use when adding or changing a Matchmark example and independently c
 
 - Run `python3 examples/evidence.py <name>`; its Z3 result is evidence independent of Matchmark.
 - For RV32I with one input, also run `python3 examples/exhaustive.py <name>`.
-- Run `python3 tools/examples.py record` to update `today` and the table.
-- Keep `unknown` if that is today's answer; it can show missing support.
+- Run `python3 tools/examples.py record` to update `answer` and the table.
+- Keep `unknown` if that is Matchmark's answer; it can show missing support.
 
 ## If a check says `WRONG VERDICT`
 

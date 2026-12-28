@@ -3,7 +3,7 @@
 #
 #   curl -sSfL https://raw.githubusercontent.com/Runitupshawty/matchmark/main/tools/install.sh | bash
 #
-# It can be told more with environment variables:
+# These environment variables change what it does:
 #
 #   MATCHMARK_PREFIX    where it goes: bin/matchmark and lib/matchmark/ (~/.local)
 #   MATCHMARK_VERSION   which release, such as 0.2.0 (the latest)

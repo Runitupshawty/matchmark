@@ -20,7 +20,8 @@ example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
 -- A cached calculation changes only the destination row and the reserved row count.
 def cached : Sat.State :=
   { row := .of (List.range 32), next := 32, families := [], known := [],
-    results := Sat.Index.empty.add ⟨.add, 10, 11, 29⟩ (10 + 11), constants := Sat.learn .empty ⟨7#32, 30⟩ }
+    results := Sat.Index.empty.add ⟨.add, 10, 11, 29⟩ (10 + 11), constants := Sat.learn .empty ⟨7#32, 30⟩,
+    sums := .empty }
 
 example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
 example : (Sat.step cached (.reg .add 12#5 11#5 10#5)).map (·.families) = some [] := by rfl
@@ -75,7 +76,11 @@ def nothingNew : List (String × Claim) := [
     claim [0x00050293#32, 0x00058513#32, 0x00028593#32] [0x00050313#32, 0x00058513#32, 0x00030593#32]
       [] [5#5, 6#5]),
   -- `add a0, a0, a1` against `addi a0, a0, 7`
-  ("a condition that says a number", claim [0x00b50533#32] [0x00750513#32] [.eq 11#5 7#32])]
+  ("a condition that says a number", claim [0x00b50533#32] [0x00750513#32] [.eq 11#5 7#32]),
+  -- `addi sp, sp, -32; addi sp, sp, 32` against nothing
+  ("`sp` down and up again", claim [0xfe010113#32, 0x02010113#32] []),
+  -- `addi a1, a0, 40; 1: addi a0, a0, 4; bne a0, a1, 1b` against `addi a0, a0, 40`
+  ("a pointer in a loop", claim [0x02850593#32, 0x00450513#32, 0xfeb51ee3#32] [0x02850513#32] [] [11#5])]
 
 /--
 A loop that adds `a0` to `a2` for `a1` rounds, against three additions. A condition says that there are three
@@ -338,7 +343,7 @@ def tooLong : List (String × Claim × List String) := [
   -- `lw a0, 0(a0)` against itself
   ("a load in memory that the claim names", withMemory (claim [0x00052503#32] [0x00052503#32]),
     ["With all registers 0", "the left code gets to instruction 1, 00052503, which uses memory, and Matchmark " ++
-      "does not follow loads and stores yet"]),
+      "does not follow loads and stores"]),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; bne t0, t1, 1f; sw a0, 0(a0); 1:` against itself: only one
   -- input in four billion gets to the store, and the solver has to find it
   ("a store for a rare input", withMemory (claim
@@ -433,7 +438,7 @@ def suite : Suite where
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
         | .failed reason => words.all (reason.contains ·)
         | _ => false) ++
-      -- the instructions that multiply or divide have no clauses yet, so not even the same code is settled
+      -- the instructions that multiply or divide have no clauses, so not even the same code is settled
       group ((List.range 8).map fun funct3 =>
           let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
           (s!"{w.toHex} against itself", claim [w] [w])) (fun _ outcome => match outcome with

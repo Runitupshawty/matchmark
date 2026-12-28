@@ -8,6 +8,7 @@ Tests/ModelCheck.lean compares the processor model with these records.
 
 record-memory and verify-memory do the same for the loads and stores alone, record-halves and
 verify-halves for the 16-bit instructions alone. Those need nothing but binutils.
+record-half-runs and verify-half-runs record and check the 16-bit calculations on QEMU.
 
 Needs the RISC-V versions of GNU binutils and GCC, and QEMU. docs/model-check.md has the details.
 """
@@ -297,7 +298,7 @@ def cases(decoded):
                 x, y = rng.getrandbits(32), rng.getrandbits(32)
             result.append((word, kind, rd, rs1, rs2, x, y))
     result += [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
-    return result + multiply_and_divide_cases(decoded)
+    return result + multiply_and_divide_cases(decoded) + edge_cases(decoded)
 
 
 def multiply_and_divide_cases(decoded):
@@ -322,6 +323,40 @@ def multiply_and_divide_cases(decoded):
                     x = y
             word = lines[i % len(lines)][0] & 0xFE00707F | rd << 7 | rs1 << 15 | rs2 << 20
             result.append((word, REGISTER, rd, rs1, rs2, x, y))
+    return result
+
+
+def edge_cases(decoded):
+    """Every pair of small and extreme numbers for each operation, and the constants at both ends of their range.
+
+    The registers are three different ones and never x0, so that every result can be seen."""
+    rng = random.Random(SEED + 6)
+    edges = [0, 1, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF]
+    first = {}
+    for word, kind, operation, *_ in decoded:
+        if kind in (REGISTER, CONSTANT, LUI) and operation < FIRST_M:
+            first.setdefault((kind, operation), word)
+    runs = []
+    for (kind, operation), word in sorted(first.items()):
+        if kind == REGISTER:
+            values = [*edges, 31, 32, 33]
+            runs += [(kind, word & 0xFE00707F, x, y) for x in values for y in values]
+        elif kind == LUI:
+            runs += [(kind, word & 0x7F | constant << 12, 0, 0) for constant in (0, 1, 0x7FFFF, 0x80000, 0xFFFFF)]
+        elif OPERATIONS[operation] in ("sll", "srl", "sra"):
+            runs += [(kind, word & 0xFE00707F | amount << 20, x, 0) for amount in (0, 1, 31) for x in edges]
+        else:
+            for constant in (0, 1, -1, 2047, -2048):
+                near = [n % 2**32 for n in (constant - 1, constant, constant + 1)]
+                runs += [(kind, word & 0x707F | constant % 2**12 << 20, x, 0) for x in sorted({*edges, *near})]
+    result = []
+    for kind, word, x, y in runs:
+        rd, rs1, rs2 = rng.sample(range(1, 32), 3)
+        if kind == LUI:
+            rs1 = 0
+        if kind == REGISTER:
+            word |= rs2 << 20
+        result.append((word | rd << 7 | rs1 << 15, kind, rd, rs1, rs2, x, y))
     return result
 
 
@@ -422,6 +457,131 @@ def execute(all_cases, folder):
         lines.append([word, x, y, after[rd]])
     return lines
 
+
+# What one run of a halfword leaves in memory: 32 registers, how far the code got, and why it stopped.
+HALF_BLOCK = 34 * 4
+# The 16-bit calculations by objdump's names, and how many of the covered halfwords have each name.
+HALF_NAMES = {
+    "c.addi4spn": 2040, "c.addi": 2048, "c.li": 2048, "c.addi16sp": 63, "c.lui": 1953,
+    "c.srli": 256, "c.srai": 256, "c.andi": 512, "c.sub": 64, "c.xor": 64,
+    "c.or": 64, "c.and": 64, "c.slli": 1024, "c.mv": 992, "c.add": 992,
+}
+
+
+def signed(n):
+    """The signed number that these 32 bits stand for."""
+    return (n ^ 2**31) - 2**31
+
+
+def half_cases(folder):
+    """Choose runs covering each form's registers, constants and hints."""
+    rng = random.Random(SEED + 5)
+    names = disassemble(range(2**16), folder)
+    groups = {name: [] for name in HALF_NAMES}
+    for line in halves(folder):
+        name = names[line[0]][0]
+        if name in groups:
+            groups[name].append(line)
+    corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff, 31, 32, 33]
+    result = []
+    for name, lines in groups.items():
+        if len(lines) != HALF_NAMES[name]:
+            sys.exit(f"{name}: expected {HALF_NAMES[name]} halfwords, got {len(lines)}")
+        constants = [line[5] for line in lines if line[1] in (CONSTANT, LUI)]
+        low = min(constants, key=signed, default=None)
+        high = max(constants, key=signed, default=None)
+
+        def features(line):
+            _, kind, _, rd, rs1, last = line
+            found = {("rd", rd), ("rs1", rs1)}
+            if kind == REGISTER:
+                found.add(("rs2", last))
+            else:
+                found |= {("bit", bit, (last >> bit) & 1) for bit in range(32)}
+                if last == low:
+                    found.add(("minimum",))
+                if last == high:
+                    found.add(("maximum",))
+                if last == 0:
+                    found.add(("zero",))
+            return found
+
+        available = [(line, features(line)) for line in lines]
+        needed = set().union(*(f for _, f in available))
+        selected = []
+        rng.shuffle(available)
+        while needed:
+            line, covered = max(available, key=lambda item: len(item[1] & needed))
+            if not covered & needed:
+                sys.exit(f"{name}: missing coverage {needed}")
+            selected.append(line)
+            needed -= covered
+            available.remove((line, covered))
+        if len(selected) > 160:
+            sys.exit(f"{name}: coverage needs more than 160 runs")
+        selected += [rng.choice(lines) for _ in range(160 - len(selected))]
+        for i, (half, kind, _, rd, rs1, last) in enumerate(selected):
+            rs2 = last if kind == REGISTER else 0
+            x, y = (corners[i % 8], corners[i // 8 % 8]) if i < 64 else (rng.getrandbits(32), rng.getrandbits(32))
+            if rs1 == rs2:
+                y = x
+            result.append((half, rd, rs1, rs2, x, y))
+    return result
+
+
+def half_program(all_cases):
+    """Run each halfword and save registers and the breakpoint exception."""
+    lines = [".option norvc", ".option norelax", ".globl _start", "_start:"]
+    for i, (half, rd, rs1, rs2, x, y) in enumerate(all_cases):
+        start = [0] * 32
+        start[rs1] = x
+        start[rs2] = y
+        lines += [f"la x31, after{i}", "csrw mtvec, x31"]
+        lines += [f"li x{r}, {start[r]}" for r in range(1, 32)]
+        lines += [f"half{i}: .2byte {half}", ".2byte 0x9002", f"after{i}:"]
+        lines += ["csrw mscratch, x31", f"li x31, {RESULTS + i * HALF_BLOCK}"]
+        lines += [f"sw x{r}, {r * 4}(x31)" for r in range(31)]
+        lines += ["csrr x30, mscratch", "sw x30, 124(x31)"]
+        lines += ["csrr x30, mepc", f"la x29, half{i}", "sub x30, x30, x29", "sw x30, 128(x31)"]
+        lines += ["csrr x30, mcause", "sw x30, 132(x31)"]
+    lines += [f"li x5, {RESULTS}", f"li x6, {len(all_cases) * HALF_BLOCK}", f"li x7, {SERIAL_PORT}"]
+    lines += ["1: lbu x8, 0(x5)", "sb x8, 0(x7)", "addi x5, x5, 1", "addi x6, x6, -1", "bnez x6, 1b"]
+    lines += [f"li x5, {POWER_OFF}", "li x6, 0x5555", "sw x6, 0(x5)", "2: j 2b", ""]
+    return "\n".join(lines)
+
+
+def execute_halves(all_cases, folder):
+    """Record each result and reject unexpected register changes or exceptions."""
+    source, binary = folder / "half-runs.S", folder / "half-runs.elf"
+    source.write_text(half_program(all_cases))
+    output(["riscv64-elf-gcc", "-march=rv32imc_zicsr", "-mabi=ilp32", "-nostdlib", "-nostartfiles",
+            f"-Wl,-Ttext={RAM:#x}", "-Wl,--no-relax", str(source), "-o", str(binary)])
+    machine = ["-M", "virt", "-bios", "none", "-nographic", "-monitor", "none", "-serial", "stdio"]
+    sent = subprocess.run(["qemu-system-riscv32", *machine, "-kernel", str(binary)],
+                          check=True, capture_output=True, timeout=120).stdout
+    if len(sent) != len(all_cases) * HALF_BLOCK:
+        sys.exit(f"QEMU sent {len(sent)} bytes instead of {len(all_cases) * HALF_BLOCK}")
+    lines = []
+    for i, (half, rd, rs1, rs2, x, y) in enumerate(all_cases):
+        after = struct.unpack_from("<34I", sent, i * HALF_BLOCK)
+        expected = [0] * 32
+        expected[rs1], expected[rs2] = x, y
+        expected[0] = 0
+        if after[32:] != (2, 3):
+            sys.exit(f"{half:04x}: unexpected exception distance and cause {after[32:]}")
+        for r in range(32):
+            if r != rd and after[r] != expected[r]:
+                sys.exit(f"{half:04x} changed x{r}, which it does not name as its destination")
+        lines.append([half, x, y, after[rd], after[32]])
+    return lines
+
+
+def record_half_runs():
+    """The compressed calculation runs and their tool versions."""
+    with tempfile.TemporaryDirectory() as name:
+        folder = Path(name)
+        executed = execute_halves(half_cases(folder), folder)
+    return {"halves-execute.txt": text(executed), "halves-versions.txt": "\n".join([*tool_versions(), ""])}
 
 
 def branch_program(all_cases):
@@ -695,18 +855,22 @@ def record():
         "branches.txt": text(branch_results),
         "versions.txt": "\n".join([*versions, ""]),
         **record_memory(),
+        **record_half_runs(),
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description="Records what objdump and QEMU do with RV32IM and its 16-bit forms.")
     parser.add_argument("command", choices=["record", "verify", "record-memory", "verify-memory",
-                                            "record-halves", "verify-halves", "record-sail", "verify-sail"])
+                                            "record-halves", "verify-halves", "record-half-runs", "verify-half-runs",
+                                            "record-sail", "verify-sail"])
     command = parser.parse_args().command
     if command in ("record-sail", "verify-sail"):
         return verify_sail(write=command == "record-sail")
     if command.endswith("-memory"):
         files = record_memory()
+    elif command.endswith("-half-runs"):
+        files = record_half_runs()
     elif command.endswith("-halves"):
         files = record_halves()
     else:

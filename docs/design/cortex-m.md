@@ -1,18 +1,22 @@
 # Arm Cortex-M
 
-How Matchmark gets its second processor ([milestone 4](../roadmap.md#4-arm-cortex-m)): Armv6-M, the
-instruction set of the Cortex-M0 and M0+. Matchmark
-can prove that modeled straight-line Arm code does the same, or that it differs. A small model was [tried
-out](#what-has-been-tried) in Lean and compared with QEMU.
+How Matchmark handles Armv6-M, the instruction set of the Cortex-M0 and M0+
+([milestone 4](../roadmap.md#4-arm-cortex-m)). For straight-line code that calculates and then returns,
+Matchmark can prove that two pieces of modeled code do the same, or that they differ.
 
-The start is the same as for RISC-V: code that only calculates and then returns. Memory, branches,
-calls, interrupts, faults and timing are not covered. Whatever the model does not cover gets no
-verdict.
+Not covered: memory, branches, calls, interrupts, faults and timing. Whatever the model does not cover gets
+no verdict.
+
+Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
+[planned](../roadmap.md#6-a-frame-for-every-processor) as a processor with a name of its own: it adds many
+32-bit instructions, and code for it must not get a verdict by the rules of Armv6-M.
 
 ## First instructions
 
 A *halfword* is 16 bits. In the table the highest bit comes first. `d`, `n` and `m` are the numbers of
-registers from r0 to r7, and `i` is a constant that is never negative.
+registers from r0 to r7, and `i` is a constant that is never negative. In the last column, `covered` means
+that Matchmark handles the instruction. A link means that Matchmark does not cover the instruction: it is
+planned, and the link goes to its task.
 
 | Bits | Instruction | What it does | Flags it sets | State |
 |---|---|---|---|---|
@@ -57,11 +61,11 @@ registers from r0 to r7, and `i` is a constant that is never negative.
 | `1011111100000000` | `nop` | do nothing | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
 
 `lsls` by zero is also named `movs Rd, Rm`. Uppercase register bits extend the register number;
-encodings involving `pc` are outside the planned high-register work. Flags not listed are preserved.
+encodings involving `pc` are not covered. Flags not listed are preserved.
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
 Address calculations with `sp` or `pc`, loads, stores, stack operations, branches, calls and system
-instructions belong to memory or jumps and are outside this table. All 32-bit instructions remain uncovered.
+instructions belong to memory or jumps and are not covered. Neither is any 32-bit instruction.
 
 ## State and results
 
@@ -115,62 +119,43 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 This compares `ands r0, r1` done once with the same done twice.
 
 - Code is a list of halfwords with four digits each, in the order in which they stand in memory.
-- New conditions: a single bit of a register, as above, and a flag: `{"flag": "C", "equals": 1}`.
+- Arm claims have two conditions of their own: a single bit of a register, as above, and a flag:
+  `{"flag": "C", "equals": 1}`.
 - `"compareFlags": true` compares the flags as well. Without it they may differ.
 - The condition on `lr` has to stand in the claim. Without it there are inputs for which the code does
   not return, and then nothing can be `equivalent`. Matchmark does not add it silently.
 
 ## A statement of its own
 
-There are two ways to get a second processor into the files that verdicts rest on:
+`Matchmark/Trusted/Armv6M.lean` holds the model and `Matchmark/Trusted/ArmClaim.lean` the claim and the two
+verdicts. `ClaimFile`, `Challenge` and `Project` look at the processor that the claim names.
 
-1. One statement for all processors, with the kind of state, the instructions and the run as
-   parameters.
-2. A statement for Arm next to the one for RISC-V.
+The statement for Arm has the same form as the one for RISC-V. [Milestone
+6](../roadmap.md#6-a-frame-for-every-processor) brings both together in one statement that takes the processor
+model as its parameter ([planned](../../tasks/one-frame.md)).
 
-We take the second. Whoever wants to know what a verdict means has to read the statement, and without
-parameters it is easier to read. RISC-V statements and proofs also stay exactly as they are. The price
-is that some lines are there twice. If a third processor comes, this can be decided again.
-
-So `Matchmark/Trusted/Armv6M.lean` holds the model and `Matchmark/Trusted/ArmClaim.lean` the claim and the two
-verdicts. `ClaimFile`, `Challenge` and `Project` look at the processor that the claim names. Everything
-outside of `Matchmark/Trusted/` should exist once and get what differs passed in.
+Outside of `Matchmark/Trusted/`, the searches for both processors share code, and Arm has files of its own for
+what differs, such as `ArmDifferent.lean` and `ArmEquivalent.lean` in `Matchmark/Prove/`.
 
 ## Comparison with other tools
 
-As for [RISC-V](../model-check.md), with two tools that others wrote:
+The model is compared with two tools that others wrote. [How the model is checked](../model-check.md) says
+what is recorded and how to repeat it.
 
 - **Decoding.** All 65,536 halfwords go through the model and through GNU `objdump`
   (`-D -b binary -m arm -M force-thumb`). For the covered instructions, the operation and all operands have
   to agree. For every other halfword the model has to say "not covered". Some halfwords are the first
-  half of a 32-bit instruction, so each is given to `objdump` on its own. It also has names for some
-  encodings that the manual calls UNPREDICTABLE.
-- **Results.** `qemu-system-arm -M microbit -nographic -semihosting` runs code for a Cortex-M0 without
-  an operating system, on Linux and macOS. The harness sets registers and flags right before the
-  instruction and reads all of them right after it. At least 200 runs for each instruction, with all 16
+  half of a 32-bit instruction, so each is followed by a 16-bit padding instruction. `objdump` also has names
+  for some encodings that the manual calls UNPREDICTABLE.
+- **Results.** `qemu-system-arm -M microbit -nographic -semihosting` runs code for a Cortex-M0 without an
+  operating system, on Linux and macOS. The harness sets registers and flags right before the instruction and
+  reads all of them right after it. Each instruction that calculates has at least 200 runs, with all 16
   combinations of flags at the start and with the numbers from the [traps](#traps).
-- **`bx lr`** with an odd and an even `lr` needs a harness that notices the fault.
+- **`bx lr`** is run with an odd and an even `lr`, by a harness that notices the fault.
 
 If they disagree, the manual decides: the
 [Armv6-M Architecture Reference Manual](https://developer.arm.com/documentation/ddi0419/latest). In issue
 C, A5.1 and A5.2 have the encodings and A6.7 each instruction. It may not be copied into this
 repository.
 
-## What has been tried
-
-- **In Lean:** a model of `adds`, `subs`, `ands`, `lsrs` and `bx lr` with all flags, and a proof that
-  `ands` done twice is the same as done once, using only Lean's three standard axioms.
-- **In QEMU 11.2.0:** 400 runs from a fixed seed, 100 for each of `adds`, `subs`, `ands` and `lsrs`, with
-  all combinations of flags at the start. The results in r0 and r1 and the flags were the same as in
-  the Lean model.
-
-Not tried: decoding, `movs`, the other registers, `bx lr` in QEMU, and a real chip.
-
-## Order
-
-The [tasks](../../tasks/README.md) of milestone 4: decode, step, compare with the other tools, claim and
-judge, claim files, differences, proofs, examples, and then the other instructions that calculate.
-
-Armv7-M, the instruction set of the Cortex-M3 and M4, comes later as a processor with a name of its
-own. It adds many 32-bit instructions, and code for it should not get a verdict by the rules of
-Armv6-M.
+Not checked: a real chip ([planned](../../tasks/compare-with-a-board.md)).

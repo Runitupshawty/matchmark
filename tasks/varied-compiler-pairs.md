@@ -23,8 +23,8 @@ somebody would really ask about. Make them the list that counts.
 - There are at least 100 pairs in which neither side has a branch, from at least 60 functions.
   `tools/test_pairs.py` checks both numbers.
 - `results.md` is recorded again for all pairs, with those that have a branch counted separately.
-- `README.md` of the list says how the pairs are made today, and no longer that all of them are easy.
-- The roadmap says how many pairs get a verdict today.
+- `README.md` of the list says how the pairs are made, and not that all of them are easy.
+- The roadmap says how many pairs get a verdict.
 
 ## Notes
 

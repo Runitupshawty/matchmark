@@ -11,9 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Nearly all RISC-V firmware uses the
-[C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html): 16-bit forms of frequent
-instructions, mixed freely with 32-bit ones. Add it to the model.
+The [C extension](https://docs.riscv.org/reference/isa/unpriv/c-st-ext.html) of RISC-V has 16-bit forms of
+frequent instructions, which may be mixed freely with 32-bit ones. Add it to the model.
 
 ## Done when
 
@@ -24,6 +23,5 @@ instructions, mixed freely with 32-bit ones. Add it to the model.
 
 ## Notes
 
-The place of an instruction is no longer four times its number. Decide whether places count halfwords, and
-what that does to existing claims and proofs, and write it down in `docs/decisions/` before changing the
-model.
+With 16-bit instructions the address of an instruction is not four times its number.
+[Places in the code](../docs/design/README.md#places-in-the-code) says what a place counts.

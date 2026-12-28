@@ -1,5 +1,5 @@
 ---
-title: Offer a ready-made GitHub check
+title: Add a GitHub Action that checks a project's claim files
 milestone: 5
 order: 50
 status: open
@@ -11,7 +11,7 @@ check: tools/check.sh
 
 ## Goal
 
-Other projects should be able to check their claims on each pull request with a few lines. Add an
+A project should be able to check its claims on each pull request with a few lines. Add an
 [action](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action)
 that installs Matchmark and compares a list of claim files.
 

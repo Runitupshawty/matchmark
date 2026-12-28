@@ -1,5 +1,5 @@
 ---
-title: Prove claims about code with memory
+title: Prove claims about code that loads and stores whole words
 milestone: 3
 order: 120
 status: open
@@ -11,8 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Let code that loads and stores whole words be `equivalent`, so that a stack frame is no obstacle any more. [The
-design](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory) says how: memory is looked at in
+Code that loads and stores whole words should get `equivalent` when both sides do the same, also when it uses a
+stack frame. [The design](../docs/design/beyond-straight-line.md#proofs-for-code-with-memory) looks at memory in
 cells of four bytes, and a place has a row for each cell as it has one for each register.
 
 This task covers `lw` and `sw` at a register's first value plus a constant. If the code stores anything, all its cells
@@ -35,8 +35,9 @@ start from the same register.
 
 ## Notes
 
-The plan names the cells, as it names the number of steps. It is not trusted: the search can follow the code with the
-cells it knows, and start again with one more when it comes to an address that is not among them.
+The search's plan names the cells, as it names the number of steps. The plan is not trusted: the search can follow
+the code with the cells it knows, and start again with one more when it comes to an address that is not among
+them.
 
 `Rows.of` works with more than 32 rows, and so does `chooseAll_holds`. In `Check.lean` the number 32 stands for "all
-registers" in `start`, `toCompare` and `compare`. The Arm check uses the last two as well and has no cells yet.
+registers" in `start`, `toCompare` and `compare`. The Arm check uses the last two as well and has no cells.

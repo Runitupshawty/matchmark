@@ -27,7 +27,7 @@ well, together with where you looked.
 8. **What is easy to get wrong?** For example flags that an instruction leaves as they were, shifts by more than
    the number of bits, results that the manual leaves open, and modes that change what an instruction does.
 
-It ends with a recommendation: about ten instructions to start with, and what to compare them with.
+It ends with a list of about ten instructions to start with, and what to compare them with.
 [Adding a processor](../adding-a-processor.md) says what comes after that.
 
 [Processor models](processor-models.md) has a few lines on most processors to start from. Add your page to the

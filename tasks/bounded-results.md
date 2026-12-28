@@ -1,5 +1,5 @@
 ---
-title: Know how large a number can be
+title: Track how large a number can be, to settle divisions by a constant
 milestone: 5
 order: 74
 status: open
@@ -11,9 +11,10 @@ check: tools/check.sh
 
 ## Goal
 
-Settle code that is right only because some number on the way is small, such as what is left over in a
-division by a constant. The four [compiler pairs](../benchmarks/arithmetic/results.md) without a branch
-that are still `unknown` are of this kind:
+Code that is right only because some number on the way is small should get `equivalent`, such as code that uses
+what is left over in a division by a constant. For that the search has to work out how large a number can be,
+and Lean has to check it. The four [compiler pairs](../benchmarks/arithmetic/results.md) without a branch that
+get `unknown` are of this kind:
 
 - `div3__compare-vs-div3__multiply`
 - `div3__compare-vs-div3__other_scale`
@@ -26,15 +27,16 @@ that are still `unknown` are of this kind:
 - No other pair and no example loses its verdict. The pull request says how the times change.
 - A test has two pieces of code that agree only for numbers up to some bound, and an input for which the
   number is one above it. The answer is not `equivalent`.
-- `docs/how-it-works.md` explains the idea, and the list of open pairs in `docs/roadmap.md` is up to date.
+- `docs/how-it-works.md` explains the idea, and the list of pairs without a verdict in `docs/roadmap.md` is up
+  to date.
 
 ## Notes
 
 Both sides take the same estimate `q` of `x / 3`, made of shifts and sums, and the same `r = x - 3 * q`. Then
 they correct the estimate in different ways: with five comparisons, with `(r * 11) >> 5`, or with
 `(r * 43) >> 7`. These agree as long as `r` is below 18, and it is never above 15. A SAT solver does not find
-that out. None of 11 settings gave an answer in 45 seconds. When it is told that the highest 28 bits of `r`
-are zero, it needs a tenth of a second and 3,100 steps at most for each of the four.
+that out: with each of 11 settings it gives no answer in 45 seconds. When it is told that the highest 28 bits
+of `r` are zero, it needs a tenth of a second and 3,100 steps at most for each of the four.
 
 So the search has to know how large `r` can be, and Lean has to check that. A shift to the right by `k` loses
 less than `2^k`. Therefore each number `z` that is made from one number `x` with shifts and sums obeys
@@ -49,6 +51,6 @@ less than `2^k`. Therefore each number `z` that is made from one number `x` with
 What `a`, `low`, `high` and the largest `x` say about `z` also tells whether a sum is too large or a difference
 negative. For the four pairs this gives `2^32 * r = x + e` with `0 ≤ e ≤ 61039261233`, so `r` is at most 15.
 
-A `Known` can already say that some bits of a row are zero. What is missing is a list of these facts in
-`State`, the rules above in `step`, and their proof in `step_fits`. Give the solver a `Known` only if it says
-something about the highest bits, because each one costs time.
+A `Known` can say that some bits of a row are zero. In addition this needs a list of these facts in `State`,
+the rules above in `step`, and their proof in `step_fits`. Give the solver a `Known` only if it says something
+about the highest bits, because each one costs time.

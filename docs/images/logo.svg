@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Two parts with a match mark across the seam">
+  <path fill="#334155" d="M70 8H28A20 20 0 0 0 8 28v72a20 20 0 0 0 20 20h22z"/>
+  <path fill="#64748b" d="M78 8h22a20 20 0 0 1 20 20v72a20 20 0 0 1-20 20H58z"/>
+  <path fill="#fbbf24" d="M30 37h34.8l-1.8 10H30zM30 59h30.9l-1.8 10H30zM30 81h27l-1.8 10H30z"/>
+  <path fill="#fbbf24" d="M98 37H72.8L71 47h27zM98 59H68.9l-1.8 10H98zM98 81H65l-1.8 10H98z"/>
+</svg>

@@ -1,5 +1,5 @@
 ---
-title: Add Arm shifts by constants
+title: Cover the Armv6-M shifts by a constant
 milestone: 4
 order: 110
 status: open
@@ -11,7 +11,8 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm shifts by constants. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M shifts whose amount is part of the instruction. The encodings are in the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when
@@ -25,5 +26,5 @@ Add Arm shifts by constants. See the [instruction table](../docs/design/cortex-m
 
 ## Notes
 
-The amount 0 means 32 for `lsrs` and `asrs`. `lsls` by 0 leaves C alone and is also written
+The amount 0 means 32 for `lsrs` and `asrs`. `lsls` by 0 leaves the C flag alone and is also written
 `movs Rd, Rm`.

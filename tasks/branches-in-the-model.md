@@ -12,7 +12,7 @@ check: tools/check.sh
 ## Goal
 
 Teach the model `beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` and `jal x0` (which is `j`), as [the
-design](../docs/design/beyond-straight-line.md#what-a-run-is) says. The search does not have to prove anything about them yet.
+design](../docs/design/beyond-straight-line.md#what-a-run-is) says. Proofs about them are not part of this task.
 
 ## Done when
 

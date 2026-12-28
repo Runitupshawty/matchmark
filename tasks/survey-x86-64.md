@@ -1,5 +1,5 @@
 ---
-title: Survey x86-64
+title: Survey what a model of x86-64 can build on
 milestone: 7
 order: 30
 status: open
@@ -11,15 +11,15 @@ check: tools/check.sh links tasks
 
 ## Goal
 
-Find out what there is to build on for x86-64.
-The [roadmap](../docs/roadmap.md#7-the-common-processors) says what it is for.
+A research page should say what there is to build on for x86-64, one of the
+[common processors](../docs/roadmap.md#7-the-common-processors).
 
 ## Done when
 
 - `docs/research/x86-64.md` answers the questions in [how to survey a
   processor](../docs/research/survey-a-processor.md).
-- It was tried out that a program which adds two numbers runs, or the page says what was tried and why it did not
-  work.
+- The page has the commands that run a program for this processor, one that adds two numbers, on an emulator or a
+  board, together with its output. Or it says what was tried and why it did not work.
 
 ## Notes
 
@@ -28,6 +28,3 @@ There are models by others: [in ACL2](https://github.com/acl2/acl2/tree/master/b
 [Rattle's](https://github.com/anthropics/rattle/blob/3237c1496/x86-model/x86/README.md) in Lean. Say what each
 was compared with. Look closely at flags that the manuals call undefined after an instruction, and say how a
 model could treat them without promising too much.
-
-People find this task through [issue 78](https://github.com/Runitupshawty/matchmark/issues/78). Write `Closes #78`
-in the pull request.

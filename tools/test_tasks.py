@@ -260,8 +260,11 @@ class RemoteQueueTests(unittest.TestCase):
         pulls = [{'number': number, 'head': {'ref': branch, 'repo': fork and {'full_name': fork}}} for number, branch, fork in [
             (9, 'task/alpha', 'one/matchmark'), (7, 'task/alpha', None), (5, 'task/beta', 'Some/Matchmark'), (3, 'main', 'one/matchmark')]]
 
+        logins = []
+
         class GitHub(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                logins.append(self.headers['Authorization'])
                 self.send_response(200 if self.path.startswith('/repos/some/matchmark/pulls?state=open') else 404)
                 self.end_headers()
                 self.wfile.write(json.dumps(pulls).encode())
@@ -275,8 +278,10 @@ class RemoteQueueTests(unittest.TestCase):
         self.addCleanup(server.shutdown)
         self.git(self.b, 'config', f'url.{self.origin}.insteadOf', 'https://github.com/some/matchmark.git')
         self.git(self.b, 'remote', 'set-url', 'origin', 'https://github.com/some/matchmark.git')
-        here = {'GITHUB_API_URL': f'http://127.0.0.1:{server.server_port}'}
+        here = {'GITHUB_API_URL': f'http://127.0.0.1:{server.server_port}', 'GH_TOKEN': '', 'GITHUB_TOKEN': ''}
+        self.queue(self.b, 'list', **{**here, 'GITHUB_TOKEN': 'secret'})
         result = self.queue(self.b, 'list', **here)
+        self.assertEqual(logins, ['Bearer secret', None])
         self.assertIn('alpha: A task – with a dash [taken in a fork, pull request 7]', result.stdout, result.stderr)
         self.assertIn('beta: A task – with a dash [ready]', result.stdout)
         self.assertIn('claim beta', self.queue(self.b, 'next', **here).stdout)

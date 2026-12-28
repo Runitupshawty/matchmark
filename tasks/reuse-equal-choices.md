@@ -20,9 +20,9 @@ the first, if both choose between the same rows by the same condition.
 ## Done when
 
 - A function with five `if`s in a row, such as `if (a < b + k) a += c; else a ^= d;` for `k` from 0 to 4, is
-  `equivalent` to itself without a single step of the solver. Today it takes 41,785 steps.
+  `equivalent` to itself without a single step of the solver. Without this it takes 41,785 steps.
 - So it is to the same function with every condition turned around and the two parts in the other order.
-  Today this takes 50,578 steps, and the answer is `unknown` after a minute.
+  Without this it takes 50,578 steps, and the answer is `unknown` after a minute.
 - Claims without branches get the same clauses as before.
 - The theorem in `Check.lean` uses only the three standard axioms.
 

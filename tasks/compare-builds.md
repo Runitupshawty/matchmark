@@ -1,5 +1,5 @@
 ---
-title: Compare all functions of two builds
+title: Add a command that lists which functions of two builds differ
 milestone: 5
 order: 84
 status: open
@@ -12,7 +12,7 @@ check: tools/check.sh
 ## Goal
 
 A user comparing two compiled programs can list the functions that are unchanged, changed, missing or not
-covered. [The roadmap](../docs/roadmap.md) describes whole-program comparison.
+covered. [Everyday use](../docs/roadmap.md#5-everyday-use) has the comparison of whole programs.
 
 ## Done when
 

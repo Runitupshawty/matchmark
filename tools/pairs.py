@@ -16,7 +16,7 @@ import time_limit
 
 ROOT = Path(__file__).resolve().parent.parent
 DIR = ROOT / 'benchmarks/arithmetic'
-DATA = DIR / 'easy.json'
+RESULTS = DIR / 'results.md'
 OPTIONS = ['-O1', '-O2', '-O3', '-Os']
 ALLOWED = {'add', 'addi', 'sub', 'and', 'andi', 'or', 'ori', 'xor', 'xori',
            'sll', 'slli', 'srl', 'srli', 'sra', 'srai', 'slt', 'slti',
@@ -197,8 +197,30 @@ def has_branch(pair):
                for side in ('left', 'right') for w in pair[side])
 
 
+def recorded():
+    """The verdicts in the recorded table, by the name of the pair."""
+    rows = re.findall(r'^\| (\S+) \| (equivalent|different) \|', RESULTS.read_text(encoding='utf-8'), re.M)
+    return dict(rows)
+
+
+def ask_again(pairs, answers, before, command, limit):
+    """The answers, where each pair without its recorded verdict was asked once more with nothing else running.
+
+    If there are more than ten such pairs, a busy computer is not the reason, and the answers stay as they are.
+    """
+    again = [i for i, (name, answer, _, _) in enumerate(answers) if answer != before.get(name, answer)]
+    if len(again) > 10:
+        return answers
+    second = list(answers)
+    for i in again:
+        second[i] = ask(pairs[i], command, limit)
+        print(f'{answers[i][0]}: {answers[i][1]}, asked again alone: {second[i][1]}')
+    return second
+
+
 def run(args):
     pairs = [p for source in sources(args.names) for p in json.loads(source.with_suffix('.json').read_text())]
+    before = recorded()
     if args.command is None:
         subprocess.run(['lake', 'build'], cwd=ROOT, check=True)
         args.command = shlex.quote(str(ROOT / '.lake/build/bin/matchmark')) + ' compare --fresh --seconds 120'
@@ -208,6 +230,14 @@ def run(args):
             raise ValueError(f'no pair named {args.only}')
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
         answers = list(pool.map(lambda p: ask(p, shlex.split(args.command), args.limit), pairs))
+    # A second try does not excuse an error, a timeout or the opposite verdict.
+    broken = any(a in ('error', 'timeout') or a not in ('unknown', before.get(n, a)) for n, a, _, _ in answers)
+    answers = ask_again(pairs, answers, before, shlex.split(args.command), args.limit)
+    given = {name: answer for name, answer, _, _ in answers}
+    missing = [name for name in before if given.get(name) != before[name]]
+    lost = missing if not args.names and not args.only else [name for name in missing if name in given]
+    for name in lost:
+        print(f'{name}: {given.get(name, "no such pair")}, the recorded verdict is {before[name]}')
     settled = sum(a in ('equivalent', 'different') for _, a, _, _ in answers)
     within = sum(a in ('equivalent', 'different') and seconds <= 120
                  for _, a, seconds, _ in answers)
@@ -224,9 +254,12 @@ def run(args):
             reason = reason[:199] + '…'
         reason = reason.replace('|', r'\|')
         table += f'| {n} | {a} | {seconds:.2f} | {reason} |\n'
-    Path(args.output).write_text(table)
-    print(f'{settled} of {len(answers)} settled; table: {args.output}')
-    return int(any(a in ('error', 'timeout') for _, a, _, _ in answers))
+    output = Path(args.output)
+    if missing and output.resolve() == RESULTS.resolve():
+        output = output.with_name('results-new.md')
+    output.write_text(table, encoding='utf-8')
+    print(f'{settled} of {len(answers)} settled, {len(lost)} recorded verdicts lost; table: {output}')
+    return int(bool(lost) or broken)
 
 
 def main():
@@ -237,7 +270,7 @@ def main():
     parser.add_argument('--jobs', type=int, default=4, choices=range(1, 5))
     parser.add_argument('--limit', type=float, default=150)
     parser.add_argument('--command')
-    parser.add_argument('--output', default=str(DIR / 'results.md'))
+    parser.add_argument('--output', default=str(RESULTS))
     args = parser.parse_args()
     try:
         return build(args.names) if args.action == 'build' else try_sources(args.names) if args.action == 'try' else run(args)

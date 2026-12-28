@@ -50,7 +50,7 @@ python3 tools/stages.py --seconds 120 -- .lake/build/bin/matchmark compare <clai
 | `lake comparator` and its checkers | The judge is checking the exported proof. |
 
 The tool reports sampled wall and processor time for processes lasting at least 0.8 seconds; short processes may be missed. The six checkers are described in [trusted base](../../../../../docs/trusted-base.md).
-For an investigated division example and its measured solver times, see [bounded-results](../../../../../tasks/bounded-results.md).
+For a division example with measured solver times, see [bounded-results](../../../../../tasks/bounded-results.md).
 
 ## 5. Act on the result
 

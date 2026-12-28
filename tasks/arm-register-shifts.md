@@ -1,5 +1,5 @@
 ---
-title: Add Arm register shifts
+title: Cover the Armv6-M shifts and rotation by a register
 milestone: 4
 order: 130
 status: open
@@ -11,7 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-Add Arm register shifts. See the [instruction table](../docs/design/cortex-m.md#first-instructions) and the
+Matchmark should cover the Armv6-M shifts and the rotation whose amount is in a register. The encodings are in
+the
+[instruction table](../docs/design/cortex-m.md#first-instructions) and the
 [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), sections A5.2 and A6.7.
 
 ## Done when
@@ -24,5 +26,5 @@ Add Arm register shifts. See the [instruction table](../docs/design/cortex-m.md#
 
 ## Notes
 
-Only the lowest eight bits of the amount count. `asrs` by 32 or more fills the result and C with the sign.
-`rors` by a multiple of 32 other than 0 keeps the number and sets C to its bit 31.
+Only the lowest eight bits of the amount count. `asrs` by 32 or more fills the result and the C flag with the
+sign. `rors` by a multiple of 32 other than 0 keeps the number and sets C to its bit 31.
