@@ -23,6 +23,9 @@ open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Samples Place Code
 
 /-! ## What is said about cells -/
 
+private def wordAt (reg : Reg) (offset : Word) : Cell := ⟨reg, offset, true⟩
+private def byteAt (reg : Reg) (offset : Word) : Cell := ⟨reg, offset, false⟩
+
 /-- Around zero, and where a sum of two of them passes 2 ^ 32 -/
 private def offsets : List Word := [-20, -8, -4, -3, -1, 0, 1, 2, 3, 4, 5, 8, 12, 0x7ffffffc, 0x80000000]
 
@@ -34,50 +37,69 @@ addresses, and it has to be said whenever it is true. A load or store does not g
 to its first one, even if the part is all of memory.
 -/
 private def onePlace (assume : List Cond) (reg partReg : Reg) (r : Regs) : Result :=
-  .all <| offsets.flatMap fun offset => offsets.flatMap fun first => sizes.map fun size =>
-    let cell := Cell.of assume reg offset
-    let part : Part := ⟨partReg, first, size, .write⟩
-    let has (k n : Nat) : Bool := decide ((part.region r).Has (read r reg + offset + .ofNat 32 k) n)
-    check s!"{repr cell} and {repr part}: inside {cell.inside assume part}, outside {cell.outside assume part}" <|
-      cell.address r == read r reg + offset &&
-      cell.inside assume part == has 0 4 && cell.outside assume part == !(List.range 4).any (has · 1)
+  .all <| offsets.flatMap fun offset => offsets.flatMap fun first => sizes.flatMap fun size =>
+    [true, false].map fun word =>
+      let cell := Cell.of assume reg offset word
+      let part : Part := ⟨partReg, first, size, .write⟩
+      let has (k n : Nat) : Bool := decide ((part.region r).Has (read r reg + offset + .ofNat 32 k) n)
+      let inside := [1, 2, 4].map (cell.inside assume part)
+      let outside := cell.outside assume part
+      check s!"{repr cell} and {repr part}: inside {inside}, outside {outside}" <|
+        cell.address r == read r reg + offset && inside == [1, 2, 4].map (has 0) &&
+        outside == !(List.range cell.size).any (has · 1)
 
-/-- Which conditions say that a cell at `a0` and one at a fixed address are at multiples of four. -/
-private def aligned : List (List Cond × Cell × Bool) := [
-  ([.multipleOf a0 4], ⟨a0, 0⟩, true), ([.multipleOf a0 4], ⟨a0, -8⟩, true), ([.multipleOf a0 16], ⟨a0, 4⟩, true),
-  ([.multipleOf a1 4, .multipleOf a0 4], ⟨a0, 4⟩, true), ([], ⟨zero, 0x40010000⟩, true),
-  ([.multipleOf a0 4], ⟨a0, 2⟩, false), ([.multipleOf a0 4], ⟨a0, 1⟩, false), ([], ⟨zero, 0x40010002⟩, false),
-  ([], ⟨a0, 0⟩, false), ([.multipleOf a0 2], ⟨a0, 0⟩, false), ([.multipleOf a0 6], ⟨a0, 0⟩, false),
-  ([.multipleOf a1 4], ⟨a0, 0⟩, false), ([.below a0 4], ⟨a0, 0⟩, false)]
+/-- The sizes of loads and stores for which these conditions say that the address of a cell is a multiple. -/
+private def aligned : List (List Cond × Cell × List Nat) := [
+  ([.multipleOf a0 4], wordAt a0 0, [1, 2, 4]), ([.multipleOf a0 4], wordAt a0 (-8), [1, 2, 4]),
+  ([.multipleOf a0 16], byteAt a0 4, [1, 2, 4]), ([.multipleOf a1 4, .multipleOf a0 4], wordAt a0 4, [1, 2, 4]),
+  ([], wordAt zero 0x40010000, [1, 2, 4]), ([], wordAt zero 0x40010002, [1, 2]), ([], byteAt zero 0x40010001, [1]),
+  ([.multipleOf a0 4], wordAt a0 2, [1, 2]), ([.multipleOf a0 4], byteAt a0 1, [1]), ([], wordAt a0 0, [1]),
+  ([.multipleOf a0 2], wordAt a0 0, [1, 2]), ([.multipleOf a0 6], byteAt a0 0, [1, 2]),
+  ([.multipleOf a1 4], wordAt a0 0, [1]), ([.below a0 4], wordAt a0 0, [1])]
 
 /-- Eight bytes that count, four that may only be read, and eight that may differ, one after the other. -/
 private def threeParts : Claim :=
   { left := [], right := [], assume := [.multipleOf a0 4], mayDiffer := []
     memory := [⟨a0, 0, 8, .write⟩, ⟨a0, 8, 4, .read⟩, ⟨a0, 12, 8, .scratch⟩] }
 
-/-- For cells at these places: whether the code may load, whether it may store, and whether the bytes may differ -/
-private def uses : List (Claim × Word × Bool × Bool × Bool) := [
-  (threeParts, 0, true, true, false), (threeParts, 4, true, true, false), (threeParts, 8, true, false, false),
-  (threeParts, 12, true, true, true), (threeParts, 16, true, true, true), (threeParts, 20, false, false, false),
-  (threeParts, -4, false, false, false), (threeParts, 2, false, false, false),
+/--
+For these cells: how many bytes the code may load there at once, how many it may store, and whether all bytes of
+the cell may differ
+-/
+private def uses : List (Claim × Cell × Nat × Nat × Bool) := [
+  (threeParts, wordAt a0 0, 4, 4, false), (threeParts, wordAt a0 4, 4, 4, false),
+  (threeParts, wordAt a0 8, 4, 0, false), (threeParts, wordAt a0 12, 4, 4, true),
+  (threeParts, wordAt a0 16, 4, 4, true), (threeParts, wordAt a0 20, 0, 0, false),
+  (threeParts, wordAt a0 (-4), 0, 0, false), (threeParts, wordAt a0 6, 2, 2, false),
+  (threeParts, wordAt a0 10, 2, 0, false), (threeParts, byteAt a0 0, 4, 4, false),
+  (threeParts, byteAt a0 3, 1, 1, false), (threeParts, byteAt a0 9, 1, 0, false),
+  (threeParts, byteAt a0 12, 4, 4, true), (threeParts, byteAt a0 18, 2, 2, true),
+  (threeParts, byteAt a0 19, 1, 1, true), (threeParts, byteAt a0 20, 0, 0, false),
+  -- the address is a multiple of four, or of two, only by a condition
+  ({ threeParts with assume := [] }, wordAt a0 0, 1, 1, false),
+  ({ threeParts with assume := [.multipleOf a0 2] }, byteAt a0 12, 2, 2, true),
   -- no part has all four bytes, although each byte is in one
-  ({ threeParts with memory := [⟨a0, 0, 2, .write⟩, ⟨a0, 2, 2, .write⟩] }, 0, false, false, false),
+  ({ threeParts with memory := [⟨a0, 0, 2, .write⟩, ⟨a0, 2, 2, .write⟩] }, wordAt a0 0, 2, 2, false),
+  ({ threeParts with memory := [⟨a0, 0, 1, .write⟩, ⟨a0, 1, 3, .write⟩] }, wordAt a0 0, 1, 1, false),
   -- two parts have the bytes, and one of them says what is allowed, or that they count
-  ({ threeParts with memory := [⟨a0, 0, 8, .read⟩, ⟨a0, 0, 4, .write⟩] }, 0, true, true, false),
-  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 3, 1, .read⟩] }, 0, true, true, false),
-  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 4, 1, .write⟩] }, 0, true, true, true),
+  ({ threeParts with memory := [⟨a0, 0, 8, .read⟩, ⟨a0, 0, 4, .write⟩] }, wordAt a0 0, 4, 4, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .read⟩, ⟨a0, 0, 3, .write⟩] }, wordAt a0 0, 4, 2, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 3, 1, .read⟩] }, wordAt a0 0, 4, 4, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 3, 1, .read⟩] }, byteAt a0 2, 2, 2, true),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 3, 1, .read⟩] }, byteAt a0 3, 1, 1, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a0, 4, 1, .write⟩] }, wordAt a0 0, 4, 4, true),
   -- a part at another register could be anywhere
-  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] }, 0, true, true, false),
-  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 0, .write⟩] }, 0, true, true, true),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] }, wordAt a0 0, 4, 4, false),
+  ({ threeParts with memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 0, .write⟩] }, wordAt a0 0, 4, 4, true),
   -- but not in a part that a condition keeps apart from it
-  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩, 0, true, true, true),
-  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩, 4, true, true, true),
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩, wordAt a0 0, 4, 4, true),
+  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩, wordAt a0 4, 4, 4, true),
   -- the condition is about another part, or about one that does not have the cell
-  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 2, .write⟩, 0, true, true, false),
-  (besides ⟨a0, 4, 4, .scratch⟩ ⟨a1, 0, 4, .write⟩, 0, true, true, false),
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 2, .write⟩, wordAt a0 0, 4, 4, false),
+  (besides ⟨a0, 4, 4, .scratch⟩ ⟨a1, 0, 4, .write⟩, wordAt a0 0, 4, 4, false),
   -- and says nothing about a third part, whichever of its two parts has the cell
-  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩ [⟨a2, 0, 4, .write⟩], 0, true, true, false),
-  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩ [⟨a2, 0, 4, .write⟩], 0, true, true, false)]
+  (besides ⟨a0, 0, 8, .scratch⟩ ⟨a1, 0, 4, .write⟩ [⟨a2, 0, 4, .write⟩], wordAt a0 0, 4, 4, false),
+  (besides ⟨a1, 0, 4, .write⟩ ⟨a0, 0, 8, .scratch⟩ [⟨a2, 0, 4, .write⟩], wordAt a0 0, 4, 4, false)]
 where
   /-- Eight bytes at `a0` that may differ, four at `a1` that count, `more`, and a condition about two parts -/
   besides (a b : Part) (more : List Part := []) : Claim :=
@@ -85,32 +107,44 @@ where
       memory := [⟨a0, 0, 8, .scratch⟩, ⟨a1, 0, 4, .write⟩] ++ more, assume := [.multipleOf a0 4, .apart a b] }
 
 private def grids : List (List Cell × Bool) := [
-  ([], true), ([⟨a0, 0⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, -4⟩], true), ([⟨zero, 0x1000⟩, ⟨zero, 0x1008⟩], true),
-  ([⟨a0, 2⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩], false), ([⟨a0, 4⟩, ⟨a0, 0⟩], false), ([⟨a0, 4⟩, ⟨a0, 4⟩], false),
-  ([⟨a0, 0⟩, ⟨a1, 4⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩], true), ([⟨a0, -4⟩, ⟨a1, 0⟩], true),
-  ([⟨a1, 0⟩, ⟨a0, 4⟩], false),
-  ([⟨a0, 2⟩, ⟨a0, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩, ⟨a0, 12⟩], false)]
+  ([], true), ([wordAt a0 0], true), ([wordAt a0 0, wordAt a0 4, wordAt a0 (-4)], true),
+  ([wordAt zero 0x1000, wordAt zero 0x1008], true), ([wordAt a0 0, wordAt a1 4], true),
+  ([wordAt a0 0, wordAt a0 4, wordAt a1 0], true), ([wordAt a0 (-4), wordAt a1 0], true),
+  ([wordAt a0 2, wordAt a0 6, wordAt a0 11], true),
+  ([wordAt a0 0, byteAt a0 4, byteAt a0 5, wordAt a0 6], true), ([byteAt a0 (-1), byteAt a1 0], true),
+  -- not in order, or twice the same
+  ([wordAt a0 4, wordAt a0 0], false), ([wordAt a1 0, wordAt a0 4], false), ([byteAt a0 1, byteAt a0 0], false),
+  ([wordAt a0 4, wordAt a0 4], false), ([byteAt a0 1, byteAt a0 1], false),
+  -- one begins inside another
+  ([wordAt a0 2, wordAt a0 4], false), ([wordAt a0 0, byteAt a0 3], false), ([wordAt a0 0, byteAt a0 4, wordAt a0 7,
+    byteAt a0 10], false),
+  -- one goes on at the first address behind the last one
+  ([wordAt a0 (-3)], false), ([wordAt a0 (-3), wordAt a1 4], false)]
 
 /-- Cells of `threeParts` and one behind them. They have different numbers, and their neighbours have none. -/
 private def found : List Result :=
-  let cells : List Cell := [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, 8⟩, ⟨a0, 12⟩, ⟨a0, 20⟩]
+  let cells : List Cell := [wordAt a0 0, byteAt a0 4, byteAt a0 5, byteAt a0 6, byteAt a0 7, wordAt a0 8, wordAt a0 12,
+    wordAt a0 20]
   let l := layout threeParts cells
   -- a store is allowed only if no other cell can have the same bytes
-  let mixed := layout threeParts [⟨a0, 0⟩, ⟨a1, 0⟩]
-  let turned := layout threeParts [⟨a0, 4⟩, ⟨a0, 0⟩]
-  [check "the number of registers and cells" (l.width == 37),
+  let mixed := layout threeParts [wordAt a0 0, wordAt a1 0]
+  let turned := layout threeParts [wordAt a0 4, wordAt a0 0]
+  let within := layout threeParts [wordAt a0 0, byteAt a0 1]
+  [check "the number of registers and cells" (l.width == 40),
     .all <| cells.zipIdx.map fun (cell, j) =>
       let slot := l.find cell.reg.toNat cell.offset
       check s!"cell {cell.text} is found" <| slot.any fun slot =>
-        slot.cell == cell && slot.number == 32 + j && slot.load == (j < 4) &&
-          slot.store == cell.allowed threeParts true,
+        slot.cell == cell && slot.number == 32 + j && slot.load == cell.most threeParts false &&
+          slot.store == cell.most threeParts true,
     -- some of these have the same key as `a0`
-    .all <| [(a0, 16), (a0, -4), (a0, 1), (a1, -4), (a1, 0), (9, 4), (zero, 40)].map fun ((reg, plus) : Reg × Word) =>
-      check s!"no cell is at {(⟨reg, plus⟩ : Cell).text}" (l.find reg.toNat plus).isNone,
-    -- an address can start from any row, and this one has the same key as `a0`, too
+    .all <| [(a0, 16), (a0, -4), (a0, 1), (a0, 9), (a1, -4), (a1, 0), (9, 4), (zero, 40)].map
+      fun ((reg, plus) : Reg × Word) =>
+        check s!"no cell is at {(wordAt reg plus).text}" (l.find reg.toNat plus).isNone,
+    -- an address can start from any row, and these two have the same keys as `a0` and `a0 + 5`
     check "no cell is at the number in row 266" (l.find 266 0).isNone,
-    check "a cell at one of two registers" <| (mixed.find 10 0).any fun slot => slot.load && !slot.store,
-    check "cells in the wrong order" <| (turned.find 10 0).any fun slot => slot.load && !slot.store]
+    check "no cell is at the number in row 331" (l.find 331 0).isNone,
+    .all <| [(mixed, "at one of two registers"), (turned, "in the wrong order"), (within, "with a byte in another")].map
+      fun (l, label) => check s!"a cell {label}" <| (l.find 10 0).any fun slot => slot.load == 4 && slot.store == 0]
 
 /-! ## Parts at more than one register -/
 
@@ -122,22 +156,25 @@ private def three (assume : List Cond) : Claim :=
 /-- Whether a proof follows a store to each of the cells. No other cell may have a byte in common with it. -/
 private def stores (c : Claim) (cells : List Cell) : List Bool :=
   let l := layout c cells
-  cells.map fun cell => (l.find cell.reg.toNat cell.offset).any (·.store)
+  cells.map fun cell => (l.find cell.reg.toNat cell.offset).any (0 < ·.store)
 
 private def allowed : List (Claim × List Cell × List Bool) := [
-  (three [], [⟨a0, 0⟩, ⟨a0, 4⟩], [true, true]),
-  (three [], [⟨a0, 0⟩, ⟨a1, 0⟩], [false, false]),
-  (three [.apart atA0 atA1], [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩, ⟨a1, 4⟩], [true, true, true, true]),
+  (three [], [wordAt a0 0, wordAt a0 4], [true, true]),
+  (three [], [byteAt a0 0, byteAt a0 1, wordAt a0 4], [true, true, true]),
+  (three [], [wordAt a0 0, wordAt a1 0], [false, false]), (three [], [byteAt a0 0, byteAt a1 1], [false, false]),
+  (three [.apart atA0 atA1], [wordAt a0 0, byteAt a0 4, wordAt a1 0, wordAt a1 4], [true, true, true, true]),
   -- nothing keeps the third part apart from the others, or only from the first one
-  (three [.apart atA0 atA1], [⟨a0, 0⟩, ⟨a1, 0⟩, ⟨a2, 0⟩], [false, false, false]),
-  (three [.apart atA0 atA1, .apart atA2 atA0], [⟨a0, 0⟩, ⟨a1, 0⟩, ⟨a2, 0⟩], [true, false, false]),
+  (three [.apart atA0 atA1], [wordAt a0 0, wordAt a1 0, wordAt a2 0], [false, false, false]),
+  (three [.apart atA0 atA1, .apart atA2 atA0], [wordAt a0 0, wordAt a1 0, wordAt a2 0], [true, false, false]),
   -- the condition is about a smaller part, which does not have the second word, or only half of it
-  (three [.apart ⟨a0, 0, 4, .write⟩ atA1], [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩], [true, false, false]),
-  (three [.apart ⟨a0, 0, 6, .write⟩ atA1], [⟨a0, 4⟩, ⟨a1, 0⟩], [false, false]),
+  (three [.apart ⟨a0, 0, 4, .write⟩ atA1], [wordAt a0 0, wordAt a0 4, wordAt a1 0], [true, false, false]),
+  (three [.apart ⟨a0, 0, 6, .write⟩ atA1], [wordAt a0 4, wordAt a1 0], [false, false]),
+  (three [.apart ⟨a0, 0, 6, .write⟩ atA1], [byteAt a0 4, byteAt a0 5, byteAt a0 6, wordAt a1 0],
+    [true, true, false, false]),
   -- another condition says what the register holds
-  (three [.apart atA0 atA1, .eq a0 0x1000], [⟨zero, 0x1000⟩, ⟨a1, 0⟩], [true, true]),
+  (three [.apart atA0 atA1, .eq a0 0x1000], [wordAt zero 0x1000, wordAt a1 0], [true, true]),
   -- the cells are not in order
-  (three [.apart atA0 atA1], [⟨a1, 0⟩, ⟨a0, 0⟩], [false, false])]
+  (three [.apart atA0 atA1], [wordAt a1 0, wordAt a0 0], [false, false])]
 
 /-- All ways to choose from a list -/
 private def choices {α : Type} (list : List α) : List (List α) :=
@@ -147,17 +184,18 @@ private def choices {α : Type} (list : List α) : List (List α) :=
 /-- Whether these cells have no byte in common, for one pair by itself -/
 private def apart (assume : List Cond) (a b : Cell) : Bool :=
   a.reg == b.reg || assume.any fun
-    | .apart p q => a.inside assume p && b.inside assume q || a.inside assume q && b.inside assume p
+    | .apart p q => a.inside assume p a.size && b.inside assume q b.size ||
+        a.inside assume q a.size && b.inside assume p b.size
     | _ => false
 
 private def texts : List (Cell × String) :=
-  [(⟨a0, 0⟩, "a0"), (⟨a0, 4⟩, "a0 + 4"), (⟨sp, -8⟩, "sp - 8"), (⟨zero, 0x40010000⟩, "0x40010000")]
+  [(wordAt a0 0, "a0"), (byteAt a0 4, "a0 + 4"), (wordAt sp (-8), "sp - 8"), (wordAt zero 0x40010000, "0x40010000")]
 
 /-! ## Made-up code -/
 
 /-- Memory with these numbers in these cells, and something else everywhere around them. -/
 private def memoryWith (r : Regs) (cells : List (Cell × Word)) : Mem :=
-  cells.foldl (fun m (cell, v) => writeMem m (cell.address r) v 4) fun a => a.setWidth 8 ^^^ 0x5a#8
+  cells.foldl (fun m (cell, v) => writeMem m (cell.address r) v cell.size) fun a => a.setWidth 8 ^^^ 0x5a#8
 
 /-- Four words from `a0`. -/
 private def fourWords : Claim :=
@@ -192,7 +230,7 @@ private def madeUp (seed : Nat) : List Encoded := Id.run do
 /-- What is wrong with the rows and clauses for made-up code, compared with a run in the model. -/
 private def wrong (seed : Nat) : Option String := Id.run do
   let code := madeUp seed
-  let cells : List Cell := [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, 8⟩, ⟨a0, 12⟩]
+  let cells : List Cell := [wordAt a0 0, wordAt a0 4, wordAt a0 8, wordAt a0 12]
   let l := layout fourWords cells
   let some after := (Paths.start code (Sat.start l.width fourWords.assume) .empty).bind
     (·.follow code (lines code) l 100) | return some "gives up"
@@ -212,14 +250,14 @@ private def wrong (seed : Nat) : Option String := Id.run do
   for i in [0:32] do
     if rows (p.row i) != read e.regs (.ofNat 5 i) then return some s!"register {i} has another number"
   for (cell, j) in cells.zipIdx do
-    if rows (p.row (32 + j)) != readMem e.mem (cell.address r) 4 then return some s!"{cell.text} has another number"
+    if rows (p.row (32 + j)) != readMem e.mem (cell.address r) cell.size then return some s!"{cell.text} has another number"
   return none
 
 /-! ## The search -/
 
 /-- Whether a proof can follow this load or store, if it names the cell at `a0` plus `offset`. -/
 private def follows (word : Word) (offset : Int := 0) : Bool :=
-  (Sat.problem (inMemory (pair .write) [word] [word]) [⟨a0, .ofInt 32 offset⟩] [2] [2]).isSome
+  (Sat.problem (inMemory (pair .write) [word] [word]) [wordAt a0 (.ofInt 32 offset)] [2] [2]).isSome
 
 /-- `a0 + a1 + a2`, once with two registers that the code saves in a stack frame and takes back -/
 private def frame (access : Access) : Claim := inMemory (stack access)
@@ -360,15 +398,15 @@ private def notes : List (String × List Part × List Cond × Option Part) :=
 
 /-- The cells for a claim, in their order. -/
 private def cellsOf : List (String × Claim × List Cell) := [
-  ("ten words", tenWords [], (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
-  ("ten words from both ends", filled, (List.range 10).map fun i => ⟨a0, .ofNat 32 (4 * i)⟩),
-  ("a stack frame", frame .scratch, [⟨sp, -12⟩, ⟨sp, -8⟩]),
+  ("ten words", tenWords [], (List.range 10).map fun i => wordAt a0 (.ofNat 32 (4 * i))),
+  ("ten words from both ends", filled, (List.range 10).map fun i => wordAt a0 (.ofNat 32 (4 * i))),
+  ("a stack frame", frame .scratch, [wordAt sp (-12), wordAt sp (-8)]),
   ("both sides of a register's value", inMemory [⟨a0, -8, 16, .write⟩] [sw a1 (-8) a0] [sw a1 4 a0],
-    [⟨a0, 4⟩, ⟨a0, -8⟩]),
+    [wordAt a0 4, wordAt a0 (-8)]),
   ("two registers", inMemory [⟨a1, 0, 4, .read⟩, ⟨a0, 0, 4, .read⟩] [lw a2 0 a1] [lw a2 0 a0] [] [fourAt a0, fourAt a1],
-    [⟨a0, 0⟩, ⟨a1, 0⟩]),
+    [wordAt a0 0, wordAt a1 0]),
   ("a register that a condition fixes", inMemory (pair .write) [sw a1 4 a0] [] [] [.eq a0 0x40010000],
-    [⟨zero, 0x40010004⟩]),
+    [wordAt zero 0x40010004]),
   ("no memory", swapped, [])]
 
 /-- Code that loads a byte if the word before it is not zero. No proof of equivalence follows that load. -/
@@ -409,24 +447,24 @@ def suite : Suite where
       onePlace [] a0 a0 fun _ => 0xfffffffe,
       onePlace [.eq a0 0x1000, .eq a1 0x0ff8] a0 a1 fun i => if i = a0 then 0x1000 else if i = a1 then 0x0ff8 else 0,
       check "nothing is known about parts at another register" <| offsets.all fun offset =>
-        let cell := Cell.of [] a0 offset
-        !cell.inside [] ⟨a1, 0, 2 ^ 32, .write⟩ && !cell.outside [] ⟨a1, 0, 1, .write⟩,
+        let cell := Cell.of [] a0 offset true
+        !cell.inside [] ⟨a1, 0, 2 ^ 32, .write⟩ 1 && !cell.outside [] ⟨a1, 0, 1, .write⟩,
       .all <| aligned.map fun (assume, cell, right) =>
-        check s!"{cell.text} is a multiple of four with {repr assume}: {!right}" (cell.aligned assume == right),
-      .all <| uses.map fun (c, offset, load, store, scratch) =>
-        let cell : Cell := ⟨a0, offset⟩
-        let found := (cell.allowed c false, cell.allowed c true, cell.scratch c)
-        check s!"{cell.text} in {repr c.memory}: {found}" (found == (load, store, scratch)),
+        let found := [1, 2, 4].filter (cell.aligned assume)
+        check s!"{cell.text} is a multiple of {found} with {repr assume}" (found == right),
+      .all <| uses.map fun (c, cell, load, store, scratch) =>
+        let found := (cell.most c false, cell.most c true, cell.scratch c)
+        check s!"{repr cell} in {repr c.memory}: {found}" (found == (load, store, scratch)),
       .all <| notes.map fun (label, memory, assume, right) =>
         let claim := inMemory memory [] [] [] (fourAt a0 :: assume)
-        check s!"the note about {label}" (unclear claim [⟨a0, 0⟩] == right.map (⟨a0, 0⟩, ·)),
+        check s!"the note about {label}" (unclear claim [wordAt a0 0] == right.map (wordAt a0 0, ·)),
       .all <| grids.map fun (cells, right) => check s!"{repr cells} is a grid: {!right}" (grid 0 cells == right),
       .all found,
       .all <| allowed.map fun (c, cells, right) =>
         check s!"stores to {repr cells} with {repr c.assume}: {stores c cells}" (stores c cells == right),
       .all <| (choices [.apart atA0 atA1, .apart atA1 atA0, .apart atA1 atA2, .apart atA2 atA0,
           .apart ⟨a0, 0, 4, .write⟩ atA2]).flatMap fun assume =>
-        (choices [⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩, ⟨a1, 4⟩, ⟨a2, 0⟩, ⟨a2, 4⟩]).map fun cells =>
+        (choices [wordAt a0 0, byteAt a0 4, byteAt a0 5, wordAt a1 0, byteAt a1 7, wordAt a2 0]).map fun cells =>
           check s!"stores to {cells.map (·.text)} with {repr assume}" <|
             stores (three assume) cells == cells.map fun cell => cells.all fun other =>
               other == cell || apart assume cell other,

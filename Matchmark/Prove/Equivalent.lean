@@ -38,13 +38,13 @@ inductive Outcome
 
 /-- The input with these numbers in cells of memory. If two cells have the same address, the first one counts. -/
 private def filled (input : Input) (contents : List (Sat.Cell × RV32.Word)) : Input :=
-  { input with bytes := sortedBytes <| contents.flatMap fun (cell, value) => (List.range 4).map fun i =>
+  { input with bytes := sortedBytes <| contents.flatMap fun (cell, value) => (List.range cell.size).map fun i =>
       (cell.address input.regs + .ofNat 32 i, (value >>> (8 * i)).setWidth 8) }
 
 /-- A proof from the SAT solver's steps, which are in the file `steps.txt`. -/
 private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :=
   let room := Sat.depthFor families
-  let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32⟩"
+  let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32, {cell.word}⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
     lemmas :=
