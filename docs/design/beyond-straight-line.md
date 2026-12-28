@@ -233,3 +233,10 @@ end.
 
 The rounds are proved as above. The search proposes the statement from test runs, for example from values
 that are equal in them, and Lean checks it. A wrong guess only costs time.
+
+Two loops that add up the same buffer from the front and from the back have no equal sums on the way: after `i`
+rounds one has the first `i` elements and the other the last `i`. Each loop is then connected with the same
+mathematical function, here the sum of a range of elements, and both end with the sum of the whole buffer.
+
+A user can help the search with a file of hints. It says which instruction on the left goes with which one on
+the right, and what is equal there. Hints are not part of the claim, and no verdict rests on them.

@@ -21,7 +21,7 @@ A user can save and check a claim for each changed function in two builds.
 - Each function is answered in order, one at a time, and its line is printed when it is known; a second run
   can use kept proofs.
 - Exit code is 1 if any answer is `different`; otherwise 2 for `unknown`, uncovered, unreadable, duplicate
-  or one-sided functions; otherwise 0.
+  or one-sided functions, and if the data differs; otherwise 0. So a changed number in a table never gives 0.
 - Tests recheck a saved claim, exercise each exit code, and refuse an unwritable claims directory with an
   error; listing-only behavior stays unchanged.
 

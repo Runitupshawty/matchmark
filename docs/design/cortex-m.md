@@ -65,7 +65,9 @@ encodings involving `pc` are not covered. Flags not listed are preserved.
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
 Address calculations with `sp` or `pc`, loads, stores, stack operations, branches, calls and system
-instructions belong to memory or jumps and are not covered. Neither is any 32-bit instruction.
+instructions are not covered. Neither is any 32-bit instruction. Planned are loads of
+[constants behind the code](../../tasks/arm-load-constants.md), and
+[branches, loops and memory](../../tasks/arm-branches-and-memory.md).
 
 ## State and results
 

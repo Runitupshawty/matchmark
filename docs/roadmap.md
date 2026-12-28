@@ -89,7 +89,8 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
 - [ ] The other instructions that calculate: shifts by a constant, shifts by a register except `lsrs`, comparisons, sums
   with a carry, bytes, high registers and multiplication
-- [ ] Branches, loops and memory, as on RISC-V
+- [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
+- [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 
 **Done when**
 
@@ -104,11 +105,15 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] Take a function out of a compiled program (an ELF file) by its name
 - [x] Keep proofs, so that the same question is not searched for twice. The judge looks at a kept proof each time
 - [x] Cover the 16-bit instructions of RISC-V in claims and in compiled files
+- [ ] Take [Armv6-M functions](../tasks/arm-functions-from-elf.md) out of compiled programs
 - [x] Find differences in code that multiplies or divides
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
 - [ ] Functions that call others. A call is an [event](design/README.md#events)
 - [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
   [answer for each of them](../tasks/builds-claims.md)
+- [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
+  [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
+  [a condition](../tasks/suggest-a-condition.md) under which two versions agree
 - [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
 - [x] [Releases](https://github.com/Runitupshawty/matchmark/releases) that install with one command
 
@@ -131,6 +136,7 @@ or `not reviewed` if nobody but its author has read it.
 - [ ] Armv7-M
 - [ ] Comparisons with [a real board](../tasks/compare-with-a-board.md) and with [Ghidra's descriptions of
   processors](../tasks/draft-from-sleigh.md)
+- [ ] [Proofs](../tasks/prove-against-sail.md) that the RISC-V model does the same as the official one
 - [ ] [A page](../tasks/coverage-page.md) that shows for every processor what is covered and how it was checked
 
 **Done when**

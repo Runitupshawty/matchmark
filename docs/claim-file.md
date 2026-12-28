@@ -233,7 +233,7 @@ with zeros for `unsigned char`, `unsigned short` and plain `char`, and with copi
 and `short`. The generated claim does not know these types, so an answer `different` can name an input that no caller
 passes. For an unsigned argument, add a condition: `{"register": "a0", "below": "0x100"}` for 8 bits, with `"0x10000"`
 for 16 bits and `"2"` for `bool` ([example](../examples/byte-argument/)). There is no such condition for a signed
-argument.
+argument ([planned](../tasks/signed-arguments.md)).
 
 The generated claim names `"rv32i"`, `"rv32im"`, `"rv32ic"` or `"rv32imc"` to cover both files.
 The ELF header indicates 16-bit instructions; the `.riscv.attributes` section names multiplication
