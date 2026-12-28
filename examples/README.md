@@ -34,7 +34,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Without the second mask, bits of the second number from outside the mask get into the result. |
 | [arm-negate](arm-negate/) | Armv6-M | equivalent | equivalent | Negation agrees with complement plus one, including the flags. |
 | [arm-rotate](arm-rotate/) | Armv6-M | equivalent | equivalent | Rotation by at most 32. |
-| [arm-rotate-any-amount](arm-rotate-any-amount/) | Armv6-M | different | different | Rotation by 33 differs. |
+| [arm-rotate-any-amount](arm-rotate-any-amount/) | Armv6-M | different | different | Rotation differs. |
 | [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
 | [arm-sign-mask](arm-sign-mask/) | Armv6-M | equivalent | equivalent | Arithmetic shift makes the same sign mask as a logical shift and negation. |
 | [arm-subtract-zero](arm-subtract-zero/) | Armv6-M | different | different | Subtracting a number differs in flags from adding its negation. |
