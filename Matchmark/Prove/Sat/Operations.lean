@@ -48,7 +48,7 @@ theorem length_opRows (op : Op) (a b : Word) : (opRows op a b).length = opSize o
 
 /--
 The clauses for `op` with its values in rows `x` and `y` and its new rows from `z` on. `none` means
-that the operation is not covered yet.
+that the operation is not covered.
 -/
 def opFamilies (op : Op) (x y z : Nat) : Option (List Family × List Known) :=
   match op with

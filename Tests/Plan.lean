@@ -88,7 +88,7 @@ def refused : List (String × Claim × List Input × List String) := [
     ["the right code gets to instruction 1, 00052503, which uses memory, and the claim names none"]),
   ("a run to a load in memory that the claim names", withMemory (claim [] [0x00052503#32]), [[]],
     ["the right code gets to instruction 1, 00052503, which uses memory, and Matchmark does not follow loads " ++
-      "and stores yet"]),
+      "and stores"]),
   -- `mul a0, a0, a1`, where the claim fixes one of the two numbers
   ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [[(10#5, 2#32)]],
     ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),

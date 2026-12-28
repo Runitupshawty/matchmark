@@ -338,7 +338,7 @@ def tooLong : List (String × Claim × List String) := [
   -- `lw a0, 0(a0)` against itself
   ("a load in memory that the claim names", withMemory (claim [0x00052503#32] [0x00052503#32]),
     ["With all registers 0", "the left code gets to instruction 1, 00052503, which uses memory, and Matchmark " ++
-      "does not follow loads and stores yet"]),
+      "does not follow loads and stores"]),
   -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; bne t0, t1, 1f; sw a0, 0(a0); 1:` against itself: only one
   -- input in four billion gets to the store, and the solver has to find it
   ("a store for a rare input", withMemory (claim
@@ -433,7 +433,7 @@ def suite : Suite where
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
         | .failed reason => words.all (reason.contains ·)
         | _ => false) ++
-      -- the instructions that multiply or divide have no clauses yet, so not even the same code is settled
+      -- the instructions that multiply or divide have no clauses, so not even the same code is settled
       group ((List.range 8).map fun funct3 =>
           let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
           (s!"{w.toHex} against itself", claim [w] [w])) (fun _ outcome => match outcome with

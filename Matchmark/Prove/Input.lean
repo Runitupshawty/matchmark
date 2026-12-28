@@ -38,7 +38,7 @@ def Input.meeting (conditions : List Cond) : Option Input :=
 /-- What is said about a load or a store that the code of this claim gets to. -/
 def usesMemory (c : Claim) : String :=
   "uses memory, and " ++
-    if c.memory.isEmpty then "the claim names none" else "Matchmark does not follow loads and stores yet"
+    if c.memory.isEmpty then "the claim names none" else "Matchmark does not follow loads and stores"
 
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/
 def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option String := Id.run do
@@ -78,7 +78,7 @@ def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option Stri
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=
   if c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false) then
-    some "multiple-of and apart conditions are not searched yet" else
+    some "the search does not cover multiple-of and apart conditions" else
   codeObstacle c "left" c.left <|> codeObstacle c "right" c.right <|>
     if (Input.meeting c.assume).isNone then some "no input meets the conditions" else none
 
