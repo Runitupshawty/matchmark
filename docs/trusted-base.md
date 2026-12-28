@@ -107,6 +107,7 @@ matches hardware.
 | [`Trusted/Armv6M.lean`](../Matchmark/Trusted/Armv6M.lean) | Arm verdicts about a processor that does not exist |
 | [`Trusted/ArmClaim.lean`](../Matchmark/Trusted/ArmClaim.lean) | Arm verdicts mean something else than this page says |
 | [`Trusted/Claim.lean`](../Matchmark/Trusted/Claim.lean) | `equivalent` and `different` mean something else than this page says |
+| [`Trusted/Calls.lean`](../Matchmark/Trusted/Calls.lean) | No answer uses it. It defines the verdicts for [code with calls](design/calls.md) |
 | [`Trusted/ClaimFile.lean`](../Matchmark/Trusted/ClaimFile.lean) | Another question is answered than the one in your file |
 | [`Trusted/Challenge.lean`](../Matchmark/Trusted/Challenge.lean) | Another statement is proved than the one for your question |
 | [`Trusted/Project.lean`](../Matchmark/Trusted/Project.lean) | The judge works with other files or tools than it should |
