@@ -7,7 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // Changed for Matchmark: only the function __leXf2__, for single precision, under the name `example`. The names from
-// fp_lib.h that it uses are defined here, and the result for numbers that cannot be compared is set with -DUNORDERED.
+// fp_lib.h that it uses are defined here, the type of the result is long, and the result for numbers that cannot be
+// compared is set with -DUNORDERED.
 
 typedef float fp_t;
 typedef unsigned rep_t;
