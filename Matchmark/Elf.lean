@@ -54,12 +54,15 @@ def stringAt (b : ByteArray) (s : Section) (i : Nat) : Parse String := do
 
 structure Function where
   name : String
-  words : List RV32.Encoded
+  code : List RV32.Encoded
   deriving Repr, Inhabited
 
 /-- The processors that the roadmap names, by their number in the
 [public list](https://gabi.xinuos.com/elf/a-emachine.html). Files for RH850 and V850
 [use both 36 and 87](https://sourceware.org/git/?p=binutils-gdb.git;a=blob;f=bfd/elf32-v850.c). -/
+def usesHalves (b : ByteArray) : Parse Bool := do
+  return (← number b 36 4) % 2 == 1
+
 def processorName (machine : Nat) : Option String :=
   match machine with
   | 243 => some "RISC-V"
@@ -116,7 +119,7 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
   let typ ← number b 16 2
   unless typ == 1 || typ == 2 || typ == 3 do throw "ELF is not an object or linked program"
   unless (← number b 18 2) == 243 do throw (← whyNotReadable b)
-  let compressed := (← number b 36 4) % 2 == 1
+  let compressed ← usesHalves b
   let start ← number b 32 4
   let stride ← number b 46 2
   let count ← number b 48 2
@@ -165,16 +168,16 @@ def functions (b : ByteArray) (wanted : String) : Parse (Array Function) := do
                 let pos := if typ == 1 then addr else addr - base
                 if addr ≥ (if typ == 1 then 0 else base) && pos + width > rel && pos < rel + size then
                   throw s!"function {name} has code that needs relocation by the linker; compile with -mno-relax or use a linked program"
-          let mut words := []
+          let mut words := #[]
           if compressed then
             let mut halves := #[]
             for j in [0:size / 2] do
               halves := halves.push (BitVec.ofNat 16 (← number b (code.offset + rel + j*2) 2))
-            words ← (ClaimFile.split halves.toList).mapError fun e => s!"function {name}: {e}"
+            words := (← (ClaimFile.split halves.toList).mapError fun e => s!"function {name}: {e}").toArray
           else
             for j in [0:size / 4] do
-              words := words ++ [.word (BitVec.ofNat 32 (← number b (code.offset + rel + j*4) 4))]
-          result := result.push ⟨name, words⟩
+              words := words.push (.word (BitVec.ofNat 32 (← number b (code.offset + rel + j*4) 4)))
+          result := result.push ⟨name, words.toList⟩
   return result
 
 def select (b : ByteArray) (name : String) : Parse (List RV32.Encoded) := do
@@ -182,14 +185,14 @@ def select (b : ByteArray) (name : String) : Parse (List RV32.Encoded) := do
   if found.isEmpty then throw s!"no function named {name}"
   if found.size != 1 then throw s!"more than one function named {name}"
   let some first := found[0]? | throw s!"no function named {name}"
-  return first.words
+  return first.code
 
 def claim (left right : System.FilePath) (name : String) : IO String := do
   let read (path : System.FilePath) : IO (Array String × Bool) := do
     let bytes ← IO.FS.readBinFile path
     let words ← IO.ofExcept <| (select bytes name).mapError fun e => IO.userError s!"{path}: {e}"
-    let compressed ← IO.ofExcept <| (number bytes 36 4).mapError IO.userError
-    return (words.toArray.map RV32.Encoded.toHex, compressed % 2 == 1)
+    let compressed ← IO.ofExcept <| (usesHalves bytes).mapError IO.userError
+    return (words.toArray.map RV32.Encoded.toHex, compressed)
   let a ← read left
   let b ← read right
   return (Lean.Json.mkObj [("format", Lean.toJson (1 : Nat)), ("processor", Lean.toJson (if a.2 || b.2 then "rv32ic" else "rv32i")),
