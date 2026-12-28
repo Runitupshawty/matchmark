@@ -42,6 +42,9 @@ inductive Instr
   | addsConst (rd rn : LowReg) (value : BitVec 8)
   | subsConst (rd rn : LowReg) (value : BitVec 8)
   | rsbs (rd rn : LowReg)
+  | lslsConst (rd rm : LowReg) (amount : BitVec 5)
+  | lsrsConst (rd rm : LowReg) (amount : BitVec 5)
+  | asrsConst (rd rm : LowReg) (amount : BitVec 5)
   | bxLr
   deriving DecidableEq, Repr
 
@@ -50,8 +53,14 @@ def decode (w : BitVec 16) : Option Instr :=
   let rd := w.extractLsb' 0 3
   let rn := w.extractLsb' 3 3
   let rm := w.extractLsb' 6 3
+  let amount := w.extractLsb' 6 5
+  -- A5.2 and A6.7 LSL (immediate), encoding T1; zero is MOV (register), T2.
+  if w.extractLsb' 11 5 = 0x00#5 then some (.lslsConst rd rn amount)
+  -- A5.2 and A6.7 LSR and ASR (immediate), encoding T1.
+  else if w.extractLsb' 11 5 = 0x01#5 then some (.lsrsConst rd rn amount)
+  else if w.extractLsb' 11 5 = 0x02#5 then some (.asrsConst rd rn amount)
   -- ADDS Rd, Rn, Rm: A5.2 and A6.7 ADD (register), encoding T1.
-  if w.extractLsb' 9 7 = 0x0c#7 then some (.adds rd rn rm)
+  else if w.extractLsb' 9 7 = 0x0c#7 then some (.adds rd rn rm)
   -- SUBS Rd, Rn, Rm: A5.2 and A6.7 SUB (register), encoding T1.
   else if w.extractLsb' 9 7 = 0x0d#7 then some (.subs rd rn rm)
   -- ADDS and SUBS Rd, Rn, #imm3: A5.2 and A6.7, encoding T1.
@@ -107,12 +116,24 @@ def arithmetic (f : Flags) (a b : Word) (subtract : Bool) : Word × Flags :=
                   else (sa == sb) && (sr != sa)
   (result, { nz f result with c := carry, v := overflow })
 
-/-- Register shifts use eight bits of the amount; a zero shift preserves carry. -/
-def shift (f : Flags) (value amount : Word) : Word × Flags :=
-  let n := (amount.extractLsb' 0 8).toNat
-  let result := value >>> n
-  let carry := if n = 0 then f.c else if n ≤ 32 then value.getLsbD (n - 1) else false
-  (result, { nz f result with c := carry })
+/-- The ways to shift. `signed` fills up with copies of the highest bit. -/
+inductive Shift | left | right | signed
+  deriving DecidableEq, Repr
+
+/-- Shift by `n` bits. C gets the last bit that goes out, and a shift by 0 leaves it alone. -/
+def shift (kind : Shift) (f : Flags) (value : Word) (n : Nat) : Word × Flags :=
+  let result := match kind with
+    | .left => value <<< n
+    | .right => value >>> n
+    | .signed => value.sshiftRight n
+  let last := match kind with
+    | .left => if n ≤ 32 then value.getLsbD (32 - n) else false
+    | .right => if n ≤ 32 then value.getLsbD (n - 1) else false
+    | .signed => value.getLsbD (min n 32 - 1)
+  (result, { nz f result with c := if n = 0 then f.c else last })
+
+/-- The amount of a shift to the right by a constant: 0 means 32. -/
+def rightAmount (amount : BitVec 5) : Nat := if amount = 0#5 then 32 else amount.toNat
 
 /-- Execute a decoded calculation, reading every input before writing the destination. -/
 def exec (s : State) : Instr → State
@@ -141,7 +162,7 @@ def exec (s : State) : Instr → State
     let v := ~~~(s.regs (low m))
     ⟨write s.regs (low d) v, nz s.flags v⟩
   | .lsrs d m =>
-    let (v, f) := shift s.flags (s.regs (low d)) (s.regs (low m))
+    let (v, f) := shift .right s.flags (s.regs (low d)) ((s.regs (low m)).extractLsb' 0 8).toNat
     ⟨write s.regs (low d) v, f⟩
   | .addsConst d n i =>
     let (v, f) := arithmetic s.flags (s.regs (low n)) (i.setWidth 32) false
@@ -151,6 +172,15 @@ def exec (s : State) : Instr → State
     ⟨write s.regs (low d) v, f⟩
   | .rsbs d n =>
     let (v, f) := arithmetic s.flags 0#32 (s.regs (low n)) true
+    ⟨write s.regs (low d) v, f⟩
+  | .lslsConst d m amount =>
+    let (v, f) := shift .left s.flags (s.regs (low m)) amount.toNat
+    ⟨write s.regs (low d) v, f⟩
+  | .lsrsConst d m amount =>
+    let (v, f) := shift .right s.flags (s.regs (low m)) (rightAmount amount)
+    ⟨write s.regs (low d) v, f⟩
+  | .asrsConst d m amount =>
+    let (v, f) := shift .signed s.flags (s.regs (low m)) (rightAmount amount)
     ⟨write s.regs (low d) v, f⟩
   | .bxLr => s
 

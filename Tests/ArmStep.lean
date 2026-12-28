@@ -67,13 +67,26 @@ def suite : Suite where
       calculation "shift 33" 0x40c8#16 0x80000001#32 33#32 f 0#32 (flags false true false true),
       calculation "shift 255" 0x40c8#16 0x80000001#32 255#32 f 0#32 (flags false true false true),
       calculation "shift 256" 0x40c8#16 0x80000001#32 256#32 f 0x80000001#32 (flags true false true true),
+      calculation "lsls zero carry set" 0x0008#16 0#32 0x80000001#32 f 0x80000001#32 (flags true false true true),
+      calculation "lsls zero carry clear" 0x0008#16 0#32 1#32 (flags false false false false) 1#32
+        (flags false false false false),
+      calculation "lsls one" 0x0048#16 0#32 0x80000001#32 f 2#32 (flags false false true true),
+      calculation "lsls 31" 0x07c8#16 0#32 3#32 f 0x80000000#32 (flags true false true true),
+      calculation "lsrs one" 0x0848#16 0#32 0x80000001#32 f 0x40000000#32 (flags false false true true),
+      calculation "lsrs 32" 0x0808#16 0#32 0x80000001#32 f 0#32 (flags false true true true),
+      calculation "asrs one negative" 0x1048#16 0#32 0x80000001#32 f 0xc0000000#32 (flags true false true true),
+      calculation "asrs 31 negative" 0x17c8#16 0#32 0x80000001#32 f 0xffffffff#32 (flags true false false true),
+      calculation "asrs 32 negative" 0x1008#16 0#32 0x80000001#32 f 0xffffffff#32 (flags true false true true),
+      calculation "asrs one positive" 0x1048#16 0#32 1#32 f 0#32 (flags false true true true),
+      calculation "asrs 31 positive" 0x17c8#16 0#32 0x40000000#32 f 0#32 (flags false true true true),
+      calculation "asrs 32 positive" 0x1008#16 0#32 0x7fffffff#32 f 0#32 (flags false true false true),
       calculation "destination is second add input" 0x1808#16 5#32 7#32 f 12#32 (flags false false false false),
       calculation "shift destination is amount" 0x40c0#16 1#32 7#32 f 0#32 (flags false true true true),
       check "odd lr returns with cleared bit and unchanged state" (match step [0x4770#16] 0 (initial 2#32 3#32 0x101#32 f) with
         | some (.exit e) => e.target == 0x100#32 && e.state.flags == f && e.state.regs ⟨0, by decide⟩ == 2#32
         | _ => false),
       check "even lr does not return" (match step [0x4770#16] 0 (initial 2#32 3#32 0x100#32 f) with | none => true | _ => false),
-      check "unknown instruction is not covered" (match step [0#16] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false),
+      check "unknown instruction is not covered" (match step [0xde00#16] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false),
       check "past end is not covered" (match step [] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false)]
     return Result.all tests
 end Tests.ArmStep
