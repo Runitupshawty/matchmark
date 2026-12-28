@@ -86,6 +86,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |
+| [sum-forward-and-backward](sum-forward-and-backward/) | RV32I | equivalent | equivalent | The sum of ten words in memory, from the first to the last and from the last to the first. |
 | [sum-ten-words](sum-ten-words/) | RV32I | equivalent | equivalent | The sum of ten words in memory, by index and by pointer. |
 | [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |
 | [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |

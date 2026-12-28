@@ -52,9 +52,7 @@ def conditions : List Cond → State → State
   | .multipleOf reg n :: rest, s =>
     conditions rest { s with known := .multiple (s.row reg.toNat) n :: s.known }
   | .eq reg value :: rest, s =>
-    conditions rest { s with
-      known := .value (s.row reg.toNat) value :: s.known
-      constants := learn s.constants ⟨value, s.row reg.toNat⟩ }
+    conditions rest (s.knowing (s.row reg.toNat) value)
   | .below reg value :: rest, s =>
     let z := s.next + 1
     let (fs, ks) := (opFamilies .sltu (s.row reg.toNat) s.next z).getD ([], [])
@@ -70,7 +68,7 @@ number. `x0` is zero.
 def start (width : Nat) (assume : List Cond) : State :=
   conditions assume
     { row := .of (List.range width), next := width, families := [], known := [.value 0 0#32],
-      results := .empty, constants := learn .empty ⟨0#32, 0⟩, sums := .empty }
+      results := .empty, sums := Total.learn .empty 0 0 }
 
 /-- Follows one side by a plan, from the rows of `t`. -/
 def side (code : List Encoded) (layout : Layout) (plan : List Nat) (t : State) (facts : Index Fact) :
@@ -183,17 +181,13 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
       simp only [conditions, conditionRows]
       apply ih
       · have hv : rows (s.row reg.toNat) = value := (fits.row reg).trans (hr _ (.head _))
-        refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, learn_holds hv fits.constants,
-          fits.sums⟩
-        rcases List.mem_cons.1 hk with rfl | hk
-        · exact Known.value_holds hv
-        · exact fits.known k hk
+        exact fits.knowing hv
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
     | multipleOf reg n =>
       simp only [conditions, conditionRows]
       apply ih
-      · refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.constants, fits.sums⟩
+      · refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.sums⟩
         rcases List.mem_cons.1 hk with rfl | hk
         · exact Known.multiple_holds (by rw [fits.row reg]; exact hr _ (.head _))
         · exact fits.known k hk
@@ -227,7 +221,7 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
           known := .value s.next value :: .value (s.next + 1) 1#32 ::
             ((opFamilies .sltu (s.row reg.toNat) s.next (s.next + 1)).getD ([], [])).2 ++ s.known })
         (by
-          refine ⟨fits.row, ?_, ?_, fits.results, fits.constants, fits.sums⟩
+          refine ⟨fits.row, ?_, ?_, fits.results, fits.sums⟩
           · intro f h
             simp only [opFamilies, Option.getD_some] at h
             rcases List.mem_append.mp h with h | h
@@ -283,7 +277,8 @@ theorem start_rows {width : Nat} {assume : List Cond} {r : Regs} {holds : Nat �
         (start width assume).next = width + (conditionRows assume r).length := by
     have row (i : Reg) : rows i.toNat = read r i :=
       (places i.toNat (Nat.lt_of_lt_of_le i.isLt hw) rows hrows).trans (regs i)
-    refine conditions_fits ⟨fun i => ?_, by simp, ?_, by simp, learn_holds (row 0#5) (by simp), by simp⟩ hr
+    have zero : rows 0 = Total.value rows 0 := (row 0#5).trans Total.value_zero.symm
+    refine conditions_fits ⟨fun i => ?_, by simp, ?_, by simp, Total.learn_holds (by simp) zero⟩ hr
       fun j hj => ?_
     · have := Nat.lt_of_lt_of_le i.isLt hw
       simpa [Rows.of_apply, List.getD, this] using row i
@@ -484,7 +479,7 @@ theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : Regs) (al
   obtain ⟨va, lea, fa⟩ := side_fits ha start next began row (by simp)
   obtain ⟨vb, leb, fb⟩ := side_fits hb (start.mono lea) fa.sound.next (fun rows hrows =>
     ⟨(began rows (hrows.of_prefix lea)).row, fa.sound.families rows hrows, fa.sound.known rows hrows,
-      fa.sound.results rows hrows, fa.sound.constants rows hrows, fa.sound.sums rows hrows⟩)
+      fa.sound.results rows hrows, fa.sound.sums rows hrows⟩)
     (fun i hi => (row i hi).mono lea) fa.sound.facts
   obtain ⟨nowa, rowa, enda⟩ := Paths.ended_fits hleft fa
   obtain ⟨nowb, rowb, endb⟩ := Paths.ended_fits hright fb
