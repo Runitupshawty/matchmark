@@ -119,6 +119,17 @@ def arm_execute(words, initial, flags):
             sx, sy, sv = z3.Extract(31, 31, x), z3.Extract(31, 31, y), z3.Extract(31, 31, v)
             f[2] = z3.UGE(x, y) if subtract else z3.ULT(v, x)
             f[3] = z3.And(sx != sy if subtract else sx == sy, sx != sv)
+        elif w & 0xf800 in (0x0000, 0x0800, 0x1000):
+            kind, amount = w >> 11, (w >> 6) & 31
+            x = regs[n]
+            if kind == 0:
+                v = x << amount
+                if amount:
+                    f[2] = z3.Extract(32 - amount, 32 - amount, x) == 1
+            else:
+                amount = amount or 32
+                v = z3.LShR(x, amount) if kind == 1 else x >> amount
+                f[2] = z3.Extract(amount - 1, amount - 1, x) == 1
         elif w & 0xf800 == 0x2000:
             d, v = (w >> 8) & 7, num(w & 255)
         elif w & 0xffc0 == 0x4000:

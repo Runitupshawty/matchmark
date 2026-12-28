@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "today": "different",
+  "description": "Doubling by addition and by shifting differs in the overflow flag.",
+  "evidence": "Z3 5.5.0 counterexample: registers r0=0x207ffe00, r1=0x00000000, r2=0x00000000, r3=0x00000000, r4=0x00000000, r5=0x00000000, r6=0x00000000, r7=0x00000000, r8=0x12340008, r9=0x12340009, r10=0x1234000a, r11=0x1234000b, r12=0x1234000c, r13=0x20004000, r14=0x12345679; flags NZCV 0001; reproduce with python3 examples/evidence.py --processor armv6-m."
+}
