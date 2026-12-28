@@ -1,0 +1,19 @@
+# The headings in the notes of a release. tools/issues.py gives these labels to merged pull requests.
+changelog:
+  categories:
+    - title: What a verdict rests on
+      labels: ['area: trusted core']
+    - title: Processor models
+      labels: ['area: processor models']
+    - title: Proof search
+      labels: ['area: proof search']
+    - title: Command line, claims and certificates
+      labels: ['area: command line']
+    - title: Examples and benchmarks
+      labels: ['area: examples']
+    - title: Documentation and research
+      labels: ['area: documentation', 'area: research']
+    - title: Project tools
+      labels: ['area: project tools']
+    - title: Other changes
+      labels: ['*']

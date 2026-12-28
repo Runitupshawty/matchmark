@@ -1,0 +1,29 @@
+name: A processor that is missing
+description: Ask for a processor, or offer to add one
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: >-
+        [Adding a processor](https://github.com/Runitupshawty/matchmark/blob/main/docs/adding-a-processor.md)
+        has the steps, and the [roadmap](https://github.com/Runitupshawty/matchmark/blob/main/docs/roadmap.md)
+        the processors that are planned.
+  - type: input
+    id: name
+    attributes:
+      label: Processor and instruction set
+      placeholder: Cortex-M4, Armv7E-M
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: What you want to compare
+      description: Where the code comes from, such as firmware built with two versions of a compiler
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Manual and emulator
+      description: Links to the public manual of the instruction set and to an emulator that runs it

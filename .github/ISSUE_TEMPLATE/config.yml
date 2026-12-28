@@ -3,3 +3,6 @@ contact_links:
   - name: A wrong "equivalent" or "different"
     url: https://github.com/Runitupshawty/matchmark/security/advisories/new
     about: Please report it privately, because somebody may rely on that answer.
+  - name: A question
+    url: https://github.com/Runitupshawty/matchmark/discussions/categories/q-a
+    about: Ask it in the discussions.

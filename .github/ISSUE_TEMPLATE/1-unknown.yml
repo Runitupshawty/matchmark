@@ -1,0 +1,33 @@
+name: A pair that should get an answer
+description: Matchmark says "unknown" or takes too long
+labels: ['area: proof search']
+body:
+  - type: textarea
+    id: claim
+    attributes:
+      label: Claim file
+      description: The whole file, with both pieces of code
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output
+      description: What `matchmark compare` printed, and how long it took
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: answer
+    attributes:
+      label: The right answer, and how you know it
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The output of `matchmark --version`
+    validations:
+      required: true
