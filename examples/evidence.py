@@ -105,9 +105,16 @@ def arm_execute(words, initial, flags):
         d, n, m = w & 7, (w >> 3) & 7, (w >> 6) & 7
         if w == 0x4770:
             return regs, f, (regs[14] & num(1)) == num(1), regs[14] & num(0xfffffffe)
-        if w & 0xfe00 in (0x1800, 0x1a00):
-            x, y = regs[n], regs[m]
-            subtract = (w & 0xfe00) == 0x1a00
+        if w & 0xfe00 in (0x1800, 0x1a00, 0x1c00, 0x1e00) or w & 0xf800 in (0x3000, 0x3800) or w & 0xffc0 == 0x4240:
+            if w & 0xffc0 == 0x4240:
+                x, y, subtract = num(0), regs[n], True
+            elif w & 0xf800 in (0x3000, 0x3800):
+                d = (w >> 8) & 7
+                x, y, subtract = regs[d], num(w & 255), (w & 0xf800) == 0x3800
+            else:
+                x = regs[n]
+                y = num(m) if w & 0x0400 else regs[m]
+                subtract = bool(w & 0x0200)
             v = x - y if subtract else x + y
             sx, sy, sv = z3.Extract(31, 31, x), z3.Extract(31, 31, y), z3.Extract(31, 31, v)
             f[2] = z3.UGE(x, y) if subtract else z3.ULT(v, x)

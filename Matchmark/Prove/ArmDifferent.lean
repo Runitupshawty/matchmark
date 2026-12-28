@@ -72,6 +72,12 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .lsrs d m =>
     let (w, f) := shift f (get d) (get m)
     return putFlags (v.set! d.toNat w) f
+  | .addsConst d n imm | .subsConst d n imm =>
+    let (w, f) := arithmetic f (get n) (imm.setWidth 32) (match i with | .subsConst .. => true | _ => false)
+    return putFlags (v.set! d.toNat w) f
+  | .rsbs d n =>
+    let (w, f) := arithmetic f 0#32 (get n) true
+    return putFlags (v.set! d.toNat w) f
   | .bxLr => return v
 
 /-- Decodes the instructions up to the first return. -/
@@ -99,11 +105,13 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     | .below r w => if r.val == i then min n w.toNat else n
     | _ => n
   let sources := List.range 8 ++ if c.compareFlags then [15,16,17,18] else []
-  let constants := (left ++ right).filterMap fun | .movs _ w => some (w.setWidth 32) | _ => none
+  let constants := (left ++ right).filterMap fun
+    | .movs _ w | .addsConst _ _ w | .subsConst _ _ w => some (w.setWidth 32)
+    | _ => none
   let limits := c.assume.filterMap fun | .eq _ w | .below _ w => some w | _ => none
   let powers := (List.range 32).map (1#32 <<< ·)
   { candidates := ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits).flatMap
-      (fun w => [w, w + 1, w - 1]) |>.eraseDups
+      (fun w => [w, w + 1, w - 1, -w, -(w + 1), -(w - 1)]) |>.eraseDups
     sources := sources
     ranges := (sources.filter (· ∉ fixed)).map fun i => (i, if i ≥ 15 then 2 else bound i)
     outcome := outcome

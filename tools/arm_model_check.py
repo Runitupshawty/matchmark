@@ -34,6 +34,20 @@ def cases():
             if kind >= 3 and i < 121:
                 regs[d], regs[m] = corners[i % 11], corners[i // 11]
             out.append((word, i % 16, regs))
+    for kind in range(5):
+        for i in range(COUNT):
+            d, n = rng.randrange(8), rng.randrange(8)
+            if i % 2 == 0 or kind in (2, 3): n = d
+            imm = i % 8 if kind < 2 else ([0, 1, 2, 127, 128, 254, 255][i % 7] if i < 168 else rng.randrange(256))
+            regs = [rng.getrandbits(32) for _ in range(8)]
+            values = [0, 1, 0x7fffffff, 0x80000000, 0xffffffff, imm, (imm - 1) & 0xffffffff, imm + 1]
+            regs[n] = values[(i // (8 if kind < 2 else 7)) % len(values)]
+            if kind == 0: word = 0x1c00 | imm << 6 | n << 3 | d
+            elif kind == 1: word = 0x1e00 | imm << 6 | n << 3 | d
+            elif kind == 2: word = 0x3000 | d << 8 | imm
+            elif kind == 3: word = 0x3800 | d << 8 | imm
+            else: word = 0x4240 | n << 3 | d
+            out.append((word, i % 16, regs))
     return out
 
 
