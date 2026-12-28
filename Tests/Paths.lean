@@ -229,7 +229,7 @@ private def noChoice (name : String) (code : List Encoded) : Result :=
 
 def suite : Suite where
   name := "Paths clauses"
-  run := return Result.all <| [
+  run _ := return Result.all <| [
     oneWay "equal branch on the same register" [0x00a50463, 0x00008067, 0x00008067],
     oneWay "unequal branch on the same register" [0x00a51463, 0x00008067, 0x00008067],
     toTheEnd "absolute" absolute 1000,

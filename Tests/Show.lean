@@ -204,7 +204,7 @@ def recordedText : List Nat → Option (Nat × String)
 
 def suite : Suite where
   name := "text for people"
-  run := do
+  run _ := do
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let arm := lines.toList.filterMap fun line => do
       let (w, expected) ← (line.splitOn " ").mapM String.toNat? >>= recordedText

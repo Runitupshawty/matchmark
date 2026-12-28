@@ -8,7 +8,7 @@ namespace Tests.Runner
 
 def suite : Suite where
   name := "test runner"
-  run := do
+  run _ := do
     let executable ← IO.appPath
     let run (args : Array String) := IO.Process.output { cmd := executable.toString, args }
     let selected ← run #["decode", "text for people"]

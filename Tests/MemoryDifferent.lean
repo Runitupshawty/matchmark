@@ -258,7 +258,7 @@ private def proposed : List (String × Input × Bool) := [
 
 def suite : Suite where
   name := "search for differences in memory"
-  run := do
+  run _ := do
     let found := different.map fun (label, c, registers, rows, places) => do
       let bytes := rows.flatMap fun (first, row) =>
         ((Certificate.rowBytes row).toOption.getD []).mapIdx fun i byte => (first + .ofNat 32 i, byte)

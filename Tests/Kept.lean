@@ -325,7 +325,7 @@ def program (dir same : FilePath) : IO Result := do
 
 def suite : Suite where
   name := "kept proofs"
-  run := IO.FS.withTempDir fun dir => do
+  run _ := IO.FS.withTempDir fun dir => do
     IO.FS.writeFile (dir / "swapped.json") (ClaimFile.render swapped)
     IO.FS.writeFile (dir / "orAdd.json") (ClaimFile.render orAdd)
     let same ← proofOf do (← Workshop.setUp (dir / "same") swapped).try swappedProof 120

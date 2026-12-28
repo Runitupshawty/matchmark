@@ -32,6 +32,8 @@ needs = ["lakefile", "toolchain", "load"]
 [[lean_lib]]
 name = "Tests"
 globs = ["Tests.+"]
+# Test groups run side by side. Constants would be worked out before that, one after another.
+leanOptions.compiler.extract_closed = false
 
 [[lean_exe]]
 name = "matchmark"

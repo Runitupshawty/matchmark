@@ -429,7 +429,7 @@ def clauses (c : Claim) : Option Nat :=
 
 def suite : Suite where
   name := "search for equivalence proofs"
-  run := do
+  run _ := do
     let search (c : Claim) (seconds := 120) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
       Equivalent.prove (← Workshop.setUp dir c) seconds
     let describe : Equivalent.Outcome → String

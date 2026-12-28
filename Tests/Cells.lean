@@ -373,7 +373,7 @@ private def question (c : Claim) : Option Sat.Problem := do
 
 def suite : Suite where
   name := "cells of memory"
-  run := do
+  run _ := do
     let search (c : Claim) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
       Equivalent.prove (← Workshop.setUp dir c) 120
     let describe : Equivalent.Outcome → String

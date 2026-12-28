@@ -16,14 +16,14 @@ private def allRegs : List Reg := List.finRange 15
 private def initial : ArmDifferent.Values := (Array.replicate 19 0#32).set! 14 1
 
 /-- Compare the fast runner with the model on many made-up programs and inputs. -/
-private def madeUp : Result := Id.run do
+private def madeUp (count : Nat) : Result := Id.run do
   let ops : Array (BitVec 16) := #[0x1840, 0x1a40, 0x2000, 0x2001, 0x4008, 0x40c8, 0x4048, 0x4308, 0x4388,
     0x43c8, 0x1cc8, 0x1ec8, 0x30ff, 0x38ff, 0x4248, 0x0008, 0x0048, 0x07c8, 0x0808, 0x0848,
     0x1008, 0x17c8, 0x4288, 0x4281, 0x2805, 0x42c8, 0x4208, 0x4588]
   let mut seed : UInt64 := 19
   let next : UInt64 → UInt64 := fun n => n * 6364136223846793005 + 1442695040888963407
   let mut checks := []
-  for _ in [:500] do
+  for _ in [:count] do
     seed := next seed
     let a := ops[((seed >>> 32).toNat % ops.size)]!
     seed := next seed
@@ -68,7 +68,7 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
 
 def suite : Suite where
   name := "Arm difference search"
-  run := do
+  run _ := do
     let found ← shouldFind.mapM fun (name, c) => do
       let t ← ArmDifferent.find c 500
       let some v := t.input | return check s!"{name} is found" false
@@ -93,6 +93,6 @@ def suite : Suite where
     let obstacles := obstacles.map fun (c, reason) =>
       check s!"obstacle: {repr (ArmDifferent.obstacle c)}" (ArmDifferent.obstacle c == reason)
     let even := initial.set! 14 0
-    return .all (madeUp :: check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
+    return .all (madeUp 500 :: check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
       shifts ++ highBitShifts ++ found ++ absent ++ obstacles)
 end Tests.ArmDifferent

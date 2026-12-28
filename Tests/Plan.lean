@@ -107,7 +107,7 @@ def refused : List (String × Claim × List Input × List String) := [
 
 def suite : Suite where
   name := "how far to follow a loop"
-  run := return .all <|
+  run _ := return .all <|
     (planned.map fun (label, c, inputs, left, right) =>
       let found := Sat.plans c inputs
       check s!"{label}: {repr found}" (found.toOption == some ⟨[], left, right⟩)) ++

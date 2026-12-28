@@ -95,7 +95,7 @@ def twoWords : List Cond := apart [(10, 4), (11, 4)]
 
 def suite : Suite where
   name := "inputs"
-  run := return .all [
+  run _ := return .all [
     check "covered code has no obstacle" (obstacle (claim [add, ret] [ret]) == none),
     check "a multiplication is covered" (obstacle (claim [multiply, ret] [ret]) == none),
     check "an unknown instruction is named with its place" (obstacle (claim [add, ret] [add, unknown, ret]) ==

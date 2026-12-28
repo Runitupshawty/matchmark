@@ -66,7 +66,7 @@ def suites : List Suite := [
   Step.suite]
 
 def runAll (selected : List Suite) : IO UInt32 := do
-  let running ← selected.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
+  let running ← selected.mapM fun s => return (s, ← IO.asTask (s.run ()) .dedicated)
   let mut failed := 0
   for (s, task) in running do
     let result := match task.get with

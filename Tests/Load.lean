@@ -92,7 +92,7 @@ private def wrong (steps : Array Step) : Option String := Id.run do
 
 def suite : Suite where
   name := "steps of a proof"
-  run := return Result.all <|
+  run _ := return Result.all <|
     lines.map (fun (line, before, expected) =>
       let found := Step.read before line
       check s!"'{line}' is read as {repr found}" (found == expected)) ++

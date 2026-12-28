@@ -530,7 +530,7 @@ def run_file(selected):
         (folder / 'ClaimPlant.lean').write_text("""import Tests.ClaimFile
 open Tests
 def main : IO UInt32 := do
-  let result ← Tests.ClaimFile.suite.run
+  let result ← Tests.ClaimFile.suite.run ()
   if result.failures.isEmpty then return 0
   IO.println (String.intercalate "\\n" result.failures)
   return 1
@@ -564,8 +564,8 @@ def run_arm_model(selected):
         (folder / 'ArmModelPlant.lean').write_text('''import Tests.ArmDecode
 import Tests.ArmModelCheck
 def main : IO Unit := do
-  let decode ← Tests.ArmDecode.suite.run
-  let execute ← Tests.ArmModelCheck.suite.run
+  let decode ← Tests.ArmDecode.suite.run ()
+  let execute ← Tests.ArmModelCheck.suite.run ()
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
   IO.println "CHECK COMPLETED"

@@ -200,7 +200,7 @@ def buildAndExport : IO Result :=
 
 def suite : Suite where
   name := "project folder"
-  run := return .all [← timeLimit, ← cleanEnvironment, ← nothingHandedOn, ← stopFailure, ← programLookup, ← plantedProgram,
+  run _ := return .all [← timeLimit, ← cleanEnvironment, ← nothingHandedOn, ← stopFailure, ← programLookup, ← plantedProgram,
     ← cacheSettings, ← buildAndExport]
 
 end Tests.Project

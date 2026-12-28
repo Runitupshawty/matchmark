@@ -266,7 +266,7 @@ def certificates (dir same differs : FilePath) : IO Result := do
 
 def suite : Suite where
   name := "command"
-  run := IO.FS.withTempDir fun dir => do
+  run _ := IO.FS.withTempDir fun dir => do
     let loop := claim [0x00300293#32, 0xfff28293#32, 0xfe029ee3#32,
       0x00150513#32] [] [] [5]
     -- `beqz a0, 8; j .`

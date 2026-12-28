@@ -112,6 +112,6 @@ def checks : Result := .all [loads, stores, limits]
 
 def suite : Suite where
   name := "loads and stores"
-  run := pure checks
+  run _ := pure checks
 
 end Tests.Memory

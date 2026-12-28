@@ -203,13 +203,13 @@ def pickCase : StateM Nat (Claim × Input) := do
 The search has its own way to run code, which is fast. `shows` is slow, and a difference that it shows is
 proved. Both have to say the same.
 -/
-def madeUp : Result := Id.run do
+def madeUp (count : Nat) : Result := Id.run do
   let mut seed := 1
   let mut results := []
   -- how often both sides return, and how often they then differ
   let mut returned := 0
   let mut differed := 0
-  for _ in [:800] do
+  for _ in [:count] do
     let ((c, input), next) := pickCase.run seed
     seed := next
     let ends (code : List RV32.Encoded) := (runFor code [] searchStepLimit 0 input.state).isSome
@@ -220,7 +220,7 @@ def madeUp : Result := Id.run do
     results := check s!"{repr c} with {repr input}: {repr simplified}" (simplified.isSome == real &&
       simplified.all fun simpler => shows c simpler.state searchStepLimit none) :: results
   return .all <| check s!"both sides return {returned} times and differ {differed} times"
-    (50 ≤ differed && differed + 50 ≤ returned && returned + 50 ≤ 800) :: results
+    (50 ≤ differed && differed + 50 ≤ returned && returned + 50 ≤ count) :: results
 
 /-- A search for two numbers, of which the second one has to be a multiple of four. -/
 def twoNumbers : Search.Question where
@@ -234,7 +234,7 @@ def twoNumbers : Search.Question where
 
 def suite : Suite where
   name := "search for differences"
-  run := do
+  run _ := do
     let simplified := Different.simplify orAdd
       { registers := [(10#5, 0x7ff#32), (11#5, 0xfff#32), (12#5, 5#32)] }
     let found := different.map fun (label, c) => do
@@ -282,7 +282,7 @@ def suite : Suite where
           (({ lateInput := a } : Search.Trials String).or { lateInput := b }).lateInput == some "a",
       check "and the one that uses other memory" <| [(some "a", none), (none, some "a")].all fun (a, b) =>
         (({ outsideInput := a } : Search.Trials String).or { outsideInput := b }).outsideInput == some "a",
-      madeUp,
+      madeUp 800,
       ← sideBySide (refused ++ found ++ notFound),
       check s!"an input is made simpler: {repr simplified}"
         (simplified == some { registers := [(10#5, 1#32), (11#5, 1#32)] }),
