@@ -87,7 +87,7 @@ private def Question.searchQuestion (q : Question) (start : Values) : Search.Que
   let conditions := q.claim.assume
   let fixed := conditions.filterMap fun | .eq reg _ => some reg | .below .. | .multipleOf .. | .apart .. => none
   let steps := (Array.range 32).map fun i => multipleOf conditions (.ofNat 5 i)
-  { candidates := Fast.numbers q.claim q.left q.right ⟨fun reg => get start reg, fun _ => 0#8⟩
+  { candidates := Fast.numbers q.claim q.left q.right start
     sources := q.sources.map (·.toNat)
     ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limitOf conditions reg)
     multipleOf := fun i => steps[i]!

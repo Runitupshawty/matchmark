@@ -254,7 +254,7 @@ private def Question.starts (q : Question) (start : Values) : Question × Array 
 /-- For each place, the values worth trying in it, the best ones first. -/
 private def Question.candidates (q : Question) (start : Values) : Array (Array Word) := Id.run do
   let c := q.claim
-  let numbers := Fast.numbers c q.left q.right ⟨regs start, (q.memory start).byte⟩
+  let numbers := Fast.numbers c q.left q.right start (q.memory start)
   -- where parts begin and end, and where the code loads and stores
   let spots (reg : Reg) : List Word :=
     ((q.cells.toList.filter (·.reg = reg)).map (·.offset) ++

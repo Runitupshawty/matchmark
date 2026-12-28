@@ -57,10 +57,6 @@ def Memory.word (m : Memory) (address : Word) : Word :=
   | some word => word
   | none => m.first address
 
-/-- The byte at an address. -/
-def Memory.byte (m : Memory) (address : Word) : BitVec 8 :=
-  (m.word (address &&& 0xfffffffc#32) >>> (8 * (address.toNat % 4))).setWidth 8
-
 /-- The number in so many bytes from this address on, which are all in one word. -/
 def Memory.load (m : Memory) (address : Word) (size : Nat) : Word :=
   let word := m.word (address &&& 0xfffffffc#32) >>> (8 * (address.toNat % 4))
@@ -73,6 +69,11 @@ def Memory.store (m : Memory) (address value : Word) (size : Nat) : Memory :=
   let place := address &&& 0xfffffffc#32
   let word := (m.word place &&& ~~~bits) ||| ((value <<< shift) &&& bits)
   { m with changed := m.changed.insert place word }
+
+/-- The register an instruction writes. Writing `x0` does nothing. -/
+def written : Instr → Reg
+  | .reg _ rd .. | .imm _ rd .. | .lui rd _ | .load _ rd .. => rd
+  | .branch .. | .jump .. | .store .. | .ret => 0#5
 
 /-- What a word of the code does. Decoded once, with the index that a branch or a jump leads to. -/
 inductive Prepared where
@@ -104,45 +105,49 @@ inductive End where
   /-- at a load or store that the model does not allow. Memory is as it was before. -/
   | outside (memory : Memory)
 
-private def runPrepared (code : Array Prepared) (limit : Nat) (input : Values) (memory : Memory) : End := Id.run do
+/-- Runs code, and calls `note` with each number that it writes to a register. -/
+@[specialize] private def runWith {α : Type} (note : α → Word → α) (start : α) (code : Array Prepared) (limit : Nat)
+    (input : Values) (memory : Memory) : End × α := Id.run do
   let mut values := input
   let mut memory := memory
   let mut index : Nat := 0
+  let mut noted := start
   for count in [:limit] do
     match code[index]? with
-    | none | some .unsupported => return .late
-    | some .ret => return .returned values memory (count + 1)
+    | none | some .unsupported => return (.late, noted)
+    | some .ret => return (.returned values memory (count + 1), noted)
     | some (.ordinary i) =>
       values := step values i
+      noted := note noted (get values (written i))
       index := index + 1
     | some (.branch condition a b target) =>
       if condition.eval (get values a) (get values b) then
         match target with
         | some next => index := next
-        | none => return .late
+        | none => return (.late, noted)
       else index := index + 1
     | some (.jump target) =>
       match target with
       | some next => index := next
-      | none => return .late
+      | none => return (.late, noted)
     | some (.load op rd base offset) =>
       let address := get values base + offset
-      unless allowed memory.parts address op.size false do return .outside memory
-      values := values.set! rd.toNat (op.extend (memory.load address op.size))
+      unless allowed memory.parts address op.size false do return (.outside memory, noted)
+      let value := op.extend (memory.load address op.size)
+      values := values.set! rd.toNat value
+      noted := note noted value
       memory := { memory with accesses := memory.accesses.push ⟨address, op.size, false⟩ }
       index := index + 1
     | some (.store op base value offset) =>
       let address := get values base + offset
-      unless allowed memory.parts address op.size true do return .outside memory
+      unless allowed memory.parts address op.size true do return (.outside memory, noted)
       memory := memory.store address (get values value) op.size
       memory := { memory with accesses := memory.accesses.push ⟨address, op.size, true⟩ }
       index := index + 1
-  return .late
+  return (.late, noted)
 
-/-- The register an instruction writes. Writing `x0` does nothing. -/
-def written : Instr → Reg
-  | .reg _ rd .. | .imm _ rd .. | .lui rd _ | .load _ rd .. => rd
-  | .branch .. | .jump .. | .store .. | .ret => 0#5
+private def runPrepared (code : Array Prepared) (limit : Nat) (input : Values) (memory : Memory) : End :=
+  (runWith (fun _ _ => ()) () code limit input memory).1
 
 def reads : Instr → List Reg
   | .reg _ _ rs1 rs2 => [rs1, rs2]
@@ -205,27 +210,19 @@ and those that never end would use up the time.
 -/
 def _root_.Matchmark.Prove.quickSteps : Nat := 256
 
-/-- What the code writes to registers in its first steps from this state, the last number first. -/
-private def computed (code : List Encoded) (parts : List Region) : (steps index : Nat) → State → List Word → List Word
-  | 0, _, _, seen => seen
-  | n + 1, index, s, seen =>
-    match RV32.step code parts index s, code[index]?.bind Encoded.decode with
-    | some (.at next after), some i => computed code parts n next after (read after.regs (written i) :: seen)
-    | _, _ => seen
-
 /--
 Values worth trying: round numbers, and the numbers in the code, in what it computes in its first steps
-from this state and in the conditions, each with its neighbours.
+from here and in the conditions, each with its neighbours.
 -/
-def numbers (c : Claim) (left right : Side) (start : State) : List Word :=
+def numbers (c : Claim) (left right : Side) (start : Values) (memory : Memory := {}) : List Word :=
   let powers := (List.range 32).map (1#32 <<< ·)
   let constants := (left.reachable ++ right.reachable).filterMap fun
     | .imm _ _ _ value | .lui _ value => some value
     | _ => none
   let limits := c.assume.filterMap fun | .eq _ value | .below _ value => some value | _ => none
-  let computed (code : List Encoded) := computed code (c.parts start.regs) quickSteps 0 start []
+  let computed (side : Side) := (runWith (fun seen value => value :: seen) [] side.code quickSteps start memory).2
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++
-    computed c.left ++ computed c.right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
+    computed left ++ computed right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 
 /-- The registers for an input. -/
 def valuesOf (input : Input) : Values :=
