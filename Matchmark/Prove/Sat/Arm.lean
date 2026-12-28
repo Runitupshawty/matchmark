@@ -390,7 +390,7 @@ theorem signed_out (x y : Word) (h0 : (y.extractLsb' 0 8).toNat ≠ 0) :
     rw [he]
     simp only [Nat.add_zero, Nat.reduceLeDiff, decide_false, Bool.not_false, Bool.true_and]
     rw [Nat.min_eq_left (by omega : (y.extractLsb' 0 8).toNat ≤ 32),
-      if_pos (by omega : (y.extractLsb' 0 8).toNat - 1 < 32)]
+      ite_eq_left (by omega : (y.extractLsb' 0 8).toNat - 1 < 32)]
   · simp only [show 32 % 2 ^ 32 = 32 by decide, h, decide_false, Bool.false_eq_true, ↓reduceIte]
     rw [show 0#32 + 0xffffffff#32 = BitVec.allOnes 32 by decide, BitVec.or_allOnes,
       BitVec.sshiftRight_eq']
@@ -434,11 +434,14 @@ theorem left_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
   have last := left_out x y
   generalize (y.extractLsb' 0 8).toNat = n at last ⊢
   by_cases h0 : n = 0
-  · simp [h0]
+  · simp only [h0, ↓reduceIte, Nat.zero_lt_succ, decide_true, Bool.true_xor, Bool.not_true,
+      Bool.true_and, Bool.false_and, Bool.or_false]
   · by_cases h : n ≤ 32
     · rw [last h0 h]
-      simp [h0, h, show n < 33 by omega]
-    · simp [h0, h, show ¬ n < 33 by omega]
+      simp only [h0, h, show ¬ n < 1 by omega, show n < 33 by omega, decide_false, decide_true,
+        ↓reduceIte, Bool.false_xor, Bool.true_and, Bool.false_and, Bool.false_or]
+    · simp only [h0, h, show ¬ n < 1 by omega, show ¬ n < 33 by omega, decide_false, ↓reduceIte,
+        Bool.false_xor, Bool.false_and, Bool.false_or]
 
 /-- Carry from a register rotation. -/
 theorem rotate_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
@@ -456,19 +459,22 @@ theorem signed_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
     (((y &&& 255#32) + 0xffffffff#32) &&& c |||
       ~~~((y &&& 255#32) + 0xffffffff#32) &&&
       ((x.sshiftRight' ((((y &&& 255#32) + 0xffffffff#32) |||
-        ((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32)) &&& 31#32)) <<< 31)).getLsbD 31 =
+        ((if (y &&& 255#32).ult 32#32 then 1#32 else 0#32) + 0xffffffff#32)) &&& 31#32)) <<< (31#32 &&& 31#32))).getLsbD 31 =
       if (y.extractLsb' 0 8).toNat = 0 then old else x.getLsbD (min (y.extractLsb' 0 8).toNat 32 - 1) := by
   rw [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_and, BitVec.getLsbD_not,
     below_bit y 1 (by decide) 0xffffffff#32 (by decide) (by decide), hc]
   have hs (v : Word) : (v <<< 31).getLsbD 31 = v.getLsbD 0 := by
-    simp [BitVec.getLsbD_shiftLeft]
+    simp
+  simp only [BitVec.reduceAnd, BitVec.shiftLeft_eq', BitVec.reduceToNat]
   rw [hs]
   have last := signed_out x y
   generalize (y.extractLsb' 0 8).toNat = n at last ⊢
   by_cases h : n = 0
-  · simp [h]
+  · simp only [h, ↓reduceIte, Nat.zero_lt_succ, Nat.reduceLT, decide_true, Bool.not_true, Bool.true_and,
+      Bool.false_and, Bool.or_false]
   · rw [last h]
-    simp [h]
+    simp only [h, ↓reduceIte, show ¬ n < 1 by omega, Nat.reduceLT, decide_true, decide_false, Bool.not_false, Bool.false_and,
+      Bool.true_and, Bool.false_or]
 
 theorem shift_carry (x y c : Word) (old : Bool) (hc : c.getLsbD 31 = old) :
     (((y &&& 255#32) + 0xffffffff#32) &&& c |||
@@ -551,6 +557,7 @@ macro "calculate" : tactic => `(tactic| simp only [translate, signAndZero, carry
   place_ne_zero, RV32.Op.eval, ↓reduceIte, reduceCtorEq, Bool.false_eq_true, BitVec.reduceToNat, BitVec.reduceEq,
   Nat.reduceLeDiff, BitVec.or_zero, BitVec.xor_allOnes])
 
+set_option maxRecDepth 4096 in
 /-- An instruction does what its calculations do. -/
 theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (i : Instr) :
     Like flags ((translate flags i).foldl RV32.exec r) (exec s i) := by
@@ -645,9 +652,14 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       cases (s.regs (low n)).getLsbD 31 <;> cases (s.regs (low m)).getLsbD 31 <;> cases c <;> rfl
     case lsrs.c => exact shift_carry _ _ _ _ carry
     case lsls.c => exact left_carry _ _ _ _ carry
-    case rors.c => exact rotate_carry _ _ _ _ carry
-    case asrs.c =>
-      simpa only [BitVec.reduceAnd, BitVec.shiftLeft_eq', BitVec.reduceToNat] using signed_carry _ _ _ _ carry
+    case rors.c d m =>
+      simp only [invert_word]
+      have hc := rotate_carry (s.regs (low d)) (s.regs (low m)) (RV32.read r 18#5) s.flags.c carry
+      rw [rotate_result] at hc
+      exact hc
+    case asrs.c d m =>
+      simp only [invert_word]
+      exact signed_carry (s.regs (low d)) (s.regs (low m)) (RV32.read r 18#5) s.flags.c carry
     case lslsConst.n d m n | lslsConst.z d m n | lslsConst.c d m n | lslsConst.v d m n =>
       have hn := n.isLt
       have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]
