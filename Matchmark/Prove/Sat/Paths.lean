@@ -231,7 +231,8 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : La
 def Paths.ready {α : Type} (s : Paths) (go : Paths → α) : α :=
   s.results.ready fun results =>
   s.sums.ready fun sums =>
-  s.facts.ready fun facts => go { s with results, sums, facts }
+  s.facts.ready fun facts =>
+  s.turns.ready fun turns => go { s with results, sums, facts, turns }
 
 theorem Paths.ready_eq {α : Type} (s : Paths) (go : Paths → α) : s.ready go = go s := by
   simp only [Paths.ready, Index.ready_eq]
@@ -283,7 +284,8 @@ def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) (turns : 
   if code.isEmpty then none else some {
     places := [{ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row }]
     turns := match turns with
-      | [] => .empty
+      -- each step looks into this table, so it has no levels if there is nothing in it
+      | [] => .list []
       | _ => .ofList 8 turns
     next := t.next
     families := t.families
