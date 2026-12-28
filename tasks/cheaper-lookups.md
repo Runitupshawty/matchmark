@@ -38,8 +38,8 @@ noncomputable def get (t : Index α) : (number : Nat) → List α :=
 ```
 
 This form of `get` and `add` alone brings 13.1 seconds down to 9.6. Lean does not compile recursors. So the
-definitions of now stay for compiled code, and a `@[csimp]` theorem says that both are equal.
-`runFor_eq_runFast` in `Matchmark/Prove/Run.lean` is an example.
+other form of the definitions stays for compiled code, and a `@[csimp]` theorem says that both are equal.
+`List.map_eq_mapTR` in Lean's library is an example.
 
 After that, most of the work is in lists, such as `List.find?`, `++` and `List.map`.
 
