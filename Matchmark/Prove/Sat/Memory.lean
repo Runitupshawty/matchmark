@@ -276,7 +276,7 @@ structure Layout.Holds (l : Layout) (parts : List Region) (r : Regs) (cells : Li
   width : l.width = 32 + cells.length
   slots : ∀ slot ∈ l.slots, slot.Holds parts r cells
 
-theorem Layout.find_holds {l : Layout} {parts : List Region} {cells : List Word} {base : Nat} {plus : Word}
+theorem Layout.Holds.find {l : Layout} {parts : List Region} {cells : List Word} {base : Nat} {plus : Word}
     {slot : Slot} (h : l.Holds parts r cells) (found : l.find base plus = some slot) :
     slot.Holds parts r cells ∧ slot.cell.reg.toNat = base ∧ slot.cell.offset = plus := by
   have here := List.find?_some found

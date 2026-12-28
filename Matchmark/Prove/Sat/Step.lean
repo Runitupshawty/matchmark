@@ -152,6 +152,10 @@ def of (rows : List Nat) : Rows := Index.ofList (depthFor rows.length) rows
 theorem of_apply (rows : List Nat) (i : Nat) : of rows i = rows.getD i 0 := by
   simp [rowOf, of, Index.find_ofList]
 
+theorem put_apply (t : Rows) (z i j : Nat) : rowOf (Index.put t z i) j = if j = i then z else t j := by
+  rw [rowOf, Index.find_put]
+  split <;> rfl
+
 end Rows
 
 /-- Where things stand in a run on unknown inputs. -/
@@ -428,6 +432,61 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
   | lui rd value =>
     cases h
     exact fits.take (new 0 (by simp [newRows])) rfl
+  | branch _ _ _ _ => cases h
+  | jump _ => cases h
+  | load _ _ _ _ => cases h
+  | store _ _ _ _ => cases h
+  | ret => cases h
+
+/-! ## What stays as it is -/
+
+/-- Only registers are written, and the cells of memory behind them keep their rows. -/
+theorem setRow_behind (row : Rows) (rd : Reg) (z : Nat) {k : Nat} (hk : 32 ≤ k) :
+    setRow row rd z k = row k := by
+  unfold setRow
+  split
+  · rfl
+  · rw [Rows.put_apply, ite_eq_right (by omega)]
+
+theorem State.take_behind (s : State) (rd : Reg) (fresh next : Nat) (out : Short) {k : Nat} (hk : 32 ≤ k) :
+    (s.take rd fresh next out).row k = s.row k := by
+  unfold State.take
+  split
+  · exact setRow_behind _ _ _ hk
+  · split <;> exact setRow_behind _ _ _ hk
+
+theorem State.calculate_behind {s s' : State} {op : Op} {rd : Reg} {x y : Nat} {a b : Option Word}
+    {z next k : Nat} (h : s.calculate op rd x y a b z next = some s') (hk : 32 ≤ k) :
+    s'.row k = s.row k := by
+  unfold State.calculate at h
+  split at h
+  · cases h
+    exact setRow_behind _ _ _ hk
+  · simp only [Option.map_eq_some_iff] at h
+    obtain ⟨_, _, rfl⟩ := h
+    unfold Offset.learn
+    split <;> exact setRow_behind _ _ _ hk
+
+theorem step_behind {s s' : State} {i : Instr} (h : step s i = some s') {k : Nat} (hk : 32 ≤ k) :
+    s'.row k = s.row k := by
+  cases i with
+  | reg op rd rs1 rs2 =>
+    simp only [step] at h
+    split at h
+    · cases h
+      exact s.take_behind _ _ _ _ hk
+    · exact State.calculate_behind h hk
+  | imm op rd rs1 value =>
+    simp only [step] at h
+    split at h
+    · cases h
+      exact s.take_behind _ _ _ _ hk
+    split at h
+    · exact State.calculate_behind h hk
+    · exact State.calculate_behind (s := s.knowing s.next value) h hk
+  | lui rd value =>
+    cases h
+    exact s.take_behind _ _ _ _ hk
   | branch _ _ _ _ => cases h
   | jump _ => cases h
   | load _ _ _ _ => cases h

@@ -210,6 +210,11 @@ theorem held_reg (cells : List Word) (now : RV32.State) (i : Reg) :
     held cells now i.toNat = read now.regs i := by
   simp [held, i.isLt]
 
+theorem held_cell {cells : List Word} (now : RV32.State) {i : Nat} {address : Word}
+    (h : cells[i]? = some address) : held cells now (32 + i) = readMem now.mem address 4 := by
+  rw [held, ite_eq_right (by omega)]
+  simp [List.getD, h]
+
 /--
 With the numbers `vs` in the first rows, the guard of the place is `here`, and its rows hold the registers
 and cells of the state `now`. If the guard is true, the run gets to the place in this state.
@@ -223,6 +228,26 @@ structure Place.Holds (p : Place) (vs : List Word) (course : Course) (here : Boo
 theorem Place.Holds.reg {p : Place} {vs : List Word} {course : Course} {here : Bool} {now : RV32.State}
     (h : p.Holds vs course here now) (i : Reg) : Puts vs (p.row i.toNat) (read now.regs i) :=
   held_reg course.cells now i ▸ h.row i.toNat (Nat.lt_add_right _ i.isLt)
+
+theorem Place.Holds.cell {p : Place} {vs : List Word} {course : Course} {here : Bool} {now : RV32.State}
+    (h : p.Holds vs course here now) {i : Nat} {address : Word} (hi : course.cells[i]? = some address) :
+    Puts vs (p.row (32 + i)) (readMem now.mem address 4) := by
+  have := (List.getElem?_eq_some_iff.1 hi).1
+  exact held_cell now hi ▸ h.row (32 + i) (by omega)
+
+/-- What `Place.Holds` says about the rows, for the registers and for the cells. -/
+theorem holds_rows {vs : List Word} {cells : List Word} {now : RV32.State} {row : Nat → Nat}
+    (regs : ∀ i : Reg, Puts vs (row i.toNat) (read now.regs i))
+    (cell : ∀ i address, cells[i]? = some address → Puts vs (row (32 + i)) (readMem now.mem address 4)) :
+    ∀ i < 32 + cells.length, Puts vs (row i) (held cells now i) := by
+  intro i hi
+  by_cases h : i < 32
+  · have hr := regs (.ofNat 5 i)
+    rw [← held_reg cells now] at hr
+    simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h] using hr
+  · obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt h)
+    have hj : cells[j]? = some cells[j] := List.getElem?_eq_getElem (by omega)
+    exact held_cell now hj ▸ cell j _ hj
 
 theorem Place.Holds.mono {p : Place} {vs vs' : List Word} {course : Course} {here : Bool}
     {now : RV32.State} (h : p.Holds vs course here now) (le : vs <+: vs') : p.Holds vs' course here now :=
