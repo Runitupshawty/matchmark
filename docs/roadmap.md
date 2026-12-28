@@ -73,7 +73,7 @@ outside of what the claim names gets no verdict.
 - [x] Stores to several buffers that the claim keeps apart
 - [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md) and
   [calculated addresses](../tasks/calculated-addresses.md)
-- [ ] Loads and stores in the [search for differences](../tasks/try-inputs-with-memory.md)
+- [x] Loads and stores in the [search for differences](how-it-works.md#differences-in-memory)
 - [ ] Loops without a known limit
 
 **Done when** these pairs get a verdict, each with a certificate:

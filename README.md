@@ -139,7 +139,7 @@ from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all op
 | Multiplication and division | Matchmark finds differences, but does not prove that [there are none](docs/claim-file.md#processors-that-multiply-and-divide) | Not covered |
 | Branches and loops | Up to 4,096 steps for each input | Not covered |
 | Jumps to an address in a register | Only `ret` | Only `bx lr` |
-| Memory | Proofs for whole words in the [parts of it that the claim names](docs/claim-file.md#memory), as in a stack frame, an array of fixed length or a copy from one buffer to another. The search for a difference does not follow loads and stores | Not covered |
+| Memory | In the [parts of it that the claim names](docs/claim-file.md#memory): differences with every load and store, proofs for whole words, as in a stack frame, an array of fixed length or a copy from one buffer to another | Not covered |
 | Calls, interrupts, system instructions, floating point | Not covered | Not covered |
 
 An input that gets to something that is not covered rules out `equivalent`, and the answer names the reason.

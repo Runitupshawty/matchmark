@@ -25,7 +25,8 @@ The *judge* is the part that has a proposed proof checked. If the same claim got
       numbers, powers of two, the numbers in the code and their neighbours, then random ones. If the
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
       a difference. For branches and jumps, it follows the actual path with a step limit; inputs on
-      which either side does not return within the limit cannot show a difference.
+      which either side does not return within the limit cannot show a difference. If the claim names
+      parts of memory, it also tries [what these hold](#differences-in-memory).
    2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`), and
       [unrolls loops](#loops) for that. It asks a *SAT solver*, a program that searches for a solution to a
       large puzzle of true and false. The puzzle is made so that a solution is an input that shows a
@@ -55,6 +56,8 @@ The search files divide the work this way:
 |---|---|
 | `Prove/Search.lean` | Tries and simplifies inputs for either processor |
 | `Prove/Different.lean` | Runs and proves RISC-V differences |
+| `Prove/MemoryDifferent.lean` | Finds inputs that show a difference in RISC-V code with memory |
+| `Prove/Fast.lean` | Runs RISC-V code in much less time than the processor model. It needs no proof |
 | `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
 | `Prove/Equivalent.lean` | Looks for a proof that two pieces of RISC-V code do the same |
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
@@ -82,8 +85,8 @@ def Claim.Different (c : Claim) : Prop :=
 starts at instruction 0, follows covered steps and gets to a `ret`. Code that runs past its end or reaches an
 unsupported instruction does not return in this sense. `Agree` compares the return address, selected
 registers, and all memory bytes except those covered only by scratch parts. Both sides start with the same
-memory. [Below](#memory) it says which loads and stores the searches follow. The judge can check a proof about
-any of them.
+memory. [Below](#memory) it says which loads and stores a proof of `Equivalent` can have. The judge can check a
+proof about any of them.
 
 `a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
 those without compressed instructions can jump to no other address. So a difference that Matchmark
@@ -208,11 +211,26 @@ missing. The same goes for what the search does not follow:
 
 - loads and stores of one or two bytes ([planned](../tasks/bytes-in-memory.md)),
 - an address that depends on the input in another way, as in a table lookup
-  ([planned](../tasks/calculated-addresses.md)),
-- a loop whose number of rounds depends on what is in memory ([planned](../tasks/try-inputs-with-memory.md)).
+  ([planned](../tasks/calculated-addresses.md)).
 
-The search for a difference uses only inputs for which the code gets to no load or store
-([planned](../tasks/try-inputs-with-memory.md)).
+### Differences in memory
+
+An input also says what is in memory: some bytes, and zero everywhere else. The search for a difference follows
+loads and stores of every size, at every address that the claim allows. It learns from runs which bytes count:
+
+1. It puts the parts of memory that the claim names far from each other, runs both sides and notes each load and
+   store. The bytes at these places are now values that it can change, like registers.
+2. It tries zeros, small numbers, the numbers in the code and what the code calculates in its first steps, in
+   registers and in these bytes, then random numbers.
+3. It also moves a register so that a load or store through it falls on one through another register. This finds
+   what is only wrong if two parts overlap. All inputs meet the conditions of the claim, so an `apart` condition
+   rules these out.
+
+An input that shows a difference is made as simple as possible: few registers and bytes that are not zero, and
+small numbers. Then it is run again on the processor model, and Lean proves that it shows the difference.
+Two of the [examples](../examples/README.md): the input for [`sum-nine-of-ten`](../examples/sum-nine-of-ten/) has a
+one in the word that one side leaves out, and the input for
+[`stores-in-other-order`](../examples/stores-in-other-order/) has the same address in both registers.
 
 ### Arm code
 

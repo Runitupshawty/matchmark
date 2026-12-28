@@ -24,7 +24,7 @@ the question in the folder, and you have to compare that question with yours by 
 |---|---|
 | `format` | Always `1` |
 | `verdict` | `equivalent` or `different` |
-| `input` | Only with `different`: register values that show a difference. All others are 0; Arm inputs also include boolean `N`, `Z`, `C`, `V` flags |
+| `input` | Only with `different`: [values](#the-input) that show a difference. All other registers and bytes of memory are 0 |
 | `madeBy` | The version of Matchmark, and the version of Lean it was built with |
 | `proofCheckers` | The programs that accepted the proof when the certificate was written |
 | `axioms` | What the proof may take for granted in mathematics: Lean's three standard axioms |
@@ -40,6 +40,18 @@ records that memory is plain memory without devices, other threads, interrupts o
 Arm certificates name the Arm processor model and assume entry in Thumb state, the only instruction set
 state that Arm Cortex-M processors have. Exception return is not modeled; see [State and
 results](design/cortex-m.md#state-and-results).
+
+## The input
+
+`input` has the first value of each register that is not 0. Arm inputs also have `N`, `Z`, `C` and `V`, which are
+true or false. If bytes of memory count, they are in `memory`: each row starts at an address and has up to 16
+bytes, one after another, as numbers in base 16. A part of memory with nothing but zeros has no row.
+
+```json
+"input": {"a0": "0x00001000", "memory": {"0x00001024": "01 00 00 00"}}
+```
+
+`recheck` runs both sides with it and prints what differs. If nothing does, it rejects the certificate.
 
 ## Check by hand with Lean
 

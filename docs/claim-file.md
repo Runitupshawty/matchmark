@@ -164,11 +164,23 @@ The examples [`clear-ten-words`](../examples/clear-ten-words/),
 [`copy-four-words`](../examples/copy-four-words/) and
 [`reverse-four-words`](../examples/reverse-four-words/) have such claims, for one buffer, for two, and for
 two with a stack. For [bytes and halfwords](../tasks/bytes-in-memory.md) and for [addresses that are
-calculated](../tasks/calculated-addresses.md) in another way, proofs are planned. A difference is found only
-with an input for which the code gets to no load or store ([planned](../tasks/try-inputs-with-memory.md):
-all others). In all other cases the answer is `unknown`, and the reason names the instruction. The judge,
-the part of Matchmark that has a proof checked, can check a proof about any load or store that is supplied
-separately.
+calculated](../tasks/calculated-addresses.md) in another way, proofs are planned. If such code shows no
+difference, the answer is `unknown`, and the reason names the instruction. The judge, the part of Matchmark that
+has a proof checked, can check a proof about any load or store that is supplied separately.
+
+`different` is possible for loads and stores of every size, at every address that the claim allows. The answer
+names the bytes of memory that are not zero when the code is entered, and all registers and bytes that differ at
+the end. This is the one for [`sum-nine-of-ten`](../examples/sum-nine-of-ten/), where one side leaves out the last
+word:
+
+```text
+With a0 = 0x00001000, all other registers 0, memory at 0x00001024 = 01 00 00 00, all other memory 0:
+  a0 is 0x00000001 after the left code and 0x00000000 after the right code
+```
+
+Without an `apart` condition two parts may overlap, and Matchmark tries inputs for which they do. A copy that is
+only right for [two separate places](../examples/copy-four-words/) is [`different`](../examples/copy-overlapping/)
+if the claim does not say that they are separate.
 
 `multipleOf` also counts for code that uses no memory: `andi a0, a0, 3` and `li a0, 0` are
 [`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof uses `apart` only for

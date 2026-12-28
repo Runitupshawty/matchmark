@@ -59,9 +59,9 @@ The claim names the parts of memory that the code may use, in the
 [statement](../../Matchmark/Trusted/Claim.lean) and in format 2 claim files.
 
 The search for proofs follows loads and stores of whole words at a register's first value plus a constant
-([below](#proofs-for-code-with-memory)). The search for differences uses only inputs for which the code gets to
-no load or store ([planned](../../tasks/try-inputs-with-memory.md): all others). All inputs that the searches
-use meet the conditions of the claim, also those about addresses. A proof uses `apart` only to tell
+([below](#proofs-for-code-with-memory)). The search for differences follows all of them, and tries
+[other contents of memory](../how-it-works.md#differences-in-memory). All inputs that the searches use meet the
+conditions of the claim, also those about addresses. A proof uses `apart` only to tell
 [which cells are separate](#two-cells-that-may-be-the-same).
 
 In a claim file:
