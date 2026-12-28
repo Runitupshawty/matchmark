@@ -29,11 +29,9 @@ def claim (left right : List Encoded) (assume : List Cond := []) : Claim :=
 /-- With four bytes of memory from `a0` that the code may use. -/
 def withMemory (c : Claim) : Claim := { c with memory := [⟨10#5, 0#32, 4, .write⟩] }
 
-/-- Loads and stores of less than a word, and what they do: `lb`, `lh`, `lbu` and `lhu` with `a0, 0(a0)`, and `sb`
-and `sh` with `a0, 0(a1)` -/
-def narrow : List (Word × String) := [
-  (0x00050503#32, "loads a byte"), (0x00051503#32, "loads a halfword"), (0x00054503#32, "loads a byte"),
-  (0x00055503#32, "loads a halfword"), (0x00a58023#32, "stores a byte"), (0x00a59023#32, "stores a halfword")]
+/-- `lb`, `lh`, `lbu` and `lhu` with `a0, 0(a0)`, and `sb` and `sh` with `a0, 0(a1)` -/
+def narrow : List Word :=
+  [0x00050503#32, 0x00051503#32, 0x00054503#32, 0x00055503#32, 0x00a58023#32, 0x00a59023#32]
 
 def meets (conditions : List Cond) : Bool :=
   match Input.meeting conditions with
@@ -110,11 +108,9 @@ def suite : Suite where
     check "nor is a load of a word in memory that the claim names" (obstacle
       (withMemory (claim [add, ret] [load, ret])) == none),
     check "nor is a store of a word" (obstacle (withMemory (claim [add, 0x00a5a023#32, ret] [ret])) == none),
-    .all <| narrow.map fun (word, does) =>
-      let found := obstacle (withMemory (claim [add, ret] [load, word, ret]))
-      check s!"{word.toHex} in memory that the claim names: {found}" (found ==
-        some s!"instruction 2 of the right code, {word.toHex}, {does}, and proofs cover only whole words"),
-    .all <| narrow.map fun (word, _) =>
+    .all <| narrow.map fun word =>
+      check s!"nor is {word.toHex}" (obstacle (withMemory (claim [add, ret] [load, word, ret])) == none),
+    .all <| narrow.map fun word =>
       let found := obstacle (claim [word, ret] [ret])
       check s!"{word.toHex} without memory: {found}" (found ==
         some s!"instruction 1 of the left code, {word.toHex}, uses memory, and the claim names none"),
@@ -154,16 +150,20 @@ def suite : Suite where
       ([.below 10 4096, .below 11 4096] ++ apart [(10, 4096), (11, 4096)]) ==
         some "the search found no input that meets the conditions"),
     check "an input that meets the conditions stays as it is" <|
-      let input : Input := [(12, 7), (10, 0x1000), (11, 0x1004)]
+      let input : Input := { registers := [(12, 7), (10, 0x1000), (11, 0x1004)] }
       input.moved twoWords == some input,
-    let moved := Input.moved [(12, 7), (10, 0x1000), (11, 0x1002)] twoWords
+    let moved := Input.moved { registers := [(12, 7), (10, 0x1000), (11, 0x1002)], bytes := [(0x1000, 5)] } twoWords
     check s!"only one of two parts moves: {repr moved}" (moved.any fun input =>
-      input.regs 12 == 7 && (input.regs 10 == 0x1000 || input.regs 11 == 0x1002) &&
-        (input.map (·.1)).eraseDups.length == input.length && twoWords.all (decide <| ·.Holds input.regs)),
+      input.regs 12 == 7 && (input.regs 10 == 0x1000 || input.regs 11 == 0x1002) && input.bytes == [(0x1000, 5)] &&
+        (input.registers.map (·.1)).eraseDups.length == input.registers.length &&
+        twoWords.all (decide <| ·.Holds input.regs)),
     check "a part with a given place does not move" <|
-      (Input.moved [(10, 0x1000), (11, 0x1002)] (.eq 11 0x1002 :: twoWords)).any (·.regs 11 == 0x1002),
-    check "a part for which only zero is left" ((Input.moved [(10, 6), (11, 4)]
+      (Input.moved { registers := [(10, 0x1000), (11, 0x1002)] } (.eq 11 0x1002 :: twoWords)).any
+        (·.regs 11 == 0x1002),
+    check "a part for which only zero is left" ((Input.moved { registers := [(10, 6), (11, 4)] }
       [.eq 11 4, .below 10 8, .apart ⟨10, 0, 4, .write⟩ ⟨11, 0, 100, .read⟩]).any (·.regs 10 == 0)),
-    check "only parts are moved" (Input.moved [(10, 5)] [.below 10 4] == none)]
+    check "only parts are moved" (Input.moved { registers := [(10, 5)] } [.below 10 4] == none),
+    check "bytes in the order of their addresses" (sortedBytes [(7, 1), (0xffffffff, 2), (3, 4), (7, 5)] ==
+      [(3, 4), (7, 1), (0xffffffff, 2)])]
 
 end Tests.Input
