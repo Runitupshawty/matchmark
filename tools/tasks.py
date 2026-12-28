@@ -51,15 +51,21 @@ def home():
     return 'upstream' if 'upstream' in git('remote').stdout.split() else 'origin'
 
 
-def claims_from_forks():
-    """The tasks that have an open pull request from a fork, each with the number of the pull request."""
+def repository():
+    """The name of the repository with the queue on GitHub, such as `some/matchmark`. None if it is elsewhere."""
     url = git('config', f'remote.{home()}.url', check=False).stdout.strip()
     found = re.search(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$', url)
-    if not found:
+    return found and found[1]
+
+
+def claims_from_forks():
+    """The tasks that have an open pull request from a fork, each with the number of the pull request."""
+    name = repository()
+    if not name:
         return {}
     api = os.environ.get('GITHUB_API_URL', 'https://api.github.com')
     try:
-        with urllib.request.urlopen(f'{api}/repos/{found[1]}/pulls?state=open&per_page=100', timeout=10) as answer:
+        with urllib.request.urlopen(f'{api}/repos/{name}/pulls?state=open&per_page=100', timeout=10) as answer:
             pulls = json.load(answer)
     except (OSError, ValueError) as error:
         print(f'GitHub did not say which tasks are taken in a fork: {error}', file=sys.stderr)
@@ -68,7 +74,7 @@ def claims_from_forks():
     for pull in pulls:
         # the newest comes first, so the oldest one for a task counts; a deleted fork has no name
         branch, fork = pull['head']['ref'], (pull['head']['repo'] or {}).get('full_name', '')
-        if branch.startswith('task/') and fork.lower() != found[1].lower():
+        if branch.startswith('task/') and fork.lower() != name.lower():
             claims[branch.removeprefix('task/')] = pull['number']
     return claims
 
