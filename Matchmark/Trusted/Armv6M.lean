@@ -29,6 +29,9 @@ structure Flags where
 /-- The encodings below use only r0 through r7. -/
 abbrev LowReg := BitVec 3
 
+/-- Convert a low register number to a register in the full bank. -/
+def low (r : LowReg) : Reg := ⟨r.toNat, by have := r.isLt; omega⟩
+
 inductive Instr
   | adds (rd rn rm : LowReg)
   | subs (rd rn rm : LowReg)
@@ -45,6 +48,10 @@ inductive Instr
   | lslsConst (rd rm : LowReg) (amount : BitVec 5)
   | lsrsConst (rd rm : LowReg) (amount : BitVec 5)
   | asrsConst (rd rm : LowReg) (amount : BitVec 5)
+  | cmpConst (rn : LowReg) (value : BitVec 8)
+  | cmp (rn rm : Reg)
+  | cmn (rn rm : LowReg)
+  | tst (rn rm : LowReg)
   | bxLr
   deriving DecidableEq, Repr
 
@@ -85,6 +92,18 @@ def decode (w : BitVec 16) : Option Instr :=
   else if w.extractLsb' 6 10 = 0x10f#10 then some (.mvns rd rn)
   -- LSRS Rdn, Rm: A5.2 and A6.7 LSR (register), encoding T1.
   else if w.extractLsb' 6 10 = 0x103#10 then some (.lsrs rd rn)
+  -- CMP (immediate), A5.2 and A6.7, encoding T1.
+  else if w.extractLsb' 11 5 = 0x05#5 then
+    some (.cmpConst (w.extractLsb' 8 3) (w.extractLsb' 0 8))
+  -- CMP, CMN and TST (register), A5.2 and A6.7, encoding T1.
+  else if w.extractLsb' 6 10 = 0x10a#10 then some (.cmp (low rd) (low rn))
+  else if w.extractLsb' 6 10 = 0x10b#10 then some (.cmn rd rn)
+  else if w.extractLsb' 6 10 = 0x108#10 then some (.tst rd rn)
+  -- CMP (register), A5.2 and A6.7, encoding T2; two low registers or PC are UNPREDICTABLE.
+  else if w.extractLsb' 8 8 = 0x45#8 then
+    let n := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat
+    let m := (w.extractLsb' 3 4).toNat
+    if h : n < 15 ∧ m < 15 ∧ ¬ (n < 8 ∧ m < 8) then some (.cmp ⟨n, h.1⟩ ⟨m, h.2.1⟩) else none
   -- BX LR: A5.2 and A6.7 BX, encoding T1, restricted to r14.
   else if w = 0x4770#16 then some .bxLr
   else none
@@ -93,9 +112,6 @@ def decode (w : BitVec 16) : Option Instr :=
 structure State where
   regs : Regs
   flags : Flags
-
-/-- Convert a low register number to a register in the full bank. -/
-def low (r : LowReg) : Reg := ⟨r.toNat, by have := r.isLt; omega⟩
 
 /-- Store a value without changing any other register. -/
 def write (r : Regs) (i : Reg) (v : Word) : Regs :=
@@ -182,6 +198,10 @@ def exec (s : State) : Instr → State
   | .asrsConst d m amount =>
     let (v, f) := shift .signed s.flags (s.regs (low m)) (rightAmount amount)
     ⟨write s.regs (low d) v, f⟩
+  | .cmpConst n i => ⟨s.regs, (arithmetic s.flags (s.regs (low n)) (i.setWidth 32) true).2⟩
+  | .cmp n m => ⟨s.regs, (arithmetic s.flags (s.regs n) (s.regs m) true).2⟩
+  | .cmn n m => ⟨s.regs, (arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false).2⟩
+  | .tst n m => ⟨s.regs, nz s.flags (s.regs (low n) &&& s.regs (low m))⟩
   | .bxLr => s
 
 /-- A return records its target and the entire final state. -/
