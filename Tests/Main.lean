@@ -17,6 +17,7 @@ import Tests.Decode
 import Tests.Different
 import Tests.Elf
 import Tests.Equivalent
+import Tests.Fast
 import Tests.Input
 import Tests.Judge
 import Tests.Kept
@@ -49,6 +50,7 @@ def suites : List Suite := [
   Different.suite,
   Elf.suite,
   Equivalent.suite,
+  Fast.suite,
   Input.suite,
   Judge.suite,
   Kept.suite,

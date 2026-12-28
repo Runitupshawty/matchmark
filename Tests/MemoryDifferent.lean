@@ -85,6 +85,9 @@ private def different :
     [(a0, 0x1000)], [(0x1000, "00 10 00 00")], [("a2", "0x00001000", "0x00000000")]),
   ("an address in memory", inMemory (pair .write) [sw a0 0 a0] [sw zero 0 a0],
     [(a0, 0x1000)], [], [("memory at 0x00001001", "10", "00")]),
+  ("the number of an addition with its other sign", inMemory (pair .read)
+    [lw a1 0 a0, addi a1 a1 (-1234), bne a1 zero 8, addi a3 zero 1] [lw a1 0 a0, addi a1 a1 (-1234)],
+    [(a0, 0x1000)], [(0x1000, "d2 04 00 00")], [("a3", "0x00000001", "0x00000000")]),
   ("a return address from memory", inMemory (stack .scratch) [lw ra (-4) sp] [] [ra] [.multipleOf sp 16],
     [(sp, 0x1010)], [(0x100c, "00 00 00 01")], [("the return address", "0x01000000", "0x00000000")])]
 
@@ -101,6 +104,17 @@ private def same : List (String × Claim × (Search.Trials Input → Bool)) := [
   -- both sides have no end unless the word at `a0` is zero
   ("a loop without an end for all inputs but one", inMemory (pair .read) [lw a1 0 a0, beq a1 zero 8, beq zero zero 0]
     [lw a1 0 a0, beq a1 zero 8, beq zero zero 0], fun t => t.late > 0 && t.outside == 0)]
+
+/-! ## Parts of memory far from each other -/
+
+/-- Parts that begin before their register, that are large, that need a certain multiple, or that cannot move -/
+private def manyParts : Claim :=
+  inMemory [⟨a0, -36, 44, .read⟩, ⟨a1, 4, 0x1800, .read⟩, ⟨a2, 0, 0x2000, .read⟩, ⟨a4, 0, 8, .read⟩,
+    ⟨zero, 0x2000, 0x1000, .read⟩, ⟨zero, 0x3000, 0x1000, .read⟩] [] [] []
+    [.multipleOf a0 4, .multipleOf a1 0x300, .multipleOf a2 2, .eq a4 0x7000#32]
+
+/-- All parts at the lowest addresses that the conditions allow -/
+private def close : Input := { registers := [(a4, 0x7000#32)] }
 
 /-! ## Made-up code -/
 
@@ -284,8 +298,15 @@ def suite : Suite where
     let bytes := storedBy [sb a2 1 a0, sh a2 2 a0, ret] [⟨0x1000#32, 8, true⟩] 100 0
       ({ registers := [(a0, 0x1000#32)] } : Input).state
     let c := inMemory (pair .write) [sw a1 0 a0] [sw a2 0 a0]
+    let far := MemoryDifferent.apart manyParts close
+    let places := (manyParts.parts far.regs).map fun part => (part.base.toNat, part.base.toNat + part.size)
     return .all <| [
       check s!"the bytes that a run stores to: {bytes}" (bytes == [0x1001#32, 0x1002#32, 0x1003#32]),
+      check s!"parts far from each other: {places}" <|
+        decide (places.Pairwise fun one other => one.2 ≤ other.1 ∨ other.2 ≤ one.1) && places.all (0x1000 ≤ ·.1) &&
+          decide (manyParts.Allows far.regs) && [a0, a1, a2].all fun reg => (far.regs reg).toNat % 16 == 0,
+      check "parts stay where they are if a condition does not allow a place far from the others" <|
+        MemoryDifferent.apart { manyParts with assume := .below a0 0x100 :: manyParts.assume } close == close,
       check s!"{ended} runs of made-up code and {seen} differences" (ended > 1000 && seen > 200),
       ← sideBySide (found ++ notFound)] ++ claims.flatMap (·.1) ++
       written.map (fun (input, text) => check s!"{text}: {(Certificate.inputJson input).compress}" <|
