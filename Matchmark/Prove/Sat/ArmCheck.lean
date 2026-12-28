@@ -10,7 +10,7 @@ import Matchmark.Prove.Sat.Check
 
 What `Check` does for RISC-V, for the calculations that `Arm` makes of Arm code. Both use the same rows,
 the same clauses for each calculation, and the same comparison at the end. Only the start differs, because
-a condition can also be about one bit or a flag, and there are no branches yet.
+a condition can also be about one bit or a flag, and Arm code with branches is not covered.
 
 `bx lr` returns only if the lowest bit of `lr` is one. So the clause for the comparison also says that it
 could be zero, and a proof is found only if the conditions rule that out.

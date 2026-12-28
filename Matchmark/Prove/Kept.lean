@@ -22,7 +22,7 @@ namespace Matchmark.Prove.Kept
 
 open System (FilePath)
 
-/-- How many bytes the kept certificates may take together. One has 5 to 25 MB as a rule. -/
+/-- How many bytes the kept certificates may take together. Most have 8 to 26 MB. -/
 def limit : Nat := 1000000000
 
 /-- The folder for them, if the user has a cache folder. -/
