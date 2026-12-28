@@ -116,6 +116,12 @@ private def rounds : Result :=
     -- one step before the loop, seven in each round, and three behind it
     [0#32, 1#32, 5#32, 7#32].map fun input => followed [] skips { registers := [(a0, input)] } 25
 
+/-- The number of instructions in front of the first way back in a long loop that has two of them -/
+private def many : Nat := 20000
+
+private def long : List Word := List.replicate many (addi a0 a0 1) ++
+  [beq a1 zero 8, jump (-4 * (many + 1)), beq a2 zero 8, jump (-4 * (many + 3)), ret]
+
 def suite : Suite where
   name := "whose turn it is"
   run _ :=
@@ -131,6 +137,7 @@ def suite : Suite where
       (others.map fun (code : List Word) =>
         let found := wrong code
         check s!"{code.map (·.toHex)}: {found.getD ""}" found.isNone) ++
-      [check s!"only {others.length} times an order of its own" (500 ≤ others.length), rounds]
+      [check s!"only {others.length} times an order of its own" (500 ≤ others.length), rounds,
+        check "a long loop" (Sat.turns long == (many + 3) :: List.range (many + 3) ++ [many + 4])]
 
 end Tests.Turns

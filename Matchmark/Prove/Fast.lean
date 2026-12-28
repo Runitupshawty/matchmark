@@ -160,13 +160,13 @@ def reads : Instr → List Reg
 /-- The instructions that some way through the code gets to, without jumps and `ret`. -/
 private def reachableInstructions (code : Array Prepared) : List Instr := Id.run do
   let mut pending := [0]
-  let mut seen : List Nat := []
+  let mut seen := Array.replicate code.size false
   let mut found : List Instr := []
   while !pending.isEmpty do
     let index := pending.head!
     pending := pending.tail!
-    if index ∉ seen then
-      seen := index :: seen
+    if seen[index]? == some false then
+      seen := seen.set! index true
       let plain : Option Instr := match code[index]? with
         | some (.ordinary i) => some i
         | some (.load op rd base offset) => some (.load op rd base offset)
