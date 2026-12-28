@@ -1,6 +1,6 @@
 {
   "truth": "different",
-  "today": "different",
+  "answer": "different",
   "evidence": "Concrete input: x10=0xaa5aab54 (all other registers zero); x10 is 0x552d55aa on the left and 0x2a96aad5 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
   "description": "Different shift amounts."
 }

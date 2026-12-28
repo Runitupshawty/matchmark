@@ -1,8 +1,8 @@
 # Examples
 
 Pairs of small programs for which the right answer is known. **Truth** is that answer, and
-`expected.json` in each folder says how it was found out. **Answer** is what Matchmark answers, as recorded in
-the `today` field of that file. `tools/examples.py record` writes this table.
+`expected.json` in each folder says how it was found out. **Answer** is what Matchmark answers.
+`tools/examples.py record` writes it to that file and to this table.
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
