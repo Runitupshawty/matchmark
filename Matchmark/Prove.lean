@@ -30,7 +30,7 @@ inductive Proposal
   | none (reason : String)
 
 /-- A cell in a part that may differ, and another part that may have the cell too and has to be the same. -/
-private def unclear (claim : Claim) (cells : List Sat.Cell) : Option (Sat.Cell × Part) :=
+def unclear (claim : Claim) (cells : List Sat.Cell) : Option (Sat.Cell × Part) :=
   cells.findSome? fun cell =>
     if claim.memory.any fun part => part.access == .scratch && cell.inside claim.assume part then
       (claim.memory.find? fun part => part.access != .scratch && !cell.outside claim.assume part &&

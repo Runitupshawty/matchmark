@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Equivalent
+import Matchmark.Prove
 import Tests.Place
 import Tests.Samples
 
@@ -422,7 +422,7 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
       [sw a3 0 a1, sw a2 0 a0] [] [fourAt a0, fourAt a1], "left", 1, sw a2 0 a0,
       "stores to the four bytes at a0" ++ same "a1"),
     ("a store that may reach a third part", inMemory [atA0, atA1, atA2] [lw a3 0 a1, sw a3 0 a0] [lw a3 0 a2] []
-      [fourAt a0, fourAt a1, fourAt a2, .apart atA0 atA1], "left", 2, sw a3 0 a0,
+      [fourAt a0, fourAt a1, fourAt a2, .apart atA0 atA1, .apart atA1 atA2], "left", 2, sw a3 0 a0,
       "stores to the four bytes at a0" ++ same "a2"),
     ("a store beside a fixed address", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .write⟩] [lw a2 0 a0, sw a2 0 a1]
       [lw a2 0 a0, sw a2 0 a1] [] [.eq a0 0x40010000, fourAt a1], "left", 2, sw a2 0 a1,
@@ -438,6 +438,16 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
       "loads a byte, and proofs cover only whole words"),
     ("a store of a halfword", one [0x00b51023#32], "left", 1, 0x00b51023#32,
       "stores a halfword, and proofs cover only whole words")]
+
+/-- Memory with a cell at `a0`, and the part whose bytes it may have although only that part has to be the same -/
+private def notes : List (String × List Part × List Cond × Option Part) :=
+  let scratch (reg : Reg) : Part := ⟨reg, 0, 4, .scratch⟩
+  let counts (reg : Reg) : Part := ⟨reg, 0, 4, .write⟩
+  [("a part that may be at another one", [scratch a0, counts a1], [], some (counts a1)),
+    ("two parts that are apart", [scratch a0, counts a1], [.apart (scratch a0) (counts a1)], none),
+    ("two parts that count", [counts a0, counts a1], [], none),
+    ("two parts that may differ", [scratch a0, scratch a1], [], none),
+    ("two parts at one register", [scratch a0, counts a0], [], none)]
 
 /-- The cells for a claim, in their order. -/
 private def cellsOf : List (String × Claim × List Cell) := [
@@ -486,6 +496,9 @@ def suite : Suite where
         let cell : Cell := ⟨a0, offset⟩
         let found := (cell.allowed c false, cell.allowed c true, cell.scratch c)
         check s!"{cell.text} in {repr c.memory}: {found}" (found == (load, store, scratch)),
+      .all <| notes.map fun (label, memory, assume, right) =>
+        let claim := inMemory memory [] [] [] (fourAt a0 :: assume)
+        check s!"the note about {label}" (unclear claim [⟨a0, 0⟩] == right.map (⟨a0, 0⟩, ·)),
       .all <| grids.map fun (cells, right) => check s!"{repr cells} is a grid: {!right}" (grid 0 cells == right),
       .all found,
       .all <| allowed.map fun (c, cells, right) =>
