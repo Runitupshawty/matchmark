@@ -1,0 +1,35 @@
+# Brings the milestones, the issues and the labels on GitHub up to date with the files on `main`:
+# when `main` changes, when a task is taken or released, and once a day.
+name: issues
+
+on:
+  push:
+    branches: [main]
+  create:
+  delete:
+  schedule:
+    - cron: '47 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency: # one after the other; a run brings everything, so of those that wait the last one is enough
+  group: ${{ github.workflow }}
+
+jobs:
+  issues:
+    # a branch `task/...` is the claim of a task
+    if: ${{ !contains('create delete', github.event_name) || startsWith(github.event.ref, 'task/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: # everything, because the history says which pull request finished a task
+          ref: main
+          fetch-depth: 0
+      - run: python3 tools/issues.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
