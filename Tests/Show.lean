@@ -200,6 +200,9 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 20, n, m] => some (w, s!"cmp {ClaimFile.armRegName (.ofNat 15 n)}, {ClaimFile.armRegName (.ofNat 15 m)}")
   | [w, 21, n, m] => some (w, s!"cmn r{n}, r{m}")
   | [w, 22, n, m] => some (w, s!"tst r{n}, r{m}")
+  | [w, 23, d, m] => some (w, s!"lsls r{d}, r{m}")
+  | [w, 24, d, m] => some (w, s!"asrs r{d}, r{m}")
+  | [w, 25, d, m] => some (w, s!"rors r{d}, r{m}")
   | _ => none
 
 def suite : Suite where

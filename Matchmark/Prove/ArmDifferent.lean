@@ -69,8 +69,17 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .mvns d m =>
     let w := ~~~(get m)
     return putFlags (v.set! d.toNat w) (nz f w)
+  | .lsls d m =>
+    let (w, f) := shift .left f (get d) (registerAmount (get m))
+    return putFlags (v.set! d.toNat w) f
   | .lsrs d m =>
-    let (w, f) := shift .right f (get d) ((get m).extractLsb' 0 8).toNat
+    let (w, f) := shift .right f (get d) (registerAmount (get m))
+    return putFlags (v.set! d.toNat w) f
+  | .asrs d m =>
+    let (w, f) := shift .signed f (get d) (registerAmount (get m))
+    return putFlags (v.set! d.toNat w) f
+  | .rors d m =>
+    let (w, f) := shift .rotate f (get d) (registerAmount (get m))
     return putFlags (v.set! d.toNat w) f
   | .addsConst d n imm | .subsConst d n imm =>
     let (w, f) := arithmetic f (get n) (imm.setWidth 32) (match i with | .subsConst .. => true | _ => false)
