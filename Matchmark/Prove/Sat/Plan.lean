@@ -153,7 +153,7 @@ private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (w : Wal
         "which multiplies or divides numbers that depend on the input. " ++
           "Matchmark cannot prove that such code does the same"
       else "which can lead out of the code"
-  s!"With {Show.input run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
+  s!"With {Show.input c run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
 
 /--
 The plan for one side, and what comes out of following it. A place where no test run is any more is given up
@@ -187,7 +187,7 @@ private def planFrom (c : Claim) (side : String) (code : List Encoded) (more : B
     | some after =>
       let moved := here.filterMap (·.next c code)
       if let some run := moved.find? (limit < ·.steps) then
-        throw <| s!"With {Show.input run.input}, the {side} code does not return within {limit} steps, " ++
+        throw <| s!"With {Show.input c run.input}, the {side} code does not return within {limit} steps, " ++
           "and a proof has to follow every step."
       -- the places go both ways at a branch, so they take more steps than a run
       if max (4 * searchStepLimit) code.length ≤ steps then

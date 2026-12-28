@@ -43,14 +43,14 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
   | some broken =>
     s!"The claim is about {Show.inputs { claim with assume := [broken] }}. A proof uses this condition only " ++
       "to tell which loads and stores cannot reach the same bytes, and the search for one ended with an input " ++
-      s!"that breaks it: {Show.input input}."
+      s!"that breaks it: {Show.input claim input}."
   | none =>
     if cells.isEmpty then
-      s!"With {Show.input input}, the results differ, but that does not count, because a return " ++
+      s!"With {Show.input claim input}, the results differ, but that does not count, because a return " ++
         "address is not a multiple of four."
     else
       s!"The search for a proof ended with an input for which it cannot tell whether the results differ: " ++
-        s!"{Show.input input}. A run with it shows no difference." ++
+        s!"{Show.input claim input}. A run with it shows no difference." ++
         match unclear claim cells with
         | some (cell, part) =>
           s!" The four bytes at {cell.text} have to be the same at the end, because no condition says that " ++
@@ -70,7 +70,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
     match ← Different.prove workshop input (max 10 ((← left) / 1000)) with
     | .ok exported => return .different input exported
     | .error messages =>
-      return .none s!"The results differ for {repr input}, but the proof failed: {messages}"
+      return .none s!"With {Show.input claim input}, the results differ, but the proof failed: {messages}"
   -- most differences show up at once
   let first ← Different.find claim (min 1000 (← left))
   if let some input := first.input then return ← different input

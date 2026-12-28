@@ -232,6 +232,75 @@ theorem returns_of_runFor {code : List Encoded} {parts : List Region} {e : Exit}
     (h : runFor code parts n index s = some e) : Returns code parts e index s :=
   now_start s ▸ returns_of_runFrom h
 
+/-- The addresses that this instruction stores to, if it leads to the state `s`. -/
+private def storedAt (s : State) : Instr → List Word
+  | .store op base _ offset => (List.range op.size).map fun k => read s.regs base + offset + .ofNat 32 k
+  | _ => []
+
+private def storedFrom (code : List Encoded) (parts : List Region) (start : State) :
+    Nat → Nat → Index (Nat × Nat) → Index (Nat × Nat) → List Word
+  | 0, _, _, _ => []
+  | n + 1, index, registers, bytes =>
+    match step code parts index (now start registers bytes), code[index]?.bind Encoded.decode with
+    | some (.at next s), some i =>
+      storedAt s i ++ after i s registers bytes fun registers bytes =>
+        storedFrom code parts start n next registers bytes
+    | _, _ => []
+
+/-- The addresses of all bytes that such a run stores to, once for each time. -/
+def storedBy (code : List Encoded) (parts : List Region) (n index : Nat) (s : State) : List Word :=
+  storedFrom code parts s n index (.lists 5) .empty
+
+private theorem after_go {α : Type} (i : Instr) (s : State) (registers bytes : Index (Nat × Nat))
+    (go : Index (Nat × Nat) → Index (Nat × Nat) → α) :
+    after i s registers bytes go =
+      go (after i s registers bytes Prod.mk).1 (after i s registers bytes Prod.mk).2 := by
+  unfold after
+  split
+  · simp only [Index.ready_eq]
+  · split <;> simp only [Sat.ready_eq, Index.ready_eq]
+
+private theorem mem_of_exit {code : List Encoded} {parts : List Region} {index : Nat} {before : State} {e : Exit}
+    (h : step code parts index before = some (.exit e)) : e.mem = before.mem := by
+  unfold step at h
+  simp only at h
+  split at h
+  case h_6 => cases h; rfl
+  all_goals (repeat' split at h) <;> simp at h
+
+private theorem mem_of_storedFrom {code : List Encoded} {parts : List Region} {start : State} {e : Exit}
+    {n index : Nat} {registers bytes : Index (Nat × Nat)}
+    (h : runFrom code parts start n index registers bytes = some e) {address : Word}
+    (other : address ∉ storedFrom code parts start n index registers bytes) :
+    e.mem address = (now start registers bytes).mem address := by
+  induction n generalizing index registers bytes with
+  | zero => cases h
+  | succ n ih =>
+    unfold runFrom at h
+    split at h
+    · rename_i hs
+      cases h
+      rw [mem_of_exit hs]
+    · rename_i hs hi
+      unfold storedFrom at other
+      simp only [hs, hi, List.mem_append, not_or] at other
+      obtain ⟨here, later⟩ := other
+      rw [Sat.ready_eq, after_go] at h
+      rw [after_go] at later
+      obtain ⟨registers', bytes', eq, state⟩ := after_eq hs hi Prod.mk
+      rw [eq] at h later
+      rw [ih h later, state]
+      refine mem_of_step hs hi address fun op base source offset k same hk e => here ?_
+      subst same
+      exact List.mem_map.mpr ⟨k, List.mem_range.mpr hk, e.symm⟩
+    · cases h
+
+/-- All other bytes are the same at the end. -/
+theorem mem_of_storedBy {code : List Encoded} {parts : List Region} {e : Exit} {n index : Nat} {s : State}
+    (h : runFor code parts n index s = some e) {address : Word} (other : address ∉ storedBy code parts n index s) :
+    e.mem address = s.mem address :=
+  (mem_of_storedFrom h other).trans (by rw [now_start])
+
 instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
   unfold Claim.Allows
   infer_instance

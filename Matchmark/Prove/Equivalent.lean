@@ -95,7 +95,7 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
       if let some input := further.findSome? (Different.simplify w.claim) then return .different input
       if !contents.isEmpty then named := filled input contents
       if deadline ≤ (← IO.monoMsNow) then
-        return .failed s!"The time was up when {Show.input input} turned out to need more steps."
+        return .failed s!"The time was up when {Show.input w.claim input} turned out to need more steps."
       before := some plans
       inputs := inputs ++ further
   return .failed "Too many inputs turned out to need more steps."

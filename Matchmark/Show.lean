@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove.Input
 import Matchmark.Trusted.ClaimFile
 
 /-!
@@ -92,11 +93,29 @@ def compared (c : Claim) : String :=
       (if c.mayDiffer.isEmpty then "" else s!" except {registers c.mayDiffer}") ++
       ", and every byte of memory that is not only in parts marked \"not compared\""
 
-/-- What the registers hold when the code is entered. Registers that are not listed hold zero. -/
-def input (values : List (Reg × Word)) : String :=
-  if values.isEmpty then "all registers 0"
-  else ", ".intercalate (values.map fun (reg, value) =>
-    s!"{ClaimFile.regName reg} = 0x{value.toHex}") ++ ", all other registers 0"
+/-- Neighbours in memory in one row, as a hex dump has them: every multiple of 16 starts a new row. -/
+def rows {α : Type} (places : List (Word × α)) : List (Word × List α) :=
+  places.foldr (init := []) fun
+    | (address, x), (next, row) :: rest =>
+      if next = address + 1#32 ∧ next.toNat % 16 ≠ 0 then (address, x :: row) :: rest
+      else (address, [x]) :: (next, row) :: rest
+    | (address, x), [] => [(address, [x])]
+
+/-- Bytes in the order of their addresses, such as `01 00 ff`. -/
+def hex (row : List (BitVec 8)) : String :=
+  " ".intercalate (row.map (·.toHex))
+
+/--
+What the registers hold when the code is entered, and the memory if the claim names some. Whatever is not
+listed holds zero.
+-/
+def input (c : Claim) (input : Prove.Input) : String :=
+  let registers := input.registers.map fun (reg, value) => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
+  let memory := (rows input.bytes).map fun (address, row) => s!"memory at 0x{address.toHex} = {hex row}"
+  let others (listed : List String) (what : String) :=
+    listed ++ [if listed.isEmpty then s!"all {what} 0" else s!"all other {what} 0"]
+  ", ".intercalate (others registers "registers" ++
+    if c.memory.isEmpty && memory.isEmpty then [] else others memory "memory")
 
 /-- Both pieces of code, one instruction per line. -/
 def code (c : Claim) : String :=

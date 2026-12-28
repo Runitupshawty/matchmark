@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Input
+import Matchmark.Show
 import Matchmark.Trusted.ClaimFile
 import Matchmark.Trusted.Project
 
@@ -51,7 +52,27 @@ def verdictName : Verdict → String
   | .different => "different"
 
 def inputJson (input : Input) : Json :=
-  .mkObj <| input.map fun (reg, value) => (ClaimFile.regName reg, .str s!"0x{value.toHex}")
+  let rows := (Show.rows input.bytes).map fun (address, row) => (s!"0x{address.toHex}", .str (Show.hex row))
+  .mkObj <| (input.registers.map fun (reg, value) => (ClaimFile.regName reg, .str s!"0x{value.toHex}")) ++
+    if rows.isEmpty then [] else [("memory", .mkObj rows)]
+
+/-- The bytes of a row such as `01 00 ff`. -/
+def rowBytes (row : String) : Except String (List (BitVec 8)) :=
+  (row.splitOn " ").mapM fun byte =>
+    match ClaimFile.digits 16 byte with
+    | some value => if byte.length = 2 then .ok (.ofNat 8 value) else .error s!"'{byte}' is not a byte such as 0f"
+    | none => .error s!"'{byte}' is not a byte such as 0f"
+
+/-- The input that `inputJson` writes in this way. -/
+def readInput (json : Json) : Except String Input := do
+  let (memory, registers) := (← json.getObj?).toList.partition fun (name, _) => name == "memory"
+  let registers ← registers.mapM fun (name, value) =>
+    return (← ClaimFile.register name, ← ClaimFile.text ClaimFile.number value)
+  let rows ← memory.flatMapM fun (_, rows) => return (← rows.getObj?).toList
+  let bytes ← rows.flatMapM fun (address, row) => do
+    let address ← ClaimFile.number address
+    return (← ClaimFile.text rowBytes row).mapIdx fun i byte => (address + .ofNat 32 i, byte)
+  return { registers, bytes }
 
 /-- What has to be true besides the proof for the verdict to hold on a real processor. -/
 def takesForGranted : List String := [
@@ -125,10 +146,7 @@ def read (dir : FilePath) : IO Certificate := do
       | other => throw s!"unknown verdict '{other}'"
     let (input, armInput) ← match j.getObjVal? "input", claim with
       | .error _, _ => pure (none, none)
-      | .ok input, .rv32 _ => do
-        let entries ← (← input.getObj?).toList.mapM fun (name, value) =>
-          return (← ClaimFile.register name, ← ClaimFile.text ClaimFile.number value)
-        pure (some entries, none)
+      | .ok input, .rv32 _ => pure (some (← readInput input), none)
       | .ok input, .armv6m _ => do
         let entries := (← input.getObj?).toList
         let flag (name : String) : Except String Bool := do

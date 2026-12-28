@@ -22,7 +22,7 @@ namespace Matchmark.Cli
 
 open Lean (Json toJson)
 open System (FilePath)
-open Prove (Input Proposal runFor armRun)
+open Prove (Input Proposal runFor storedBy armRun)
 
 def help : String :=
 "Matchmark finds out whether two pieces of machine code do the same thing.
@@ -125,23 +125,33 @@ def Answer.without (word : String) (code : UInt32) (reason : String) : Answer :=
 
 /--
 What an input does, if it shows a difference within the limits on steps: the places that differ, left
-and right.
+and right. An input that says two things about one place shows nothing.
 -/
 def differences (c : Claim) (input : Input) : List (String × String × String) := Id.run do
-  let regs := input.map Prod.fst
+  let regs := input.registers.map Prod.fst
   unless regs.eraseDups.length == regs.length do return []
-  if input.any (fun (reg, value) => reg == 0#5 && value != 0#32) then return []
-  let r := input.regs
-  unless c.Allows r do return []
-  let state : RV32.State := ⟨r, fun _ => 0#8⟩
-  let some a := runFor c.left (Prove.stepLimit c.left) 0 state | return []
-  let some b := runFor c.right (Prove.stepLimit c.right) 0 state | return []
+  if input.registers.any (fun (reg, value) => reg == 0#5 && value != 0#32) then return []
+  unless (Prove.sortedBytes input.bytes).length == input.bytes.length do return []
+  let state := input.state
+  unless c.Allows state.regs do return []
+  let parts := c.parts state.regs
+  let some a := runFor c.left parts (Prove.stepLimit c.left) 0 state | return []
+  let some b := runFor c.right parts (Prove.stepLimit c.right) 0 state | return []
   unless a.Aligned ∧ b.Aligned do return []
   let compared := (List.range 32).map (BitVec.ofNat 5) |>.filter (· ∉ c.mayDiffer)
   let values := ("the return address", a.target, b.target) :: compared.map fun reg =>
     (ClaimFile.regName reg, RV32.read a.regs reg, RV32.read b.regs reg)
-  return values.filterMap fun (place, left, right) =>
-    if left = right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")
+  -- all other bytes are as they were at the start
+  let stored := storedBy c.left parts (Prove.stepLimit c.left) 0 state ++
+    storedBy c.right parts (Prove.stepLimit c.right) 0 state
+  let bytes := (Prove.sortedBytes (stored.map fun address => (address, a.mem address))).filterMap
+    fun (address, left) =>
+      let right := b.mem address
+      if left = right ∨ c.mayDifferAt state.regs address then none else some (address, left, right)
+  return (values.filterMap fun (place, left, right) =>
+      if left = right then none else some (place, s!"0x{left.toHex}", s!"0x{right.toHex}")) ++
+    (Show.rows bytes).map fun (address, row) =>
+      (s!"memory at 0x{address.toHex}", Show.hex (row.map Prod.fst), Show.hex (row.map Prod.snd))
 
 
 def armDifferences (c : Armv6M.Claim)
@@ -168,7 +178,7 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
     | .rv32 claim =>
       let values := c.input.elim [] (differences claim ·)
       let input := if values.isEmpty then none else c.input
-      (values, input.map Show.input, input.map Certificate.inputJson)
+      (values, input.map (Show.input claim), input.map Certificate.inputJson)
     | .armv6m claim =>
       let values := c.armInput.elim [] (armDifferences claim ·)
       let input := if values.isEmpty then none else c.armInput
