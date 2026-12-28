@@ -59,9 +59,10 @@ private def Bits.fill (s : Bits) (f : Family) : Bits := Id.run do
 
 /--
 The numbers in all rows, worked out from the clauses alone. Those in the first rows are given. It is an error if a
-clause is false, or if there is a bit in a clause that could be zero or one: the solver could put a wrong number there.
+clause is false, or if a bit in a clause or in one of the rows `whole` could be zero or one: the solver could put a
+wrong number there.
 -/
-def numbers (s : Paths) (start : Array Word) : Except String (Array Word) := do
+def numbers (s : Paths) (start : Array Word) (whole : List Nat) : Except String (Array Word) := do
   let rest := Array.replicate (s.next - start.size) 0#32
   let mut found : Bits := { there := start.map (fun _ => 0xffffffff#32) ++ rest, number := start ++ rest }
   for k in s.known do
@@ -80,6 +81,7 @@ def numbers (s : Paths) (start : Array Word) : Except String (Array Word) := do
     let (none', once, _) := found.count f
     if none' &&& ~~~once != 0#32 then throw "a clause is false"
     if once &&& 0xffffffff#32 >>> (32 - f.count) != 0#32 then throw "a row can hold another number"
+  if whole.any (found.there.getD · 0#32 != 0xffffffff#32) then throw "nothing says which number a row holds"
   return found.number
 
 /-- Nothing but the first rows, whose numbers are given. -/
@@ -89,7 +91,7 @@ def fresh (rows : Nat) : Paths :=
 
 /-- The clauses leave one number for each row, and `holds` is true of these numbers. -/
 private def right (s : Paths) (start : Array Word) (holds : (Nat → Word) → Bool) : Bool :=
-  match numbers s start with
+  match numbers s start [] with
   | .ok all => holds (all.getD · 0#32)
   | .error _ => false
 

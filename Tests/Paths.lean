@@ -52,7 +52,7 @@ leave one number for each row, and exactly one guard has to be true. From that p
 from the start, unless the place was given up.
 -/
 private def wrong (code : List Encoded) (after : Paths) (r : Array Word) : Option String :=
-  match numbers after r with
+  match numbers after r (after.places.flatMap fun p => (List.range 32).map p.row) with
   | .error e => some e
   | .ok all =>
   let rows (q : Nat) : Word := all.getD q 0#32
@@ -155,7 +155,7 @@ private def givenUp (count : Nat) : Result :=
       (after.places.map (·.index) == [loop.length, loop.length + 1]) ::
     (List.range 50).map fun seed =>
       let r := input seed
-      let all := (numbers after r).toOption.getD #[]
+      let all := (numbers after r []).toOption.getD #[]
       let ended := after.places.any fun p => p.index == loop.length && p.guard.eval (all.getD · 0#32)
       let enough := (r.getD 11 0#32 &&& 3#32).toNat < count
       let found := wrong loop after r <|> if ended == enough then none else some s!"at the end: {ended}"

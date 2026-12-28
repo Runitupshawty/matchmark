@@ -203,7 +203,7 @@ private def wrong (seed : Nat) : Option String := Id.run do
   let start := (List.range 32).map fun i => if i = 0 then 0#32 else if i = 10 then number i <<< 2 else number i % 3#32
   let words := (List.range 4).map fun j => number (32 + j)
   let r : Regs := fun i => start.getD i.toNat 0#32
-  let all ← match numbers after (start ++ words).toArray with
+  let all ← match numbers after (start ++ words).toArray ((List.range l.width).map p.row) with
     | .ok all => pure all
     | .error e => return some e
   let rows (q : Nat) : Word := all.getD q 0#32

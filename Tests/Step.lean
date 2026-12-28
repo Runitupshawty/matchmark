@@ -47,7 +47,7 @@ private def wrong (i : Instr) (a b result : Word) (sure : List Nat) (same : Opti
   | some after =>
     let count := (newRows (fun r => start.getD r.toNat 0#32) i).length
     let isNew := (before.holding result).isNone
-    match numbers ((fresh 3).having after) start with
+    match numbers ((fresh 3).having after) start [after.row 3] with
     | .error e => some e
     | .ok all =>
     if all.getD (after.row 3) 0#32 != result then some "another result"
@@ -138,7 +138,7 @@ private def places : List Result := [
         .imm .add 17#5 16#5 1#32] 4095).any fun s =>
           let r := (Array.range 32).map fun i => BitVec.ofNat 32 (i * 2654435761)
           s.row 13 == 4095 && s.row 14 == s.row 15 && s.row 14 != s.row 13 && known s 17 == some 8#32 &&
-            match numbers ((fresh 32).having s) r with
+            match numbers ((fresh 32).having s) r [s.row 14] with
             | .ok all => all.getD (s.row 14) 0#32 == (r[10]! ^^^ r[11]!) + r[12]!
             | .error _ => false]
 
@@ -232,7 +232,7 @@ private def wrongSums (seed : Nat) : Option String := Id.run do
     regs := exec regs i
     held := held.set! rd.toNat result
     seen := result :: seen
-  let all ← match numbers ((fresh 32).having s) first.toArray with
+  let all ← match numbers ((fresh 32).having s) first.toArray ((List.range 32).map s.row) with
     | .ok all => pure all
     | .error e => return some e
   for i in [0:32] do
