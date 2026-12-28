@@ -27,15 +27,15 @@ def suite : Suite := ⟨"Elf", do
     0x00455793, 0x0f0f1737, 0x00a787b3, 0xf0f70713, 0x00e7f7b3, 0x0087d713,
     0x00f707b3, 0x0107d513, 0x00f50533, 0x03f57513, 0x00008067]
   let wordsAre (b : ByteArray) (want : Array Nat) := match Elf.select b "example" with
-    | .ok words => words == want
+    | .ok words => words == (want.toList.map fun n => .word (BitVec.ofNat 32 n))
     | .error _ => false
   let answer ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example"]
   let jsonClaim ← Cli.respond ["claim", "Tests/data/elf-left.o", "Tests/data/elf-right.o", "--function", "example", "--json"]
   let adjacentWords := match Elf.select adjacent "next" with
-    | .ok words => words == #[0x00008067]
+    | .ok words => words == [.word 0x00008067#32]
     | .error _ => false
   let matchesWords (b : ByteArray) := match Elf.select b "example" with
-    | .ok words => words == expected
+    | .ok words => words == (expected.toList.map fun n => .word (BitVec.ofNat 32 n))
     | .error _ => false
   let message (b : ByteArray) : String := match Elf.select b "example" with
     | .error e => e
@@ -60,7 +60,7 @@ def suite : Suite := ⟨"Elf", do
   let mut changedOk := true
   for n in [0:object.size] do
     match Elf.select (object.extract 0 n) "example" with
-    | .ok words => if words != expected then truncatedOk := false
+    | .ok words => if words != (expected.toList.map fun n => .word (BitVec.ofNat 32 n)) then truncatedOk := false
     | .error _ => pure ()
     for bit in [0:8] do
       let some byte := object[n]? | throw <| IO.userError "bad test index"
@@ -68,7 +68,7 @@ def suite : Suite := ⟨"Elf", do
       match Elf.select changed "example" with
       | .ok words =>
         match Elf.number changed 0x154 4 with
-        | .ok size => if words.size * 4 != size then changedOk := false
+        | .ok size => if words.length * 4 != size then changedOk := false
         | .error _ => changedOk := false
       | .error _ => pure ()
   let relocation := match Elf.select reloc "calls_other" with
@@ -107,7 +107,7 @@ def suite : Suite := ⟨"Elf", do
     check "both header bytes damaged" (bothDamaged == "damaged ELF header: byte 4 has value 3"),
     check "64-bit big-endian file" (both64Big.startsWith
       "this file is for RISC-V (ELF machine 243); it is 64-bit; it stores the highest byte of a number first;"),
-    check "compressed instructions" (!(Elf.select (object.set! 36 1) "example").isOk),
+    check "compressed flag accepts ordinary instructions" ((Elf.select (object.set! 36 1) "example").isOk),
     check "missing function" missing,
     check "unsized function" unsized,
     check "duplicate functions" repeated,
