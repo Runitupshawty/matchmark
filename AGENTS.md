@@ -58,6 +58,7 @@ Read the skill before starting its job. If it is wrong or misses something that 
 | Extend proof search | [extend-the-proof-search](Matchmark/Prove/.agents/skills/extend-the-proof-search/SKILL.md) |
 | Add or change an example | [add-an-example](examples/.agents/skills/add-an-example/SKILL.md) |
 | Measure compiler pairs | [measure-compiler-pairs](benchmarks/.agents/skills/measure-compiler-pairs/SKILL.md) |
+| Split work into tasks | [split-work-into-tasks](tasks/.agents/skills/split-work-into-tasks/SKILL.md) |
 
 For a processor that is missing, [adding a processor](docs/adding-a-processor.md) has the steps.
 
