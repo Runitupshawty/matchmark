@@ -83,7 +83,7 @@ def suite : Suite := ⟨"Elf", do
   let badArch := handAttributes fileM "badarch"
   let mut cutsOk := true
   let bitsOk := true
-  for n in [0:23] do
+  for n in [0:24] do
     let cut := handM.set! 0x2f0 (UInt8.ofNat n)
     if n != 1 && (Elf.attributesMultiply cut).isOk then cutsOk := false
     for bit in [0:8] do
