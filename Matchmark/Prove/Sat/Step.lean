@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Index
+import Matchmark.Prove.Sat.Offset
 import Matchmark.Prove.Sat.Operations
 
 /-!
@@ -10,7 +11,8 @@ import Matchmark.Prove.Sat.Operations
 
 `step` does an instruction that calculates: the numbers it puts in new rows get clauses, and the
 register it writes is then in another row. What was calculated before is not calculated again. Numbers
-that are the same in every run are calculated right away, without clauses.
+that are the same in every run are calculated right away, without clauses. So are sums that a row holds
+already, and the difference of two numbers that start from the same row.
 
 `step_fits` says that this is right: with the numbers of a real run in the new rows, all clauses are
 true, and the rows hold what the registers hold after the instruction.
@@ -163,6 +165,8 @@ structure State where
   results : Index Result
   /-- the known numbers, each of them by its row and by its value -/
   constants : Index Constant
+  /-- the sums with a constant, each by its row, and by the row that it starts from and its constant -/
+  sums : Index Offset
 
 /-- Register `rd` is now in row `z`. Nothing is ever written to `x0`. -/
 def setRow (row : Rows) (rd : Reg) (z : Nat) : Rows :=
@@ -184,6 +188,18 @@ def State.holding (s : State) (value : Word) : Option Nat :=
 def State.calculated (s : State) (op : Op) (x y : Nat) : Option Nat :=
   ((s.results.get (x + y)).find? fun d => decide (d.Matches op x y)).map (·.z)
 
+/-- The result of an operation on the numbers in rows `x` and `y`, as far as it needs no clauses. -/
+def State.short (s : State) (op : Op) (x y : Nat) (a b : Option Word) : Option Short :=
+  match Sat.short op x y a b with
+  | some out => some out
+  | none =>
+    match Offset.result s.sums op x y a b with
+    | some (base, plus) => (Offset.find s.sums base plus).map .row
+    | none =>
+      match op with
+      | .sub => (Offset.difference s.sums x y).map .number
+      | _ => none
+
 /--
 Register `rd` gets a result that needs no clauses. A number goes into row `fresh`, unless there is a row
 with this number already. `next` is the number of rows from then on.
@@ -203,22 +219,27 @@ def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
     let x := s.row rs1.toNat
     let y := s.row rs2.toNat
-    match short op x y (s.number x) (s.number y) with
+    let a := s.number x
+    let b := s.number y
+    match s.short op x y a b with
     | some out => some (s.take rd s.next (s.next + opSize op) out)
     | none =>
     match s.calculated op x y with
     | some z => some { s with row := setRow s.row rd z, next := s.next + opSize op }
     | none =>
       (opFamilies op x y s.next).map fun (fs, ks) =>
-        { row := setRow s.row rd s.next
-          next := s.next + opSize op
-          families := fs ++ s.families
-          known := ks ++ s.known
-          results := s.results.add ⟨op, x, y, s.next⟩ (x + y)
-          constants := s.constants }
+        Offset.learn s.sums s.next (Offset.result s.sums op x y a b) fun sums =>
+          { row := setRow s.row rd s.next
+            next := s.next + opSize op
+            families := fs ++ s.families
+            known := ks ++ s.known
+            results := s.results.add ⟨op, x, y, s.next⟩ (x + y)
+            constants := s.constants
+            sums }
   | .imm op rd rs1 value =>
     let x := s.row rs1.toNat
-    match short op x s.next (s.number x) (some value) with
+    let a := s.number x
+    match s.short op x s.next a (some value) with
     | some out => some (s.take rd (s.next + 1) (s.next + (opSize op + 1)) out)
     | none =>
     let c := s.holding value
@@ -227,12 +248,14 @@ def step (s : State) : Instr → Option State
     | some z => some { s with row := setRow s.row rd z, next := s.next + (opSize op + 1) }
     | none =>
       (opFamilies op x y (s.next + 1)).map fun (fs, ks) =>
-        { row := setRow s.row rd (s.next + 1)
-          next := s.next + (opSize op + 1)
-          families := fs ++ s.families
-          known := (if c.isSome then [] else [.value s.next value]) ++ ks ++ s.known
-          results := s.results.add ⟨op, x, y, s.next + 1⟩ (x + y)
-          constants := if c.isSome then s.constants else learn s.constants ⟨value, s.next⟩ }
+        Offset.learn s.sums (s.next + 1) (Offset.result s.sums op x s.next a (some value)) fun sums =>
+          { row := setRow s.row rd (s.next + 1)
+            next := s.next + (opSize op + 1)
+            families := fs ++ s.families
+            known := (if c.isSome then [] else [.value s.next value]) ++ ks ++ s.known
+            results := s.results.add ⟨op, x, y, s.next + 1⟩ (x + y)
+            constants := if c.isSome then s.constants else learn s.constants ⟨value, s.next⟩
+            sums }
   | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
   | .branch .. | .jump .. | .load .. | .store .. | .ret => none
 
@@ -243,6 +266,7 @@ structure State.Fits (s : State) (rows : Nat → Word) (r : Regs) : Prop where
   known : ∀ k ∈ s.known, k.Holds rows
   results : ∀ d ∈ s.results, d.Holds rows
   constants : ∀ c ∈ s.constants, c.Holds rows
+  sums : ∀ o ∈ s.sums, o.Holds rows
 
 theorem setRow_fits {row : Rows} {rows : Nat → Word} {r : Regs} {rd : Reg} {z : Nat} {v : Word}
     (h : ∀ i : Reg, rows (row i.toNat) = read r i) (hz : rows z = v) (i : Reg) :
@@ -283,6 +307,26 @@ theorem State.Fits.calculated {s : State} {rows : Nat → Word} {r : Regs} (fits
   have same : d.Matches op x y := by simpa using List.find?_some hd
   exact same.holds (fits.results d (Index.mem_of_mem_get (List.mem_of_find?_eq_some hd)))
 
+theorem State.Fits.short {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
+    {x y : Nat} {a b : Option Word} {out : Short} (h : s.short op x y a b = some out)
+    (ha : ∀ v, a = some v → rows x = v) (hb : ∀ v, b = some v → rows y = v) :
+    out.Holds rows (op.eval (rows x) (rows y)) := by
+  unfold State.short at h
+  split at h
+  · rename_i ho
+    cases h
+    exact short_holds ho ha hb
+  split at h
+  · rename_i base plus hr
+    simp only [Option.map_eq_some_iff] at h
+    obtain ⟨z, hz, rfl⟩ := h
+    exact (Offset.find_holds fits.sums hz).trans (Offset.result_holds fits.sums hr ha hb).symm
+  split at h
+  · simp only [Option.map_eq_some_iff] at h
+    obtain ⟨d, hd, rfl⟩ := h
+    exact (Offset.difference_holds fits.sums hd).symm
+  · cases h
+
 /-- What is known stays true if one more number is known. -/
 theorem learn_holds {constants : Index Constant} {rows : Nat → Word} {c : Constant} (hc : c.Holds rows)
     (h : ∀ d ∈ constants, d.Holds rows) : ∀ d ∈ learn constants c, d.Holds rows := fun d hd => by
@@ -297,7 +341,8 @@ theorem State.Fits.take {s : State} {rows : Nat → Word} {r : Regs} (fits : s.F
     (s.take rd fresh next out).Fits rows (write r rd v) ∧ (s.take rd fresh next out).next = next := by
   cases out with
   | row z =>
-    exact ⟨⟨setRow_fits fits.row ho, fits.families, fits.known, fits.results, fits.constants⟩, rfl⟩
+    exact ⟨⟨setRow_fits fits.row ho, fits.families, fits.known, fits.results, fits.constants, fits.sums⟩,
+      rfl⟩
   | number value =>
     have ho : value = v := ho
     subst ho
@@ -305,9 +350,9 @@ theorem State.Fits.take {s : State} {rows : Nat → Word} {r : Regs} (fits : s.F
     split
     · rename_i z hz
       exact ⟨⟨setRow_fits fits.row (fits.holding hz), fits.families, fits.known, fits.results,
-        fits.constants⟩, rfl⟩
+        fits.constants, fits.sums⟩, rfl⟩
     · refine ⟨⟨setRow_fits fits.row hf, fits.families, fun k hk => ?_, fits.results,
-        learn_holds hf fits.constants⟩, rfl⟩
+        learn_holds hf fits.constants, fits.sums⟩, rfl⟩
       rcases List.mem_cons.1 hk with rfl | hk
       · exact Known.value_holds hf
       · exact fits.known k hk
@@ -323,7 +368,7 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     · rename_i out ho
       cases h
       have hz : rows s.next = op.eval (read r rs1) (read r rs2) := new 0 (by simp [newRows, opRows])
-      have ho := short_holds ho (fun v => fits.number) (fun v => fits.number)
+      have ho := fits.short ho (fun v => fits.number) (fun v => fits.number)
       rw [fits.row, fits.row] at ho
       have ⟨h1, h2⟩ := fits.take (rd := rd) (next := s.next + opSize op) hz ho
       exact ⟨h1, by simpa only [newRows, length_opRows] using h2⟩
@@ -332,13 +377,22 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       have hz := fits.calculated hd
       cases h
       simp only [newRows, length_opRows]
-      refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
+      refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants, fits.sums⟩,
+        trivial⟩
       simpa [fits.row] using hz
     · simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
       simp only [newRows, length_opRows] at new ⊢
       have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, fits.row]; exact new)
-      refine ⟨⟨setRow_fits fits.row (new 0 (by cases op <;> decide)), ?_, ?_, ?_, fits.constants⟩, trivial⟩
+      have hz : rows s.next = op.eval (read r rs1) (read r rs2) := by
+        simpa [opRows] using new 0 (by cases op <;> decide)
+      obtain ⟨sums, holds, he⟩ := Offset.learn_holds (α := State) fits.sums
+        (z := s.next) (sum := Offset.result s.sums op (s.row rs1.toNat) (s.row rs2.toNat)
+          (s.number (s.row rs1.toNat)) (s.number (s.row rs2.toNat))) fun base plus hr => by
+        rw [hz, ← fits.row, ← fits.row]
+        exact Offset.result_holds fits.sums hr (fun v => fits.number) (fun v => fits.number)
+      rw [he]
+      refine ⟨⟨setRow_fits fits.row (new 0 (by cases op <;> decide)), ?_, ?_, ?_, fits.constants, holds⟩, rfl⟩
       · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
       · exact fun k hk => (List.mem_append.1 hk).elim (h2 k) (fits.known k)
       · intro d hd
@@ -352,7 +406,7 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       cases h
       have hv : rows s.next = value := new 0 (by simp [newRows])
       have hz : rows (s.next + 1) = op.eval (read r rs1) value := new 1 (by simp [newRows, opRows])
-      have ho := short_holds ho (fun v => fits.number) (fun v h => hv.trans (Option.some.inj h))
+      have ho := fits.short ho (fun v => fits.number) (fun v h => hv.trans (Option.some.inj h))
       rw [fits.row, hv] at ho
       have ⟨h1, h2⟩ := fits.take (rd := rd) (next := s.next + (opSize op + 1)) hz ho
       exact ⟨h1, by simpa only [newRows, List.length_cons, length_opRows] using h2⟩
@@ -366,7 +420,8 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       have hz := fits.calculated hd
       cases h
       simp only [newRows, List.length_cons, length_opRows]
-      refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants⟩, trivial⟩
+      refine ⟨⟨setRow_fits fits.row ?_, fits.families, fits.known, fits.results, fits.constants, fits.sums⟩,
+        trivial⟩
       simpa [fits.row, hv] using hz
     · simp only [Option.map_eq_some_iff] at h
       obtain ⟨⟨fs, ks⟩, hf, rfl⟩ := h
@@ -377,7 +432,16 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
         rw [Nat.add_assoc, Nat.add_comm 1 j]
         exact this
       have ⟨h1, h2⟩ := opFamilies_hold hf (rows := rows) (by rw [fits.row, hv]; exact new')
-      refine ⟨⟨setRow_fits fits.row (new' 0 (by cases op <;> decide)), ?_, ?_, ?_, ?_⟩, trivial⟩
+      have hn : rows s.next = value := by simpa using new 0 (by simp)
+      have hz : rows (s.next + 1) = op.eval (read r rs1) value := by
+        simpa [opRows] using new' 0 (by cases op <;> decide)
+      obtain ⟨sums, holds, he⟩ := Offset.learn_holds (α := State) fits.sums
+        (z := s.next + 1) (sum := Offset.result s.sums op (s.row rs1.toNat) s.next
+          (s.number (s.row rs1.toNat)) (some value)) fun base plus hr => by
+        have := Offset.result_holds fits.sums hr (fun v => fits.number) fun v h => hn.trans (Option.some.inj h)
+        rwa [hn, fits.row, ← hz] at this
+      rw [he]
+      refine ⟨⟨setRow_fits fits.row (new' 0 (by cases op <;> decide)), ?_, ?_, ?_, ?_, holds⟩, rfl⟩
       · exact fun f hf => (List.mem_append.1 hf).elim (h1 f) (fits.families f)
       · intro k hk
         cases c with

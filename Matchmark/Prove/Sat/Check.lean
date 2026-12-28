@@ -62,7 +62,7 @@ def conditions : List Cond → State → State
 def start (assume : List Cond) : State :=
   conditions assume
     { row := .of (List.range 32), next := 32, families := [], known := [.value 0 0#32], results := .empty,
-      constants := learn .empty ⟨0#32, 0⟩ }
+      constants := learn .empty ⟨0#32, 0⟩, sums := .empty }
 
 /-- Follows one side by a plan, from the registers in the rows of `t`. -/
 def side (code : List Encoded) (plan : List Nat) (t : State) (facts : Index Fact) : Option Paths :=
@@ -167,7 +167,8 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
       simp only [conditions, conditionRows]
       apply ih
       · have hv : rows (s.row reg.toNat) = value := (fits.row reg).trans (hr _ (.head _))
-        refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, learn_holds hv fits.constants⟩
+        refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, learn_holds hv fits.constants,
+          fits.sums⟩
         rcases List.mem_cons.1 hk with rfl | hk
         · exact Known.value_holds hv
         · exact fits.known k hk
@@ -203,7 +204,7 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
           known := .value s.next value :: .value (s.next + 1) 1#32 ::
             ((opFamilies .sltu (s.row reg.toNat) s.next (s.next + 1)).getD ([], [])).2 ++ s.known })
         (by
-          refine ⟨fits.row, ?_, ?_, fits.results, fits.constants⟩
+          refine ⟨fits.row, ?_, ?_, fits.results, fits.constants, fits.sums⟩
           · intro f h
             simp only [opFamilies, Option.getD_some] at h
             rcases List.mem_append.mp h with h | h
@@ -239,7 +240,7 @@ theorem start_fits {assume : List Cond} {rows : Nat → Word} {r : Regs}
     intro k hk
     simp only [List.mem_singleton] at hk
     subst k
-    exact Known.value_holds (hrows 0#5), by simp, learn_holds (hrows 0#5) (by simp)⟩ hr new
+    exact Known.value_holds (hrows 0#5), by simp, learn_holds (hrows 0#5) (by simp), by simp⟩ hr new
 
 /-- The numbers in the rows at the start: the registers, and what the conditions need. -/
 theorem start_rows {assume : List Cond} {r : Regs} (hr : ∀ cond ∈ assume, cond.Holds r) :
@@ -416,7 +417,7 @@ theorem equivalent_of_derived (c : Claim) (input : Regs) (allowed : c.Allows inp
   obtain ⟨va, lea, fa⟩ := side_fits (parts := c.parts s.regs) ha next began (by simp)
   obtain ⟨vb, leb, fb⟩ := side_fits (parts := c.parts s.regs) (start := s) hb fa.sound.next (fun rows hrows =>
     ⟨(began rows (hrows.of_prefix lea)).row, fa.sound.families rows hrows, fa.sound.known rows hrows,
-      fa.sound.results rows hrows, fa.sound.constants rows hrows⟩) fa.sound.facts
+      fa.sound.results rows hrows, fa.sound.constants rows hrows, fa.sound.sums rows hrows⟩) fa.sound.facts
   obtain ⟨ra, rowa, enda⟩ := Paths.ended_fits hleft fa
   obtain ⟨rb, rowb, endb⟩ := Paths.ended_fits hright fb
   -- so both sides return, and no register that counts can differ

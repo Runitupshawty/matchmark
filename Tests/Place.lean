@@ -64,7 +64,8 @@ def loose (s : Paths) (all : Array Word) (pick : Nat) : List Nat :=
 
 /-- Nothing but the first rows, whose numbers are given. -/
 def fresh (rows : Nat) : Paths :=
-  { places := [], next := rows, families := [], known := [], results := .empty, constants := .empty, facts := .empty }
+  { places := [], next := rows, families := [], known := [], results := .empty, constants := .empty,
+    sums := .empty, facts := .empty }
 
 /-- All clauses are true of the right numbers, and only of them. -/
 private def right (s : Paths) (start : Array Word) (pick : Nat) : Bool :=

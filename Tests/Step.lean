@@ -34,7 +34,8 @@ private def wrong (i : Instr) (a b result : Word) (known : List Nat) (same : Opt
   let start := #[0#32, a, b]
   let before : Matchmark.Prove.Sat.State :=
     { row := .of (List.range 32), next := 3, families := [], known := [], results := .empty
-      constants := (0 :: known).foldl (fun t q => learn t ⟨start.getD q 0#32, q⟩) .empty }
+      constants := (0 :: known).foldl (fun t q => learn t ⟨start.getD q 0#32, q⟩) .empty
+      sums := .empty }
   match step before i with
   | none => some "gives up"
   | some after =>
