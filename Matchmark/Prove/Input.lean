@@ -111,10 +111,19 @@ def Input.meeting (conditions : List Cond) : Except String Input :=
     | some input => .ok input
     | none => .error "the search found no input that meets the conditions"
 
-/-- What is said about a load or a store that the code of this claim gets to. -/
-def usesMemory (c : Claim) : String :=
-  "uses memory, and " ++
-    if c.memory.isEmpty then "the claim names none" else "Matchmark does not follow loads and stores"
+/-- Why no proof covers this load or store, if that does not depend on the address. -/
+def memoryObstacle (c : Claim) (i : Instr) : Option String :=
+  let less (what : String) := some s!"{what}, and proofs cover only whole words"
+  match i with
+  | .load .. | .store .. =>
+    if c.memory.isEmpty then some "uses memory, and the claim names none"
+    else match i with
+      | .load .byte .. | .load .byteUnsigned .. => less "loads a byte"
+      | .load .half .. | .load .halfUnsigned .. => less "loads a halfword"
+      | .store .byte .. => less "stores a byte"
+      | .store .half .. => less "stores a halfword"
+      | _ => none
+  | _ => none
 
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/
 def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option String := Id.run do
@@ -132,7 +141,7 @@ def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option Stri
       | none => pure ()
       | some word =>
         match word.decode with
-        | none | some (.load ..) | some (.store ..) => unsupported := index :: unsupported
+        | none => unsupported := index :: unsupported
         | some .ret => return none
         | some (.branch _ _ _ offset) =>
           hasBranch := true
@@ -140,13 +149,16 @@ def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option Stri
         | some (.jump offset) =>
           hasBranch := true
           pending := (RV32.target code index offset).toList ++ pending
-        | some _ => pending := (index + 1) :: pending
+        | some i =>
+          if (memoryObstacle c i).isSome then unsupported := index :: unsupported
+          else pending := (index + 1) :: pending
   match unsupported.mergeSort (· ≤ ·) with
   | index :: _ =>
     let some word := words[index]? | return none
     let instruction := s!"instruction {index + 1} of the {side} code, {word.toHex}"
-    if word.decode.isNone then return some s!"the model does not cover {instruction}"
-    else return some s!"{instruction}, {usesMemory c}"
+    match word.decode.bind (memoryObstacle c) with
+    | none => return some s!"the model does not cover {instruction}"
+    | some reason => return some s!"{instruction}, {reason}"
   | [] =>
     if hasBranch then return some s!"the {side} code does not get to a `ret`"
     else return some s!"the {side} code does not end with `ret`"

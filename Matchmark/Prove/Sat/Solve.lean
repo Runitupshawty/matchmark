@@ -206,19 +206,19 @@ def Cnf.steps (cnf : Cnf) (derivations : Array (Nat × Derivation)) : String := 
 inductive Answer
   /-- the clauses contradict each other, by the steps in this text -/
   | contradiction (steps : String)
-  /-- the first 32 rows, with values that make all clauses true -/
+  /-- the first rows, with values that make all clauses true -/
   | input (rows : List Word)
   | failed (reason : String)
 
-/-- The first 32 rows from the solver's lines, such as `v 1 -2 3 0`. -/
-def Problem.input (p : Problem) (cnf : Cnf) (out : String) : List Word := Id.run do
+/-- The first `count` rows from the solver's lines, such as `v 1 -2 3 0`. -/
+def Problem.input (p : Problem) (cnf : Cnf) (count : Nat) (out : String) : List Word := Id.run do
   let mut values := p.knownBits
   for line in out.splitOn "\n" do
     if line.startsWith "v " then
       for word in (line.drop 2).toString.splitOn " " do
         if let some n := word.trimAscii.toString.toNat? then
           if n > 0 then values := values.insert (cnf.bits.getD (n - 1) 0) true
-  return (List.range 32).map fun row =>
+  return (List.range count).map fun row =>
     (List.range 32).foldl (init := 0#32) fun word bit =>
       if values.getD (32 * row + bit) false then word ||| (1#32 <<< bit) else word
 
@@ -230,8 +230,11 @@ bits that were numbered last, those next to the results. On the pairs of functio
 -/
 def options : Array String := #["--minimize=0", "--shrink=0", "--reverse=1"]
 
-/-- Asks the solver, for `seconds` at most. It leaves its files in `dir`. -/
-def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) : IO Answer := do
+/--
+Asks the solver, for `seconds` at most. It leaves its files in `dir`. An input is what the first `count` rows
+hold: the registers, and behind them the cells of memory.
+-/
+def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) (count : Nat := 32) : IO Answer := do
   let cnf := p.cnf
   if let some i := cnf.clauses.findIdx? (·.isEmpty) then
     -- a contradiction right away, which is no question for the solver
@@ -241,7 +244,7 @@ def solve (dir solver : FilePath) (p : Problem) (seconds : Nat) : IO Answer := d
       (#["-q", "--lrat"] ++ options ++ #["problem.cnf", "problem.lrat"]) seconds
     | return .failed s!"The SAT solver found no answer in {seconds} seconds."
   match answer.code with
-  | 10 => return .input (p.input cnf answer.out)
+  | 10 => return .input (p.input cnf count answer.out)
   | 20 =>
     let proof ← Std.Tactic.BVDecide.LRAT.loadLRATProof (dir / "problem.lrat")
     match derivations cnf proof with

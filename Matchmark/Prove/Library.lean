@@ -9,6 +9,7 @@ import Matchmark.Prove.Sat.ArmCheck
 import Matchmark.Prove.Sat.Check
 import Matchmark.Prove.Sat.Choice
 import Matchmark.Prove.Sat.Index
+import Matchmark.Prove.Sat.Memory
 import Matchmark.Prove.Sat.Offset
 import Matchmark.Prove.Sat.Paths
 import Matchmark.Prove.Sat.Place

@@ -40,29 +40,37 @@ private inductive PreparedInstr where
   | branch (condition : Branch) (a b : Reg) (target : Option Nat)
   | jump (target : Option Nat)
   | ret
+  /-- a load or store -/
+  | memory
   | unsupported
 
 private def prepare (code : List Encoded) : Array PreparedInstr :=
   (code.zipIdx.map fun (word, index) => (show PreparedInstr from
     match word.decode with
-    | none | some (.load ..) | some (.store ..) => .unsupported
+    | none => .unsupported
+    | some (.load ..) | some (.store ..) => .memory
     | some (.branch c a b offset) => .branch c a b (RV32.target code index offset)
     | some (.jump offset) => .jump (RV32.target code index offset)
     | some .ret => .ret
     | some i => .ordinary i)).toArray
 
-/--
-The registers at the `ret`, and the number of steps. `none` means that the code did not return within
-`limit` steps, or that it got to a place from which it never will.
--/
-private def runPrepared (code : Array PreparedInstr) (limit : Nat) (input : Values) :
-    Option (Values × Nat) := Id.run do
+/-- How a run ends. -/
+private inductive End where
+  /-- at a `ret`, with these registers and after so many steps -/
+  | returned (values : Values) (steps : Nat)
+  /-- not within the limit on steps, or at a place from which the code never returns -/
+  | late
+  /-- at a load or store, because these runs have no memory -/
+  | memory
+
+private def runPrepared (code : Array PreparedInstr) (limit : Nat) (input : Values) : End := Id.run do
   let mut values := input
   let mut index : Nat := 0
   for count in [:limit] do
     match code[index]? with
-    | none | some .unsupported => return none
-    | some .ret => return some (values, count + 1)
+    | none | some .unsupported => return .late
+    | some .memory => return .memory
+    | some .ret => return .returned values (count + 1)
     | some (.ordinary i) =>
       values := step values i
       index := index + 1
@@ -70,13 +78,13 @@ private def runPrepared (code : Array PreparedInstr) (limit : Nat) (input : Valu
       if condition.eval (get values a) (get values b) then
         match target with
         | some next => index := next
-        | none => return none
+        | none => return .late
       else index := index + 1
     | some (.jump target) =>
       match target with
       | some next => index := next
-      | none => return none
-  return none
+      | none => return .late
+  return .late
 
 /-- The register an instruction writes. Writing `x0` does nothing. -/
 private def written : Instr → Reg
@@ -94,11 +102,15 @@ private def neededFor (wanted : List Reg) (code : List Instr) : List Reg :=
   code.foldr (init := wanted) fun i needed =>
     if written i ∈ needed then (needed.filter (· ≠ written i) ++ reads i).eraseDups else needed
 
-/-- The instructions that some way through the code gets to, without jumps and `ret`. -/
-private def reachableInstructions (code : Array PreparedInstr) : List Instr := Id.run do
+/--
+The instructions that some way through the code gets to, without jumps and `ret`. A way ends at a load or store,
+and the second result says whether all of them do that.
+-/
+private def reachableInstructions (code : Array PreparedInstr) : List Instr × Bool := Id.run do
   let mut pending := [0]
   let mut seen : List Nat := []
   let mut found : List Instr := []
+  let mut ends : List PreparedInstr := []
   while !pending.isEmpty do
     let index := pending.head!
     pending := pending.tail!
@@ -112,8 +124,9 @@ private def reachableInstructions (code : Array PreparedInstr) : List Instr := I
         found := .branch c a b 0#32 :: found
         pending := (index + 1) :: (target.toList ++ pending)
       | some (.jump target) => pending := target.toList ++ pending
-      | _ => pure ()
-  return found
+      | none => ends := .unsupported :: ends
+      | some last => ends := last :: ends
+  return (found, !ends.isEmpty && ends.all (· matches .memory))
 
 /-- One side of a claim, prepared for many runs. -/
 private structure Side where
@@ -121,15 +134,18 @@ private structure Side where
   straight : Option (List Instr)
   code : Array PreparedInstr
   reachable : List Instr
+  /-- whether every way through the code comes to a load or store -/
+  needsMemory : Bool
 
 private def Side.of (code : List Encoded) : Side :=
   let prepared := prepare code
-  { straight := instructions code, code := prepared, reachable := reachableInstructions prepared }
+  let (reachable, needsMemory) := reachableInstructions prepared
+  { straight := instructions code, code := prepared, reachable, needsMemory }
 
 /-- Like `runPrepared`. The limit is only for code with branches and jumps. -/
-private def Side.run (side : Side) (limit : Nat) (input : Values) : Option (Values × Nat) :=
+private def Side.run (side : Side) (limit : Nat) (input : Values) : End :=
   match side.straight with
-  | some code => some (code.foldl step input, code.length + 1)
+  | some code => .returned (code.foldl step input) (code.length + 1)
   | none => runPrepared side.code limit input
 
 /-- A claim, prepared for trying many inputs. -/
@@ -184,16 +200,18 @@ private def Question.outcome (q : Question) (limit : Nat) (input : Values) : Out
     | some left, some right => q.compare (left.foldl step input) (right.foldl step input) 0 0
     | _, _ =>
       match q.left.run limit input with
-      | none => .late
-      | some (a, m) =>
+      | .late => .late
+      | .memory => .nothing
+      | .returned a m =>
         match q.right.run limit input with
-        | none => .late
-        | some (b, n) => q.compare a b m n
+        | .late => .late
+        | .memory => .nothing
+        | .returned b n => q.compare a b m n
 
 /-- The number of steps of the side that takes longer, if both return. -/
 private def Question.steps (q : Question) (limit : Nat) (input : Values) : Option Nat := do
-  let (_, a) ← q.left.run limit input
-  let (_, b) ← q.right.run limit input
+  let .returned _ a := q.left.run limit input | none
+  let .returned _ b := q.right.run limit input | none
   return max a b
 
 private def valuesOf (input : Input) : Values :=
@@ -274,6 +292,8 @@ structure Trials where
   right side. There are none if neither side has a branch or a jump.
   -/
   longest : List Input := []
+  /-- whether there was nothing to try, because every way through a side comes to a load or store -/
+  needsMemory : Bool := false
 
 /-- Two searches together. Both go through the same inputs from the start, one of them further. -/
 def Trials.or (a b : Trials) : Trials where
@@ -282,10 +302,12 @@ def Trials.or (a b : Trials) : Trials where
   late := max a.late b.late
   lateInput := a.lateInput <|> b.lateInput
   longest := (a.longest ++ b.longest).eraseDups
+  needsMemory := a.needsMemory || b.needsMemory
 
 /-- What the runs without a difference came to, for people. -/
 def Trials.text (t : Trials) : String :=
-  s!"In {t.same} trial runs both sides gave the same results" ++
+  if t.needsMemory then "There were no trial runs, because they cover only code without loads and stores."
+  else s!"In {t.same} trial runs both sides gave the same results" ++
     if t.late = 0 then "." else
       s!", and in {t.late} a side did not return within {searchStepLimit} steps."
 
@@ -293,6 +315,7 @@ def Trials.text (t : Trials) : String :=
 def find (c : Claim) (milliseconds : Nat) : IO Trials := do
   let .ok start := Input.meeting c.assume | return {}
   let q := Question.of c
+  if q.left.needsMemory || q.right.needsMemory then return { needsMemory := true }
   let values := valuesOf start
   let t ← (q.searchQuestion values).find values milliseconds
   return {

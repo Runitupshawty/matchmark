@@ -16,7 +16,10 @@ inductive Outcome where
   | same (left right : Nat)
   /-- A side does not return within the limit on steps. -/
   | late
-  /-- A condition does not hold, or there is a difference but a return address is not a multiple of four. -/
+  /--
+  A condition does not hold, a run comes to a load or store, or there is a difference but a return address is not
+  a multiple of four.
+  -/
   | nothing
 
 
