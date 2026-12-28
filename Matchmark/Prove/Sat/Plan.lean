@@ -139,10 +139,9 @@ private def Walk.widen (c : Claim) (at' : Index (Encoded × Nat)) (w : Walk) : W
       let w := missing.foldl (Walk.add c) w
       if !split then w
       else
-        let mixed := w.cells.filter fun cell =>
+        let mixed := w.cells.any fun cell =>
           cell.word && cell.reg == reg && bytes.any fun byte => (byte - cell.offset).toNat < 4
-        let single := (bytes ++ mixed.flatMap fun cell => bytesFrom cell.offset 4).map (base, ·)
-        { w with single := (single ++ w.single).eraseDups, again := w.again || !mixed.isEmpty }
+        { w with single := (bytes.map (base, ·) ++ w.single).eraseDups, again := w.again || mixed }
 
 /-- Why there is no cell for this load or store. -/
 private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (size : Nat) (store : Bool) : String :=

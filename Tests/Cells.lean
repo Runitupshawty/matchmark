@@ -370,6 +370,11 @@ private def settled : List (String × Claim) := [
     [addi a5 a0 8, sb zero 0 a0, addi a0 a0 1, bne a0 a5 (-8)] [sw zero 0 a0, sw zero 4 a0, addi a0 a0 8] [a5]),
   ("a number that is stored as bytes and loaded again", inMemory (pair .write) [sw a1 0 a0, lbu a2 1 a0, lw a3 0 a0]
     [sw a1 0 a0, lbu a2 1 a0, addi a3 a1 0]),
+  ("an address that is stored as bytes, loaded again and used", inMemory [⟨a0, 0, 8, .write⟩, ⟨a1, 0, 8, .read⟩]
+    [sw a1 0 a0, lbu a2 0 a0, lw a3 0 a0, lw a4 4 a3] [sw a1 0 a0, lbu a2 0 a0, addi a3 a1 0, lw a4 4 a1] []
+    [fourAt a0, fourAt a1, .apart ⟨a0, 0, 8, .write⟩ ⟨a1, 0, 8, .read⟩]),
+  ("a byte that is copied and compared", inMemory (pair .write)
+    [lbu t0 0 a0, sb t0 1 a0, lbu t1 1 a0, beq t0 t1 8, sb zero 2 a0] [lbu t0 0 a0, sb t0 1 a0] [t1]),
   ("two bytes that change places, at any address", inMemory (pair .write)
     [lbu t0 0 a0, lbu t1 1 a0, sb t1 0 a0, sb t0 1 a0] [lbu t1 1 a0, lbu t0 0 a0, sb t0 1 a0, sb t1 0 a0] [] [])]
 
