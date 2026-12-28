@@ -36,7 +36,7 @@ def ways (code : List Encoded) : Array (List Nat) :=
     match word.decode with
     | none | some .ret => []
     | some (.jump offset) => (target code index offset).toList
-    | some (.branch _ _ _ offset) => index + 1 :: (target code index offset).toList
+    | some (.branch _ _ _ offset) => (index + 1) :: (target code index offset).toList
     | some _ => [index + 1]
   (code.zipIdx.map fun (word, index) => ((next word index).filter (· < code.length)).mergeSort (· ≥ ·)).toArray
 
@@ -107,6 +107,7 @@ def turns (code : List Encoded) : List Nat :=
   let ways := ways code
   if inOrder ways then [] else
     let (_, search) := (visit ways 0).run { numbers := .replicate ways.size 0 }
-    (search.order.zipIdx.foldl (fun turns (index, turn) => turns.set! index turn) (.replicate ways.size 0)).toList
+    let none' := Array.replicate ways.size 0
+    (search.order.zipIdx.foldl (fun found (index, turn) => found.set! index turn) none').toList
 
 end Matchmark.Prove.Sat

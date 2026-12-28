@@ -427,7 +427,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
   · rename_i none
     refine ⟨vs, List.prefix_rfl, sound.put hp, ?_⟩
     rintro (rfl | h)
-    · exact ⟨p, mem_put_self _ _, now, hp⟩
+    · exact ⟨p, mem_put_self _ _ _, now, hp⟩
     · refine (h.put p).resolve_right ?_
       rintro ⟨q, _, hq, _⟩
       cases none.symm.trans hq
@@ -460,7 +460,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
         cases chosen <;> simpa using this
     refine ⟨vs2, le, sound2.put both, ?_⟩
     rintro (rfl | h)
-    · exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
+    · exact ⟨_, mem_put_self _ _ _, _, by simpa using both⟩
     · refine ((h.mono le (places2.trans places1)).put _).elim id ?_
       rintro ⟨a, _, ha, h⟩
       -- the place that went away is `q`
@@ -468,7 +468,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
       rw [show s2.places = s.places from places2.trans places1] at ha
       cases meeting.symm.trans ha
       cases (hq.guard.mono le).unique h.guard
-      exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
+      exact ⟨_, mem_put_self _ _ _, _, by simpa using both⟩
 
 /-- What `step` needs to know if the registers are in these rows. -/
 theorem Paths.Sound.state (sound : s.Sound vs course) {row : Rows} {r : Regs}
