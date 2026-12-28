@@ -907,10 +907,10 @@ theorem Paths.access_holds {i : Instr} {row : Rows} {s' : Paths} (sound : s.Soun
             by_cases same : i = slot.number - 32
             · subst same
               cases Option.some.inj (ha.symm.trans at_cell)
-              rw [ite_eq_left (by omega)]
+              rw [ite_eq_left (Nat.add_sub_cancel' number)]
               exact read_write_four .. ▸ hp.reg rs2
             · have rest := read_write_apart now.mem (read now.regs rs2) (apart i a n same ha).2 (apart i a n same ha).1
-              rw [ite_eq_right (by omega)]
+              rw [ite_eq_right fun h => same ((Nat.add_sub_cancel_left ..).symm.trans (congrArg (· - 32) h))]
               exact rest.symm ▸ hp.cell ha
         · cases h
       | false =>

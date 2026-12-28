@@ -355,12 +355,21 @@ theorem grid_less {cells : List Cell} {low : Nat} (h : grid low cells = true) {i
         exact (grid_mem h.2 b (List.mem_of_getElem? hb)).1
       | succ i => exact ih h.2 (Nat.lt_of_succ_lt_succ hij) ha hb
 
+/-- If the first number is not below the second one, their difference is the one of the numbers. -/
+theorem toNat_sub_above {x y : Word} (h : x.toNat ≤ y.toNat) : (y - x).toNat = y.toNat - x.toNat := by
+  have all : 4294967296 - x.toNat + y.toNat = y.toNat - x.toNat + 4294967296 :=
+    (congrArg (4294967296 - x.toNat + ·) (Nat.add_sub_cancel' h).symm).trans <| (Nat.add_assoc ..).symm.trans <|
+      (congrArg (· + (y.toNat - x.toNat)) (Nat.sub_add_cancel (Nat.le_of_lt x.isLt))).trans (Nat.add_comm ..)
+  rw [BitVec.toNat_sub]
+  exact (congrArg (· % 4294967296) all).trans <| (Nat.add_mod_right ..).trans <|
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) y.isLt)
+
 /-- If `m` bytes at `x` end before `y`, and `n` bytes at `y` end before the last address, they have none in common. -/
 theorem far_apart {x y : Word} {m n : Nat} (before : x.toNat + m ≤ y.toNat) (some : 0 < m)
     (room : y.toNat + n ≤ 4294967296) : m ≤ (y - x).toNat ∧ n ≤ (x - y).toNat := by
   have less : x.toNat < y.toNat := Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right some) before
   constructor
-  · rw [BitVec.toNat_sub_of_le (BitVec.le_def.2 (Nat.le_of_lt less))]
+  · rw [toNat_sub_above (Nat.le_of_lt less)]
     exact Nat.le_sub_of_add_le' before
   · have wraps : 4294967296 - y.toNat + x.toNat < 4294967296 :=
       Nat.lt_of_lt_of_eq (Nat.add_lt_add_left less _) (Nat.sub_add_cancel (Nat.le_of_lt y.isLt))

@@ -126,8 +126,10 @@ theorem shift_back (v : Word) {n keep : Nat} (all : keep + n = 32) (some' : 0 < 
   by_cases low : i < keep
   · rw [ite_eq_left low, ite_eq_left (all ▸ Nat.add_comm n i ▸ Nat.add_lt_add_right low n), bit i low]
     rfl
-  · have last : 32 - 1 = n + (keep - 1) := by omega
-    rw [ite_eq_right low, ite_eq_right (by omega), BitVec.msb_eq_getLsbD_last, BitVec.msb_eq_getLsbD_last, last,
+  · have all' : 32 = n + keep := all.symm.trans (Nat.add_comm ..)
+    have last : 32 - 1 = n + (keep - 1) := (congrArg (· - 1) all').trans (Nat.add_sub_assoc some' n)
+    have high : ¬ n + i < 32 := Nat.not_lt.2 (all' ▸ Nat.add_le_add_left (Nat.not_lt.1 low) n)
+    rw [ite_eq_right low, ite_eq_right high, BitVec.msb_eq_getLsbD_last, BitVec.msb_eq_getLsbD_last, last,
       bit _ (Nat.sub_lt some' Nat.one_pos)]
     rfl
 
