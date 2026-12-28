@@ -71,9 +71,10 @@ def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
         | _, _ => .unreadable "missing symbol"
     return (name, state)
 
-/-- A loaded data section, including its location and file contents. -/
+/-- A loaded section, including its location, permissions and file contents. -/
 private structure DataSection where
   name : String
+  flags : Nat
   address : Nat
   size : Nat
   bytes : Array UInt8
@@ -98,8 +99,61 @@ private def dataSections (f : Elf.File) : Elf.Parse (Except String (List DataSec
       let bytes ← if s.kind == 8 then pure ByteArray.empty else do
         Elf.bounded f.bytes s.offset s.size
         pure (f.bytes.extract s.offset (s.offset + s.size))
-      result := ⟨name, s.addr, s.size, bytes.data⟩ :: result
+      result := ⟨name, s.flags, s.addr, s.size, bytes.data⟩ :: result
   return .ok result
+
+/--
+Reads the loaded code sections, and says if one of them has a byte other than zero that belongs to no
+function symbol: code that no line of the list is about. Refuses such code if the linker still changes it.
+-/
+private def codeSections (f : Elf.File) : Elf.Parse (Except String (List DataSection × Bool)) := do
+  let symbols ← f.symbols 2
+  let mut result := []
+  let mut other := false
+  for (s, idx) in f.sections.toList.zipIdx do
+    if s.flags / 2 % 2 == 1 && s.flags / 4 % 2 == 1 && s.size > 0 then
+      let name ← f.sectionName s
+      let bytes ← if s.kind == 8 then pure #[] else do
+        Elf.bounded f.bytes s.offset s.size
+        pure (f.bytes.extract s.offset (s.offset + s.size)).data
+      let base := if f.linked then s.addr else 0
+      let mut inside := Array.replicate bytes.size false
+      for symbol in symbols do
+        if symbol.«section» == idx && symbol.address ≥ base then
+          let start := symbol.address - base
+          for i in [start:min (start + symbol.size) bytes.size] do
+            inside := inside.set! i true
+      if (bytes.zip inside).any (fun (byte, covered) => byte != 0 && !covered) then other := true
+      unless f.linked do
+        for r in f.sections do
+          if (r.kind == 4 || r.kind == 9) && r.info == idx then
+            unless r.entry ≥ 8 && r.size % r.entry == 0 do throw "invalid relocation table"
+            for j in [0:r.size / r.entry] do
+              unless inside[← Elf.number f.bytes (r.offset + j * r.entry) 4]?.getD false do
+                return .error s!"the linker still changes {name}"
+      result := ⟨name, s.flags, s.addr, s.size, bytes⟩ :: result
+  return .ok (result, other)
+
+/-- The names under which two files do not have the same sections. -/
+private def changedSections (a b : List DataSection) : List String :=
+  let names := ((a ++ b).map (·.name)).eraseDups.mergeSort (· ≤ ·)
+  names.filter fun name =>
+    let sort (xs : List DataSection) := xs.mergeSort (fun x y => reprStr x ≤ reprStr y)
+    sort (a.filter (·.name == name)) != sort (b.filter (·.name == name))
+
+/-- Says what differs outside the functions and the data: other code and the entry address. -/
+def outside (old new : Elf.File) : Elf.Parse (List String) := do
+  let code := match ← codeSections old, ← codeSections new with
+    | .ok (a, inOld), .ok (b, inNew) =>
+      let names := changedSections a b
+      if !(inOld || inNew) || names.isEmpty then []
+      else ["there is code outside the functions, and these sections differ: " ++
+        String.intercalate ", " names]
+    | .error e, _ | _, .error e => ["code outside the functions not compared: " ++ e]
+  -- the entry address is at byte 24 of the header
+  let entry := if (← Elf.number old.bytes 24 4) == (← Elf.number new.bytes 24 4) then []
+    else ["entry address differs"]
+  return code ++ entry
 
 /-- Reads defined variables with the names of their sections. -/
 private def variables (f : Elf.File) : Elf.Parse (List Variable) := do
@@ -119,30 +173,39 @@ def data (old new : Elf.File) : Elf.Parse (Except String (List String)) := do
     | .error e, _ => e
     | _, .error e => e
     | _, _ => "data cannot be compared"
-  let names := ((a ++ b).map (·.name)).eraseDups.mergeSort (· ≤ ·)
-  let changed := names.filter fun name =>
-    let sort (xs : List DataSection) := xs.mergeSort (fun x y => reprStr x ≤ reprStr y)
-    sort (a.filter (·.name == name)) != sort (b.filter (·.name == name))
+  let changed := changedSections a b
   let x ← variables old
   let y ← variables new
   let sortVars (xs : List Variable) := xs.mergeSort (fun x y => reprStr x ≤ reprStr y)
   return .ok (if sortVars x == sortVars y then changed else changed ++ ["variables"])
 
-/-- A comparison of function instructions and loaded data. -/
+/-- A comparison of function instructions, loaded data and what lies outside both. -/
 structure Comparison where
   functions : List (String × State)
   data : Except String (List String)
+  /-- One line for each difference outside the functions and the data. -/
+  outside : List String
 
-/-- Compares the functions and data of two ELF files. -/
+/-- Compares the functions, the data and the rest of two ELF files. -/
 def compare (old new : ByteArray) : Elf.Parse Comparison := do
   let a ← Elf.File.read old
   let b ← Elf.File.read new
-  return ⟨← functions a b, ← data a b⟩
+  return ⟨← functions a b, ← data a b, ← outside a b⟩
 
-/-- Returns zero only for identical covered functions and identical data. -/
+/-- Returns zero only for identical covered functions, identical data and no difference outside them. -/
 def Comparison.code (c : Comparison) : UInt32 :=
   if c.functions.all (fun (_, state) => state == .same) &&
-      (match c.data with | .ok [] => true | _ => false) then 0 else 2
+      (match c.data with | .ok [] => true | _ => false) && c.outside.isEmpty then 0 else 2
+
+/--
+Names come from the files. A character that could start a new line, move the cursor or reorder the text
+is written as `?`, so that a name cannot pose as a line of the list.
+-/
+private def printable (line : String) : String :=
+  line.map fun c =>
+    let n := c.val
+    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
+    else c
 
 /-- Formats a comparison for a person. -/
 def Comparison.text (c : Comparison) : String := Id.run do
@@ -162,7 +225,7 @@ def Comparison.text (c : Comparison) : String := Id.run do
     | .ok [] => "data is the same"
     | .ok names => "data differs: " ++ String.intercalate ", " names
     | .error reason => "data not compared: " ++ reason
-  return String.intercalate "\n" (lines ++ [dataLine]) ++ "\n"
+  return String.intercalate "\n" ((lines ++ [dataLine] ++ c.outside).map printable) ++ "\n"
 
 /-- Reads two files and returns their comparison text and exit code. -/
 def list (old new : System.FilePath) : IO (String × UInt32) := do
@@ -174,7 +237,8 @@ def list (old new : System.FilePath) : IO (String × UInt32) := do
   let b ← read new
   let fs ← IO.ofExcept <| functions a b |>.mapError IO.userError
   let ds ← IO.ofExcept <| data a b |>.mapError IO.userError
-  let c : Comparison := ⟨fs, ds⟩
+  let rest ← IO.ofExcept <| outside a b |>.mapError IO.userError
+  let c : Comparison := ⟨fs, ds, rest⟩
   return (c.text, c.code)
 
 end Matchmark.Builds

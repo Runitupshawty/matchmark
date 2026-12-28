@@ -88,8 +88,39 @@ def suite : Suite := ⟨"builds", do
     "same words but not covered  runs_on: the code runs on past its last instruction\n" ++
     "same code                   same\nduplicate                   twice\n" ++
     "unreadable                  unsized: old: function unsized has no size\n" ++
-    "data differs: .rodata\n"
+    "data differs: .rodata\n" ++
+    "there is code outside the functions, and these sections differ: .text\n"
+  -- the two bytes at 24 are the low half of the entry address
+  let textOf (a b : ByteArray) := match Builds.compare a b with
+    | .ok c => some (c.code, c.text)
+    | .error _ => none
+  let otherEntry := tableBytes.set! 24 ((tableBytes.get! 24) + 4)
+  let some text := tableFile.sections.find? (fun sec => (tableFile.sectionName sec).toOption == some ".text")
+    | throw <| IO.userError "missing text"
+  let mut functionPos := 0
+  for i in [0:symtab.size / symtab.entry] do
+    let p := symtab.offset + i * symtab.entry
+    if (Elf.number tableBytes (p + 12) 1).toOption.map (· % 16) == some 2 then functionPos := p
+  -- the function now ends before its last instruction, which then differs
+  let shortSymbol := tableBytes.set! (functionPos + 8) 16
+  let changedTail := shortSymbol.set! (text.offset + 18) 1
+  let writableData := tableBytes.set! (shStart + shStride * bssIndex + 8) 2
+  let some functionName := (List.range (tableBytes.size - 9)).find? (fun i =>
+      tableBytes.extract i (i + 9) == "add_table".toUTF8)
+    | throw <| IO.userError "missing function name"
+  let forgedName := tableBytes.set! (functionName + 3) 10
   return .all [
+    check "entry address changed" (textOf tableBytes otherEntry ==
+      some (2, "same code                   add_table\ndata is the same\nentry address differs\n")),
+    check "code past a symbol changed" ((textOf shortSymbol changedTail).any fun (code, out) =>
+      code == 2 && out.endsWith
+        "data is the same\nthere is code outside the functions, and these sections differ: .text\n"),
+    check "a change inside a function is not other code" (textOf tableBytes (tableBytes.set! (text.offset + 18) 1) ==
+      some (2, "changed                     add_table\ndata is the same\n")),
+    check "section permissions changed" ((textOf tableBytes writableData).any fun (code, out) =>
+      code == 2 && out.endsWith "data differs: .bss\n"),
+    check "a name cannot start a line" ((textOf forgedName forgedName).any fun (_, out) =>
+      out == "same code                   add?table\ndata is the same\n"),
     check "table against itself" tableSame,
     check "table number changed" (changedAs ".rodata" changedTable),
     check "variable size changed" (changedAs "variables" changedSize),

@@ -277,6 +277,16 @@ not covered` identifies equal instructions whose meaning may depend on their loc
 
 `data differs` can mean a changed table number, another variable at an address used by code, or data
 that moved. Compiler-generated names such as `f.constprop.0` can have another number in another build.
-Code without a function symbol is not listed. Data in an object file is not compared if the linker
-still changes it. The exit code is 0 only for the same covered code and data, 2 for other comparisons,
-and 3 for an error.
+
+Code without a function symbol, and code past the size of a symbol, is not listed. If one of the files has
+such code, or padding other than zeros between functions, its code sections have to be the same byte for
+byte, and the line `there is code outside the functions, and these sections differ` names those that are
+not. `entry address differs` means that the two programs do not start at the same address. Data is not
+compared in an object file if the linker still changes it, and neither is code outside the functions.
+
+Not compared: sections that are not loaded, the program headers (the table that tells a loader what goes
+where in memory) and the header apart from the entry address. A character in a name that could start a
+line or move the cursor is shown as `?`.
+
+The exit code is 0 only for the same covered code and data with no other difference that is listed here,
+2 for other comparisons, and 3 for an error.
