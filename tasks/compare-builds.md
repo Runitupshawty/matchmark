@@ -2,7 +2,7 @@
 title: Add a command that lists which functions of two builds differ
 milestone: 5
 order: 84
-status: open
+status: done
 needs: elf-compressed
 size: medium
 touches: Matchmark/Elf.lean, Matchmark/Builds.lean, Matchmark/Cli.lean, Tests/Elf.lean, Tests/Cli.lean, docs/claim-file.md

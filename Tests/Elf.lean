@@ -32,6 +32,19 @@ def suite : Suite := ⟨"Elf", fun _ => do
   let reloc ← IO.FS.readBinFile "Tests/data/elf-reloc.o"
   let adjacent ← IO.FS.readBinFile "Tests/data/elf-reloc-adjacent.o"
   let overlap ← IO.FS.readBinFile "Tests/data/elf-reloc-overlap.o"
+  let symbolSummary (bytes : ByteArray) : Elf.Parse (Array (String × Nat)) := do
+    let f ← Elf.File.read bytes
+    let symbols ← f.symbols 2
+    return symbols.map fun s => (s.name, s.size)
+  let sectionSummary : Elf.Parse (String × Nat × String × Nat) := do
+    let f ← Elf.File.read object
+    let some text := f.sections[1]? | throw "missing text"
+    let some data := f.sections[2]? | throw "missing data"
+    return (← f.sectionName text, text.flags, ← f.sectionName data, data.flags)
+  let brokenSectionName : Elf.Parse String := do
+    let f ← Elf.File.read object
+    let some text := f.sections[1]? | throw "missing text"
+    f.sectionName { text with name := 9999 }
   let expected := #[0x00155793, 0x55555737, 0x55570713, 0x00e7f7b3, 0x40f50533,
     0x333337b7, 0x33378793, 0x00f57733, 0x00255513, 0x00f57533, 0x00a70733,
     0x00475793, 0x00e787b3, 0x0f0f1737, 0xf0f70713, 0x00e7f7b3, 0x0087d713,
@@ -212,6 +225,11 @@ def suite : Suite := ⟨"Elf", fun _ => do
     check "compressed relocation before function"
       ((Elf.select compressedEdge "after").toOption == some [.half 0x8082#16]),
     check "compressed relocation inside function" (!(Elf.select compressedEdge "before").isOk),
+    check "all edge function symbols" ((symbolSummary edge).toOption == some #[("duplicate", 4), ("unsized", 0)]),
+    check "duplicate function symbols" ((symbolSummary duplicate).toOption ==
+      some #[("duplicate", 4), ("duplicate", 4), ("unsized", 0)]),
+    check "section names and flags" (sectionSummary.toOption == some (".text", 6, ".data", 3)),
+    check "damaged section name" (!brokenSectionName.isOk),
     check "object words match objdump" (matchesWords object),
     check "right C example words match objdump" (wordsAre right expectedRight),
     check "other C example words match objdump" (wordsAre other #[0x00b56533, 0x00008067]),

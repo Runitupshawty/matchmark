@@ -272,3 +272,34 @@ and division extensions. A file without that section does not add multiplication
 code of such a file multiplies or divides, change the name to `"rv32im"` or `"rv32imc"`.
 The code may contain instructions that the model does not cover. If an input gets to one, the answer
 cannot be `equivalent`. Inspect the claim with `show` before relying on the answer.
+
+## Two builds of a program
+
+`matchmark builds old.elf new.elf` lists named functions and compares loaded data:
+
+```text
+changed                     calculate
+same code                   lookup
+data differs: .rodata, variables
+```
+
+`same code` means the instructions match and are covered; it is not a proof. `changed` means the
+instructions differ. `only in old` and `only in new` identify missing names. `duplicate` means a name
+is defined more than once. `unreadable` gives the reason a function cannot be read. `same words but
+not covered` identifies equal instructions whose meaning may depend on their location or is not covered.
+
+`data differs` can mean a changed table number, another variable at an address used by code, or data
+that moved. Compiler-generated names such as `f.constprop.0` can have another number in another build.
+
+Code without a function symbol, and code past the size of a symbol, is not listed. If one of the files has
+such code, or padding other than zeros between functions, its code sections have to be the same byte for
+byte, and the line `there is code outside the functions, and these sections differ` names those that are
+not. `entry address differs` means that the two programs do not start at the same address. Data is not
+compared in an object file if the linker still changes it, and neither is code outside the functions.
+
+Not compared: sections that are not loaded, the program headers (the table that tells a loader what goes
+where in memory) and the header apart from the entry address. A character in a name that could start a
+line or move the cursor is shown as `?`.
+
+The exit code is 0 only for the same covered code and data with no other difference that is listed here,
+2 for other comparisons, and 3 for an error.
