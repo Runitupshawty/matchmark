@@ -82,86 +82,6 @@ def processorName (machine : Nat) : Option String :=
   | 42 => some "SuperH"
   | _ => none
 
-private def attrError := "damaged .riscv.attributes section"
-
-private def attrNumber (b : ByteArray) (pos limit : Nat) : Parse (Nat × Nat) := do
-  let mut value := 0
-  let mut factor := 1
-  for i in [pos:limit] do
-    let byte := (b[i]!).toNat
-    value := value + (byte % 128) * factor
-    if byte < 128 then return (value, i + 1)
-    factor := factor * 128
-  throw attrError
-
-private def attrText (b : ByteArray) (pos limit : Nat) : Parse (String × Nat) := do
-  for i in [pos:limit] do
-    if b[i]! == 0 then
-      let some text := String.fromUTF8? (b.extract pos i) | throw attrError
-      return (text, i + 1)
-  throw attrError
-
-private def attrLength (b : ByteArray) (pos limit head : Nat) : Parse Nat := do
-  unless pos + 4 ≤ limit do throw attrError
-  let n ← number b pos 4
-  unless n ≥ head && n ≤ limit - (pos + 4 - head) do throw attrError
-  return pos + 4 - head + n
-
-private def archMultiply (name : String) : Parse Bool := do
-  unless name.startsWith "rv32" do throw attrError
-  let parts := name.splitOn "_"
-  let base := (parts.headD "").drop 4 |>.toString
-  let letters := base.toList.filter (fun c => c.isAlpha)
-  let named := parts.drop 1 |>.any fun p =>
-    let ext := String.ofList (p.toList.takeWhile fun c => c.isAlpha)
-    ext == "m" || ext == "g" || ext == "zmmul"
-  return letters.contains 'm' || letters.contains 'g' || named
-
-def attributesMultiply (b : ByteArray) : Parse Bool := do
-  let start ← number b 32 4
-  let stride ← number b 46 2
-  let count ← number b 48 2
-  unless stride ≥ 40 && count > 0 do throw "unsupported ELF section table"
-  bounded b start (stride * count)
-  let mut found := false
-  let mut multiply := false
-  for i in [0:count] do
-    let s ← readSection b (start + i * stride)
-    if s.kind == 0x70000003 then
-      if found then throw attrError
-      found := true
-      unless s.offset ≤ b.size && s.size ≤ b.size - s.offset do throw attrError
-      let endPos := s.offset + s.size
-      unless s.size > 0 && b[s.offset]! == 65 do throw attrError
-      let mut pos := s.offset + 1
-      for _ in [0:s.size] do
-        if pos == endPos then break
-        let partEnd ← attrLength b pos endPos 4
-        let (vendor, next) ← attrText b (pos + 4) partEnd
-        if vendor == "riscv" then
-          let mut sub := next
-          for _ in [0:s.size] do
-            if sub == partEnd then break
-            let (tag, afterTag) ← attrNumber b sub partEnd
-            let subEnd ← attrLength b afterTag partEnd (afterTag - sub + 4)
-            if tag == 1 then
-              let mut item := afterTag + 4
-              for _ in [0:s.size] do
-                if item == subEnd then break
-                let (key, afterKey) ← attrNumber b item subEnd
-                if key % 2 == 1 then
-                  let (value, nextItem) ← attrText b afterKey subEnd
-                  if key == 5 then
-                    let hasM ← archMultiply value
-                    multiply := multiply || hasM
-                  item := nextItem
-                else
-                  let (_, nextItem) ← attrNumber b afterKey subEnd
-                  item := nextItem
-            sub := subEnd
-        pos := partEnd
-  return multiply
-
 /-- Reads the `e_machine` field (bytes 18 and 19), respecting the file's byte order. -/
 def machineOf (b : ByteArray) : Parse Nat := do
   let first ← number b 18 1
@@ -273,16 +193,14 @@ def select (b : ByteArray) (name : String) : Parse (List RV32.Encoded) := do
   return first.code
 
 def claim (left right : System.FilePath) (name : String) : IO String := do
-  let read (path : System.FilePath) : IO (Array String × Bool × Bool) := do
+  let read (path : System.FilePath) : IO (Array String × Bool) := do
     let bytes ← IO.FS.readBinFile path
     let words ← IO.ofExcept <| (select bytes name).mapError fun e => IO.userError s!"{path}: {e}"
     let compressed ← IO.ofExcept <| (usesHalves bytes).mapError IO.userError
-    let multiply ← IO.ofExcept <| (attributesMultiply bytes).mapError IO.userError
-    return (words.toArray.map RV32.Encoded.toHex, compressed, multiply)
+    return (words.toArray.map RV32.Encoded.toHex, compressed)
   let a ← read left
   let b ← read right
-  let processor := "rv32i" ++ (if a.2.2 || b.2.2 then "m" else "") ++
-    (if a.2.1 || b.2.1 then "c" else "")
+  let processor := if a.2 || b.2 then "rv32ic" else "rv32i"
   return (Lean.Json.mkObj [("format", Lean.toJson (1 : Nat)), ("processor", Lean.toJson processor),
     ("left", Lean.toJson a.1), ("right", Lean.toJson b.1),
     ("mayDiffer", Lean.toJson #["a1-a7", "t0-t6"])]).pretty ++ "\n"
