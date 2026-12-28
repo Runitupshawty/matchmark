@@ -25,6 +25,8 @@ structure Question where
   candidates : List (BitVec 32)
   sources : List Nat
   ranges : List (Nat × Nat)
+  /-- what the value in a place has to be a multiple of -/
+  multipleOf : Nat → Nat := fun _ => 1
   outcome : Nat → Values → Outcome
   steps : Nat → Values → Option Nat
   straight : Bool
@@ -33,24 +35,30 @@ structure Question where
 def Question.search (q : Question) (start : Values) (deadline : Nat)
     (shows : Values → IO Bool) : IO (Option Values) := do
   if ← shows start then return start
-  let candidates := q.candidates
+  let fit (i : Nat) (v : BitVec 32) : BitVec 32 :=
+    let step := q.multipleOf i
+    if step = 1 then v else .ofNat 32 (v.toNat - v.toNat % step)
+  let values := q.sources.map fun i =>
+    (i, (if q.multipleOf i = 1 then q.candidates else (q.candidates.map (fit i)).eraseDups).toArray)
   -- one register at a time
-  for v in candidates do
+  for k in [:q.candidates.length] do
     if deadline < (← IO.monoMsNow) then return none
-    for i in q.sources do
+    for (i, values) in values do
       if deadline < (← IO.monoMsNow) then return none
-      let input := start.set! i v
-      if ← shows input then return input
+      if let some v := values[k]? then
+        let input := start.set! i v
+        if ← shows input then return input
   -- two registers with related values
-  for v in candidates do
+  for k in [:q.candidates.length] do
     if deadline < (← IO.monoMsNow) then return none
-    for i in q.sources do
-      for j in q.sources do
-        if i ≠ j then
-          for w in [v, v + 1, v - 1, ~~~v, -v] do
-            let input := (start.set! i v).set! j w
-            if ← shows input then return input
-  -- random values in all registers, below the limits that the conditions set
+    for (i, values) in values do
+      if let some v := values[k]? then
+        for j in q.sources do
+          if i ≠ j then
+            for w in [v, v + 1, v - 1, ~~~v, -v] do
+              let input := (start.set! i v).set! j (fit j w)
+              if ← shows input then return input
+  -- random values in all registers that meet the conditions about a single one
   let ranges := q.ranges
   if ranges.isEmpty then return none
   let mut seed : UInt64 := 0x123456789abcdef
@@ -62,7 +70,7 @@ def Question.search (q : Question) (start : Values) (deadline : Nat)
       seed := seed ^^^ (seed <<< 17)
       let bits := if seed &&& 1 == 0 then ((seed >>> 1).toNat % 33) else 32
       let bound := min limit (2 ^ bits)
-      input := input.set! i (BitVec.ofNat 32 ((seed >>> 32).toNat % bound))
+      input := input.set! i (fit i (BitVec.ofNat 32 ((seed >>> 32).toNat % bound)))
     if ← shows input then return input
   return none
 

@@ -71,6 +71,12 @@ def different : List (String × Claim) := [
   -- `sltiu a0, a0, 1` against `li a0, 0`
   ("a difference that the condition allows", claim [0x00153513#32] [0x00000513#32] [.eq 10 0]),
   ("a difference just below the limit", claim [0x06352513#32] [0x00100513#32] [.below 10 100]),
+  -- `andi a0, a0, 3` against `li a0, 0`
+  ("the lowest bits", claim [0x00357513#32] [0x00000513#32]),
+  -- `snez a0, a0` against `li a0, 0`
+  ("a multiple of 1024 that is not zero", claim [0x00a03533#32] [0x00000513#32] [.multipleOf 10 1024]),
+  ("another result with two words that are apart", claim [0x00150513#32] []
+    [.apart ⟨10, 0, 4, .read⟩ ⟨11, 0, 4, .read⟩]),
   -- `lui t0, 0x80000; xor t0, a0, t0; sltiu a0, t0, 1` against `li a0, 0`
   ("a single input", claim [0x800002b7#32, 0x005542b3#32, 0x0012b513#32] [0x00000513#32] []
     [5, 6, 7, 28, 29, 30, 31]),
@@ -102,6 +108,12 @@ def same : List (String × Claim × (Different.Trials → Bool)) := [
   -- `sltu a0, a0, a1` against `li a0, 0`
   ("a difference that the condition rules out",
     claim [0x00b53533#32] [0x00000513#32] [.eq 11 0], fun t => t.same > 1000 && t.late == 0),
+  -- nearly all numbers are no such multiples
+  ("the lowest bits of a multiple of 2 ^ 20", claim [0x00357513#32] [0x00000513#32] [.multipleOf 10 (2 ^ 20)],
+    fun t => t.same > 1000),
+  -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
+  ("two words that are apart do not start at one place", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]
+    [.apart ⟨10, 0, 4, .read⟩ ⟨11, 0, 4, .read⟩], fun t => t.same > 1000),
   ("a register that may differ", claim [0x00128293#32] [] [] [5], fun t => t.same == 1),
   -- `addi x0, x0, 1`
   ("a write to `x0`", claim [0x00100013#32] [], fun t => t.same == 1),

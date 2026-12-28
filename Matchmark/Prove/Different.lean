@@ -237,13 +237,13 @@ private def Question.candidates (q : Question) (start : Values) : List Word :=
     computed q.left ++ computed q.right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 
 private def Question.searchQuestion (q : Question) (start : Values) : Search.Question :=
-  let limit (reg : Reg) : Nat := q.claim.assume.foldl (init := 2 ^ 32) fun
-    | n, .below r value => if r = reg then min n value.toNat else n
-    | n, .eq .. | n, .multipleOf .. | n, .apart .. => n
-  let fixed := q.claim.assume.filterMap fun | .eq reg _ => some reg | .below .. | .multipleOf .. | .apart .. => none
+  let conditions := q.claim.assume
+  let fixed := conditions.filterMap fun | .eq reg _ => some reg | .below .. | .multipleOf .. | .apart .. => none
+  let steps := (Array.range 32).map fun i => multipleOf conditions (.ofNat 5 i)
   { candidates := q.candidates start
     sources := q.sources.map (·.toNat)
-    ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limit reg)
+    ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limitOf conditions reg)
+    multipleOf := fun i => steps[i]!
     outcome := q.outcome
     steps := q.steps
     straight := q.left.straight.isSome && q.right.straight.isSome }
@@ -291,7 +291,7 @@ def Trials.text (t : Trials) : String :=
 
 /-- Tries inputs for about this long, or until one shows a difference. -/
 def find (c : Claim) (milliseconds : Nat) : IO Trials := do
-  let some start := Input.meeting c.assume | return {}
+  let .ok start := Input.meeting c.assume | return {}
   let q := Question.of c
   let values := valuesOf start
   let t ← (q.searchQuestion values).find values milliseconds

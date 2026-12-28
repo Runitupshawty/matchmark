@@ -26,7 +26,10 @@ open System (FilePath)
 /-- How the search ended. -/
 inductive Outcome
   | proved (exported : FilePath)
-  /-- a SAT solver found an input that may show a difference -/
+  /--
+  a SAT solver found an input that may show a difference. It can break a condition of which the clauses say too
+  little, and then it does not count
+  -/
   | refuted (input : Input)
   /-- no proof, and what was in the way -/
   | failed (reason : String)
@@ -48,18 +51,21 @@ those for which the code takes many steps help. They have to meet the conditions
 all inputs, the solver names another one.
 -/
 def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcome := do
-  let some start := Input.meeting w.claim.assume | return .failed "No input meets the conditions."
+  let start ← match Input.meeting w.claim.assume with
+    | .ok start => pure start
+    | .error reason => return .failed s!"{reason.capitalize}."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
   let mut inputs := start :: inputs
   let mut before := none
+  let mut named := start
   -- every further input makes a plan longer
   for _ in [:searchStepLimit] do
     let (leftPlan, rightPlan) ← match Sat.plans w.claim inputs with
       | .ok plans => pure plans
       | .error reason => return .failed reason
     -- or it got to the end with the last plan already, and the solver says that something differs there
-    if before = some (leftPlan, rightPlan) then return .refuted (inputs.getLastD start)
+    if before = some (leftPlan, rightPlan) then return .refuted named
     let some problem := Sat.problem w.claim leftPlan rightPlan | return .failed "The plans do not fit."
     match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) with
     | .failed reason => return .failed reason
@@ -68,8 +74,9 @@ def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcom
       | .ok exported => return .proved exported
       | .error reason => return .failed reason
     | .input rows =>
-      let input : Input := rows.zipIdx.filterMap fun (value, i) =>
-        if value = 0#32 then none else some (.ofNat 5 i, value)
+      named := rows.zipIdx.filterMap fun (value, i) => if value = 0#32 then none else some (.ofNat 5 i, value)
+      -- the clauses do not say which parts of memory are apart, so some may have to move
+      let some input := named.moved w.claim.assume | return .refuted named
       if shows w.claim input.regs searchStepLimit then return .refuted input
       if deadline ≤ (← IO.monoMsNow) then
         return .failed s!"The time was up when {Show.input input} turned out to need more steps."
