@@ -164,6 +164,12 @@ def layout (c : Claim) (cells : List Cell) : Layout :=
 def Layout.find (l : Layout) (base : Nat) (plus : Word) : Option Slot :=
   Index.first (fun slot => slot.cell.reg.toNat == base && slot.cell.offset == plus) (l.slots.get (key base plus))
 
+/-- The cells of `n` single bytes from this address on. -/
+def Layout.bytes (l : Layout) (base : Nat) (plus : Word) : (n : Nat) → Option (List Slot)
+  | 0 => some []
+  | n + 1 => (l.find base plus).bind fun slot =>
+    bif slot.cell.word then none else (l.bytes base (plus + 1#32) n).map (slot :: ·)
+
 /-! ## What this means for the addresses -/
 
 variable {assume : List Cond} {r : Regs}
@@ -434,6 +440,30 @@ theorem Layout.Holds.find {l : Layout} {parts : List Region} {cells : List (Word
   have ⟨here, there⟩ := Index.of_first found
   simp only [Bool.and_eq_true, beq_iff_eq] at here
   exact ⟨h.slots _ (Index.mem_of_mem_get there), here⟩
+
+theorem Layout.Holds.bytes {l : Layout} {parts : List Region} {cells : List (Word × Nat)} {base n : Nat} {plus : Word}
+    {slots : List Slot} (h : l.Holds parts r cells) (found : l.bytes base plus n = some slots) :
+    slots.length = n ∧ ∀ k slot, slots[k]? = some slot → slot.Holds parts r cells ∧ slot.cell.size = 1 ∧
+      slot.cell.reg.toNat = base ∧ slot.cell.offset = plus + .ofNat 32 k := by
+  induction n generalizing plus slots with
+  | zero => cases found; exact ⟨rfl, fun _ _ h => nomatch h⟩
+  | succ n ih =>
+    obtain ⟨slot, hs, found⟩ := Option.bind_eq_some_iff.1 found
+    cases word : slot.cell.word with
+    | true => rw [word] at found; cases found
+    | false =>
+      rw [word, Bool.cond_false] at found
+      obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.1 found
+      obtain ⟨long, others⟩ := ih hr
+      refine ⟨congrArg (· + 1) long, fun k other hk => ?_⟩
+      cases k with
+      | zero =>
+        cases hk
+        obtain ⟨holds, reg, offset⟩ := h.find hs
+        exact ⟨holds, by rw [Cell.size, word, Bool.cond_false], reg, offset.trans (BitVec.add_zero _).symm⟩
+      | succ k =>
+        obtain ⟨holds, size, reg, offset⟩ := others k other hk
+        exact ⟨holds, size, reg, offset.trans (add_next plus k).symm⟩
 
 theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
     (layout c cells).Holds (c.parts r) r (cells.map (·.span r)) := by

@@ -113,6 +113,32 @@ def Paths.remember (s : Paths) (x : Nat) (zs : List Nat) : Paths :=
 
 /-! ## What these rows hold -/
 
+/-- Shifting to the left and back keeps the lowest bits, and fills the others with the highest of them. -/
+theorem shift_back (v : Word) {n keep : Nat} (all : keep + n = 32) (some' : 0 < keep) :
+    (v <<< n).sshiftRight n = (v.extractLsb' 0 keep).signExtend 32 := by
+  have bit (i : Nat) (hi : i < keep) : (v <<< n).getLsbD (n + i) = (v.extractLsb' 0 keep).getLsbD i := by
+    rw [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_extractLsb', decide_eq_true hi, Nat.zero_add,
+      decide_eq_true (all ▸ Nat.add_comm n i ▸ Nat.add_lt_add_right hi n),
+      decide_eq_false (Nat.not_lt.2 (Nat.le_add_right n i)), Nat.add_sub_cancel_left]
+    rfl
+  refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+  rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend, decide_eq_false (Nat.not_le.2 hi), decide_eq_true hi]
+  by_cases low : i < keep
+  · rw [ite_eq_left low, ite_eq_left (all ▸ Nat.add_comm n i ▸ Nat.add_lt_add_right low n), bit i low]
+    rfl
+  · have last : 32 - 1 = n + (keep - 1) := by omega
+    rw [ite_eq_right low, ite_eq_right (by omega), BitVec.msb_eq_getLsbD_last, BitVec.msb_eq_getLsbD_last, last,
+      bit _ (Nat.sub_lt some' Nat.one_pos)]
+    rfl
+
+/-- What `lb` makes of a number. -/
+theorem signed_byte (v : Word) : Op.eval .sra (Op.eval .sll v 24#32) 24#32 = Load.extend .byte v :=
+  shift_back v (n := 24) (keep := 8) rfl (by decide)
+
+/-- What `lh` makes of a number. -/
+theorem signed_half (v : Word) : Op.eval .sra (Op.eval .sll v 16#32) 16#32 = Load.extend .half v :=
+  shift_back v (n := 16) (keep := 16) rfl (by decide)
+
 /-- The bytes from `a` on are in these rows. -/
 def HoldBytes (vs : List Word) (xs : List Nat) (m : Mem) (a : Word) : Prop :=
   ∀ k x, xs[k]? = some x → Puts vs x ((m (a + .ofNat 32 k)).setWidth 32)
