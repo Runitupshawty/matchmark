@@ -148,6 +148,55 @@ class RiscVEvidenceTest(unittest.TestCase):
                         met = z3.simplify(evidence.meets({'register': name, **condition}, regs))
                         self.assertTrue(z3.is_true(met) if value in meeting else z3.is_false(met))
 
+    def test_loads_and_stores(self):
+        """`op a2, 4(a0)` behind `op a1, 4(a0)`, against the bytes that the manual says."""
+        store = lambda f3: f'{11 << 20 | 10 << 15 | f3 << 12 | 4 << 7 | 0x23:08x}'
+        load = lambda f3: f'{4 << 20 | 10 << 15 | f3 << 12 | 12 << 7 | 0x03:08x}'
+        at_first, value = [0x11, 0x92, 0x33, 0x84], 0xd5c6b7a8
+        for size in (1, 2, 4):
+            held = list(value.to_bytes(4, 'little')[:size]) + at_first[size:]
+            for f3, width, signed in [(0, 1, True), (1, 2, True), (2, 4, False), (4, 1, False), (5, 2, False)]:
+                with self.subTest(stored=size, loaded=f3):
+                    regs = [evidence.num(0)] * 32 + [z3.K(z3.BitVecSort(32), z3.BitVecVal(0, 8))]
+                    regs[10], regs[11] = evidence.num(0xfffffffe), evidence.num(value)  # so the address is 2
+                    for i, byte in enumerate(at_first):
+                        regs[-1] = z3.Store(regs[-1], evidence.num(2 + i), z3.BitVecVal(byte, 8))
+                    uses = []
+                    exits = evidence.execute([store({1: 0, 2: 1, 4: 2}[size]), load(f3), '00008067'], regs, uses=uses)
+                    self.assertEqual(z3.simplify(exits[0][1][12]).as_long(),
+                                     int.from_bytes(held[:width], 'little', signed=signed) & 0xffffffff)
+                    self.assertEqual([(z3.simplify(address).as_long(), n, stores) for _, address, n, stores in uses],
+                                     [(2, size, True), (2, width, False)])
+        for word in (store(0), store(2), load(0), load(2)):  # without a list for the accesses
+            with self.assertRaisesRegex(ValueError, word):
+                evidence.execute([word, '00008067'], [evidence.num(0)] * 32)
+        for word in (store(3), load(3), load(6)):
+            with self.assertRaisesRegex(ValueError, word):
+                evidence.execute([word, '00008067'], [evidence.num(0)] * 33, uses=[])
+
+    def test_memory_of_a_claim(self):
+        part = lambda at, offset, size, access: {'at': at, 'offset': offset, 'bytes': size, 'access': access}
+        claim = {'memory': [part('a0', 0, 8, 'read'), part('a0', '0x10', 4, 'write'), part('sp', -8, 8, 'scratch')]}
+        regs = [evidence.num(0)] * 33
+        regs[10], regs[2] = evidence.num(0x1000), evidence.num(0x2000)
+        true = lambda term: z3.is_true(z3.simplify(term))
+        use = lambda address, size, store: true(evidence.may_use(claim, regs, evidence.num(address), size, store))
+        for address, size, load, store in [
+                (0x1000, 4, True, False), (0x1004, 4, True, False), (0x1008, 4, False, False),
+                (0x1002, 4, False, False), (0x1002, 2, True, False), (0x1007, 1, True, False),
+                (0xfff, 1, False, False), (0x1010, 4, True, True), (0x100c, 4, False, False),
+                (0x1ff8, 4, True, True), (0x1ffc, 4, True, True), (0x2000, 4, False, False)]:
+            with self.subTest(address=address, size=size):
+                self.assertEqual((use(address, size, False), use(address, size, True)), (load, store))
+        change = lambda address: true(evidence.may_change(claim, regs, evidence.num(address)))
+        self.assertEqual([change(address) for address in (0x1000, 0x1010, 0x1ff7, 0x1ff8, 0x1fff, 0x2000)],
+                         [False, False, False, True, True, False])
+        regs[2] = evidence.num(0x1008)  # now the parts at `a0` and at `sp` are the same bytes, and those count
+        self.assertFalse(change(0x1000) or change(0x1007))
+        everything = {'memory': [part('a0', 0, 2**32, 'write')]}
+        self.assertTrue(all(true(evidence.may_use(everything, regs, evidence.num(address), 4, True))
+                            for address in (0, 0xffc, 0x1000, 0xfffffffc)))
+
     def test_allowed_inputs_of_a_claim(self):
         below = lambda register, value: {'register': register, 'below': value}
         multiple = lambda register, value: {'register': register, 'multipleOf': value}
