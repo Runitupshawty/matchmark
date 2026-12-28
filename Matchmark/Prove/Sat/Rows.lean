@@ -36,6 +36,38 @@ def bits (rows : Nat → BitVec 32) : Truth where
     simp only [h, h', h'']
     cases (rows (k / 64)).getLsbD (k % 32) <;> cases k.testBit 5 <;> rfl
 
+theorem bits_lit_pos (rows : Nat → BitVec 32) (row bit : Nat) (hb : bit < 32) :
+    (bits rows).lit (64 * row + bit) = (rows row).getLsbD bit := by
+  change ((rows ((64 * row + bit) / 64)).getLsbD ((64 * row + bit) % 32) ^^
+    (64 * row + bit).testBit 5) = _
+  rw [Nat.testBit_eq_decide_div_mod_eq]
+  have h64 : (64 * row + bit) / 64 = row := by
+    rw [Nat.mul_add_div (by decide), Nat.div_eq_of_lt (Nat.lt_trans hb (by decide)), Nat.add_zero]
+  have hmod : (64 * row + bit) % 32 = bit := by
+    rw [show 64 * row = 32 * (2 * row) by rw [← Nat.mul_assoc], Nat.mul_add_mod, Nat.mod_eq_of_lt hb]
+  have hsign : (64 * row + bit) / 2 ^ 5 % 2 = 0 := by
+    change (64 * row + bit) / 32 % 2 = 0
+    rw [show 64 * row = 32 * (2 * row) by rw [← Nat.mul_assoc], Nat.mul_add_div (by decide),
+      Nat.div_eq_of_lt hb, Nat.add_zero, Nat.mul_mod_right]
+  simp [h64, hmod, hsign]
+
+theorem bits_lit_neg (rows : Nat → BitVec 32) (row bit : Nat) (hb : bit < 32) :
+    (bits rows).lit (64 * row + (32 + bit)) = !(rows row).getLsbD bit := by
+  change ((rows ((64 * row + (32 + bit)) / 64)).getLsbD ((64 * row + (32 + bit)) % 32) ^^
+    (64 * row + (32 + bit)).testBit 5) = _
+  rw [Nat.testBit_eq_decide_div_mod_eq]
+  have h64 : (64 * row + (32 + bit)) / 64 = row := by
+    rw [Nat.mul_add_div (by decide), Nat.div_eq_of_lt (by omega : 32 + bit < 64), Nat.add_zero]
+  have hmod : (64 * row + (32 + bit)) % 32 = bit := by
+    rw [show 64 * row = 32 * (2 * row) by rw [← Nat.mul_assoc], Nat.mul_add_mod,
+      Nat.add_mod_left, Nat.mod_eq_of_lt hb]
+  have hsign : (64 * row + (32 + bit)) / 2 ^ 5 % 2 = 1 := by
+    change (64 * row + (32 + bit)) / 32 % 2 = 1
+    rw [show 64 * row + (32 + bit) = 32 * (2 * row + 1) + bit by
+      rw [Nat.mul_add, ← Nat.mul_assoc, Nat.mul_one, Nat.add_assoc],
+      Nat.mul_add_div (by decide), Nat.div_eq_of_lt hb, Nat.add_zero, Nat.mul_add_mod]
+  simp [h64, hmod, hsign]
+
 /-- Says that bit `bit` of row `row` is `value`. -/
 structure Lit where
   row : Nat
@@ -56,19 +88,14 @@ theorem Holds.lit {rows : Nat → BitVec 32} {i : Nat} {l : Lit} (h : l.Holds ro
   obtain ⟨row, bit, value⟩ := l
   obtain ⟨hi, hv⟩ := h
   simp only at hi hv
-  show ((rows ((64 * row + bit + cond value 0 32 + i) / 64)).getLsbD
-    ((64 * row + bit + cond value 0 32 + i) % 32) ^^
-    (64 * row + bit + cond value 0 32 + i).testBit 5) = true
-  rw [Nat.testBit_eq_decide_div_mod_eq]
   cases value
-  · have h1 : (64 * row + bit + 32 + i) / 64 = row := by omega
-    have h2 : (64 * row + bit + 32 + i) % 32 = bit + i := by omega
-    have h3 : (64 * row + bit + 32 + i) / 2 ^ 5 % 2 = 1 := by omega
-    simp [h1, h2, h3, hv]
-  · have h1 : (64 * row + bit + i) / 64 = row := by omega
-    have h2 : (64 * row + bit + i) % 32 = bit + i := by omega
-    have h3 : (64 * row + bit + i) / 2 ^ 5 % 2 = 0 := by omega
-    simp [h1, h2, h3, hv]
+  · have hn : 64 * row + bit + 32 + i = 64 * row + (32 + (bit + i)) := by omega
+    change (bits rows).lit (64 * row + bit + 32 + i) = true
+    rw [hn, bits_lit_neg rows row (bit + i) hi, hv]
+    rfl
+  · change (bits rows).lit (64 * row + bit + 0 + i) = true
+    rw [show 64 * row + bit + 0 + i = 64 * row + (bit + i) by omega,
+      bits_lit_pos rows row (bit + i) hi, hv]
 
 end Lit
 
@@ -222,25 +249,15 @@ theorem Holds.allFalse {rows : Nat → BitVec 32} {k : Known} (h : k.Holds rows)
   rw [Nat.testBit_shiftLeft, Bool.and_eq_true, decide_eq_true_eq, Nat.testBit_or,
     Nat.testBit_shiftLeft, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at hn
   obtain ⟨hr, hn⟩ := hn
-  show ((rows (n / 64)).getLsbD (n % 32) ^^ n.testBit 5) = false
-  rw [Nat.testBit_eq_decide_div_mod_eq]
+  have heq : n = 64 * row + (n - 64 * row) := (Nat.add_sub_cancel' hr).symm
   rcases hn with hn | ⟨h32, hn⟩
-  · have hb : n - 64 * row < 32 := by
-      have := BitVec.lt_of_getLsbD (x := zeros) hn
-      omega
-    have h1 : n / 64 = row := by omega
-    have h2 : n % 32 = n - 64 * row := by omega
-    have h3 : n / 2 ^ 5 % 2 = 0 := by omega
-    rw [h1, h2, (h _).1 hn]
-    simp [h3]
-  · have hb : n - 64 * row - 32 < 32 := by
-      have := BitVec.lt_of_getLsbD (x := ones) hn
-      omega
-    have h1 : n / 64 = row := by omega
-    have h2 : n % 32 = n - 64 * row - 32 := by omega
-    have h3 : n / 2 ^ 5 % 2 = 1 := by omega
-    rw [h1, h2, (h _).2 hn]
-    simp [h3]
+  · have hb : n - 64 * row < 32 := BitVec.lt_of_getLsbD (x := zeros) hn
+    rw [heq, bits_lit_pos rows row _ hb, (h _).1 hn]
+  · have hb : n - 64 * row - 32 < 32 := BitVec.lt_of_getLsbD (x := ones) hn
+    have hn' : n = 64 * row + (32 + (n - 64 * row - 32)) :=
+      heq.trans (congrArg (64 * row + ·) (Nat.add_sub_cancel' h32).symm)
+    rw [hn', bits_lit_neg rows row _ hb, (h _).2 hn]
+    rfl
 
 /-- The literals that are false because of all that is known. -/
 def allFalseLits (ks : List Known) : Nat := ks.foldr (fun k n => Nat.lor k.falseLits n) 0
