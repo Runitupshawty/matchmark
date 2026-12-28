@@ -58,6 +58,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [complement](complement/) | RV32I | equivalent | equivalent | Two ways to complement a word. |
 | [compressed-bit-count](compressed-bit-count/) | RV32IC | equivalent | equivalent | Count the one bits of a byte in a loop, with 32-bit instructions only and with 16-bit ones where they exist. |
 | [compressed-stale-branch](compressed-stale-branch/) | RV32IC | different | different | An instruction was shortened to 16 bits, but the branch over it still skips four bytes. |
+| [copy-bytes-and-words](copy-bytes-and-words/) | RV32I | equivalent | equivalent | 16 bytes copied one by one, and as four words. |
 | [copy-forward-and-backward](copy-forward-and-backward/) | RV32I | equivalent | equivalent | Ten words copied from the first to the last, and from the last to the first. |
 | [copy-four-words](copy-four-words/) | RV32I | equivalent | equivalent | Four words copied one after another, and all loaded before the first is stored. |
 | [copy-overlapping](copy-overlapping/) | RV32I | different | different | The same two ways to copy four words, but the two places may overlap. |
@@ -75,6 +76,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [isolate-low-bit](isolate-low-bit/) | RV32I | equivalent | equivalent | Isolate the lowest set bit. |
 | [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
+| [magic-number](magic-number/) | RV32I | equivalent | equivalent | The mark at the start of an ELF file, compared byte by byte and as one word. |
+| [magic-number-reversed](magic-number-reversed/) | RV32I | different | different | The same mark as one word with its bytes in the wrong order: different for two of 2^32 headers. |
 | [max-unsigned](max-unsigned/) | RV32I | equivalent | equivalent | Unsigned maximum using masks. |
 | [min-signed](min-signed/) | RV32I | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | RV32I | unknown | unknown | Neither instruction sequence returns in the model. |
@@ -101,6 +104,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |
 | [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |
 | [unsupported-multiply](unsupported-multiply/) | RV32I | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |
+| [word-from-bytes](word-from-bytes/) | RV32I | equivalent | equivalent | A word put together from its four bytes, and one load. |
 | [wrong-mask](wrong-mask/) | RV32I | different | different | Clearing a bit is not isolating it. |
 | [wrong-optimization](wrong-optimization/) | RV32I | different | different | A bug in a compiler: a choice between three values before and after a wrong optimization. |
 | [xor-commutes](xor-commutes/) | RV32I | equivalent | equivalent | XOR with swapped operands. |

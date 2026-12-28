@@ -2,5 +2,5 @@
   "truth": "different",
   "answer": "different",
   "evidence": "Concrete input: x10=0xfffffffc (all other registers zero), 46 4c 45 7f in memory from 0xfffffffc on; x10 is 0x00000000 on the left and 0x00000001 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
-  "description": "The same with the bytes of the word in the wrong order, so the two agree on all but two of 2^32 headers."
+  "description": "The same mark as one word with its bytes in the wrong order: different for two of 2^32 headers."
 }
