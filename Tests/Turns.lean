@@ -105,13 +105,16 @@ private def wrong (code : List Word) : Option String :=
         some s!"{other} is between {next} and {start}"
       else none
 
-/-- `skips` is followed to its end, where only the counter says how many rounds there are. -/
+/-- Loops are followed to their end, although only the counter or the address says how many rounds there are. -/
 private def rounds : Result :=
-  let claim := inMemory [] skips [] [a0, a1, a2, t0]
-  let steps (input : Word) := (Sat.plans claim [{ registers := [(a0, input)] }]).toOption.map (·.left.steps)
-  Result.all <| [0#32, 1#32, 5#32, 7#32].map fun input =>
-    -- the first instruction, seven in each round, and three behind the loop
-    check s!"three rounds with a0 = {input}: {steps input}" (steps input == some [25])
+  let followed (memory : List Part) (code : List Word) (input : Input) (steps : Nat) : Result :=
+    let found := (Sat.plans (inMemory memory code [] [a0, a1, a2, a3, a4, a5, t0]) [input]).toOption.map (·.left.steps)
+    check s!"{code.length} instructions, {found} steps" (found == some [steps])
+  .all <|
+    -- five steps before the loop, six in each round, and the `ret`
+    followed [⟨a0, 0, 5, .read⟩] largest {} 30 ::
+    -- one step before the loop, seven in each round, and three behind it
+    [0#32, 1#32, 5#32, 7#32].map fun input => followed [] skips { registers := [(a0, input)] } 25
 
 def suite : Suite where
   name := "whose turn it is"

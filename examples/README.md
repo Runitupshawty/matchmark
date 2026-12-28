@@ -74,6 +74,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [float-compare](float-compare/) | RV32I | equivalent | equivalent | Comparing two floating-point numbers with integer instructions, at two optimization levels. |
 | [float-compare-nan](float-compare-nan/) | RV32I | different | different | Two comparisons of floating-point numbers that differ only when one of them is not a number (NaN). |
 | [isolate-low-bit](isolate-low-bit/) | RV32I | equivalent | equivalent | Isolate the lowest set bit. |
+| [largest-byte](largest-byte/) | RV32I | equivalent | equivalent | The largest of five bytes: GCC's `-O1` code goes back to the start of the loop from two places, and its `-O2` code from one. |
 | [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
 | [magic-number](magic-number/) | RV32I | equivalent | equivalent | The mark at the start of an ELF file, compared byte by byte and as one word. |

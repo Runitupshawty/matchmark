@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "",
+  "description": "The largest of five bytes: GCC's `-O1` code goes back to the start of the loop from two places, and its `-O2` code from one."
+}
