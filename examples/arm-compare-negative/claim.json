@@ -1,0 +1,24 @@
+{
+  "format": 1,
+  "processor": "armv6-m",
+  "left": [
+    "4288",
+    "4770"
+  ],
+  "right": [
+    "424a",
+    "42d0",
+    "4770"
+  ],
+  "assume": [
+    {
+      "register": "lr",
+      "bit": 0,
+      "equals": 1
+    }
+  ],
+  "mayDiffer": [
+    "r2"
+  ],
+  "compareFlags": true
+}
