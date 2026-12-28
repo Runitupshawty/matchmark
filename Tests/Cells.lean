@@ -389,8 +389,9 @@ private def proved : List (String × Claim) := [
     [lw a1 0 a0, 0x00c5c6b3#32, 0x00c5f733#32, add a3 a3 a4, sw a3 4 a0] [a4]),
   ("four bytes put together, and the word", inMemory (pair .read) (together [0, 1, 2, 3]) [lw t0 0 a0] [t1]),
   ("a word stored byte by byte", inMemory (pair .write) (apartFrom [0, 1, 2, 3]) [sw a1 0 a0] [t0]),
-  ("a load between two words, where no run gets to", inMemory (pair .read)
-    [andi t0 a2 1, addi t1 zero 2, bne t0 t1 8, lw a3 2 a0, lw a1 0 a0] [lw a1 0 a0] [t0, t1]),
+  -- a cell for this load would have two bytes in common with the first word, and then no store would be possible
+  ("a load between two words, where no run gets to", inMemory (pair .write)
+    [andi t0 a2 1, addi t0 t0 1, addi t1 zero 3, bne t0 t1 8, lw a3 2 a0, sw a1 0 a0] [sw a1 0 a0] [t0, t1]),
   ("the lowest byte of a word", inMemory (pair .read) [lw a1 0 a0, andi a1 a1 255] [lbu a1 0 a0]),
   ("two halfwords stored in a word, and all of it", inMemory (pair .write) [sh a1 0 a0, srli t0 a1 16, sh t0 2 a0]
     [sw a1 0 a0] [t0])]
