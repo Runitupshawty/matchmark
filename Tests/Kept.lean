@@ -116,7 +116,7 @@ def attacks (dir same differs : FilePath) : IO Result := do
     onDifferent "a proof of different as equivalent" fun entry =>
       Certificate.write entry { unequal with verdict := .equivalent, input := none } [] differs,
     onDifferent "an input that shows nothing" fun entry =>
-      Certificate.write entry { unequal with input := some [] } [] differs,
+      Certificate.write entry { unequal with input := some {} } [] differs,
     onDifferent "no input" fun entry => Certificate.write entry { unequal with input := none } [] differs,
     onDifferent "an Arm input" fun entry => Certificate.write entry
       { unequal with claim := .armv6m Tests.Judge.armDifference, input := none,

@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove
+import Tests.Code
 import Tests.Place
 import Tests.Samples
 
@@ -18,56 +19,7 @@ set_option autoImplicit false
 
 namespace Tests.Cells
 
-open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Samples Place
-
-/-! ## Instructions by name -/
-
-private abbrev zero : Reg := 0
-private abbrev sp : Reg := 2
-private abbrev t0 : Reg := 5
-private abbrev t1 : Reg := 6
-private abbrev s0 : Reg := 8
-private abbrev s1 : Reg := 9
-private abbrev a0 : Reg := 10
-private abbrev a1 : Reg := 11
-private abbrev a2 : Reg := 12
-private abbrev a3 : Reg := 13
-private abbrev a4 : Reg := 14
-private abbrev a5 : Reg := 15
-
-/-- An instruction with its registers at their places. -/
-private def withRegs (word : Word) (rd rs1 rs2 : Reg) : Word :=
-  word ||| rd.setWidth 32 <<< 7 ||| rs1.setWidth 32 <<< 15 ||| rs2.setWidth 32 <<< 20
-
-/-- `lw rd, offset(rs1)` -/
-private def lw (rd : Reg) (offset : Int) (rs1 : Reg) : Word :=
-  withRegs (0x2003#32 ||| BitVec.ofInt 32 offset <<< 20) rd rs1 0
-
-/-- `sw rs2, offset(rs1)` -/
-private def sw (rs2 : Reg) (offset : Int) (rs1 : Reg) : Word :=
-  let offset : Word := .ofInt 32 offset
-  withRegs (0x2023#32 ||| offset >>> 5 <<< 25) (offset.setWidth 5) rs1 rs2
-
-private def addi (rd rs1 : Reg) (value : Int) : Word := withRegs (0x13#32 ||| BitVec.ofInt 32 value <<< 20) rd rs1 0
-private def add (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 rd rs1 rs2
-private def slli (rd rs1 : Reg) (places : Nat) : Word :=
-  withRegs (0x1013#32 ||| BitVec.ofNat 32 places <<< 20) rd rs1 0
-
-/-- A branch by less than 1024 bytes: `beq` for 0, `bne` for 1 and `bge` for 5 -/
-private def branch (kind : Nat) (rs1 rs2 : Reg) (offset : Int) : Word :=
-  let offset : Word := .ofInt 32 offset
-  withRegs (0x63#32 ||| BitVec.ofNat 32 kind <<< 12 ||| offset >>> 12 <<< 31 ||| (offset >>> 5 &&& 63#32) <<< 25)
-    ((offset >>> 1).setWidth 4 ++ (offset >>> 11).setWidth 1) rs1 rs2
-
-private def beq := branch 0
-private def bne := branch 1
-
-/-- The words above are the instructions that their names say. -/
-private def named : List (Word × Instr) := [
-  (lw a1 (-4) a0, .load .word a1 a0 (-4)), (lw zero 2044 sp, .load .word zero sp 2044),
-  (sw a1 (-4) a0, .store .word a0 a1 (-4)), (sw s1 2044 sp, .store .word sp s1 2044),
-  (addi a0 a1 (-1), .imm .add a0 a1 (-1)), (add a0 a1 a2, .reg .add a0 a1 a2), (slli a3 a2 2, .imm .sll a3 a2 2),
-  (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020)]
+open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Samples Place Code
 
 /-! ## What is said about cells -/
 
@@ -384,11 +336,10 @@ private def refuted : List (String × Claim) := [
     inMemory [⟨sp, -16, 16, .scratch⟩, ⟨sp, -8, 4, .write⟩] [sw a1 (-8) sp] [sw a2 (-8) sp] [] [.multipleOf sp 16])]
 
 /-- Whether both sides return from this start, and then something is different that has to be the same. -/
-private def differs (c : Claim) (input : Input) (memory : List (Cell × Word)) : Bool :=
+private def differs (c : Claim) (input : Input) : Bool :=
   let r := input.regs
-  let start : RV32.State := ⟨r, memoryWith r memory⟩
   let parts := c.parts r
-  match runWith c.left parts 1000 0 start, runWith c.right parts 1000 0 start with
+  match runWith c.left parts 1000 0 input.state, runWith c.right parts 1000 0 input.state with
   | some a, some b =>
     a.target != b.target ||
     ((List.range 32).map (BitVec.ofNat 5)).any (fun i => i ∉ c.mayDiffer && read a.regs i != read b.regs i) ||
@@ -476,7 +427,8 @@ def suite : Suite where
       Equivalent.prove (← Workshop.setUp dir c) 120
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
-      | .refuted input memory => s!"refuted: {repr input}, {repr memory}"
+      | .different input => s!"different: {repr input}"
+      | .refuted input cells => s!"refuted: {repr input}, {repr cells}"
       | .failed reason => s!"failed: {reason}"
     let group (cases : List (String × Claim)) (good : Claim → Equivalent.Outcome → Bool) : List (IO Result) :=
       cases.map fun (label, c) => do
@@ -515,9 +467,8 @@ def suite : Suite where
       check "a load from the word behind a part is followed" !follows (lw a1 8 a0) 8,
       check "a store to the second word of a part is not followed" (follows (sw a1 4 a0) 4),
       check "a store to the word behind a part is followed" !follows (sw a1 8 a0) 8,
-      -- `lbu a1, 0(a0)` and `sh a1, 0(a0)`
-      check "a load of a byte is followed" !follows 0x00054583#32,
-      check "a store of a halfword is followed" !follows 0x00b51023#32,
+      check "a load of a byte is followed" !follows (lbu a1 0 a0),
+      check "a store of a halfword is followed" !follows (sh a1 0 a0),
       .all <| texts.map fun (cell, text) => check s!"{cell.text} is {text}" (cell.text == text),
       .all <| (List.range 400).map fun seed =>
         let found := wrong seed
@@ -532,7 +483,7 @@ def suite : Suite where
       ← sideBySide <|
         group (settled ++ proved) (fun _ outcome => outcome matches .proved _) ++
         group refuted (fun c outcome => match outcome with
-          | .refuted input memory => differs c input memory && c.assume.all fun cond => decide (cond.Holds input.regs)
+          | .different input => differs c input && c.assume.all fun cond => decide (cond.Holds input.regs)
           | _ => false) ++
         refused.flatMap fun (label, c, side, number, word, why) => group [(label, c)] fun _ outcome =>
           let last := s!", the {side} code gets to instruction {number}, {word.toHex}, which {why}."

@@ -12,7 +12,7 @@ namespace Tests.Plan
 open Matchmark Matchmark.Prove RV32 Samples
 
 /-- `a1` holds this at the start, and all other registers hold zero. -/
-def rounds (n : Nat) : Input := [(11#5, .ofNat 32 n)]
+def rounds (n : Nat) : Input := { registers := [(11#5, .ofNat 32 n)] }
 
 /-- `andi a1, a1, 3; addi a1, a1, 1; 1: add a0, a0, a2; addi a1, a1, -1; bnez a1, 1b`: one to four rounds -/
 def loop : List Word := [0x0035f593#32, 0x00158593#32, 0x00c50533#32, 0xfff58593#32, 0xfe059ce3#32]
@@ -45,9 +45,9 @@ def unknown : List Word := [0x00b56463#32, 0x00000073#32]
 
 /-- What has to come out: how many steps to take on each side until the first place is given up, and so on. -/
 def planned : List (String × Claim × List Input × List Nat × List Nat) := [
-  ("no branch", swapped, [[]], [2], [2]),
+  ("no branch", swapped, [{}], [2], [2]),
   -- `bgez a0, 1f; neg a0, a0; 1:`, and all of its three instructions are followed
-  ("a branch", claim [0x00055463#32, 0x40a00533#32] [], [[]], [3], [1]),
+  ("a branch", claim [0x00055463#32, 0x40a00533#32] [], [{}], [3], [1]),
   -- two steps before the loop, three in each round, and the `ret`
   ("one round", claim loop [], [rounds 0], [5, 1], [1]),
   ("three rounds", claim loop [], [rounds 2], [11, 1], [1]),
@@ -56,53 +56,53 @@ def planned : List (String × Claim × List Input × List Nat × List Nat) := [
   -- a condition says how many rounds there are, so there is only one way to go
   ("a known number of rounds", claim loop [] [.eq 11#5 2#32], [rounds 2], [12], [1]),
   -- three steps to the inner loop, three in it, then two and two more to the inner loop
-  ("a loop in a loop", claim nested [], [[]], [6, 7, 3], [1]),
-  ("a loop that ends for this input", claim endless [], [[]], [2, 1], [1]),
+  ("a loop in a loop", claim nested [], [{}], [6, 7, 3], [1]),
+  ("a loop that ends for this input", claim endless [], [{}], [2, 1], [1]),
   -- three steps in each round, and three more until the place that stays in the loop is at its start again
   ("a loop that jumps back", claim jumpsBack [], [rounds 2], [9, 1], [1]),
-  ("as many steps as there may be", claim long [], [[]], [4096], [1]),
-  ("a way to an unknown instruction that no run takes", claim unknown [], [[(11#5, 1#32)]], [1, 1], [1]),
+  ("as many steps as there may be", claim long [], [{}], [4096], [1]),
+  ("a way to an unknown instruction that no run takes", claim unknown [], [rounds 1], [1, 1], [1]),
   -- `bltu a0, a1, 1f; lw a0, 0(a0); 1:`
-  ("a way to a load that no run takes", withMemory (claim [0x00b56463#32, 0x00052503#32] []), [[(11#5, 1#32)]],
+  ("a way to a load that no run takes", withMemory (claim [0x00b56463#32, 0x00052503#32] []), [rounds 1],
     [1, 1], [1]),
   -- `mul a0, a0, a1`
   ("a product of two numbers that the claim fixes", claim [0x02b50533#32] [] [.eq 10#5 2#32, .eq 11#5 3#32],
-    [[(10#5, 2#32), (11#5, 3#32)]], [2], [1])]
+    [{ registers := [(10#5, 2#32), (11#5, 3#32)] }], [2], [1])]
 
 /-- There is no plan, and the reason has these words in it. -/
 def refused : List (String × Claim × List Input × List String) := [
-  ("a loop that does not end for this input", claim endless [], [[], [(10#5, 5#32)]],
+  ("a loop that does not end for this input", claim endless [], [{}, { registers := [(10#5, 5#32)] }],
     ["a0 = 0x00000005", "the left code does not return within 4096 steps"]),
   -- `1: addi a0, a0, -1; bnez a0, 1b`
-  ("too many rounds", claim [] [0xfff50513#32, 0xfe051ee3#32], [[]],
+  ("too many rounds", claim [] [0xfff50513#32, 0xfe051ee3#32], [{}],
     ["all registers 0", "the right code does not return within 4096 steps"]),
   -- `nop`
-  ("one step more than there may be", claim (0x00000013#32 :: long) [], [[]],
+  ("one step more than there may be", claim (0x00000013#32 :: long) [], [{}],
     ["all registers 0", "the left code does not return within 4096 steps"]),
-  ("too many ways", claim manyWays [], [[]],
+  ("too many ways", claim manyWays [], [{}],
     ["The left code can take so many ways that Matchmark does not follow all of them."]),
-  ("a run to an unknown instruction", claim unknown [], [[(11#5, 1#32)], []],
+  ("a run to an unknown instruction", claim unknown [], [rounds 1, {}],
     ["all registers 0", "the left code gets to instruction 2, 00000073, which the model does not cover"]),
   -- `lw a0, 0(a0)`
-  ("a run to a load", claim [] [0x00052503#32], [[]],
+  ("a run to a load", claim [] [0x00052503#32], [{}],
     ["the right code gets to instruction 1, 00052503, which uses memory, and the claim names none"]),
-  ("a run to a load in memory that the claim names", withMemory (claim [] [0x00052503#32]), [[]],
+  ("a run to a load in memory that the claim names", withMemory (claim [] [0x00052503#32]), [{}],
     ["the right code gets to instruction 1, 00052503, which loads from the four bytes at a0, and no condition " ++
       "says that this is a multiple of 4"]),
   -- `mul a0, a0, a1`, where the claim fixes one of the two numbers
-  ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [[(10#5, 2#32)]],
+  ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [{ registers := [(10#5, 2#32)] }],
     ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),
   -- `add a0, a0, a1`, and no `ret`
-  ("a run past the end", { swapped with left := [0x00b50533#32] }, [[]],
+  ("a run past the end", { swapped with left := [0x00b50533#32] }, [{}],
     ["the left code gets to instruction 1, 00b50533, which can lead out of the code"]),
   -- `mul a0, a0, a1`, and no `ret`
-  ("a product past the end", { swapped with left := [0x02b50533#32] }, [[]],
+  ("a product past the end", { swapped with left := [0x02b50533#32] }, [{}],
     ["the left code gets to instruction 1, 02b50533, which can lead out of the code"]),
   -- `j 1f; ret`
-  ("a jump out of the code", claim [0x0080006f#32] [], [[]],
+  ("a jump out of the code", claim [0x0080006f#32] [], [{}],
     ["the left code gets to instruction 1, 0080006f, which can lead out of the code"]),
   -- `bltu a0, a1, 1f; ret`, where the run does not take the branch
-  ("a branch that could lead out of the code", claim [0x00b56463#32] [], [[]],
+  ("a branch that could lead out of the code", claim [0x00b56463#32] [], [{}],
     ["the left code gets to instruction 1, 00b56463, which can lead out of the code"])]
 
 def suite : Suite where

@@ -141,7 +141,7 @@ def armSearch (dir : FilePath) : IO Result := do
   let wrong ← ([
     ("an Arm input that shows nothing", "arm-search.json", .armDifferent ([(14, 2#32)], flags) proof,
       "The proposed input does not show a difference"),
-    ("a RISC-V input for Arm code", "arm-search.json", .different [(1#5, 1#32)] proof,
+    ("a RISC-V input for Arm code", "arm-search.json", .different { registers := [(1#5, 1#32)] } proof,
       "The proposed input does not show a difference"),
     ("the proof of a difference for the same Arm code", "arm-search.json", .equivalent proof,
       "The search came up with a proof, but it does not prove this claim"),
@@ -293,7 +293,10 @@ def suite : Suite where
         { claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32] [.apart memA memB] with memory := [memA, memB] }),
       -- `sw s0, -4(sp)` against nothing
       ("stack.json", { claim [0xfe812e23#32] [] [.multipleOf 2#5 4] with
-        memory := [⟨10#5, 0#32, 4, .write⟩, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] })]
+        memory := [memA, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] }),
+      -- `sw s0, -8(sp)` against nothing
+      ("frame.json", { claim [0xfe812c23#32] [] [.multipleOf 2#5 16, .multipleOf 10#5 16] with
+        memory := [memA, ⟨2#5, 0xfffffff0#32, 16, .scratch⟩] })]
     for (name, c) in claims do IO.FS.writeFile (dir / name) (ClaimFile.render c)
     let memoryClaim := { swapped with memory := [memA, memB], assume := [.multipleOf 10#5 4, .apart memA memB] }
     let memoryPath := dir / "memory.json"
@@ -362,11 +365,11 @@ def suite : Suite where
     let quotientsDiffer ← proofOf do
       Different.prove (← Workshop.setUp (dir / "quotients") quotients) quotientsInput 120
     let loopProof ← proofOf do
-      Different.prove (← Workshop.setUp (dir / "loop-proof") loop) [] 120
+      Different.prove (← Workshop.setUp (dir / "loop-proof") loop) {} 120
     let loopCertificate := do
       let folder := (dir / "loop-certificate").toString
       let made ← respond ["compare", (dir / "loop.json").toString, "--certificate", folder]
-        fun _ _ _ => return .different [] loopProof
+        fun _ _ _ => return .different {} loopProof
       let checked ← respond ["recheck", folder]
       return .all [expect "make a loop certificate" made "different" 1 "Certificate:",
         expect "recheck a loop certificate" checked "different" 1 "after the left code"]
@@ -445,13 +448,13 @@ def suite : Suite where
       compare "a difference" "orAdd.json" (.different orAddInput differs) "different" 1
         ("\nWith a0 = 0x00000001, a1 = 0x00000003, all other registers 0:\n" ++
           "  a0 is 0x00000003 after the left code and 0x00000004 after the right code\n"),
-      compare "an input that shows nothing is not shown" "orAdd.json" (.different [] differs)
+      compare "an input that shows nothing is not shown" "orAdd.json" (.different {} differs)
         "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "a nonzero zero register is not shown" "orAdd.json"
-        (.different (orAddInput ++ [(0#5, 1#32)]) differs)
+        (.different { registers := orAddInput.registers ++ [(0#5, 1#32)] } differs)
         "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "a return address that is not a multiple of four is not shown" "orAdd.json"
-        (.different ((1#5, 2#32) :: orAddInput) differs)
+        (.different { registers := (1#5, 2#32) :: orAddInput.registers } differs)
         "unknown" 2 "The proposed input does not show a difference within 4096 steps.",
       compare "the proof of a difference for the same" "orAdd.json" (.equivalent differs)
         "unknown" 2 "The search came up with a proof, but it does not prove this claim",
@@ -482,9 +485,9 @@ def suite : Suite where
       real "apart.json" "unknown" 2 <| "The claim is about every input with no byte in both the 4 bytes from a0 and " ++
         "the 4 bytes from a1. A proof uses this condition only to tell which loads and stores cannot reach the " ++
         "same bytes, and the search for one ended with an input that breaks it: ",
-      real "stack.json" "unknown" 2 <| " at sp - 4. Matchmark does not run code with such an input. The four bytes " ++
-        "at sp - 4 have to be the same at the end, because no condition says that they are apart from the 4 bytes " ++
-        "from a0.",
+      real "stack.json" "different" 1 "  memory at 0x",
+      real "frame.json" "unknown" 2 <| ". A run with it shows no difference. The four bytes at sp - 8 have to be " ++
+        "the same at the end, because no condition says that they are apart from the 4 bytes from a0.",
       otherProcessor "product.json" "unsupported.json" (.equivalent productSame) "equivalent" 0,
       otherProcessor "quotients.json" "unsupported-quotients.json"
         (.different quotientsInput quotientsDiffer) "different" 1,
@@ -505,13 +508,13 @@ def suite : Suite where
         let shown := [("a0", "0x00000001", "0x00000002")]
         return .all [
           check "long code without branches needs no limit" <|
-            differences (claim (long 0x00150513#32) (long 0x00250513#32)) [] ==
+            differences (claim (long 0x00150513#32) (long 0x00250513#32)) {} ==
               [("a0", "0x00001389", "0x0000138a")],
-          check "4096 steps are within the limit" (differences Tests.Different.lastStep [] == shown),
-          check "4097 steps are not" (differences Tests.Different.oneStepTooMany [] == []),
-          check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) [] == shown),
+          check "4096 steps are within the limit" (differences Tests.Different.lastStep {} == shown),
+          check "4097 steps are not" (differences Tests.Different.oneStepTooMany {} == []),
+          check "an input that gets to the end" (differences (claim (sometimes 1) (sometimes 2)) {} == shown),
           check "an input that never does" <|
-            differences (claim (sometimes 1) (sometimes 2)) [(10#5, 1#32)] == []],
+            differences (claim (sometimes 1) (sometimes 2)) { registers := [(10#5, 1#32)] } == []],
       json, full, compressed, loopCertificate, armChecks, armSearch dir,
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
