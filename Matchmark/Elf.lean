@@ -88,7 +88,7 @@ private def attrError := "damaged .riscv.attributes section"
 private def attrNumber (b : ByteArray) (pos limit : Nat) : Parse (Nat × Nat) := do
   let mut value := 0
   let mut factor := 1
-  for i in [pos:limit] do
+  for i in [pos:min limit (pos + 10)] do
     let byte := (b[i]!).toNat
     value := value + (byte % 128) * factor
     if byte < 128 then return (value, i + 1)
@@ -283,7 +283,7 @@ def claim (left right : System.FilePath) (name : String) : IO String := do
     let bytes ← IO.FS.readBinFile path
     let words ← IO.ofExcept <| (select bytes name).mapError fun e => IO.userError s!"{path}: {e}"
     let compressed ← IO.ofExcept <| (usesHalves bytes).mapError IO.userError
-    let multiply ← IO.ofExcept <| (attributesMultiply bytes).mapError IO.userError
+    let multiply ← IO.ofExcept <| (attributesMultiply bytes).mapError fun e => IO.userError s!"{path}: {e}"
     return (words.toArray.map RV32.Encoded.toHex, compressed, multiply)
   let a ← read left
   let b ← read right

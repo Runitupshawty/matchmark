@@ -237,7 +237,7 @@ argument.
 
 The generated claim names `"rv32i"`, `"rv32im"`, `"rv32ic"` or `"rv32imc"` to cover both files.
 The ELF header indicates 16-bit instructions; the `.riscv.attributes` section names multiplication
-and division extensions. A file without that section does not add multiplication or division. The code may contain instructions that the
-model does not cover. If an input gets to one, the answer cannot be `equivalent`. Inspect the claim with `show`
-before relying on the answer.
-
+and division extensions. A file without that section does not add multiplication or division. If the
+code of such a file multiplies or divides, change the name to `"rv32im"` or `"rv32imc"`.
+The code may contain instructions that the model does not cover. If an input gets to one, the answer
+cannot be `equivalent`. Inspect the claim with `show` before relying on the answer.

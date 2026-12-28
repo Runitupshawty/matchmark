@@ -88,17 +88,28 @@ def suite : Suite := ⟨"Elf", do
   let duplicateAttrs := (((fileM.set! 0x2b8 3).set! 0x2b9 0).set! 0x2ba 0).set! 0x2bb 0x70
   let unterminatedNumber := ((handM.set! 0x2f0 12).set! 0xa0 11).set! 0xaa 128
   let unterminatedText := handM.set! (0x9f + 23) 65
+  let longNumber := Id.run do
+    let mut b := handZ
+    for i in [0:11] do b := b.set! (0xaa + i) 128
+    return b
+  let rightError ← IO.FS.withTempDir fun dir => do
+    let path := dir / "right-damaged.o"
+    IO.FS.writeBinFile path (fileM.set! 0x9f 0)
+    let answer ← Cli.respond ["claim", "Tests/data/elf-left.o", path.toString, "--function", "example"]
+    return answer.1.contains s!"{path}: damaged .riscv.attributes section"
   let badArch := handAttributes fileM "badarch"
   let mut cutsOk := true
-  let bitsOk := true
+  let mut bitsOk := true
   for n in [0:24] do
     let cut := handM.set! 0x2f0 (UInt8.ofNat n)
-    if n != 1 && (Elf.attributesMultiply cut).isOk then cutsOk := false
+    if n != 1 && !damaged cut then cutsOk := false
     for bit in [0:8] do
       let b := handM[0x9f + n]!
       let changed := handM.set! (0x9f + n) (b ^^^ (1 <<< bit).toUInt8)
       match Elf.attributesMultiply changed with
-      | .ok _ | .error _ => pure ()
+      | .ok _ => pure ()
+      | .error e =>
+        unless e.startsWith "damaged .riscv.attributes section" do bitsOk := false
   let adjacentWords := match Elf.select adjacent "next" with
     | .ok words => words == [.word 0x00008067#32]
     | .error _ => false
@@ -173,6 +184,8 @@ def suite : Suite := ⟨"Elf", do
     check "attributes without m" ((Elf.attributesMultiply handPlain).toOption == some false),
     check "attributes vendor length" (damaged (handM.set! 0xa0 1)),
     check "attributes duplicate" (damaged duplicateAttrs),
+    check "attributes number exceeds ten bytes" (damaged longNumber),
+    check "damaged right file is named" rightError,
     check "attributes unterminated number" (damaged unterminatedNumber),
     check "attributes unterminated text" (damaged unterminatedText),
     check "attributes invalid architecture" (damaged badArch),
