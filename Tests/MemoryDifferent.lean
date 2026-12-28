@@ -75,6 +75,10 @@ private def different :
   ("a fixed address", inMemory [⟨zero, 0x20000000, 8, .write⟩] [lui a5 0x20000000, sw a1 0 a5]
     [lui a5 0x20000000, sw a1 4 a5] [] [],
     [(a1, 1)], [], [("memory at 0x20000000", "01", "00"), ("memory at 0x20000004", "00", "01")]),
+  ("a register that one side clears", inMemory (pair .read) [addi a1 zero 0] [],
+    [(a0, 0x1000), (a1, 1)], [], [("a1", "0x00000000", "0x00000001")]),
+  ("a return address that one side clears", inMemory (pair .read) [addi ra zero 0] [] [ra],
+    [(ra, 0x80000000), (a0, 0x1000)], [], [("the return address", "0x00000000", "0x80000000")]),
   ("a register that a condition fixes", inMemory (pair .read) [lw a1 0 a0] [lw a1 4 a0] [] [.eq a0 0x40010000],
     [(a0, 0x40010000)], [(0x40010004, "01 00 00 00")], [("a1", "0x00000000", "0x00000001")]),
   ("nine or ten words up to the first zero", inMemory [⟨a0, 0, 40, .read⟩] (untilZero 10) (untilZero 9) [a0, a3, a5],

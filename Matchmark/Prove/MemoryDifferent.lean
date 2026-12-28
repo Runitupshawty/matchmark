@@ -72,18 +72,16 @@ private def filler (seed address : Word) : Word :=
     let x := (x ^^^ (x >>> 15)) * 0x85ebca77#32
     x ^^^ (x >>> 13)
 
-/-- Memory when the code is entered. If two cells have a byte in common, the first one says what it holds. -/
+/--
+Memory when the code is entered. If two cells have a byte in common, the last one says what it holds. The code can use a
+cell only at a multiple of its size, so it does not matter what comes of any other one.
+-/
 private def Question.memory (q : Question) (values : Values) : Fast.Memory := Id.run do
   let seed := values.getD q.rest 0#32
   let mut memory : Fast.Memory := { first := filler seed }
-  for k in [:q.cells.size] do
-    let index := q.cells.size - 1 - k
+  for index in [:q.cells.size] do
     let cell := q.cells[index]!
-    let value := values.getD (32 + index) 0#32
-    let address := get values cell.reg + cell.offset
-    if address.toNat % cell.size = 0 then memory := memory.store address value cell.size
-    else for i in [:cell.size] do
-      memory := memory.store (address + .ofNat 32 i) (value >>> (8 * i)) 1
+    memory := memory.store (get values cell.reg + cell.offset) (values.getD (32 + index) 0#32) cell.size
   let filled := memory
   return { parts := q.claim.parts (regs values), first := filled.word }
 
@@ -125,8 +123,8 @@ private def Question.accesses (q : Question) (limit : Nat) (values : Values) : A
   of (q.left.run limit values memory) ++ of (q.right.run limit values memory)
 
 /--
-The cells for these loads and stores, at most so many. If parts of memory at several registers have the bytes,
-there is one for each register.
+The cells for these loads and stores, at most so many. If parts of memory at several registers have the bytes, the cell
+belongs to the first of them.
 -/
 private def Question.cellsFor (q : Question) (values : Values) (most : Nat) (known : Array Cell)
     (accesses : Array Fast.Access) : Array Cell := Id.run do
@@ -136,7 +134,7 @@ private def Question.cellsFor (q : Question) (values : Values) (most : Nat) (kno
   for access in accesses do
     if cells.size < most && !seen.contains (access.address, access.size) then
       seen := seen.insert (access.address, access.size)
-      for reg in ((parts.filter fun (_, region) => region.Has access.address access.size).map (·.1)).eraseDups do
+      if let some (reg, _) := parts.find? fun (_, region) => region.Has access.address access.size then
         let cell := ⟨reg, access.address - get values reg, access.size⟩
         unless cells.contains cell do cells := cells.push cell
   return cells
@@ -165,8 +163,8 @@ private def Question.withInput (q : Question) (input : Input) : Question × Valu
     Fast.valuesOf input ++ (input.bytes.map fun (_, byte) => byte.setWidth 32).toArray ++ #[0#32])
 
 /--
-How both sides end with this input, if they do within the limit: after how many steps at most, and which byte is
-the first that differs, unless a register or the return address does.
+How both sides end with this input, if they do within the limit: after how many steps at most, and a byte that differs,
+unless a register or the return address does.
 -/
 def ends (c : Claim) (input : Input) (limit : Nat) : Option (Nat × Option Word) := do
   let (q, values) := (Question.of c).withInput input
@@ -175,10 +173,7 @@ def ends (c : Claim) (input : Input) (limit : Nat) : Option (Nat × Option Word)
   let .returned b after' n := q.right.run limit values memory | none
   let sameRegisters := (get a 1#5 ^^^ get b 1#5) &&& 0xfffffffe#32 = 0#32 &&
     q.watched.all fun reg => get a reg = get b reg
-  let bytes := q.differing values after after'
-  let first := bytes.foldl (init := none) fun (first : Option Word) address =>
-    if first.all fun other => address.toNat < other.toNat then some address else first
-  return (max m n, if sameRegisters then first else none)
+  return (max m n, if sameRegisters then (q.differing values after after').head? else none)
 
 /--
 Values that put the parts of memory far from each other and from address zero, each register on a multiple of
