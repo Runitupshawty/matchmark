@@ -120,7 +120,34 @@ def suite : Suite := ⟨"builds", do
           let symbol := number (header + 16) 4 + 16 * j
           if number (symbol + 12) 1 % 16 == 2 then bytes := bytes.set! (symbol + 8) 0
     return bytes
+  let clean : Builds.Comparison := ⟨[("a", .same), ("b", .changed)], .ok [], []⟩
+  let nasty := ["", ".", "..", "A", "a", "a-2", "A", "CON", "con.txt", "prn", "aux", "nul",
+    "com1", "com9.x", "lpt1", "LPT9.foo", "com0", "lpt10", "x/y", "x\\y", "x:y", "x*y",
+    "x?y", "x\"y", "x<y", "x>y", "x|y", "é", "_", "-", ".hidden", "a b", "a\nb"]
+  let filenames := Builds.fileNames nasty
+  let code := Builds.exitCode clean
   return .all [
+    check "portable filenames" (Builds.fileNames ["abc-Z_09.txt", ".hidden", "", "a/b", "é"] ==
+      ["abc-Z_09.txt.json", "_hidden.json", "_.json", "a_b.json", "_-2.json"]),
+    check "filename collisions include generated names" (Builds.fileNames ["a", "A", "a-2", "a"] ==
+      ["a.json", "A-2.json", "a-2-2.json", "a-3.json"]),
+    check "windows device names" (Builds.fileNames ["CON", "prn.txt", "Aux", "nul", "com1", "COM9.x",
+      "lpt1", "LPT9.foo", "com0", "lpt10"] ==
+      ["_CON.json", "_prn.txt.json", "_Aux.json", "_nul.json", "_com1.json", "_COM9.x.json",
+       "_lpt1.json", "_LPT9.foo.json", "com0.json", "lpt10.json"]),
+    check "filename length" (Builds.fileNames [String.ofList (List.replicate 101 'a')] ==
+      [String.ofList (List.replicate 100 'a') ++ ".json"]),
+    check "nasty filenames are unique ignoring case" (filenames.length == nasty.length &&
+      (filenames.map String.toLower).eraseDups.length == nasty.length),
+    check "equivalent changed function" (code [("b", .equivalent)] == 0),
+    check "missing answer" (code [] == 2),
+    check "unknown and no claim" (code [("b", .unknown)] == 2 && code [("b", .noClaim)] == 2),
+    check "error and difference precedence" (code [("b", .error)] == 3 &&
+      code [("b", .error), ("c", .different)] == 1),
+    check "other function states" ([Builds.State.onlyOld, .onlyNew, .duplicate, .uncovered "x",
+      .unreadable "x"].all fun state => Builds.exitCode ⟨[("a", state)], .ok [], []⟩ [] == 2),
+    check "data and outside affect exit" (Builds.exitCode ⟨[], .ok ["x"], []⟩ [] == 2 &&
+      Builds.exitCode ⟨[], .error "x", []⟩ [] == 2 && Builds.exitCode ⟨[], .ok [], ["x"]⟩ [] == 2),
     check "entry address changed" (textOf tableBytes otherEntry ==
       some (2, "same code                   add_table\ndata is the same\nentry address differs\n")),
     check "code past a symbol changed" ((textOf shortSymbol changedTail).any fun (code, out) =>

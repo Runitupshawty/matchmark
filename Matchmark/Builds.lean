@@ -207,20 +207,58 @@ private def printable (line : String) : String :=
     if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
     else c
 
+/-- Formats one function in the listing. -/
+def functionLine (name : String) (state : State) : String :=
+  let (label, detail) := match state with
+    | .onlyOld => ("only in old", "")
+    | .onlyNew => ("only in new", "")
+    | .same => ("same code", "")
+    | .uncovered reason => ("same words but not covered", s!": {reason}")
+    | .changed => ("changed", "")
+    | .duplicate => ("duplicate", "")
+    | .unreadable reason => ("unreadable", s!": {reason}")
+  let padding := String.ofList (List.replicate (28 - label.length) ' ')
+  printable (label ++ padding ++ name ++ detail)
+
+/-- Gives each function a distinct portable claim filename. -/
+def fileNames (names : List String) : List String := Id.run do
+  let mut used : List String := []
+  let mut result := []
+  for name in names do
+    let chars := name.toList.take 100 |>.map fun c =>
+      if c.isAlphanum && c.toNat < 128 || c == '_' || c == '-' || c == '.' then c else '_'
+    let chars := match chars with
+      | '.' :: rest => '_' :: rest
+      | [] => ['_']
+      | _ => chars
+    let mut base := String.ofList chars
+    let device := (base.splitOn ".").head!.toLower
+    if ["con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+        "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8",
+        "lpt9"].contains device then base := "_" ++ base
+    let mut candidate := base ++ ".json"
+    for i in [2:names.length + 3] do
+      if used.contains candidate.toLower then candidate := base ++ "-" ++ toString i ++ ".json"
+    used := candidate.toLower :: used
+    result := candidate :: result
+  return result.reverse
+
+/-- The answer for a changed function. -/
+inductive Answer
+  | equivalent | different | unknown | error | noClaim
+  deriving BEq, Repr
+
+/-- Combines answers with the parts of a comparison that have no answer. -/
+def exitCode (c : Comparison) (answers : List (String × Answer)) : UInt32 :=
+  if answers.any (fun (_, a) => a == .different) then 1
+  else if answers.any (fun (_, a) => a == .error) then 3
+  else if c.functions.all (fun (name, state) => state == .same ||
+      (state == .changed && answers.any (fun (n, a) => n == name && a == .equivalent))) &&
+      (match c.data with | .ok [] => true | _ => false) && c.outside.isEmpty then 0 else 2
+
 /-- Formats a comparison for a person. -/
 def Comparison.text (c : Comparison) : String := Id.run do
-  let mut lines := []
-  for (name, state) in c.functions do
-    let (label, detail) := match state with
-      | .onlyOld => ("only in old", "")
-      | .onlyNew => ("only in new", "")
-      | .same => ("same code", "")
-      | .uncovered reason => ("same words but not covered", s!": {reason}")
-      | .changed => ("changed", "")
-      | .duplicate => ("duplicate", "")
-      | .unreadable reason => ("unreadable", s!": {reason}")
-    let padding := String.ofList (List.replicate (28 - label.length) ' ')
-    lines := lines ++ [label ++ padding ++ name ++ detail]
+  let lines := c.functions.map fun (name, state) => functionLine name state
   let dataLine := match c.data with
     | .ok [] => "data is the same"
     | .ok names => "data differs: " ++ String.intercalate ", " names
