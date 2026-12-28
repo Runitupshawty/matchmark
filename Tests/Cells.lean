@@ -385,11 +385,10 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
       calculated),
     ("no memory", inMemory [] [lw a2 0 a0] [lw a2 0 a0], "left", 1, lw a2 0 a0,
       "uses memory, and the claim names none"),
-    -- `lbu a1, 0(a0)` and `sh a1, 0(a0)`
-    ("a load of a byte", one [0x00054583#32], "left", 1, 0x00054583#32,
-      "loads a byte, and proofs cover only whole words"),
-    ("a store of a halfword", one [0x00b51023#32], "left", 1, 0x00b51023#32,
-      "stores a halfword, and proofs cover only whole words")]
+    ("a load of a byte", one [lbu a1 0 a0], "left", 1, lbu a1 0 a0,
+      "loads a byte, and a proof of equivalence covers only whole words"),
+    ("a store of a halfword", one [sh a1 0 a0], "left", 1, sh a1 0 a0,
+      "stores a halfword, and a proof of equivalence covers only whole words")]
 
 /-- Memory with a cell at `a0`, and the part whose bytes it may have although only that part has to be the same -/
 private def notes : List (String × List Part × List Cond × Option Part) :=
