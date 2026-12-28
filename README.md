@@ -127,7 +127,8 @@ may be.
 matchmark compare claim.json --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
-The [examples](examples/README.md) have claims to try, and `matchmark --help` lists all options.
+The [examples](examples/README.md) have claims to try, among them bugs from [a C library](examples/digit-range/) and
+from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all options.
 
 ## What it covers
 
