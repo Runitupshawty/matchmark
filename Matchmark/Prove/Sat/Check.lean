@@ -86,7 +86,7 @@ structure Plan where
   /-- the numbers of steps for `Paths.along` -/
   steps : List Nat
   /-- when each instruction has its turn, or nothing if that is in the order of the indices -/
-  turns : List Nat
+  turns : List Nat := []
   deriving DecidableEq, Repr
 
 /-- Follows one side by a plan, from the rows of `t`. -/

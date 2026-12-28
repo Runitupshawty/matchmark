@@ -33,14 +33,15 @@ private def input (seed : Nat) : Array Word := Id.run do
     r := r.push (.ofNat 32 (special.getD kind any))
   return if seed % 3 == 0 then r.set! 11 (r.getD 10 0#32) else r
 
-private def begun (code : List Encoded) : Option Paths := Paths.start code (Sat.start 32 []) .empty
+private def begun (code : List Encoded) (turns : List Nat := []) : Option Paths :=
+  Paths.start code (Sat.start 32 []) .empty turns
 
 /-- Code that uses no memory has no cells. -/
 private def noCells : Layout := { width := 32, slots := .empty }
 
 /-- Follows code from its start, for at most `limit` steps. -/
-private def followed (code : List Encoded) (limit : Nat := 100) : Option Paths :=
-  (begun code).bind (·.follow code (lines code) noCells limit)
+private def followed (code : List Encoded) (limit : Nat := 100) (turns : List Nat := []) : Option Paths :=
+  (begun code turns).bind (·.follow code (lines code) noCells limit)
 
 /-- Follows code by a plan, as a proof does. -/
 private def planned (code : List Word) (plan : List Nat) : Option Paths :=
@@ -85,6 +86,27 @@ private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) :
     | some after => (List.range count).map fun seed =>
       let found := wrong code after (input seed)
       check s!"{name}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
+
+/-- Made-up numbers that say when each instruction has its turn. Some have it at the same time. -/
+private def madeUpTurns (code : List Encoded) (seed : Nat) : List Nat := Id.run do
+  let mut g := mkStdGen seed
+  let mut turns := []
+  for _ in code do
+    let (turn, g1) := randNat g 0 (2 * code.length)
+    g := g1
+    turns := turn :: turns
+  return turns
+
+/-- Follows code in made-up orders, and stops on the way after every number of steps up to `limit`. -/
+private def anyOrder (name : String) (code : List Encoded) (limit orders count : Nat) : Result :=
+  Result.all <| (List.range orders).flatMap fun order =>
+    let turns := madeUpTurns code order
+    (List.range (limit + 1)).flatMap fun steps =>
+      match followed code steps turns with
+      | none => [check s!"{name}, turns {turns}: gives up in {steps} steps" false]
+      | some after => (List.range count).map fun seed =>
+        let found := wrong code after (input seed)
+        check s!"{name}, turns {turns}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
 /-- After `code`, this other code needs no new clauses, and it gets to the same rows with the same guards. -/
 private def shares (name : String) (code other : List Encoded) (limit : Nat := 100) : Result :=
@@ -256,6 +278,12 @@ def suite : Suite where
     onTheWay "nested" nested 9 20,
     onTheWay "loop" loop 30 10,
     onTheWay "three rounds" threeRounds 14 10,
+    anyOrder "absolute" absolute 5 5 20,
+    anyOrder "choose" choose 14 20 20,
+    anyOrder "two returns" twoReturns 7 10 20,
+    anyOrder "nested" nested 20 20 10,
+    anyOrder "loop" loop 20 10 10,
+    anyOrder "both sizes" chooseMixed 14 10 10,
     check "loop: still open after 100 steps"
       ((followed loop).any fun s => s.places.any (·.index < loop.length)),
     givenUp 1, givenUp 2, givenUp 3, givenUp 4, givenUp 5,

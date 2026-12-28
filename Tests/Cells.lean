@@ -278,7 +278,7 @@ private def everyUse : List Word :=
 
 /-- Whether a proof can follow this load or store, if it names these cells. -/
 private def followsWith (word : Word) (cells : List Cell) : Bool :=
-  (Sat.problem (inMemory (pair .write) [word] [word]) cells [2] [2]).isSome
+  (Sat.problem (inMemory (pair .write) [word] [word]) cells { steps := [2] } { steps := [2] }).isSome
 
 /-- Whether a proof can follow this load or store, if it names the cell of four bytes at `a0` plus `offset`. -/
 private def follows (word : Word) (offset : Int := 0) : Bool := followsWith word [wordAt a0 (.ofInt 32 offset)]
