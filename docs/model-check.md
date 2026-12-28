@@ -9,7 +9,7 @@ So `lake test` compares each model with tools that were written by other people 
 |---|---|---|
 | Which instruction does this word stand for? | GNU objdump | 28,488 words |
 | Which instruction does this 16-bit halfword stand for? | GNU objdump | all 65,536 halfwords |
-| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 5,800 runs each, 200 for each operation |
+| What does the instruction do to the registers? | QEMU and the [Sail RISC-V model](https://github.com/riscv/sail-riscv) | 6,688 runs each, at least 200 for each operation |
 | What does a 16-bit calculation do, and where is the next instruction? | QEMU | 2,400 runs |
 | Which path does a branch or jump take? | QEMU | 1,792 runs, 256 for each instruction |
 | What does a load or store do to the registers and memory? | QEMU | 2,048 runs, 256 for each instruction |
@@ -26,6 +26,10 @@ inputs, and a mistake that all models share would stay unseen.
 - **Runs:** the smallest and largest numbers, shifts by 31, 32 and 33, random numbers, `x0` as an
   input and as the destination, both inputs in the same register, and a destination that is also an
   input. After each run all 32 registers are compared.
+- **Runs with extreme numbers:** every pair of 0, 1, -1 and the smallest and largest signed numbers for each
+  operation on two registers; the constants 0, 1, -1, 2047 and -2048 for each operation with a constant, with the
+  same numbers and with the numbers next to the constant; shifts by 0, 1 and 31. The registers are always different
+  ones and never `x0`, so every result can be seen. `lake test` checks that none of these runs is missing.
 - **Runs that multiply or divide:** 200 for each of the eight instructions. 64 of them are every pair of
   0, 1, 2, 7, -7, -1 and the smallest and largest signed numbers, which includes division by zero and the
   smallest number divided by -1. The others are random numbers of all sizes and both signs, with the same
@@ -136,7 +140,7 @@ python3 tools/model_check.py record-sail  # save results and version if all matc
 ```
 
 The Sail simulator runs the same generated RV32 program and records all 32 registers after
-each instruction. Its 5,800 cases show no register differences from QEMU. The recorded
+each instruction. Its 6,688 cases show no register differences from QEMU. The recorded
 destination values are in `execute-sail.txt`; `lake test` compares them with the model without
 needing Sail. This tests a sample of behavior. It does not prove that the models always agree.
 

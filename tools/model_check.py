@@ -298,7 +298,7 @@ def cases(decoded):
                 x, y = rng.getrandbits(32), rng.getrandbits(32)
             result.append((word, kind, rd, rs1, rs2, x, y))
     result += [(RET_WORD, RET, 0, 1, 0, 0, 0)] * RUNS_PER_OPERATION
-    return result + multiply_and_divide_cases(decoded)
+    return result + multiply_and_divide_cases(decoded) + edge_cases(decoded)
 
 
 def multiply_and_divide_cases(decoded):
@@ -323,6 +323,40 @@ def multiply_and_divide_cases(decoded):
                     x = y
             word = lines[i % len(lines)][0] & 0xFE00707F | rd << 7 | rs1 << 15 | rs2 << 20
             result.append((word, REGISTER, rd, rs1, rs2, x, y))
+    return result
+
+
+def edge_cases(decoded):
+    """Every pair of small and extreme numbers for each operation, and the constants at both ends of their range.
+
+    The registers are three different ones and never x0, so that every result can be seen."""
+    rng = random.Random(SEED + 6)
+    edges = [0, 1, 0xFFFFFFFF, 0x80000000, 0x7FFFFFFF]
+    first = {}
+    for word, kind, operation, *_ in decoded:
+        if kind in (REGISTER, CONSTANT, LUI) and operation < FIRST_M:
+            first.setdefault((kind, operation), word)
+    runs = []
+    for (kind, operation), word in sorted(first.items()):
+        if kind == REGISTER:
+            values = [*edges, 31, 32, 33]
+            runs += [(kind, word & 0xFE00707F, x, y) for x in values for y in values]
+        elif kind == LUI:
+            runs += [(kind, word & 0x7F | constant << 12, 0, 0) for constant in (0, 1, 0x7FFFF, 0x80000, 0xFFFFF)]
+        elif OPERATIONS[operation] in ("sll", "srl", "sra"):
+            runs += [(kind, word & 0xFE00707F | amount << 20, x, 0) for amount in (0, 1, 31) for x in edges]
+        else:
+            for constant in (0, 1, -1, 2047, -2048):
+                near = [n % 2**32 for n in (constant - 1, constant, constant + 1)]
+                runs += [(kind, word & 0x707F | constant % 2**12 << 20, x, 0) for x in sorted({*edges, *near})]
+    result = []
+    for kind, word, x, y in runs:
+        rd, rs1, rs2 = rng.sample(range(1, 32), 3)
+        if kind == LUI:
+            rs1 = 0
+        if kind == REGISTER:
+            word |= rs2 << 20
+        result.append((word | rd << 7 | rs1 << 15, kind, rd, rs1, rs2, x, y))
     return result
 
 

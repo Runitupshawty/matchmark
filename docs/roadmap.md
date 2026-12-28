@@ -7,10 +7,10 @@ For every function that changed it says `equivalent` with a proof, `different` w
 | Milestone | What a user can do at the end | State |
 |---|---|---|
 | [1. Foundation](#1-foundation) | Ask about short code that only calculates, and get an answer that anyone can recheck | done |
-| [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for such code | done |
+| [2. Settle arithmetic](#2-settle-arithmetic) | Rely on getting an answer for code that only calculates | done |
 | [3. Whole functions](#3-whole-functions) | Ask about functions with branches, memory and loops | under way |
 | [4. Arm Cortex-M](#4-arm-cortex-m) | Ask about firmware for Cortex-M0 and M0+ | under way |
-| [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and have it watch every change | under way |
+| [5. Everyday use](#5-everyday-use) | Point Matchmark at two builds of a program and get an answer for every function that changed | under way |
 | [6. A frame for every processor](#6-a-frame-for-every-processor) | Ask about firmware for Cortex-M3 and M4, and add a processor that is missing | under way |
 | [7. The common processors](#7-the-common-processors) | Ask about programs for phones, PCs and servers | planned |
 | [8. Interrupts and devices](#8-interrupts-and-devices) | Ask about drivers and interrupt handlers | planned |
@@ -33,10 +33,10 @@ first two come with a [certificate](certificate.md).
 
 ## 2. Settle arithmetic
 
-RISC-V code that only calculates, without multiplying or dividing, gets a verdict nearly always. A *SAT solver*, a
-program that searches for a solution to a huge puzzle of true and false, answers the question. It also writes down why
-there is no solution, and Lean's kernel [goes through these steps](how-it-works.md#proofs-from-a-sat-solver), so nobody
-has to believe the solver.
+RISC-V code that only calculates, without multiplying or dividing, gets a verdict, `equivalent` or `different`, nearly
+always. A *SAT solver*, a program that searches for a solution to a huge puzzle of true and false, answers the question.
+It also writes down why there is no solution, and Lean's kernel [goes through these
+steps](how-it-works.md#proofs-from-a-sat-solver), so nobody has to believe the solver.
 
 This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`, also in claims that limit an
 input. Long code with different calculations can take the solver too much time.
@@ -110,7 +110,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
   [answer for each of them](../tasks/builds-claims.md)
 - [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
-- [ ] [Releases](../tasks/first-release.md) that install with one command
+- [x] [Releases](https://github.com/Runitupshawty/matchmark/releases) that install with one command
 
 **Done when** another open-source firmware project uses it on its own changes.
 
@@ -144,7 +144,7 @@ or `not reviewed` if nobody but its author has read it.
 ## 7. The common processors
 
 64-bit RISC-V, 64-bit Arm, x86-64, and 32-bit Arm as in older phones and in many boards that run Linux. A function that
-is only complete when the program is loaded, such as one that calls a shared library, is to be compared by its calls.
+is only complete when the program is loaded, such as one that calls a shared library, is compared by its calls.
 [Events](design/README.md#events) says how.
 
 **Done when**, for each of the four,
@@ -185,6 +185,4 @@ bits](https://github.com/qemu/qemu/blob/v11.2.0/target/ppc/translate.c#L5061), a
 
 ## Outside the milestones
 
-- Floating-point and vector instructions. Code with one of them gets `unknown`, and the reason names the instruction.
-- Suggestions for claims by an AI, which a person reviews.
-- A second checker built on other foundations, such as [Rattle's](research/rattle-and-antt.md).
+Floating-point and vector instructions. Code with one of them gets `unknown`, and the reason names the instruction.

@@ -11,7 +11,8 @@ check: python3 tools/tasks.py check
 
 ## Goal
 
-A user can see which obstacles prevent comparison of two builds of real 32-bit RISC-V firmware.
+Compare two builds of a real 32-bit RISC-V firmware with `matchmark builds`, and write down how many functions
+get each answer and why the others get `unknown`.
 
 ## Done when
 

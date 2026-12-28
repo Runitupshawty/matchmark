@@ -82,7 +82,7 @@ A processor model says what the bits of an instruction mean, what one instructio
 - **Floating-point and vector instructions** are outside of the models. Code with one of them gets `unknown`, and the
   reason names the instruction.
 
-When [milestone 6](../roadmap.md#6-a-frame-for-every-processor) is done, what processors have in common is in one place:
+[Milestone 6](../roadmap.md#6-a-frame-for-every-processor) puts what processors have in common in one place:
 
 - One statement for all processors takes the model as its parameter. A processor brings its registers and flags, how the
   bits of an instruction are read, what one instruction does, how a function gets its arguments and returns, and
@@ -103,11 +103,16 @@ An *event* is a call to a function that the claim names, or a read or write of m
 with the same results.
 
 - **Calls.** If the code of the called function is part of the claim, the run goes through it. If the claim only names
-  the function, the call is an event: the same function, with the same arguments and the same memory outside of scratch
-  parts. After it both sides go on with the same unknown values in the registers and the memory that the function may
-  change. Functions are matched by their names and not by their addresses. The answer lists for each function that is
-  only named what it takes for granted: the function returns, keeps the registers that the calling convention protects,
-  and leaves the scratch memory of its caller alone. A call into a shared library is such a call.
+  the function, the call is an event: the same function, with the same arguments and the same memory. Scratch memory
+  can differ between the two sides, so the claim names the scratch memory that the function uses: arguments on the
+  stack, and a number of bytes behind a pointer, as when a call gets the address of a local variable. These bytes
+  belong to the event. If the code gives away an address in scratch memory that the claim does not name, the answer is
+  `unknown`. After the event both sides go on with the same unknown values in the registers and the memory that the
+  function may change. The function can overwrite its arguments on the stack and everything below the stack pointer, so
+  what is there afterwards is unknown and can differ between the sides. Functions are matched by their names and not by
+  their addresses. The answer lists for each function that is only named what it takes for granted: the function
+  returns, keeps the registers that the calling convention protects, and uses no other scratch memory of its caller. A
+  call into a shared library is such a call.
 - **Devices.** A `shared` part of memory can change at any time, so a read of it may give any value that the conditions
   of the claim allow. Reads and writes of it have the same address, size and value on both sides, in the same order. A
   read that is left out makes a difference, and so do two writes that are joined. A claim can say that a device

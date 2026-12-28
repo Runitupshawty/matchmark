@@ -21,7 +21,7 @@ memory that the claim names hold.
 - Inputs meet the conditions, also `multipleOf` and `apart`. If parts may overlap, inputs where they do are
   tried too: a copy that is only right for separate buffers gets `different` without the condition `apart`.
 - Two stores to different addresses in the other order get `different` if the addresses may be the same.
-- A proof for one input takes only a few seconds.
+- A proof for one input takes at most 10 seconds on GitHub's machines.
 
 ## Notes
 

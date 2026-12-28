@@ -432,10 +432,12 @@ def multiplyAndDivide : Result :=
     check "no 16-bit instruction needs the M extension" <|
       (List.range 65536).all fun n => !(Encoded.half (.ofNat 16 n)).needsM]
 
+/-- The numbers in each line of a recorded file. -/
+def numbers (path : System.FilePath) : IO (List (List Nat)) :=
+  return (← IO.FS.lines path).toList.filterMap fun l => (l.splitOn " ").mapM String.toNat?
+
 /-- Whether the recordings have enough of each instruction of the M extension, and its special cases. -/
 def multiplyAndDivideSample : IO Result := do
-  let numbers (path : System.FilePath) := return (← IO.FS.lines path).toList.filterMap fun l =>
-    ((l.splitOn " ").mapM fun (s : String) => s.toNat? : Option (List Nat))
   let words ← numbers "Tests/data/decode.txt"
   let runs ← numbers "Tests/data/execute.txt"
   let sail ← numbers "Tests/data/execute-sail.txt"
@@ -453,15 +455,56 @@ def multiplyAndDivideSample : IO Result := do
     check s!"funct3 {funct3} of the M extension: {count} words, and enough runs"
       (count ≥ 200 && enough runs && enough sail)
 
+/-- The instruction word of a recorded run with zeros in place of its registers, and the inputs that it reads. Only
+for runs that show what the operation makes of its inputs: no register is x0, and the inputs are in two of them. -/
+def visible : List Nat → Option (List Nat)
+  | [w, x, y, _] =>
+    let (rd, rs1, rs2) := (w / 2 ^ 7 % 32, w / 2 ^ 15 % 32, w / 2 ^ 20 % 32)
+    if rd == 0 then none
+    else if w % 128 == 0x37 then some [w - rd * 2 ^ 7]
+    else if rs1 == 0 then none
+    else if w % 128 == 0x13 then some [w - rd * 2 ^ 7 - rs1 * 2 ^ 15, x]
+    else if w % 128 == 0x33 && rs2 != 0 && rs1 != rs2 then
+      some [w - rd * 2 ^ 7 - rs1 * 2 ^ 15 - rs2 * 2 ^ 20, x, y]
+    else none
+  | _ => none
+
+/-- The runs that the recordings need, as `visible` gives them: every pair of 0, 1, -1 and the smallest and largest
+signed numbers for each operation, and the constants at both ends of their range. -/
+def edges : List (List Nat) :=
+  let numbers := [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+  let word (opcode funct3 top : Nat) := opcode + funct3 * 2 ^ 12 + top * 2 ^ 20
+  -- `sub`, `sra` and `srai` have 0x400 in the upper 12 bits
+  let pairs := [(0, 0), (0, 0x400), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0), (5, 0x400), (6, 0), (7, 0)].flatMap
+    fun (funct3, top) => numbers.flatMap fun x => numbers.map fun y => [word 0x33 funct3 top, x, y]
+  let shifts := [(1, 0), (5, 0), (5, 0x400)].flatMap fun (funct3, top) =>
+    [0, 1, 31].flatMap fun amount => numbers.map fun x => [word 0x13 funct3 (top + amount), x]
+  -- each constant with the numbers next to it
+  let constants := [0, 2, 3, 4, 6, 7].flatMap fun funct3 => [0, 1, -1, 2047, -2048].flatMap fun (constant : Int) =>
+    let low (bits : Nat) (n : Int) := (n % 2 ^ bits).toNat
+    (numbers ++ [constant - 1, constant, constant + 1].map (low 32)).map fun x => [word 0x13 funct3 (low 12 constant), x]
+  let upper := [0, 1, 0x7ffff, 0x80000, 0xfffff].map fun constant => [0x37 + constant * 2 ^ 12]
+  pairs ++ shifts ++ constants ++ upper
+
+/-- Whether both recordings have the runs with extreme numbers, in registers that show the result. -/
+def edgeSample : IO Result := do
+  let mut results := []
+  for path in ["Tests/data/execute.txt", "Tests/data/execute-sail.txt"] do
+    let runs := (← numbers path).filterMap visible
+    let missing := edges.filter (!runs.contains ·)
+    results := check s!"{path} lacks {missing.length} runs, such as {missing.take 3}" missing.isEmpty :: results
+  return .all results
+
 def suite : Suite where
   name := "model against objdump, QEMU and Sail"
   run := return .all [
     ← decodeFile,
     ← halvesFile,
     ← halfRunsFile,
-    ← file "Tests/data/execute.txt" 5800 checkExecute,
-    ← file "Tests/data/execute-sail.txt" 5800 checkExecute,
+    ← file "Tests/data/execute.txt" 6688 checkExecute,
+    ← file "Tests/data/execute-sail.txt" 6688 checkExecute,
     ← multiplyAndDivideSample,
+    ← edgeSample,
     multiplyAndDivide,
     ← branchFile,
     ← memoryFile,
