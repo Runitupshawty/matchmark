@@ -102,12 +102,12 @@ Matchmark takes two builds of a program and answers for every function that chan
 
 - [x] Take a function out of a compiled program (an ELF file) by its name
 - [x] Keep proofs, so that the same question is not searched for twice. The judge looks at a kept proof each time
-- [x] Cover the 16-bit instructions of RISC-V in claims
-- [ ] Take functions with 16-bit instructions out of [compiled files](../tasks/elf-compressed.md)
+- [x] Cover the 16-bit instructions of RISC-V in claims and in compiled files
 - [x] Find differences in code that multiplies or divides
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
 - [ ] Functions that call others. A call is an [event](design/README.md#events)
-- [ ] Compare [two builds of a whole program](../tasks/compare-builds.md)
+- [ ] List [which functions differ](../tasks/compare-builds.md) between two builds of a program, and
+  [answer for each of them](../tasks/builds-claims.md)
 - [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
 - [ ] [Releases](../tasks/first-release.md) that install with one command
 

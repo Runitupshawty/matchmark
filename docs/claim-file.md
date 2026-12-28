@@ -227,8 +227,7 @@ and `t0-t6` to differ, as for an ordinary function that returns one 32-bit value
 calling convention (ILP32). For a 64-bit return, remove `a1` from `mayDiffer`; for a function that returns
 nothing, you may add `a0` to it. Edit the claim for a different calling convention or assumptions.
 
-The generated claim always says `"rv32i"`. If the code multiplies or divides, and was compiled for a
-processor that can, change it to `"rv32im"`. The command does not take files with 16-bit instructions
-([planned](../tasks/elf-compressed.md)). Compile with `-march=rv32i` or `-march=rv32im`, or write the claim
-yourself with `objcopy` as above. The code may contain instructions that the model does not cover. If an input
-gets to one, the answer cannot be `equivalent`. Inspect the claim with `show` before relying on the answer.
+The generated claim says `"rv32ic"` if either file enables 16-bit instructions, and `"rv32i"` otherwise. If the
+code multiplies or divides, change this to `"rv32imc"` or `"rv32im"`. The code may contain instructions that the
+model does not cover. If an input gets to one, the answer cannot be `equivalent`. Inspect the claim with `show`
+before relying on the answer.

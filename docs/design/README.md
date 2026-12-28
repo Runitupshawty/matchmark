@@ -52,7 +52,7 @@ claim and has the proof judged. Nothing from the folder is ever built or run.
 
 - A certificate is checked with the versions of Matchmark and Lean that made it. The processor model is part of the
   statement, and Lean's library is part of the proof.
-- A proof takes about 8 to 9 megabytes for `different` and 25 megabytes or more for `equivalent`, because it contains
+- A proof takes about 8 to 9 megabytes for `different` and 23 megabytes or more for `equivalent`, because it contains
   everything from Lean's library that it uses.
 
 ## Language and dependencies
