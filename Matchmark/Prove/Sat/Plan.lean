@@ -159,8 +159,7 @@ private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (size 
   else if !cell.aligned c.assume size then s!"{there}, and no condition says that this is a multiple of {size}"
   else
     let own := w.cells.filter fun cell => cell.reg == reg && (cell.offset - plus).toNat < size
-    let other := w.cells.find? fun other =>
-      !own.contains other && own.any fun cell => !isApart (apartSets c [cell, other]) 3 0
+    let other := w.cells.find? fun other => own.any fun cell => !isApart (apartSets c [cell, other]) 3 0
     let used := other.elim "a part of them" fun cell => bytes cell cell.size
     s!"{there}. Another load or store uses {used}, and no condition keeps the two apart, " ++
       "so Matchmark cannot say what the store changes"

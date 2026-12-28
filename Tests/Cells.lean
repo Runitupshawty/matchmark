@@ -389,6 +389,8 @@ private def proved : List (String × Claim) := [
     [lw a1 0 a0, 0x00c5c6b3#32, 0x00c5f733#32, add a3 a3 a4, sw a3 4 a0] [a4]),
   ("four bytes put together, and the word", inMemory (pair .read) (together [0, 1, 2, 3]) [lw t0 0 a0] [t1]),
   ("a word stored byte by byte", inMemory (pair .write) (apartFrom [0, 1, 2, 3]) [sw a1 0 a0] [t0]),
+  ("a load between two words, where no run gets to", inMemory (pair .read)
+    [andi t0 a2 1, addi t1 zero 2, bne t0 t1 8, lw a3 2 a0, lw a1 0 a0] [lw a1 0 a0] [t0, t1]),
   ("the lowest byte of a word", inMemory (pair .read) [lw a1 0 a0, andi a1 a1 255] [lbu a1 0 a0]),
   ("two halfwords stored in a word, and all of it", inMemory (pair .write) [sh a1 0 a0, srli t0 a1 16, sh t0 2 a0]
     [sw a1 0 a0] [t0])]
@@ -501,7 +503,10 @@ private def cellsOf : List (String × Claim × List Cell) := [
   ("a halfword", inMemory (pair .read) [lhu a1 2 a0] [], [byteAt a0 2, byteAt a0 3]),
   ("a word and one of its bytes", inMemory (pair .read) [lw a1 0 a0, lw a2 4 a0, lbu a3 6 a0] [],
     wordAt a0 0 :: (List.range 4).map fun (k : Nat) => byteAt a0 (4 + .ofNat 32 k)),
-  ("a word, one of its bytes and a byte of another word", inMemory (pair .read) [lw a1 4 a0, lbu a2 6 a0, lbu a3 1 a0] [],
+  ("a word at one register and a byte at another", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩]
+    [lw a2 0 a0, lbu a3 0 a1] [], [wordAt a0 0, byteAt a1 0]),
+  ("a word, one of its bytes and a byte of another word",
+    inMemory (pair .read) [lw a1 4 a0, lbu a2 6 a0, lbu a3 1 a0] [],
     byteAt a0 1 :: (List.range 4).map fun (k : Nat) => byteAt a0 (4 + .ofNat 32 k)),
   ("bytes on one side and words on the other", copy16
     [addi a5 a1 16, lw t0 0 a1, sw t0 0 a0, addi a1 a1 4, addi a0 a0 4, bne a1 a5 (-16)]
