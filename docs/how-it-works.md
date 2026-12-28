@@ -286,6 +286,10 @@ built in, such as `Nat.beq` and `Nat.mod`. A level of a table then takes two rep
 `%` and `==` it takes ten. Lean does not compile recursors, so such a function has a second definition for
 compiled code, and a theorem marked `@[csimp]` says that both are equal. `Index.lean` has examples.
 
+Long code has many clauses, and a proof often uses few of them. So the checkers work out the table of all
+clauses (`Families.ofList` in `Rows.lean`) only where a step of the proof asks for a clause. What they have
+worked out once, they find again.
+
 To cover another RISC-V instruction, put its clauses and their proof in a file of its own, next to
 `Sum.lean`, and add that file to `files` in `Matchmark/Prove/Library.lean`. Then add the instruction to
 `opRows`, `opSize` and `opFamilies` in `Operations.lean` and extend the two proofs about them. Nothing
