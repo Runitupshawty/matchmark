@@ -135,7 +135,7 @@ where
 private def grids : List (List Cell × Bool) := [
   ([], true), ([⟨a0, 0⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a0, -4⟩], true), ([⟨zero, 0x1000⟩, ⟨zero, 0x1008⟩], true),
   ([⟨a0, 2⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩], false), ([⟨a0, 4⟩, ⟨a0, 0⟩], false), ([⟨a0, 4⟩, ⟨a0, 4⟩], false),
-  ([⟨a0, 0⟩, ⟨a1, 4⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩], true), ([⟨a1, 0⟩, ⟨a0, 4⟩], false),
+  ([⟨a0, 0⟩, ⟨a1, 4⟩], true), ([⟨a0, 0⟩, ⟨a0, 4⟩, ⟨a1, 0⟩], true), ([⟨a0, -4⟩, ⟨a1, 0⟩], true), ([⟨a1, 0⟩, ⟨a0, 4⟩], false),
   ([⟨a0, 2⟩, ⟨a0, 4⟩], false), ([⟨a0, 0⟩, ⟨a0, 6⟩, ⟨a0, 12⟩], false)]
 
 /-- Cells of `threeParts` and one behind them. They have different numbers, and their neighbours have none. -/
