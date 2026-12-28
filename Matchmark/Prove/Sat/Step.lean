@@ -239,10 +239,14 @@ def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
     let x := s.row rs1.toNat
     let y := s.row rs2.toNat
+    let a := Total.ofRow s.sums x
+    let b := Total.ofRow s.sums y
     let next := s.next + opSize op
-    match s.short op x y (Total.ofRow s.sums x) (Total.ofRow s.sums y) with
+    match s.short op x y a b with
     | .inl out => some (s.take rd s.next next out)
-    | .inr total => s.calculate op rd x y total s.next next (opFamilies op x y s.next)
+    | .inr total =>
+      s.calculate op rd x y total s.next next
+        (regFamilies op x y s.next (a.bind Total.number) (b.bind Total.number))
   | .imm op rd rs1 value =>
     let x := s.row rs1.toNat
     let z := s.next + 1
@@ -293,15 +297,17 @@ theorem State.Fits.calculated {s : State} {rows : Nat → Word} {r : Regs} (fits
   have ⟨same, there⟩ := Index.of_first hd
   exact (of_decide_eq_true same).holds (fits.results d (Index.mem_of_mem_get there))
 
+theorem number_of_total {rows : Nat → Word} {z : Nat} {c : Option Nat}
+    (hc : ∀ t, c = some t → rows z = Total.value rows t) (v : Word) (hv : c.bind Total.number = some v) :
+    rows z = v := by
+  obtain ⟨t, ht, hv⟩ := Option.bind_eq_some_iff.1 hv
+  exact (hc t ht).trans (Total.number_holds hv)
+
 theorem State.Fits.short {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
     {x y : Nat} {a b : Option Nat} (ha : ∀ t, a = some t → rows x = Total.value rows t)
     (hb : ∀ t, b = some t → rows y = Total.value rows t) :
     (s.short op x y a b).elim (·.Holds rows (op.eval (rows x) (rows y))) fun total =>
       ∀ t, total = some t → op.eval (rows x) (rows y) = Total.value rows t := by
-  have known {z : Nat} {c : Option Nat} (hc : ∀ t, c = some t → rows z = Total.value rows t) (v : Word)
-      (hv : c.bind Total.number = some v) : rows z = v := by
-    obtain ⟨t, ht, hv⟩ := Option.bind_eq_some_iff.1 hv
-    exact (hc t ht).trans (Total.number_holds hv)
   unfold State.short
   split
   · rename_i t ht
@@ -316,7 +322,7 @@ theorem State.Fits.short {s : State} {rows : Nat → Word} {r : Regs} (fits : s.
       · exact fun _ h => Option.some.inj h ▸ sum
   · split
     · rename_i out ho
-      exact short_holds ho (known ha) (known hb)
+      exact short_holds ho (number_of_total ha) (number_of_total hb)
     · exact nofun
 
 theorem State.Fits.knowing {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {row : Nat}
@@ -392,7 +398,9 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       exact fits.take (new 0 (by cases op <;> decide)) ho
     · rename_i total he
       rw [he] at ho
-      exact fits.calculate h ho (new 0 (by cases op <;> decide)) fun _ _ hf => opFamilies_hold hf new
+      exact fits.calculate h ho (new 0 (by cases op <;> decide)) fun _ _ hf =>
+        regFamilies_hold hf (number_of_total fun _ => Total.ofRow_holds fits.sums)
+          (number_of_total fun _ => Total.ofRow_holds fits.sums) new
   | imm op rd rs1 value =>
     simp only [step] at h
     simp only [newRows, List.length_cons, length_immRows] at new ⊢

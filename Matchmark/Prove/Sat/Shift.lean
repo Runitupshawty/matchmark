@@ -4,9 +4,10 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Sat.Rows
 
-/-! # Five stages for shifts
+/-! # Clauses for shifts
 
-Each stage uses one of the low five bits of the amount. Lean's shift recurrences give the
+A shift by a number that is the same in every run moves each bit to a known place. A shift by any number takes five
+stages. Each stage uses one of the low five bits of the amount. Lean's shift recurrences give the
 same results as the processor's masked shifts.
 -/
 
@@ -129,14 +130,16 @@ theorem signBits_hold {rows : Nat → BitVec 32} {x z zb count : Nat} (hz : zb +
 
 theorem allOnes_bit : ∀ i < 32, (0xffffffff#32).getLsbD i = true := by decide
 
-/-- The lowest `32 - n` bits, and the other ones, are all in the word. -/
-theorem left_out {n : Nat} (h : n < 32) : n + (32 - n) ≤ 32 := Nat.le_of_eq (Nat.add_sub_of_le (Nat.le_of_lt h))
+/-- The `32 - n` bits from bit `n` on are in the word. -/
+theorem high_bits_fit {n : Nat} (h : n < 32) : n + (32 - n) ≤ 32 :=
+  Nat.le_of_eq (Nat.add_sub_of_le (Nat.le_of_lt h))
 
-theorem from_zero (n : Nat) : 0 + (32 - n) ≤ 32 := (Nat.zero_add _).symm ▸ Nat.sub_le 32 n
+/-- The `32 - n` bits from bit 0 on are in the word. -/
+theorem low_bits_fit (n : Nat) : 0 + (32 - n) ≤ 32 := (Nat.zero_add _).symm ▸ Nat.sub_le 32 n
 
 theorem shiftLeft_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : n < 32) (h : rows z = rows x <<< n) :
     (∀ f ∈ sameBits x 0 z n (32 - n), f.Holds rows) ∧ (Known.within z (0xffffffff#32 <<< n)).Holds rows := by
-  refine ⟨sameBits_hold (from_zero n) (left_out small) fun i hi => ?_, Known.within_holds fun i hi => ?_⟩
+  refine ⟨sameBits_hold (low_bits_fit n) (high_bits_fit small) fun i hi => ?_, Known.within_holds fun i hi => ?_⟩
   · rw [h, BitVec.getLsbD_shiftLeft, decide_eq_true (Nat.add_lt_of_lt_sub' hi),
       decide_eq_false (Nat.not_lt.2 (Nat.le_add_right n i)), Nat.add_sub_cancel_left, Nat.zero_add]
     rfl
@@ -147,7 +150,7 @@ theorem shiftLeft_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : n < 32)
 
 theorem shiftRight_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : n < 32) (h : rows z = rows x >>> n) :
     (∀ f ∈ sameBits x n z 0 (32 - n), f.Holds rows) ∧ (Known.within z (0xffffffff#32 >>> n)).Holds rows := by
-  refine ⟨sameBits_hold (left_out small) (from_zero n) fun i _ => ?_, Known.within_holds fun i hi => ?_⟩
+  refine ⟨sameBits_hold (high_bits_fit small) (low_bits_fit n) fun i _ => ?_, Known.within_holds fun i hi => ?_⟩
   · rw [h, BitVec.getLsbD_ushiftRight, Nat.zero_add]
   · rw [h, BitVec.getLsbD_ushiftRight] at hi
     rw [BitVec.getLsbD_ushiftRight]
@@ -159,7 +162,7 @@ theorem signedShiftRight_rows {rows : Nat → BitVec 32} {x z n : Nat} (small : 
   have inside : 32 - n + n = 32 := Nat.sub_add_cancel (Nat.le_of_lt small)
   intro f hf
   rcases List.mem_append.1 hf with hf | hf
-  · refine sameBits_hold (left_out small) (from_zero n) (fun i hi => ?_) f hf
+  · refine sameBits_hold (high_bits_fit small) (low_bits_fit n) (fun i hi => ?_) f hf
     rw [h, BitVec.getLsbD_sshiftRight, Nat.zero_add, ite_eq_left (Nat.add_lt_of_lt_sub' hi),
       decide_eq_false (Nat.not_le.2 (Nat.lt_of_lt_of_le hi (Nat.sub_le 32 n)))]
     rfl
