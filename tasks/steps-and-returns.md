@@ -11,18 +11,17 @@ check: tools/check.sh
 
 ## Goal
 
-Today `run` goes through the list of instructions once, from the first to a `ret` at the end. Replace it
-by single steps from one instruction to another, as [the design](../docs/design/beyond-straight-line.md#what-a-run-is) says. No
-instruction is added yet. This is what branches, memory and loops build on.
+`run` goes through the list of instructions once, from the first to a `ret` at the end. Replace it by single steps from
+one instruction to another, as [the design](../docs/design/beyond-straight-line.md#what-a-run-is) says. Branches, memory
+and loops build on this. New instructions are not part of this task.
 
 ## Done when
 
 - `Matchmark/Trusted/RV32.lean` has `Next`, `step` and `Returns` in place of `run`, on registers alone.
 - `Claim.Equivalent` and `Claim.Different` use `Returns`, starting at instruction 0. That no claim can
   get both verdicts is proved from the fact that a run has at most one result.
-- Every example gets the same answer as before, and all tests pass. Code behind the first `ret` is
-  never run, so it no longer prevents a verdict; the pull request names the tests that change because
-  of this.
+- Every example gets the same answer as before, and all tests pass. Code behind the first `ret` is never run, so it does
+  not prevent a verdict; the pull request names the tests that change because of this.
 - New tests try to get a wrong verdict: code without a `ret`, code that runs past its end, and an
   instruction that the model does not cover before the `ret`. None gets one.
 

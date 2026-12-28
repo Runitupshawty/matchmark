@@ -11,9 +11,9 @@ check: tools/check.sh
 
 ## Goal
 
-A claim can say that a register is below a number when the code is entered. The proofs that use a SAT
-solver's steps do not know such conditions yet: `conditions` in
-[`Check.lean`](../Matchmark/Prove/Sat/Check.lean) gives `none` for `.below`. Teach them.
+A claim can say that a register is below a number when the code is entered. Let the proofs that use a
+SAT solver's steps use such conditions. Without this task `conditions` in
+[`Check.lean`](../Matchmark/Prove/Sat/Check.lean) gives `none` for `.below`.
 
 ## Done when
 
@@ -23,8 +23,8 @@ solver's steps do not know such conditions yet: `conditions` in
   different registers, and one with a limit and a fixed value.
 - A claim that is false only for inputs that the limit leaves out is proved, and the same claim with
   the limit one higher is `refuted`.
-- `docs/roadmap.md` no longer lists limits as missing. If no claim is left that holds and gets no
-  proof, the tests that need one are gone.
+- `docs/roadmap.md` does not list limits as missing. If no claim is left that holds and gets no proof,
+  the tests that need one are gone.
 
 ## Notes
 
