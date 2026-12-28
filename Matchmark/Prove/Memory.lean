@@ -181,6 +181,87 @@ theorem read_byte (m : Mem) (a : Word) {n k i : Nat} (hn : n ≤ 4) (hk : k < n)
       have nothing : (m a).getLsbD (8 * (k + 1) + i) = false := BitVec.getLsbD_of_ge _ _ (by omega)
       simp [inside, behind, less, nothing]
 
+/-- Bits behind the last byte are zero. -/
+theorem read_high (m : Mem) (a : Word) {n i : Nat} (h : 8 * n ≤ i) : (readMem m a n).getLsbD i = false := by
+  induction n generalizing a i with
+  | zero => exact BitVec.getLsbD_zero
+  | succ n ih =>
+    have far : 8 ≤ i := Nat.le_trans (Nat.le_mul_of_pos_right 8 (Nat.succ_pos n)) h
+    simp only [readMem, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+      ih _ (Nat.le_sub_of_add_le h), BitVec.getLsbD_of_ge (m a) i far, Bool.and_false, Bool.or_false]
+
+/-- One byte, as a number. -/
+theorem read_one (m : Mem) (a : Word) : readMem m a 1 = (m a).setWidth 32 :=
+  (congrArg (· ||| (m a).setWidth 32) (BitVec.zero_shiftLeft 8)).trans BitVec.zero_or
+
+/-- What is read is the first byte, and 256 times what is behind it. -/
+theorem read_succ (m : Mem) (a : Word) (n : Nat) :
+    readMem m a (n + 1) = (m a).setWidth 32 + 256#32 * readMem m (a + 1#32) n := by
+  have apart : readMem m (a + 1#32) n <<< 8 &&& (m a).setWidth 32 = 0#32 := by
+    refine BitVec.eq_of_getLsbD_eq fun i _ => ?_
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, BitVec.getLsbD_zero]
+    by_cases h : i < 8
+    · rw [decide_eq_true h, Bool.not_true, Bool.and_false, Bool.false_and, Bool.false_and]
+    · rw [BitVec.getLsbD_of_ge (m a) i (Nat.le_of_not_lt h), Bool.and_false, Bool.and_false]
+  refine (BitVec.add_eq_or_of_and_eq_zero _ _ apart).symm.trans ?_
+  rw [BitVec.add_comm, BitVec.shiftLeft_eq_mul_twoPow, BitVec.mul_comm]
+  rfl
+
+/-- Each byte that a store writes. -/
+theorem write_at (m : Mem) (a v : Word) {n k : Nat} (hn : n ≤ 4) (hk : k < n) :
+    writeMem m a v n (a + .ofNat 32 k) = .ofNat 8 (v.toNat >>> (8 * k)) := by
+  induction n generalizing a v k with
+  | zero => cases hk
+  | succ n ih =>
+    cases k with
+    | zero =>
+      rw [BitVec.add_zero]
+      exact (ite_eq_left rfl).trans (BitVec.ofNat_toNat ..).symm
+    | succ k =>
+      have ne : a + .ofNat 32 (k + 1) ≠ a := fun e => by
+        have zero := congrArg BitVec.toNat (BitVec.add_right_eq_self.1 e)
+        rw [toNat_ofNat_near (Nat.lt_of_lt_of_le hk hn)] at zero
+        cases zero
+      refine (ite_eq_right ne).trans ?_
+      rw [add_next a k, ih _ _ (Nat.le_of_succ_le hn) (Nat.lt_of_succ_lt_succ hk), BitVec.toNat_ushiftRight,
+        ← Nat.shiftRight_add, Nat.mul_succ, Nat.add_comm]
+
+/-! ## The bytes of a number -/
+
+/-- Byte `k` of a number. The lowest one is byte 0. -/
+def byteOf (v : Word) (k : Nat) : Word := v >>> (8 * k) &&& 255#32
+
+theorem byteOf_bit (v : Word) (k i : Nat) :
+    (byteOf v k).getLsbD i = (v.getLsbD (8 * k + i) && decide (i < 8)) := by
+  have mask : (255#32).getLsbD i = (decide (i < 32) && decide (i < 8)) :=
+    (BitVec.getLsbD_ofNat ..).trans (congrArg (decide (i < 32) && ·) (Nat.testBit_two_pow_sub_one 8 i))
+  rw [byteOf, BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, mask]
+  by_cases h : i < 8
+  · rw [decide_eq_true (Nat.lt_trans h (by decide)), Bool.true_and]
+  · rw [decide_eq_false h, Bool.and_false]
+
+/-- A byte is the lowest byte of itself. -/
+theorem byteOf_byte (v : Word) (k : Nat) : byteOf (byteOf v k) 0 = byteOf v k := by
+  refine BitVec.eq_of_getLsbD_eq fun i _ => ?_
+  rw [byteOf_bit, Nat.mul_zero, Nat.zero_add, byteOf_bit, Bool.and_assoc, Bool.and_self]
+
+/-- The bytes of what is read are those in memory. -/
+theorem byteOf_read (m : Mem) (a : Word) {n k : Nat} (hn : n ≤ 4) (hk : k < n) :
+    byteOf (readMem m a n) k = (m (a + .ofNat 32 k)).setWidth 32 := by
+  refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+  rw [byteOf_bit, BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and]
+  by_cases h : i < 8
+  · rw [read_byte m a hn hk h, decide_eq_true h, Bool.and_true]
+  · rw [decide_eq_false h, Bool.and_false, BitVec.getLsbD_of_ge _ _ (Nat.le_of_not_lt h)]
+
+/-- The bytes that a store writes are those of the number. -/
+theorem write_byte (m : Mem) (a v : Word) {n k : Nat} (hn : n ≤ 4) (hk : k < n) :
+    (writeMem m a v n (a + .ofNat 32 k)).setWidth 32 = byteOf v k := by
+  refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+  rw [write_at m a v hn hk, BitVec.getLsbD_setWidth, BitVec.getLsbD_ofNat, Nat.testBit_shiftRight, byteOf_bit,
+    decide_eq_true hi, Bool.true_and, Bool.and_comm]
+  rfl
+
 /-- If the same is read from up to four bytes, each of them is the same. -/
 theorem same_bytes {m m' : Mem} {a b : Word} {n : Nat} (hn : n ≤ 4) (h : readMem m a n = readMem m' a n)
     (hb : (b - a).toNat < n) : m b = m' b := by
