@@ -206,8 +206,8 @@ def apart (c : Claim) (input : Input) : Input :=
   let registers := Fast.registersOf ((Question.of c).apart (Fast.valuesOf input))
   if decide (c.Allows ({ registers } : Input).regs) then { input with registers } else input
 
-/-- A number that meets the conditions about this register alone, near this one if possible. -/
-private def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
+/-- A number that meets the conditions about this register alone. That is this one if it meets them. -/
+def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
   let v := value.toNat % limitOf c.assume reg
   .ofNat 32 (v - v % multipleOf c.assume reg)
 
@@ -215,37 +215,18 @@ private def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
 private def mostCells : Nat := 64
 
 /--
-Inputs with which the search begins, and the question with the cells that they use. The first one with some
-number of steps stays, and the simplest contents of memory come first.
+Inputs with which the search begins, and the question with the cells that they use. The parts of memory are far from
+each other, the other registers hold 1, 2, 3 and so on, and the simplest contents of memory come first.
 -/
-private def Question.starts (q : Question) (start : Values) : Question × Array Values := Id.run do
-  let c := q.claim
+private def Question.starts (q : Question) (start : Values) : Question × Array Values :=
   let placed := q.apart start
-  let placed := if decide (c.Allows (regs placed)) then placed else start
-  let count := q.numbers.length
-  let patterns : List (Nat → Nat) :=
-    [(· + 1), (count - ·), fun _ => 1, fun _ => 2, fun _ => 4, fun _ => 10, fun _ => 0,
-      fun i => (filler 2#32 (.ofNat 32 i)).toNat]
-  let mut q := q
-  let mut found : Array Values := #[]
-  let mut lengths : List (Nat × Nat × Word) := []
-  for pattern in patterns do
-    let numbered := q.numbers.zipIdx.foldl (init := placed) fun values (reg, i) =>
-      if reg = 1#5 then values else values.set! reg.toNat (fit c reg (.ofNat 32 (pattern i)))
-    for seed in [0#32, 1#32, 2#32] do
-      -- the cells of the inputs before this one are not known to it yet
-      let (now, values) := ({ q with cells := #[] } : Question).withCells #[] (numbered ++ #[seed])
-      if decide (c.Allows (regs values)) then
-        q := { q with cells := now.cellsFor values mostCells q.cells (now.accesses quickSteps values) }
-        let new := match now.outcome quickSteps values with
-          | .same m n => (m, n, seed)
-          | .difference => (0, 0, seed)
-          | _ => (0, 0, 0#32)
-        unless lengths.contains new do
-          lengths := new :: lengths
-          found := found.push values
-  let known := q
-  return (known, found.map fun values => (({ known with cells := #[] } : Question).withCells known.cells values).2)
+  let placed := if decide (q.claim.Allows (regs placed)) then placed else start
+  let numbered := (q.numbers.filter (· ≠ 1#5)).zipIdx.foldl (init := placed) fun values (reg, i) =>
+    values.set! reg.toNat (fit q.claim reg (.ofNat 32 (i + 1)))
+  let starts := #[0#32, 1#32, 2#32].map numbered.push
+  let cells := starts.foldl (init := #[]) fun cells values =>
+    q.cellsFor values mostCells cells (q.accesses quickSteps values)
+  ({ q with cells }, starts.map fun values => (q.withCells cells values).2)
 
 /-- For each place, the values worth trying in it, the best ones first. -/
 private def Question.candidates (q : Question) (start : Values) : Array (Array Word) := Id.run do

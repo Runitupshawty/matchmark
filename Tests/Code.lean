@@ -73,6 +73,7 @@ def branch (kind : Nat) (rs1 rs2 : Reg) (offset : Int) : Word :=
 
 def beq := branch 0
 def bne := branch 1
+def bge := branch 5
 
 /-- The words above are the instructions that their names say. -/
 def named : List (Word × Instr) := [
@@ -83,7 +84,8 @@ def named : List (Word × Instr) := [
   (sb a2 31 a3, .store .byte a3 a2 31), (sh a2 (-32) a3, .store .half a3 a2 (-32)),
   (addi a0 a1 (-1), .imm .add a0 a1 (-1)), (add a0 a1 a2, .reg .add a0 a1 a2), (slli a3 a2 2, .imm .sll a3 a2 2),
   (lui a5 0x20000000, .lui a5 0x20000000),
-  (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020)]
+  (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020),
+  (bge a1 a2 8, .branch .ge a1 a2 8)]
 
 /-! ## Claims -/
 

@@ -276,7 +276,7 @@ private def settled : List (String × Claim) := [
 /-- The solver has to show that both sides end with the same numbers. -/
 private def proved : List (String × Claim) := [
   -- `srai t0, a1, 31; not t0, t0; lw t1, 0(a0); and t1, t1, t0; sw t1, 0(a0)` on the right
-  ("a store on one of two ways, and no branch", inMemory (pair .write) [branch 5 a1 zero 8, sw zero 0 a0]
+  ("a store on one of two ways, and no branch", inMemory (pair .write) [bge a1 zero 8, sw zero 0 a0]
     [0x41f5d293#32, 0xfff2c293#32, lw t1 0 a0, 0x00537333#32, sw t1 0 a0] [t0, t1]),
   -- `or a3, a1, a2` against `xor a3, a1, a2; and a4, a1, a2; add a3, a3, a4`
   ("the same number is stored, but calculated in another way", inMemory (pair .write)

@@ -23,6 +23,10 @@ private def untilZero (most : Int) : List Word :=
 private def untilZeroByte (most : Int) : List Word :=
   [addi a5 a0 most, addi a4 zero 0, lbu a3 0 a0, beq a3 zero 16, addi a4 a4 1, addi a0 a0 1, bne a0 a5 (-16)]
 
+/-- The largest of eight words from `a0` on, as signed numbers, and of the number that `a1` holds after `first` -/
+private def largest (first : Word) : List Word :=
+  [first, addi a5 a0 32, lw a2 0 a0, bge a1 a2 8, addi a1 a2 0, addi a0 a0 4, bne a0 a5 (-16)]
+
 private def readBoth : List Word := [lw a2 0 a1, lw a3 4 a1, sw a2 0 a0, sw a3 4 a0]
 private def inTurn : List Word := [lw a2 0 a1, sw a2 0 a0, lw a3 4 a1, sw a3 4 a0]
 
@@ -90,8 +94,15 @@ private def different :
   ("an address in memory", inMemory (pair .write) [sw a0 0 a0] [sw zero 0 a0],
     [(a0, 0x1000)], [], [("memory at 0x00001001", "10", "00")]),
   ("the number of an addition with its other sign", inMemory (pair .read)
-    [lw a1 0 a0, addi a1 a1 (-1234), bne a1 zero 8, addi a3 zero 1] [lw a1 0 a0, addi a1 a1 (-1234)],
-    [(a0, 0x1000)], [(0x1000, "d2 04 00 00")], [("a3", "0x00000001", "0x00000000")]),
+    [lw a1 0 a0, lui a2 0x12345000, add a1 a1 a2, bne a1 zero 8, addi a3 zero 1]
+    [lw a1 0 a0, lui a2 0x12345000, add a1 a1 a2],
+    [(a0, 0x1000)], [(0x1000, "00 b0 cb ed")], [("a3", "0x00000001", "0x00000000")]),
+  ("a number in the sixth word", inMemory [⟨a0, 0, 24, .read⟩]
+    [lw a1 0 a0, lw a1 4 a0, lw a1 8 a0, lw a1 12 a0, lw a1 16 a0, lw a1 20 a0, lui a2 0x12345000, bne a1 a2 8,
+      addi a3 zero 1] [lw a1 20 a0, lui a2 0x12345000],
+    [(a0, 0x1000)], [(0x1014, "00 50 34 12")], [("a3", "0x00000001", "0x00000000")]),
+  ("eight words below zero", inMemory [⟨a0, 0, 32, .read⟩] (largest (lw a1 0 a0)) (largest (addi a1 zero 0)),
+    [(a0, 0x1000)], [(0x1000, " ".intercalate (.replicate 8 "00 00 00 80"))], [("a1", "0x80000000", "0x00000000")]),
   ("a return address from memory", inMemory (stack .scratch) [lw ra (-4) sp] [] [ra] [.multipleOf sp 16],
     [(sp, 0x1010)], [(0x100c, "00 00 00 01")], [("the return address", "0x01000000", "0x00000000")])]
 
@@ -108,6 +119,20 @@ private def same : List (String × Claim × (Search.Trials Input → Bool)) := [
   -- both sides have no end unless the word at `a0` is zero
   ("a loop without an end for all inputs but one", inMemory (pair .read) [lw a1 0 a0, beq a1 zero 8, beq zero zero 0]
     [lw a1 0 a0, beq a1 zero 8, beq zero zero 0], fun t => t.late > 0 && t.outside == 0)]
+
+/-! ## Numbers that meet the conditions about their register -/
+
+private def limited : Claim := inMemory (pair .read) [] [] []
+  [.multipleOf a1 48, .below a1 200, .below a2 10, .multipleOf a3 4, .below a4 1]
+
+/-- Numbers that a condition rules out, but were changed to others that it rules out, and other changed ones -/
+private def misfits : List String :=
+  [a1, a2, a3, a4, a5].flatMap fun reg =>
+    let meets (value : Word) := decide (limited.Allows fun r => if r = reg then value else 0)
+    [0, 1, 9, 10, 47, 48, 96, 191, 192, 200, 240, 0x7fffffff, 0xffffffff].filterMap fun value =>
+      let fitted := MemoryDifferent.fit limited reg value
+      if meets fitted && (fitted == value || !meets value) then none
+      else some s!"{reg.toNat}: {value.toNat} becomes {fitted.toNat}"
 
 /-! ## Parts of memory far from each other -/
 
@@ -306,6 +331,7 @@ def suite : Suite where
     let places := (manyParts.parts far.regs).map fun part => (part.base.toNat, part.base.toNat + part.size)
     return .all <| [
       check s!"the bytes that a run stores to: {bytes}" (bytes == [0x1001#32, 0x1002#32, 0x1003#32]),
+      check s!"numbers that do not meet the conditions, or need no change: {misfits}" misfits.isEmpty,
       check s!"parts far from each other: {places}" <|
         decide (places.Pairwise fun one other => one.2 ≤ other.1 ∨ other.2 ≤ one.1) && places.all (0x1000 ≤ ·.1) &&
           decide (manyParts.Allows far.regs) && [a0, a1, a2].all fun reg => (far.regs reg).toNat % 16 == 0,
