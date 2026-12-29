@@ -95,7 +95,18 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `mov` and `add` with any register up to `lr`, and `nop`
 - [ ] [Multiplication](../tasks/arm-multiply.md)
 - [x] [Constants](../tasks/arm-load-constants.md) that stand behind the code
-- [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
+- [ ] Branches, loops and memory, as on RISC-V ([design](design/cortex-m.md#branches-memory-and-the-stack)):
+  [branches in the model](../tasks/arm-branches-in-the-model.md),
+  [the image in RISC-V code](../tasks/arm-image.md),
+  [proofs with branches](../tasks/arm-prove-branches.md),
+  [loads and stores](../tasks/arm-memory-in-the-model.md),
+  [memory in claims](../tasks/arm-memory-in-claims.md),
+  [the stack](../tasks/arm-stack-in-the-model.md),
+  [differences with memory](../tasks/arm-memory-differences.md),
+  [proofs with memory](../tasks/arm-prove-memory.md),
+  [whole compiled functions](../tasks/arm-whole-functions.md) and
+  [addresses in the code](../tasks/arm-code-addresses.md)
+- [ ] [Calls](../tasks/arm-calls.md), after [the one statement](../tasks/one-frame.md) for all processors
 
 **Done when**
 
@@ -116,11 +127,17 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Functions that call others. [A call is an event](design/calls.md): in
   [claim files](../tasks/calls-in-claim-files.md), with [differences](../tasks/find-call-differences.md),
   [proofs](../tasks/prove-calls.md), and [claims from compiled programs](../tasks/calls-from-elf.md)
-- [ ] Code whose [global variables moved](../tasks/moved-variables.md) to other addresses
+- [ ] Code whose global variables moved to other addresses. [What the answers mean](design/moved-variables.md): in
+  [claim files](../tasks/variables-in-claim-files.md), for [the judge](../tasks/judge-moved-variables.md), with
+  [differences](../tasks/run-moved-variables.md), [proofs](../tasks/prove-moved-variables.md),
+  [`auipc`](../tasks/auipc-addresses.md), [addresses in parts of memory](../tasks/addresses-in-parts.md),
+  [claims from compiled programs](../tasks/variables-from-elf.md) and in
+  [`matchmark builds`](../tasks/builds-moved-variables.md)
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
-- [ ] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
+- [x] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
+- [ ] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree

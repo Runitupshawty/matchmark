@@ -205,6 +205,15 @@ def givenJson : Challenge.AnyClaim → List (String × Json)
       Json.mkObj [("part", toJson (Show.part ⟨k.reg, k.offset, k.bytes.length, .read⟩)),
         ("bytes", toJson k.bytes.length)])]
 
+/-- The named memory of a RISC-V claim that has some, and its conditions on the input. -/
+def memoryJson : Challenge.AnyClaim → List (String × Json)
+  | .armv6m _ | .calls _ => []
+  | .rv32 c => if c.memory.isEmpty then [] else
+    [("memory", Json.arr <| c.memory.toArray.map fun p => Json.mkObj [
+        ("part", toJson (Show.part p)),
+        ("access", toJson (match p.access with | .read => "read" | .write => "write" | .scratch => "scratch"))]),
+      ("assume", toJson (c.assume.map Show.condition))]
+
 /-- The answer for a proof that the judge accepted. -/
 def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
   let (shown, inputText, inputJson) := match c.claim with
@@ -232,7 +241,7 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
         | .calls claim => Show.withCalls claim),
         s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
-      givenJson c.claim ++ inputJson.toList.map ("input", ·) ++
+      givenJson c.claim ++ memoryJson c.claim ++ inputJson.toList.map ("input", ·) ++
       (if shown.isEmpty then [] else [("differences", Json.arr <| shown.toArray.map
         fun (place, left, right) => Json.mkObj [
           ("place", toJson place), ("left", toJson left), ("right", toJson right)])]) ++
@@ -241,6 +250,14 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
       [Show.markdownClaim c.claim] ++
       (inputText.toList.map (Show.markdownDifference · shown)) ++
       [s!"Proof accepted by: {", ".intercalate checkers}"] }
+
+/-- Adds what `equivalent` says little about. -/
+def Answer.little (a : Answer) (l : Prove.Little) : Answer :=
+  let lines := Show.little l.left l.right l.nothingWritten
+  let reached := if l.left.isEmpty && l.right.isEmpty then [] else
+    [("noTrialRunReached", Json.mkObj [("left", toJson l.left), ("right", toJson l.right)])]
+  let written := if l.nothingWritten then [("nothingComparedIsWritten", toJson true)] else []
+  { a with text := a.text ++ lines, fields := a.fields ++ reached ++ written, markdown := a.markdown ++ lines }
 
 /-- Finds a proposal for a claim, working in an empty folder for about so many seconds. -/
 abbrev Search := Challenge.AnyClaim → FilePath → Nat → IO Proposal
@@ -257,7 +274,7 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
     IO (Except String (Certificate × List String × FilePath)) := do
   let (verdict, input, armInput, exported) ← match proposal with
     | .none reason => return .error reason
-    | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
+    | .equivalent exported _ => pure (Verdict.equivalent, none, none, exported)
     | .different input exported => pure (Verdict.different, some input, none, exported)
     | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
   match ← Judge.judgeFor claimAny verdict exported with
@@ -291,7 +308,13 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
         "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
   let unknown (reason : String) :=
     let answer := about (Show.markdownClaim claimAny) reason
-    { answer with fields := answer.fields ++ givenJson claimAny }
+    -- an answer with a verdict says what the claim is about; one without does so if the claim names memory
+    let scope := match claimAny with
+      | .rv32 claim => if claim.memory.isEmpty then [] else [Show.scope claim]
+      | .armv6m _ | .calls _ => []
+    { answer with
+      text := answer.text ++ scope
+      fields := answer.fields ++ givenJson claimAny ++ memoryJson claimAny }
   if let some reason := refused then return unknown reason
   needJudge
   IO.FS.withTempDir fun keptDir => IO.FS.withTempDir fun dir => do
@@ -299,16 +322,19 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
     let kept ← (do
       let some answers := answers | return .error ""
       judged claimAny (← Prove.Kept.find answers claimAny keptDir)).toBaseIO
-    let (c, checkers, exported, isKept) ← match kept with
-      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true)
+    let (c, checkers, exported, isKept, reached) ← match kept with
+      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true, none)
       | _ =>
         answers.forM (Prove.Kept.forget · claimAny)
-        match ← judged claimAny (← search claimAny dir seconds) with
+        let proposal ← search claimAny dir seconds
+        match ← judged claimAny proposal with
         | .error reason => return unknown reason
         | .ok (c, checkers, exported) =>
           answers.forM (Prove.Kept.keep · c checkers exported)
-          pure (c, checkers, exported, false)
+          pure (c, checkers, exported, false, proposal.reached)
     let answer := Answer.verdict c checkers
+    let answer ← if c.verdict != .equivalent then pure answer else
+      pure (answer.little (← Prove.little claimAny reached))
     let answer := if !isKept then answer else { answer with
       text := answer.text ++ ["Used a kept proof, which was checked again now. --fresh searches anew."]
       fields := answer.fields ++ [("keptProof", toJson true)]
@@ -347,6 +373,8 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
       if c.verdict == .different && noDifference then
         return rejected s!"The certificate's input does not show a difference{limit}."
       let answer := Answer.verdict c checkers
+      -- no trial runs here, so only the line about what is written
+      let answer := answer.little { nothingWritten := c.verdict == .equivalent && Prove.writesNothing c.claim }
       let code := match c.claim with
         | .rv32 claim => some (Show.code claim) | .armv6m claim => some (Show.armCode claim) | .calls _ => none
       return { answer with text := code.toList ++ answer.text }

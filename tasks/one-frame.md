@@ -34,3 +34,8 @@ how a function gets its arguments and returns, and which results are compared.
 What a verdict rests on has to stay small enough to read in one sitting, and a reader of the statement has to
 see what a verdict means. [The Armv6-M design](../docs/design/cortex-m.md#a-statement-of-its-own) describes
 the statement for Arm.
+
+The Arm model takes `Mem`, `Region`, `allowed`, `readMem` and `writeMem` from `Matchmark/Trusted/RV32.lean`, and the
+Arm claim names memory with the fields of the RISC-V claim ([what Arm shares with
+RISC-V](../docs/design/cortex-m.md#what-arm-shares-with-risc-v)). The one statement moves these to a place of their
+own. [arm-calls](arm-calls.md) waits for it, so that calls are defined once for both processors.

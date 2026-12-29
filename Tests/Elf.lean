@@ -19,6 +19,37 @@ def handAttributes (file : ByteArray) (arch : String) : ByteArray := Id.run do
     result := result.set! (0x9f + i) bytes[i]!
   return result
 
+/-- What `Elf.frame` finds in code of 32-bit instructions, or of those that are given. -/
+def frames : List Result :=
+  let words (label : String) (code : List RV32.Word) (want : Option Nat) :=
+    check s!"frame, {label}: {repr (Elf.frame (code.map .word))}" (Elf.frame (code.map .word) == want)
+  let lower := 0xff010113#32   -- addi sp, sp, -16
+  let lower32 := 0xfe010113#32 -- addi sp, sp, -32
+  let raise := 0x01010113#32   -- addi sp, sp, 16
+  let raise48 := 0x03010113#32 -- addi sp, sp, 48
+  let ret := 0x00008067#32
+  [words "no instructions" [] (some 0),
+    words "sp stays" [0x00150513#32, ret] (some 0),
+    words "lowered and raised" [lower, raise, ret] (some 16),
+    words "raised only" [raise, ret] (some 0),
+    words "lowered twice" [lower, lower32, raise48, ret] (some 48),
+    words "lowered again after an early return" [lower, 0x00050663#32, raise, ret, lower32, raise48, ret] (some 48),
+    words "a loop that restores sp" [lower, raise, 0xfe051ce3#32, ret] (some 16),
+    words "a loop that lowers sp" [lower, 0xffdff06f#32] none,
+    words "one place with two values of sp" [0x00050463#32, lower, ret] none,
+    words "a jump out of the code" [lower, 0x0400006f#32] (some 16),
+    words "nothing after an instruction outside the model" [lower, 0x00000073#32, lower32] (some 16),
+    words "a register is added to sp" [lower, 0x00510133#32, ret] none,
+    words "sp from another register" [lower, 0xff040113#32, ret] none,
+    words "a register is moved to sp" [0x00050113#32, ret] none,
+    words "sp is loaded" [0x00052103#32, ret] none,
+    words "lui sets sp" [0x00001137#32, ret] none,
+    words "another operation on sp" [0xff017113#32, ret] none,
+    words "sp is only read" [0xfc010293#32, ret] (some 0),
+    check "frame, 16-bit instructions" <|
+      Elf.frame [.half 0x1141#16, .half 0x7139#16, .half 0x0141#16, .half 0x8082#16] == some 80,
+    check "frame, a 16-bit load into sp" <| Elf.frame [.half 0x4102#16, .half 0x8082#16] == none]
+
 def suite : Suite := ⟨"Elf", fun _ => do
   let fileM ← IO.FS.readBinFile "Tests/data/elf-m.o"
   let compressed ← IO.FS.readBinFile "Tests/data/elf-compressed.o"
@@ -190,7 +221,7 @@ def suite : Suite := ⟨"Elf", fun _ => do
   let missing := match Elf.select object "missing" with
     | .error e => e.contains "no function"
     | .ok _ => false
-  return .all [
+  return .all <| frames ++ [
     check "header error precedes damaged attributes" headerBeforeAttributes,
     check "attributes m" ((Elf.attributesMultiply handM).toOption == some true),
     check "attributes zmmul" ((Elf.attributesMultiply handZ).toOption == some true),

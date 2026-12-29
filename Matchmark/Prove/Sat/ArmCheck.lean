@@ -116,7 +116,7 @@ theorem start_rows {assume : List Armv6M.Cond} {s : Armv6M.State} (hs : ∀ cond
       obtain ⟨given, hgiven, same⟩ := List.mem_filterMap.1 hcond
       have := hs given hgiven
       cases given <;> cases same <;> simpa [Cond.Holds, Armv6M.Cond.Holds, like.regs] using this)
-    (Nat.le_refl _) (by simp) (bytes := []) (by simp)
+    (Nat.le_refl _) (by simp) (bytes := []) (by simp) (given := []) (by simp)
   refine ⟨vs, next, fun rows hrows => ?_⟩
   have fits := fits rows hrows
   refine ⟨fits.row, fits.families, fun k hk => ?_, fits.results, fits.sums⟩

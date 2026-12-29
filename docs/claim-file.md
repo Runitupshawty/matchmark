@@ -211,8 +211,9 @@ Memory: the code may use these parts, with the registers as they are at the star
 
 The JSON answer has them in `givenNumbers`, as `[{"bytes": 16, "part": "16 bytes from a0"}]`. In
 [`table-given-numbers`](../examples/table-given-numbers/) a table of 0, 1, 2 and 4 is `different` from the index
-itself, and the input in the answer has these numbers. The search for a proof leaves the numbers out: a pair that is
-the same for all numbers is `equivalent`, and one that is the same only because of the given numbers is `unknown`.
+itself, and the input in the answer has these numbers. A proof uses the numbers where they give all bytes that a
+load reads, so a table of squares is `equivalent` to code that calculates them. Where they give only some of these
+bytes, the proof is for all numbers there, and a pair that is the same only because of the given bytes is `unknown`.
 Two parts that share a byte and give it different numbers leave no input that counts, and the answer is `unknown`.
 
 ## Claims with calls
@@ -332,6 +333,34 @@ values there:
 Leave out `a1` if the function returns a 64-bit value, because its upper half is in `a1`. `ra` may
 be listed too: the address that the code returns to is always compared by itself.
 
+## Lines below `equivalent`
+
+An `equivalent` verdict is about the claim as written. A condition or a list of registers can leave it with little to
+say, and `compare` adds a line when it sees a sign of that. The lines change neither the verdict nor the exit code.
+
+```text
+No trial run got to instruction 2 of the left code.
+No trial run got to instructions 4 to 7 and 9 of the right code.
+Neither side writes anything that is compared.
+```
+
+Instructions are counted from 1 on each side. `compare` runs both sides on many inputs that meet the conditions, and
+the first kind of line names the instructions that none of those runs got to. That does not show that no input gets
+there: the trial runs may have missed it. Code that nothing leads to, such as code behind a `ret` or a `bx lr`, is
+named too. Words behind the code that it loads with `ldr` are not instructions and are not named, nor is the
+halfword of padding that aligns them. Look at the conditions under `assume`. One that no input meets on one side of
+a branch makes the proof say nothing about that side.
+
+The second kind of line says that, as far as the instructions show, neither side writes a register, a flag or memory
+that the two sides are compared in. Look at `mayDiffer`, at `compare` under `arm` and at the `access` of each part
+under `memory`. A write to `ra` or `lr` counts even if it is listed, because the address that the code returns to is
+always compared. A store counts if the claim has a part with the access `write`, or a part with `read` and a part
+with `scratch` that are not kept apart. A missing line does not show that anything compared changes: an instruction
+can write the value that was there before. A claim with calls gets neither line.
+
+`recheck` does no trial runs, so it can add the second line only. With `--json`, the numbers are under
+`noTrialRunReached`, as `left` and `right`, and the second line is `"nothingComparedIsWritten": true`.
+
 ## Mistakes are errors
 
 Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not
@@ -360,10 +389,11 @@ that stores the highest byte of a number first, is named the same way.
 Each file needs a symbol table with a unique, defined function of that name and a nonzero size.
 The command rejects code that still needs relocation by the linker, including branch relocations.
 Compile with `-mno-relax` or use a linked program to resolve them. It does not run a linker or
-fetch code from other files. The generated claim accepts every register input and allows `a1-a7`
-and `t0-t6` to differ, as for an ordinary function that returns one 32-bit value under the usual 32-bit
-calling convention (ILP32). For a 64-bit return, remove `a1` from `mayDiffer`; for a function that returns
-nothing, you may add `a0` to it. Edit the claim for a different calling convention or assumptions.
+fetch code from other files. The generated claim accepts every register input, except for the condition on `sp`
+of a [stack frame](#the-stack-frame), and allows `a1-a7` and `t0-t6` to differ, as for an ordinary function that
+returns one 32-bit value under the usual 32-bit calling convention (ILP32). For a 64-bit return, remove `a1`
+from `mayDiffer`; for a function that returns nothing, you may add `a0` to it. Edit the claim for a different
+calling convention or assumptions.
 
 An argument with fewer than 32 bits arrives in a register of 32 bits, and the caller
 [fills the rest](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention):
@@ -379,6 +409,41 @@ and division extensions. A file without that section does not add multiplication
 code of such a file multiplies or divides, change the name to `"rv32im"` or `"rv32imc"`.
 The code may contain instructions that the model does not cover. If an input gets to one, the answer
 cannot be `equivalent`. Inspect the claim with `show` before relying on the answer.
+
+### The stack frame
+
+A compiled function can keep registers and variables in a stack frame, the memory below the address in `sp`. If the
+code lowers `sp` by constants, the generated claim names that memory, in format 2:
+
+```json
+"memory": [{"name": "stack", "at": "sp", "offset": -16, "bytes": 16, "access": "scratch"}],
+"assume": [{"register": "sp", "multipleOf": 16}]
+```
+
+The size is the distance from the `sp` of the start down to the lowest point that `sp` gets to on any path, and the
+larger one if the two sides differ. One form of instruction is read: `addi sp, sp, constant`, also as `c.addi` and
+`c.addi16sp`. If the code of either side changes `sp` in another way (it adds a register to it, or moves or loads a
+value into it), or gets to one instruction with two different values of `sp`, the claim names no frame. A path is
+followed until it returns, leaves the code or gets to an instruction that the model does not cover, such as a call.
+A claim for code that does not move `sp` names no memory and has no condition.
+
+`matchmark show` lists the frame and the condition, and so do the answers of `compare`. In JSON they are the keys
+`memory`, such as `[{"access": "scratch", "part": "16 bytes from sp - 16"}]`, and `assume`, such as
+`["sp a multiple of 16"]`. An answer about any RISC-V claim
+of format 1 or 2 that names memory has these keys.
+
+An answer about such a claim takes for granted that
+
+- `sp` is a multiple of 16 when the function is entered, as the
+  [calling convention](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention)
+  says.
+- the stack has room for the frame: these bytes are memory that nothing else uses while the function runs.
+- nothing reads the frame after the function has returned, so its bytes are not compared. Code that hands out an
+  address in its frame and expects the value to stay there is not covered by this.
+
+Nothing at or above the `sp` of the start is part of the frame. A function that stores to its caller's stack, or
+gets arguments there, needs a claim that names those bytes. `sp` itself is compared at the end, as every register
+that `mayDiffer` does not list.
 
 ## Two builds of a program
 
@@ -439,11 +504,13 @@ a JSON object with `all`, for every function, and `functions`, for single functi
 The three fields mean what they mean in a claim file, as [above](#the-keys) and under [memory](#memory), with
 the conditions of format 2. A field of a function replaces the whole field of `all`, so `[]` removes it. A
 field that the function does not have comes from `all`. A field that neither has is as `matchmark claim` writes
-it: `mayDiffer` is `a1-a7` and `t0-t6`, and there are no conditions and no memory.
+it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of the
+[stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
+condition on `sp` unless the rules give `assume` too.
 
 A claim has the code and the processor that it would have without rules. The fields that rules give are written
 out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
-under the names `part1`, `part2` and so on. The format is `2` if the rules use memory or its conditions.
+under the names `part1`, `part2` and so on. The format is `2` if the claim has memory or conditions of format 2.
 
 Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
 is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim

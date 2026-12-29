@@ -28,6 +28,7 @@ import Tests.Judge
 import Tests.JudgeCalls
 import Tests.Kept
 import Tests.Known
+import Tests.Little
 import Tests.Load
 import Tests.Loops
 import Tests.Memory
@@ -44,6 +45,7 @@ import Tests.Show
 import Tests.Step
 import Tests.Tables
 import Tests.Turns
+import Tests.Variables
 
 namespace Tests
 
@@ -69,6 +71,7 @@ def suites : List Suite := [
   JudgeCalls.suite,
   Kept.suite,
   Known.suite,
+  Little.suite,
   Load.suite,
   Loops.suite,
   InStep.suite,

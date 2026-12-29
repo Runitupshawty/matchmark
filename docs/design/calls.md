@@ -223,7 +223,7 @@ multiple of 8, `bl` is a call and puts the return address into `r14`, with the l
   register in `args` or `results` counts as a whole, so a difference in the other bits is one for Matchmark.
 - A function that comes back to another place than the latest open call, such as `longjmp`.
 - Functions that return an address in the stack of their caller, as `memcpy` does.
-- Global variables and functions whose addresses the code uses as numbers, when the new build has them at
-  other addresses. Memory outside of the stacks is compared at the same address on both sides.
+- Global variables and functions that the new build has at other addresses. Memory outside of the stacks is
+  compared at the same address on both sides. [Moved variables](moved-variables.md) has the definitions for them.
 - What only holds for some functions: that a call changes no memory, that its answer is always between 0 and
   10, or that it answers the same when it is called again.

@@ -3,6 +3,8 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Trusted.Armv6M
+import Std.Data.HashMap
+import Std.Data.HashSet
 import Tests.ModelCheck
 
 set_option autoImplicit false
@@ -59,9 +61,140 @@ def checkReturn : List Nat → Option String
     | _ => some s!"return {lr}: unexpected step"
   | line => some s!"unreadable return line {line}"
 
+/-- Some mistakes show only with the smallest and the largest numbers. -/
+def extremes : List Nat := [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+
+/-- The extreme numbers, and the amounts around 32 and 256 that a shift by a register also needs. -/
+def amounts : List Nat := extremes ++ [31, 32, 33, 255, 256]
+
+/-- What an instruction reads, and so which runs with extreme numbers it needs. -/
+inductive Inputs
+  /-- Two registers. The destination of MVNS, MOV and the extensions counts as the first one, although they do
+  not read it. `carry` says that the result depends on C. -/
+  | two (name : String) (x y : Reg) (carry : Bool)
+  /-- A shift by a register: the number and the amount. -/
+  | shift (name : String) (x amount : Reg)
+  /-- One register and a constant that is part of the instruction. -/
+  | constant (name : String) (x : Reg) (value : Nat) (carry : Bool)
+  /-- Only a constant. -/
+  | only (name : String) (value : Nat)
+  | one (name : String) (x : Reg)
+  /-- No number from a register: `nop`, the load of a word behind the code and the return, which have records of
+  their own. -/
+  | nothing
+
+/-- Encodings with a register from r8 up count as operations of their own. -/
+def high (name : String) (x y : Reg) : String :=
+  if x.val < 8 && y.val < 8 then name else name ++ " with a register from r8 up"
+
+/-- A constant may stand beside a second register or be added to the register itself. -/
+def apart (name : String) (d n : LowReg) : String :=
+  if d = n then name else name ++ " into another register"
+
+/-- There is no catch-all case on purpose: a new instruction does not compile until it is listed here. -/
+def inputs : Instr → Inputs
+  | .adds _ n m => .two "adds" (low n) (low m) false
+  | .subs _ n m => .two "subs" (low n) (low m) false
+  | .ands d m => .two "ands" (low d) (low m) false
+  | .eors d m => .two "eors" (low d) (low m) false
+  | .orrs d m => .two "orrs" (low d) (low m) false
+  | .bics d m => .two "bics" (low d) (low m) false
+  | .mvns d m => .two "mvns" (low d) (low m) false
+  | .adcs d m => .two "adcs" (low d) (low m) true
+  | .sbcs d m => .two "sbcs" (low d) (low m) true
+  | .bytes op d m => .two (reprStr op) (low d) (low m) false
+  | .cmn n m => .two "cmn" (low n) (low m) false
+  | .tst n m => .two "tst" (low n) (low m) false
+  | .cmp n m => .two (high "cmp" n m) n m false
+  | .mov d m => .two (high "mov" d m) d m false
+  | .add d m => .two (high "add" d m) d m false
+  | .lsls d m => .shift "lsls" (low d) (low m)
+  | .lsrs d m => .shift "lsrs" (low d) (low m)
+  | .asrs d m => .shift "asrs" (low d) (low m)
+  | .rors d m => .shift "rors" (low d) (low m)
+  | .addsConst d n i => .constant (apart "adds constant" d n) (low n) i.toNat false
+  | .subsConst d n i => .constant (apart "subs constant" d n) (low n) i.toNat false
+  | .cmpConst n i => .constant "cmp constant" (low n) i.toNat false
+  | .lslsConst _ m a => .constant "lsls constant" (low m) a.toNat true
+  | .lsrsConst _ m a => .constant "lsrs constant" (low m) a.toNat false
+  | .asrsConst _ m a => .constant "asrs constant" (low m) a.toNat false
+  | .movs _ i => .only "movs" i.toNat
+  | .rsbs _ n => .one "rsbs" (low n)
+  | .nop | .ldrPc .. | .bxLr => .nothing
+
+/-- One run that has to be there. `carry` is `none` where C does not matter. -/
+structure Run where
+  name : String
+  carry : Option Bool
+  x : Nat
+  y : Nat
+  deriving BEq, Hashable
+
+def carries (needed : Bool) : List (Option Bool) := if needed then [some false, some true] else [none]
+
+/--
+The runs that are needed, worked out from all instructions that `decode` gives: the names come from there, and so
+do the constants, the smallest, 1 and the largest of each name.
+-/
+def needed : List Run := Id.run do
+  let mut seen : Std.HashMap String Inputs := {}
+  let mut ranges : Std.HashMap String (Nat × Nat) := {}
+  for w in List.range 65536 do
+    let some instr := decode (.ofNat 16 w) | continue
+    match inputs instr with
+    | .nothing => pure ()
+    | i@(.two name ..) | i@(.shift name ..) | i@(.one name ..) => seen := seen.insert name i
+    | i@(.constant name _ value _) | i@(.only name value) =>
+      seen := seen.insert name i
+      let (least, most) := ranges.getD name (value, value)
+      ranges := ranges.insert name (min least value, max most value)
+  let constants (name : String) : List Nat :=
+    let (least, most) := ranges.getD name (0, 0)
+    [least, 1, most].eraseDups
+  let mut runs := []
+  for (_, i) in seen.toList do
+    match i with
+    | .two name _ _ carry =>
+      runs := runs ++ (carries carry).flatMap fun c => extremes.flatMap fun x => extremes.map (⟨name, c, x, ·⟩)
+    | .shift name .. =>
+      runs := runs ++ (carries true).flatMap fun c => extremes.flatMap fun x => amounts.map (⟨name, c, x, ·⟩)
+    | .constant name _ _ carry =>
+      runs := runs ++ (carries carry).flatMap fun c => extremes.flatMap fun x =>
+        (constants name).map (⟨name, c, x, ·⟩)
+    | .only name _ => runs := runs ++ (constants name).map (⟨name, none, 0, ·⟩)
+    | .one name _ => runs := runs ++ extremes.map (⟨name, none, ·, 0⟩)
+    | .nothing => pure ()
+  return runs
+
+/-- What a recorded line covers. A run of two registers counts only if they are different ones. -/
+def covered (line : List Nat) : List Run :=
+  match line with
+  | w :: f :: before =>
+    let value (r : Reg) := before[r.val]?.getD 0
+    let c := (flags f).c
+    let both (name : String) (x y : Nat) : List Run := [⟨name, none, x, y⟩, ⟨name, some c, x, y⟩]
+    match (decode (.ofNat 16 w)).map inputs with
+    | some (.two name x y _) | some (.shift name x y) => if x = y then [] else both name (value x) (value y)
+    | some (.constant name x k _) => both name (value x) k
+    | some (.only name k) => both name 0 k
+    | some (.one name x) => both name (value x) 0
+    | _ => []
+  | _ => []
+
+/-- Every run that `needed` lists is recorded. -/
+def extremeRuns : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/arm-execute.txt"
+  let recorded : Std.HashSet Run := lines.foldl (init := {}) fun all line =>
+    (covered ((line.splitOn " ").filterMap String.toNat?)).foldl (init := all) (·.insert ·)
+  let needed := needed
+  let missing := needed.filter (!recorded.contains ·)
+  let shown := (missing.take 10).map fun r => s!"{r.name} with {r.x} and {r.y}, C {r.carry}"
+  return .all [check s!"{needed.length} runs with extreme numbers are needed" (needed.length > 1000),
+    check s!"{missing.length} runs with extreme numbers are missing: {shown}" missing.isEmpty]
+
 def suite : Suite where
   name := "Arm execution against QEMU"
-  run _ := return .all [← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 7763 checkExecute,
+  run _ := return .all [← extremeRuns, ← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 8988 checkExecute,
     ← Tests.ModelCheck.file "Tests/data/arm-return.txt" 2 checkReturn,
     ← Tests.ModelCheck.file "Tests/data/arm-load.txt" 256 checkLoad,
     check "return keeps address bit 1" ((checkReturn [3, 1, 2]).isNone)]
