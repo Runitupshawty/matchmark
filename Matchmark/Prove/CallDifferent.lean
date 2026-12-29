@@ -227,8 +227,9 @@ def differenceText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
       | .returned _ l lm, .returned _ r rm => some (l, r, lm, rm)
       | _, _ => none
   match d.place, values with
-  | .function l r, _ => s!"{at'} the left side calls {l.getD "nothing"} and the right side {r.getD "nothing"}" ++
-    (if l.isNone || r.isNone then ", because it returns" else "") ++ "."
+  | .function l r, _ =>
+    let side (name : Option String) := match name with | some g => s!"calls {g}" | none => "returns"
+    s!"{at'} the left side {side l} and the right side {side r}."
   | .register i, some (l, r, _, _) =>
     s!"{at'}, {regText i} is {hex (Fast.get l i)} on the left and {hex (Fast.get r i)} on the right."
   | .byte a b, some (_, _, lm, rm) =>

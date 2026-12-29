@@ -369,6 +369,146 @@ def arm_evidence(claim, expected, seconds=120):
     return 'Z3 {} counterexample: registers {}; flags NZCV {}; reproduce with python3 examples/evidence.py --processor armv6-m.'.format(z3.get_version_string(), ', '.join('r{}=0x{:08x}'.format(i, x) for i, x in enumerate(values)), ''.join(map(str, bits)))
 
 
+
+# Claims with calls (format 3): a concrete run of each side, in which a function that is only named answers
+# the same on both sides. A difference shows `different` if every call meets the conditions of docs/design/calls.md.
+
+KEPT = {2, 3, 4, 8, 9, *range(18, 28)}  # sp, gp, tp, s0-s11
+STACK = (0x7000, 0x8000)  # the stack: from this address up to the one before the second
+START_SP, RETURN = 0x7f00, 0x100
+GROUPS = {'t0-t6': [5, 6, 7, 28, 29, 30, 31], 'a0-a7': list(range(10, 18)), 'a1-a7': list(range(11, 18))}
+
+
+def registers(names):
+    return [r for name in names for r in GROUPS.get(name, [NAMES.get(name)])]
+
+
+def signed(value, bits):
+    return value - (1 << bits) if value >> (bits - 1) & 1 else value
+
+
+def run_side(claim, side, inputs, answers):
+    """The calls of one side as (name, values of the arguments), and the registers and memory at its end."""
+    words = {}
+    for piece in claim[side]:
+        for i, word in enumerate(piece['code']):
+            assert len(word) == 8, 'only 32-bit instructions'
+            words[int(piece['at'], 0) + 4 * i] = int(word, 16)
+    named = {int(g[side], 0): g for g in claim['calls']}
+    regs = [0] * 32
+    for r, v in inputs.items():
+        regs[r] = v
+    regs[1], regs[2] = RETURN, START_SP
+    memory, events = {}, []
+    pc = int(claim['function'][side], 0)
+    for _ in range(10000):
+        if pc == RETURN:
+            return events, regs, memory
+        if pc in named:  # a call of a function that is only named, or a jump to it in place of a call and a return
+            g = named[pc]
+            sp = regs[2]
+            assert sp % 16 == 0 and STACK[0] + g.get('stack', 0) <= sp <= STACK[1], 'a call that does not count'
+            outside = sorted((a, v) for a, v in memory.items() if not STACK[0] <= a < STACK[1] and v)
+            events.append((g['name'], tuple(regs[r] for r in registers(g['arguments'] + g.get('mayRead', []))),
+                           outside))
+            answer, back = answers[len(events) - 1], regs[1]
+            for r in range(1, 32):
+                if r in registers(g['results']) or r not in KEPT:
+                    regs[r] = answer
+            for part in claim['function'].get('memory', []):  # memory outside of the stack gets the same bytes
+                at = (inputs.get(NAMES[part['at']], 0) + int(part.get('offset', '0'), 0)) & MASK
+                assert not STACK[0] <= at < STACK[1]
+                for i in range(part['bytes']):
+                    memory[at + i] = answer >> (8 * (i % 4)) & 255
+            pc, regs[0] = back, 0
+            continue
+        w = words[pc]
+        opcode, rd, f3, rs1, rs2 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31
+        x, y, imm = regs[rs1], regs[rs2], signed(w >> 20, 12)
+        following = pc + 4
+        if opcode == 0x6f:  # jal
+            offset = signed((w >> 31) << 20 | ((w >> 12) & 255) << 12 | ((w >> 20) & 1) << 11 | ((w >> 21) & 1023) << 1, 21)
+            value, following = pc + 4, (pc + offset) & MASK
+        elif opcode == 0x67:  # jalr
+            value, following = pc + 4, (x + imm) & ~1 & MASK
+        elif opcode == 0x63:
+            offset = signed((w >> 31) << 12 | ((w >> 7) & 1) << 11 | ((w >> 25) & 63) << 5 | ((w >> 8) & 15) << 1, 13)
+            taken = {0: x == y, 1: x != y, 4: signed(x, 32) < signed(y, 32), 5: signed(x, 32) >= signed(y, 32),
+                     6: x < y, 7: x >= y}[f3]
+            pc = (pc + offset) & MASK if taken else pc + 4
+            continue
+        elif opcode == 0x37:
+            value = w & 0xfffff000
+        elif opcode == 0x03:
+            at, size = (x + imm) & MASK, 1 << (f3 & 3)
+            value = sum(memory.get((at + i) & MASK, 0) << (8 * i) for i in range(size))
+            if not f3 & 4:
+                value = signed(value, 8 * size) & MASK
+        elif opcode == 0x23:
+            at, size = (x + signed((w >> 25) << 5 | rd, 12)) & MASK, 1 << f3
+            for i in range(size):
+                memory[(at + i) & MASK] = y >> (8 * i) & 255
+            pc += 4
+            continue
+        elif opcode in (0x13, 0x33):
+            other = y if opcode == 0x33 else imm & MASK
+            alternative = opcode == 0x33 and w >> 30 & 1 or opcode == 0x13 and f3 == 5 and w >> 30 & 1
+            assert opcode == 0x13 or w >> 25 in (0, 0x20), 'an instruction of an extension'
+            value = {0: x - other if opcode == 0x33 and alternative else x + other,
+                     1: x << (other & 31), 2: int(signed(x, 32) < signed(other, 32)), 3: int(x < other),
+                     4: x ^ other, 5: (signed(x, 32) >> (other & 31)) if alternative else x >> (other & 31),
+                     6: x | other, 7: x & other}[f3]
+        else:
+            raise ValueError(f'instruction {w:08x} is not covered')
+        if rd:
+            regs[rd] = value & MASK
+        pc = following
+    raise ValueError('a run of more than 10000 steps')
+
+
+def first_difference(claim, left, right):
+    """Where the two runs differ in a way that docs/design/calls.md counts, in words, or `None`."""
+    (left_events, left_regs, left_memory), (right_events, right_regs, right_memory) = left, right
+    for k in range(max(len(left_events), len(right_events))):
+        one = left_events[k] if k < len(left_events) else None
+        other = right_events[k] if k < len(right_events) else None
+        if one is None or other is None or one[0] != other[0]:
+            name = lambda event: f'calls {event[0]}' if event else 'returns'
+            return f'at call {k + 1} the left side {name(one)} and the right side {name(other)}'
+        if one[1] != other[1]:
+            return f'at call {k + 1} of {one[0]} the arguments are {one[1]} on the left and {other[1]} on the right'
+        if one[2] != other[2]:  # the function could tell the sides apart, so what follows perhaps does not count
+            return None
+    counted = sorted(set(registers(claim['function']['results'])) | KEPT)
+    for r in counted:
+        if left_regs[r] != right_regs[r]:
+            return f'at the end x{r} is 0x{left_regs[r]:08x} on the left and 0x{right_regs[r]:08x} on the right'
+    outside = lambda memory: {a: v for a, v in memory.items() if not STACK[0] <= a < STACK[1]}
+    if outside(left_memory) != outside(right_memory):
+        return 'at the end memory outside of the stack differs'
+    return None
+
+
+def calls_evidence(claim, expected):
+    numbers = [0, 1, 2, 0x80000000, 0xffffffff]
+    arguments = registers(claim['function']['arguments'] + claim['function'].get('mayRead', []))
+    arguments += [NAMES[part['at']] for part in claim['function'].get('memory', [])]
+    for value in numbers:
+        inputs = {r: value for r in arguments}
+        for answer in numbers:
+            answers = [answer] * 100
+            found = first_difference(claim, run_side(claim, 'left', inputs, answers),
+                                     run_side(claim, 'right', inputs, answers))
+            if found:
+                assert expected['truth'] == 'different'
+                given = ''.join(f', x{r}=0x{v:08x}' for r, v in sorted(inputs.items()) if v)
+                return (f'Concrete run of each side, with the stack from 0x{STACK[0]:08x} up to 0x{STACK[1]:08x}, '
+                        f'sp=0x{START_SP:08x}, ra=0x{RETURN:08x}{given} (all other registers and memory zero), and '
+                        f'each call answering 0x{answer:08x} in every register that it may change and in the parts '
+                        f'of memory that the compared function gets: {found}. Reproduce with examples/evidence.py.')
+    raise AssertionError('no difference found for a claim with calls')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--processor', help='check only examples for this processor')
@@ -389,7 +529,9 @@ def main():
             continue
         expected_path = path.with_name('expected.json')
         expected = json.loads(expected_path.read_text())
-        if claim['processor'] == 'armv6-m':
+        if claim.get('format') == 3:
+            expected['evidence'] = calls_evidence(claim, expected)
+        elif claim['processor'] == 'armv6-m':
             expected['evidence'] = arm_evidence(claim, expected, args.seconds)
         elif path.parent.name.startswith('unsupported-'):
             assert claim['left'] == claim['right']

@@ -127,7 +127,7 @@ def compared (dir : FilePath) : IO Result := do
     Tests.Cli.expect "a difference in a register that the function perhaps reads" (← respond ["compare", perhapsFile])
       "unknown" 2 "At call 1, a1 is 0x00000001 on the left and 0x00000002 on the right.",
     Tests.Cli.expect "a call that is left out" (← respond ["compare", leftOutFile]) "different" 1
-      "At call 1 the left side calls g and the right side nothing, because it returns.",
+      "At call 1 the left side calls g and the right side returns.",
     Tests.Cli.expect "the same calls" (← respond ["compare", twiceFile]) "unknown" 2 "both sides did the same"]
 
 def suite : Suite where
