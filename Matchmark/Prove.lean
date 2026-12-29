@@ -93,7 +93,8 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
 /-- The same for Arm code. -/
 def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   if let some reason := ArmDifferent.obstacle claim then return .none reason
-  let some start := ArmDifferent.meeting claim.assume | return .none "No input meets the conditions."
+  let some start := ArmDifferent.meeting claim.assume (ArmDifferent.writesLr claim)
+    | return .none "No input meets the conditions."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
   let workshop ← Workshop.setUpArm dir claim

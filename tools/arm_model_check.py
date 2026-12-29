@@ -13,10 +13,28 @@ COUNT = 208
 TIMEOUT = 30
 
 
+# The stack the results go to after each instruction: `sp` stays in RAM with room for them.
+RAM_LOW, RAM_HIGH = 0x20000100, 0x20003f00
+
+
 def cases():
     rng = random.Random(SEED)
+    others = random.Random(SEED + 1)
     corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff, 31, 32, 33, 255, 256, 257]
-    out = []
+    high_corners = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+
+    def high():
+        # r8 to r12, the value written to `sp` (often not a multiple of four), and `lr`
+        values = [others.choice(high_corners) if others.randrange(4) == 0 else others.getrandbits(32)
+                  for _ in range(5)]
+        return values + [others.randrange(RAM_LOW, RAM_HIGH), others.getrandbits(32)]
+
+    class Cases(list):
+        def append(self, case):
+            word, flags, regs = case
+            super().append((word, flags, regs + high() if len(regs) == 8 else regs))
+
+    out = Cases()
     for kind in range(9):
         for i in range(COUNT):
             d, n, m = rng.randrange(8), rng.randrange(8), rng.randrange(8)
@@ -63,7 +81,6 @@ def cases():
             out.append((word, turn % 16, regs))
     high_pairs = [(n, m) for n in range(15) for m in range(15) if n >= 8 or m >= 8]
     mixed = [(n, m) for n, m in high_pairs if (n < 8) != (m < 8)]
-    fixed = [0x12340000 + r for r in range(8, 13)] + [0x20004000, 0x12345679]
     for kind in range(5):
         for i in range(COUNT):
             n, m = rng.sample(range(8), 2)
@@ -94,9 +111,11 @@ def cases():
                 word = [0, 0x4280, 0x42c0, 0x4200][kind] | m << 3 | n
             else:
                 n, m = high_pairs[i] if i < len(high_pairs) else mixed[i - len(high_pairs)]
+                regs = regs + high()
+                regs[13] &= ~3
                 if (n < 8) != (m < 8):
-                    high, lo = (m, n) if n < 8 else (n, m)
-                    v = fixed[high - 8]
+                    big, lo = (m, n) if n < 8 else (n, m)
+                    v = regs[big]
                     regs[lo] = [v, (v + 1) & 0xffffffff, (v - 1) & 0xffffffff,
                                 0, 0x80000000, 0x7fffffff][i % 6]
                 word = 0x4500 | (n >> 3) << 7 | m << 3 | (n & 7)
@@ -151,6 +170,29 @@ def cases():
             if i < 2 * len(bytes_corners): regs[m] = bytes_corners[i // 2]
             elif i < 2 * len(bytes_corners) + 64: regs[m] = 1 << (i - 2 * len(bytes_corners)) // 2
             out.append((opcode | m << 3 | d, i % 16, regs))
+    # MOV and ADD with every pair of registers from r0 to r14, ADD once more with values on the edge of a carry,
+    # and NOP. A result in `sp` lands in RAM, from a value that is often not a multiple of four.
+    pairs = [(d, m) for d in range(15) for m in range(15)]
+    for kind in range(3):
+        for d, m in pairs:
+            regs = [rng.getrandbits(32) for _ in range(8)] + high()
+            target = others.randrange(RAM_LOW, RAM_HIGH)
+            if kind == 0:
+                word = 0x4600 | (d >> 3) << 7 | m << 3 | (d & 7)
+                if d == 13: regs[m] = target
+            else:
+                word = 0x4400 | (d >> 3) << 7 | m << 3 | (d & 7)
+                if kind == 2 and d != 13 and m != 13:
+                    x = others.getrandbits(32)
+                    regs[d], regs[m] = x, [(-x), (~x), 0x80000000 - x, 1, 0][others.randrange(5)] & 0xffffffff
+                if d == 13 and m == 13:
+                    # twice `sp` is in RAM: `sp` is half of it, or half of it plus 0x80000000
+                    regs[13] = (target >> 1) | (others.randrange(2) << 31) | others.randrange(4)
+                elif d == 13:
+                    regs[m] = (target - (regs[13] & ~3)) & 0xffffffff
+            out.append((word, others.randrange(16), regs))
+    for i in range(16):
+        out.append((0xbf00, i, [rng.getrandbits(32) for _ in range(8)]))
     return out
 
 
@@ -162,17 +204,21 @@ def output(command):
 def program(batch, destination):
     lines = ['.syntax unified', '.cpu cortex-m0', '.thumb', '.section .vectors,"a"',
              '.word 0x20004000', '.word start + 1', '.text', '.thumb_func', 'start:',
-             'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]', 'movs r0, #64', 'str r0, [r1, #8]']
+             'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]',
+             'movs r0, #68', 'str r0, [r1, #8]']
     for word, flags, regs in batch:
-        for r in range(8, 13): lines += [f'ldr r0, ={0x12340000 + r}', f'mov r{r}, r0']
-        lines += ['ldr r0, =0x12345679', 'mov lr, r0']
+        # r8 to r12, `sp` and `lr` first; `sp` as the processor holds it goes to memory, as it is before
+        names = ['r8', 'r9', 'r10', 'r11', 'r12', 'sp', 'lr']
+        for r in range(8, 15): lines += [f'ldr r0, ={regs[r]}', f'mov {names[r - 8]}, r0']
+        lines += ['mov r0, sp', 'ldr r1, =0x20000010', 'str r0, [r1]']
         for r in range(8): lines += [f'ldr r{r}, ={regs[r]}']
         lines += [f'ldr r0, ={flags << 28}', 'msr APSR_nzcvq, r0', f'ldr r0, ={regs[0]}',
                   f'.hword {word}', 'push {r0-r7}', 'mrs r0, APSR',
                   'mov r1, r8', 'mov r2, r9', 'mov r3, r10', 'mov r4, r11', 'mov r5, r12',
                   'mov r6, sp', 'adds r6, #32', 'mov r7, lr', 'push {r1-r7}', 'push {r0}',
+                  'ldr r1, =0x20000010', 'ldr r0, [r1]', 'push {r0}',
                   'mov r2, sp', 'ldr r1, =0x20000000', 'str r2, [r1, #4]',
-                  'movs r0, #5', 'bkpt 0xab', 'add sp, #64', 'b 1f', '.ltorg', '1:']
+                  'movs r0, #5', 'bkpt 0xab', 'ldr r0, =0x20004000', 'mov sp, r0', 'b 1f', '.ltorg', '1:']
     lines += ['ldr r0, =0x18', 'ldr r1, =0x20026', 'bkpt 0xab', 'b .', '.ltorg',
               '.align 2', f'open_args: .word name, 4, {len(str(destination))}', 'args: .word 0, 0, 64',
               f'name: .asciz "{destination}"']
@@ -194,11 +240,13 @@ def execute(all_cases):
             output(['qemu-system-arm', '-M', 'microbit', '-nographic', '-monitor', 'none',
                            '-semihosting', '-kernel', str(elf)])
             sent = destination.read_bytes()
-            if len(sent) != 64 * len(batch):
+            if len(sent) != 68 * len(batch):
                 raise RuntimeError(f'QEMU sent {len(sent)} bytes for {len(batch)} cases')
             for i, (word, flags, regs) in enumerate(batch):
-                actual = struct.unpack_from('<16I', sent, i * 64)
-                rows.append([word, flags, *regs, actual[0] >> 28, *actual[8:], *actual[1:8]])
+                # `sp` before, the flags, r8 to r12, `sp` and `lr` after, and r0 to r7 after
+                actual = struct.unpack_from('<17I', sent, i * 68)
+                before = [*regs[:13], actual[0], regs[14]]
+                rows.append([word, flags, *before, actual[1] >> 28, *actual[9:], *actual[2:9]])
     return ''.join(' '.join(map(str, row)) + '\n' for row in rows)
 
 

@@ -25,6 +25,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-add-commutes](arm-add-commutes/) | Armv6-M | equivalent | equivalent | Addition produces the same value and flags when its inputs are swapped. |
 | [arm-average](arm-average/) | Armv6-M | different | different | The direct sum can overflow before the shift, unlike the split calculation. |
 | [arm-average-in-range](arm-average-in-range/) | Armv6-M | equivalent | equivalent | When both inputs are below 2^31 their sum cannot overflow; the split calculation keeps the odd-bit carry. |
+| [arm-borrow-lr](arm-borrow-lr/) | Armv6-M | equivalent | equivalent | Code that keeps the return address in r8 while it uses lr for a sum returns to the same place with the same sum. |
 | [arm-clear](arm-clear/) | Armv6-M | equivalent | equivalent | Subtracting a value from itself and loading zero both clear r0; flags are not compared. |
 | [arm-clear-flags](arm-clear-flags/) | Armv6-M | different | different | Both clear r0, but subtraction sets carry while the immediate move preserves it. |
 | [arm-compare-negative](arm-compare-negative/) | Armv6-M | different | different | Comparing a number differs from adding its negative in the carry or overflow flag. |
