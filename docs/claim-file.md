@@ -434,9 +434,12 @@ can write the value that was there before. A claim with calls gets neither line.
 ## Mistakes are errors
 
 Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not
-fit or a range that runs backwards is an error, and so is a file that is missing. If no input meets
-the conditions, the answer is `unknown`: nothing can be said about code that is never run. The answer is also
-`unknown` if the search finds no input that meets them. The reason says which of the two it is.
+fit or a range that runs backwards is an error, and so is a file that is missing.
+
+If no input meets the conditions, the answer is `unknown`: nothing can be said about code that is never run. The reason
+names the conditions that contradict each other and leaves out all others, for example
+`no input meets the conditions a0 = 0x00000010 and a0 below 0x00000008 (unsigned)`. The answer is also `unknown` if the
+search finds no input that meets the conditions, but there may be one. The reason then says that.
 
 ## From compiled functions
 

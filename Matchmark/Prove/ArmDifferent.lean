@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Fast
+import Matchmark.Prove.Obstacle
 import Matchmark.Prove.Search
 import Matchmark.Prove.ArmRun
 import Matchmark.Prove.Workshop
@@ -48,23 +49,39 @@ def returnsWithEvenLr (c : Armv6M.Claim) : Bool :=
     | _ => false) || (returnRegisters c.left ++ returnRegisters c.right).any (·.val != 14)
 
 /--
-An input meeting all conditions. Unless `even` allows it, `lr` is odd, so that `bx lr` returns. The registers in
-`odd` are odd as well if the conditions let them be.
+The registers that have to equal a value have it, and the bits and flags that have to be one are. All others are
+zero, except those of `lr`, which start as they are in this value.
+-/
+private def smallest (conditions : List Armv6M.Cond) (lr : Word) : Values :=
+  conditions.foldl (init := (Array.replicate 19 0#32).set! 14 lr) fun v => fun
+    | .eq r w => v.set! r.val w
+    | .bit r bit true => v.set! r.val (v[r.val]! ||| (1#32 <<< bit.val))
+    | .flag f true => v.set! (flagIndex f) 1
+    | .bit _ _ false | .flag _ false | .below .. => v
+
+private def meets (conditions : List Armv6M.Cond) (v : Values) : Bool :=
+  conditions.all fun c => decide (c.Holds (state v))
+
+/--
+Whether these conditions contradict each other. No register can hold less than in the `smallest` input, and no other
+input meets a condition that this one does not meet.
+-/
+private def contradictory (conditions : List Armv6M.Cond) : Bool :=
+  !meets conditions (smallest conditions 0)
+
+/--
+An input meeting all conditions. Its `lr` is odd if the conditions let it be, so that `bx lr` returns. If they do not,
+there is only an input if `even` allows an even one. The registers in `odd` are odd as well if the conditions let
+them be.
 -/
 def meeting (conditions : List Armv6M.Cond) (even : Bool := false) (odd : List Reg := []) : Option Values := Id.run do
-  let mut v : Values := (Array.replicate 19 0#32).set! 14 1
-  for cond in conditions do
-    match cond with
-    | .eq r w => v := v.set! r.val w
-    | .bit r bit true => v := v.set! r.val (v[r.val]! ||| (1#32 <<< bit.val))
-    | .flag f true => v := v.set! (flagIndex f) 1
-    | _ => pure ()
-  let meets (v : Values) := conditions.all (fun c => decide (c.Holds (state v)))
-  if (!even && !(v[14]!).getLsbD 0) || !meets v then return none
+  let candidates := [smallest conditions 1, smallest conditions 0]
+  let some start := candidates.find? fun v => (even || (v[14]!).getLsbD 0) && meets conditions v | return none
+  let mut v := start
   for r in odd do
     let changed := v.set! r.val (v[r.val]! ||| 1#32)
     -- a processor holds only multiples of four in `sp`
-    if r.val != 13 && meets changed then v := changed
+    if r.val != 13 && meets conditions changed then v := changed
   return some v
 
 /-- The input from which the search for this claim starts. -/
@@ -379,11 +396,19 @@ private def codeObstacle (side : String) (code : List (BitVec 16)) (aligned : Bo
         s!"{w.toHex}, is `{Show.armWord w}`{Show.armTarget code index w}."
     | none => some s!"the {side} code does not end with `bx lr`"
 
+/-- A condition in the words of `matchmark show`. -/
+def conditionText : Armv6M.Cond → String
+  | .eq r v => s!"{ClaimFile.armRegName r} = 0x{v.toHex}"
+  | .below r v => s!"{ClaimFile.armRegName r} below 0x{v.toHex} (unsigned)"
+  | .bit r i v => s!"bit {i.val} of {ClaimFile.armRegName r} = {if v then 1 else 0}"
+  | .flag f v => s!"flag {ClaimFile.armFlagName f} = {if v then 1 else 0}"
+
 /-- Why the search cannot return a verdict for this claim. -/
 def obstacle (c : Armv6M.Claim) : Option String :=
   codeObstacle "left" c.left c.align <|> codeObstacle "right" c.right c.align <|>
-    if (startOf c).isSome then none
-    else if returnsWithEvenLr c then some "no input meets the conditions"
+    if contradictory c.assume then
+      some <| contradictionText ((needed contradictory c.assume).map conditionText)
+    else if (startOf c).isSome then none
     else some "no input with an odd `lr` meets the conditions"
 
 /-- Source for the state that the proof checks. -/
