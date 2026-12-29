@@ -32,13 +32,33 @@ def judged (dir : FilePath) (c : Claim) (st : Statement) (leftHead rightHead : N
   | .error e => return s!"no proof: {e}"
   | .ok file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
 
+/-- What the judge says about the solver's proof from the statement the search finds. -/
+def found (dir : FilePath) (c : Claim) : IO String := do
+  let (left, right) ← match shapes c with
+    | .ok s => pure s
+    | .error e => return s!"not covered: {e}"
+  match Statement.find c left right with
+  | .error e => return s!"no statement: {e}"
+  | .ok st => judged dir c st left.head right.head
+
+/-- Pairs with loads and without stores, which the solver proves from the statement found. -/
+def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfwords", "double-sum", "given-numbers"]
+
+/-- The proofs the judge has to accept: a name, and what the judge says. -/
+def proofs (dir : FilePath) : List (String × IO String) :=
+  [("registers only, the statement given", do
+      judged (dir / "given") (← Tests.InStep.pairClaim "registers-only") registersOnly 2 2),
+    ("in step, the statement found", found (dir / "in-step") Tests.Loops.inStep)] ++
+  loadPairs.map fun name => (s!"{name}, the statement found", do found (dir / name) (← Tests.InStep.pairClaim name))
+
 def suite : Suite where
   name := "rounds from the solver"
   run _ := IO.FS.withTempDir fun dir => do
-    let accepted := "accepted: [Lean default, "
-    let c ← Tests.InStep.pairClaim "registers-only"
-    let given ← judged (dir / "given") c registersOnly 2 2
-    return .all [
-      check s!"registers only, the statement given: {given}" (given.startsWith accepted)]
+    -- side by side, as the groups run
+    let tasks ← (proofs dir).mapM fun (name, says) => return (name, ← IO.asTask says .dedicated)
+    let results ← tasks.mapM fun (name, t) => do
+      let got ← IO.ofExcept (← IO.wait t)
+      return check s!"{name}: {got}" (got.startsWith "accepted: [Lean default, ")
+    return .all results
 
 end Tests.Rounds
