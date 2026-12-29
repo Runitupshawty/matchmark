@@ -212,8 +212,8 @@ bytes then needs a row for the number that they are together, and a store needs 
 number. Clauses say which bits are the same. The search uses these rows again for the same bytes, so a word that
 is stored and loaded is back in its row here too.
 
-The address of a cell is what a register holds at the start, plus a constant. The search remembers this of
-every sum, so it knows the cell of each load and store, also in a loop that moves a pointer through an
+Most addresses are what a register holds at the start, plus a constant. The search remembers this of
+every sum, so it knows the cell of such a load or store, also in a loop that moves a pointer through an
 array. It goes through both sides to collect the cells before it asks the solver. The constants and the
 claim answer three questions about each cell:
 
@@ -229,8 +229,26 @@ At the end the cells are compared like registers. A cell does not count if all i
 and in no others. With a stack and a buffer in one claim, this takes the condition that the two are `apart`.
 
 If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
-missing. The same goes for an address that depends on the input in another way, as in a table lookup. The search
-for a proof does not follow such a load or store ([planned](../tasks/calculated-addresses.md)).
+missing.
+
+### Tables
+
+In `table[x & 15]` the address depends on the input, so no single cell belongs to this load. Test runs say which part
+of memory it is in, and all numbers of that part become its *table*. A new row holds how far the address is behind the
+start of the table. The highest bit of this number that counts chooses between the two halves of the table, the next
+one between the halves of these, down to one number. So a load from a table of 16 words takes 15 choices. A store
+takes one choice for each number of the table: between the old number and the stored one.
+
+The clauses also have the case that the address is outside of the table or between two of its numbers. The solver has
+to show that this cannot happen, from the conditions of the claim or from the code, as with `x & 15`. If the index
+can be 16, there is no proof, and the reason names an input for which the code leaves the table.
+
+- A table has at most 256 numbers. Behind that the answer is `unknown`.
+- A load or store has one table: one part of memory, the same in every run. All numbers of the table have the size
+  that the instruction loads or stores, one behind the other from the first in the part whose address fits.
+- A claim cannot say what is in a table, so the proof is for all numbers that could be there.
+
+Two examples are [`table-lookup`](../examples/table-lookup/) and [`store-then-load`](../examples/store-then-load/).
 
 ### Differences in memory
 
@@ -302,13 +320,15 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Bytes.lean` | The row of a number that is loaded as several bytes, and the rows of the bytes of a number that is stored |
+| `Access.lean` | What one instruction does to the rows of a place: a calculation, or a load or store at a register's first value plus a constant |
+| `Lookup.lean` | Loads and stores in a table: the choice between its numbers, and whether the address is that of one of them |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and so can a result that is 0 or 1. Two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
 | `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
 | `Apart.lean` | Finds out which ways have to stay apart, and which results need two ways, so that each address is known. It needs no proof |
-| `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
+| `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells and tables of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |
 
