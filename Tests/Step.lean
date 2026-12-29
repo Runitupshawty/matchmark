@@ -278,7 +278,11 @@ def suite : Suite where
     .all <| ([.and, .or] : List Op).map fun op =>
       check s!"{repr op} same row stays" (match short op 1 1 none none with | some (.row n) => n == 1 | _ => false),
     check "remainder of zero by itself is zero" (Op.eval .rem 0#32 0#32 == 0#32 && Op.eval .remu 0#32 0#32 == 0#32),
-    check "different rows are not simplified" ((short .xor 1 2 none none).isNone)] ++
+    check "different rows are not simplified" ((short .xor 1 2 none none).isNone),
+    .all <| (List.range 33).map fun k =>
+      check s!"multiple of 2^{k} marks its low bits" ((Known.multiple 1 (2 ^ k)).zeros == .ofNat 32 (2 ^ k - 1)),
+    .all <| ([0, 3, 5, 33, 4294967295] : List Nat).map fun n =>
+      check s!"multiple of {n} has no known low bits" ((Known.multiple 1 n).zeros == 0#32)] ++
     shortLists :: origins :: sums ++ places ++ shifts ++ zeroBits ++
     ([Branch.eq, .ne, .lt, .ge, .ltu, .geu].flatMap fun c => special.flatMap fun a => special.map (decided c a)) ++
     ((List.range 1000).map fun seed =>

@@ -77,10 +77,11 @@ theorem equalFamilies_hold {rows : Nat → BitVec 32} {x y z : Nat}
       · exact xorFamilies_hold h0 f hf
       · intro i hi
         left
-        refine ⟨⟨z + 1, 0, true⟩, ?_, ?_⟩ <;> simp [Lit.Holds, ho]
+        refine ⟨⟨z + 1, 0, true⟩, .head _, ?_⟩
+        simp [Lit.Holds, ho]
       · intro i hi
         right
-        refine ⟨⟨z, 0, false⟩, by simp, ?_⟩
+        refine ⟨⟨z, 0, false⟩, .head _, ?_⟩
         simp [Lit.Holds, hz, hi]
     · simp [Lit.eval, ho, he]
   · have ho : rows (z + 1) = 0#32 := by simpa [he] using h1
@@ -111,11 +112,11 @@ theorem equalFamilies_hold {rows : Nat → BitVec 32} {x y z : Nat}
         obtain ⟨b, hb, hv⟩ := hb
         left
         refine ⟨⟨z, b, true⟩, ?_, ?_⟩
-        · simp [hb]
+        · exact .tail _ (List.mem_map_of_mem (f := fun bit => (⟨z, bit, true⟩ : Lit)) (List.mem_range.2 hb))
         · simp [Lit.Holds, hb, hv]
       · intro i hi
         left
-        refine ⟨⟨z + 1, 0, false⟩, by simp, ?_⟩
+        refine ⟨⟨z + 1, 0, false⟩, .head _, ?_⟩
         simp [Lit.Holds, ho]
     · simp [Lit.eval, ho, he]
 
