@@ -188,7 +188,7 @@ out is given up at once. If a test run or an input that the solver names leaves 
 There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
 through one side together may take four times as many steps. Proofs for loops without a limit are
-[planned](../tasks/loops-without-a-limit.md).
+[planned](design/beyond-straight-line.md#loops-without-a-known-limit).
 
 ### Using decisions again
 
