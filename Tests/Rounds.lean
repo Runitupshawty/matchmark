@@ -86,14 +86,12 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
 def suite : Suite where
   name := "rounds from the solver"
   run _ := IO.FS.withTempDir fun dir => do
-    -- side by side, as the groups run
-    let tasks ← (proofs dir).mapM fun (name, says) => return (name, ← IO.asTask says .dedicated)
-    let accepted ← tasks.mapM fun (name, t) => do
-      let got ← IO.ofExcept (← IO.wait t)
+    let accepted ← Samples.sideBySide <| (proofs dir).map fun (name, says) => do
+      let got ← says
       return check s!"{name}: {got}" (got.startsWith "accepted: [Lean default, ")
     let refused ← (← refused dir).mapM fun (name, why, says) => do
       let got ← says
       return check s!"{name}: {got}" (got == s!"no proof: {why}")
-    return .all (accepted ++ refused)
+    return .all (accepted :: refused)
 
 end Tests.Rounds
