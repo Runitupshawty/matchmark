@@ -21,24 +21,24 @@ namespace Matchmark.Variables
 open RV32 Prove
 
 /-- Two addresses of the same byte are near: `Different` asks for more than `Equivalent` excludes. -/
-theorem SameAddress.near {V : List Variable} {S T : Calls.Stack} {a b : Word} (h : SameAddress V S T a b) :
-    Near V a b := by
+theorem SameAddress.near {V : List Variable} {a b : Word} (h : SameAddress V a b) : Near V a b := by
   cases h with
   | «variable» hx hn => exact .inr ⟨_, hx, _, Nat.le_of_lt hn, rfl, rfl⟩
   | outside => exact .inl rfl
 
 /-- The first bytes of a variable on the two sides -/
-theorem SameAddress.base {V : List Variable} {S T : Calls.Stack} {x : Variable} (hx : x ∈ V) (size : 0 < x.size) :
-    SameAddress V S T x.left x.right := by
-  simpa using SameAddress.variable (S := S) (T := T) hx size
+theorem SameAddress.base {V : List Variable} {x : Variable} (hx : x ∈ V) (size : 0 < x.size) :
+    SameAddress V x.left x.right := by
+  simpa using SameAddress.variable hx size
 
-theorem Function.sameValue_address {f : Function} {V : List Variable} {S T : Calls.Stack} {i : Reg} {v w : Word}
-    (address : i ∈ f.addresses) (h : SameAddress V S T v w) : f.SameValue V S T i v w := by
-  simpa [Function.SameValue, address] using h
+theorem sameValue_address {V : List Variable} {v w : Word} (h : SameAddress V v w) : SameValue V true v w := by
+  simpa [SameValue] using h
 
-theorem Function.SameValue.address {f : Function} {V : List Variable} {S T : Calls.Stack} {i : Reg} {v w : Word}
-    (h : f.SameValue V S T i v w) (address : i ∈ f.addresses) : SameAddress V S T v w := by
-  simpa [Function.SameValue, address] using h
+theorem SameValue.address {V : List Variable} {v w : Word} (h : SameValue V true v w) : SameAddress V v w := by
+  simpa [SameValue] using h
+
+theorem sameValue_number {V : List Variable} {v : Word} : SameValue V false v v := by
+  simp [SameValue]
 
 /-- Without words that hold an address, no byte is in one. -/
 theorem not_inWord {V : List Variable} (noWords : ∀ y ∈ V, y.words = []) (a : Word) : ¬ InWord V a := by
@@ -46,23 +46,22 @@ theorem not_inWord {V : List Variable} (noWords : ∀ y ∈ V, y.words = []) (a 
   rw [noWords y hy] at ho
   cases ho
 
-theorem Function.differ_number {f : Function} {V : List Variable} {i : Reg} {v w : Word} (number : i ∉ f.addresses)
-    (h : v ≠ w) : f.Differ V i v w := by
-  simpa [Function.Differ, number] using h
+theorem otherValue_number {V : List Variable} {v w : Word} (h : v ≠ w) : OtherValue V false v w := by
+  simpa [OtherValue] using h
 
-theorem Function.differ_address {f : Function} {V : List Variable} {i : Reg} {v w : Word} (address : i ∈ f.addresses)
-    (h : ¬ Near V v w) : f.Differ V i v w := by
-  simpa [Function.Differ, address] using h
+theorem otherValue_address {V : List Variable} {v w : Word} (h : ¬ Near V v w) : OtherValue V true v w := by
+  simpa [OtherValue] using h
 
-theorem Function.SameValue.not_differ {f : Function} {V : List Variable} {S T : Calls.Stack} {i : Reg} {v w : Word}
-    (h : f.SameValue V S T i v w) : ¬ f.Differ V i v w := by
-  unfold Function.SameValue at h
-  unfold Function.Differ
-  by_cases hi : i ∈ f.addresses
-  · simp only [hi, ↓reduceIte] at h ⊢
-    exact fun d => d h.near
-  · simp only [hi, ↓reduceIte] at h ⊢
+/-- A value that is the same is no other value. -/
+theorem SameValue.not_other {V : List Variable} {address : Bool} {v w : Word} (h : SameValue V address v w) :
+    ¬ OtherValue V address v w := by
+  unfold SameValue at h
+  unfold OtherValue
+  cases address
+  · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
     exact fun d => d h
+  · simp only [↓reduceIte] at h ⊢
+    exact fun d => d h.near
 
 /-! ## Places -/
 
@@ -252,16 +251,17 @@ theorem Claim.Differ.not_same {c : Claim} {S : Calls.Stack} {s₀ t₀ : State} 
     | exit left' right' backLeft backRight answers =>
       cases left.unique left'
       cases right.unique right'
-      rcases differ with h | ⟨i, hi, gp, h⟩ | ⟨x, y, hxy, word, h, _⟩ | ⟨x, hx, o, ho, h⟩
+      rcases differ with h | ⟨i, hi, gp, h⟩ | ⟨x, y, hxy, word, h, _⟩ | ⟨x, hx, o, ho, _, h⟩
       · exact h (backLeft.trans (start.back ▸ backRight.symm))
       · by_cases result : i ∈ c.function.results
-        · exact (answers.results i result).not_differ h
+        · exact (answers.results i result).not_other h
         · have stays := hi.resolve_right result
           have left := answers.left.registers i stays result
           have right := answers.right.registers i stays result
-          refine (?_ : c.function.SameValue c.variables S S i _ _).not_differ h
-          unfold Function.SameValue
+          refine (?_ : SameValue c.variables (c.function.addressAtReturn i) _ _).not_other h
+          unfold SameValue Function.addressAtReturn
           rw [left, right]
+          simp only [result, ↓reduceIte, decide_eq_true_eq]
           split
           · exact start.addresses i ‹_›
           · by_cases g : i = 3#5
@@ -287,8 +287,8 @@ theorem Claim.Differ.not_same {c : Claim} {S : Calls.Stack} {s₀ t₀ : State} 
     | call left' right' alike _ =>
       cases left.unique left'
       cases right.unique right'
-      rcases differ with ⟨i, hi, h⟩ | ⟨p, hp, use, n, hn, word, h⟩
-      · exact (alike.registers i (.inl hi)).not_differ h
+      rcases differ with ⟨i, hi, h⟩ | ⟨p, hp, use, n, hn, word, h, _⟩
+      · exact (alike.registers i (.inl hi)).not_other h
       · exact h (alike.memory.bytes _ _ (.part (List.mem_filter.2 ⟨hp, decide_eq_true use⟩) hn) word)
   | later left right _ returns answers _ _ _ ih =>
     intro same

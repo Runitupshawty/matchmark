@@ -55,7 +55,7 @@ registers of `start` on both sides, and memory with these bytes on the left and 
 -/
 theorem alike_of_tables {c : Matchmark.Variables.Claim} {left right : List (Word × BitVec 8)}
     (ready : c.function.Ready stack start.regs) (apart : c.Apart stack stack) (noParts : c.function.memory = [])
-    (registers : ∀ i, i ∈ c.function.args ∨ i ∈ c.function.mayRead ∨ i = 4#5 → i ∉ c.function.addresses)
+    (registers : ∀ i, i ∈ c.function.args ∨ i ∈ c.function.mayRead ∨ i = 4#5 → i ∉ c.function.addressArgs)
     (gp : c.gp = none) (noWords : ∀ y ∈ c.variables, y.words = [])
     (insideLeft : ∀ e ∈ left, ∃ g ∈ c.variables.map (·.leftBytes), g.Has e.1 1)
     (insideRight : ∀ e ∈ right, ∃ g ∈ c.variables.map (·.rightBytes), g.Has e.1 1)
@@ -65,7 +65,7 @@ theorem alike_of_tables {c : Matchmark.Variables.Claim} {left right : List (Word
   left := ready
   right := ready
   apart := apart
-  registers i hi := by simp [Function.SameValue, registers i hi]
+  registers i hi := by simp [SameValue, Function.addressAtCall, registers i hi]
   gp := by simp [Claim.GlobalPointer, gp]
   memory := by
     refine ⟨fun a b hab _ => ?_, fun y hy o ho => by rw [noWords y hy] at ho; cases ho⟩
@@ -83,7 +83,7 @@ theorem alike_of_tables {c : Matchmark.Variables.Claim} {left right : List (Word
 /-- Such a call counts for `different` too, if the tables differ only inside the variables. -/
 theorem start_of_tables {c : Matchmark.Variables.Claim} {left right : List (Word × BitVec 8)}
     (alike : c.Alike c.function stack stack ⟨start.regs, table left⟩ ⟨start.regs, table right⟩)
-    (noAddresses : c.function.addresses = [])
+    (noAddresses : c.function.addressArgs = [])
     (insideLeft : ∀ e ∈ left, ∃ g ∈ c.variables.map (·.leftBytes), g.Has e.1 1)
     (insideRight : ∀ e ∈ right, ∃ g ∈ c.variables.map (·.rightBytes), g.Has e.1 1) :
     c.Start stack ⟨start.regs, table left⟩ ⟨start.regs, table right⟩ where
@@ -151,7 +151,7 @@ theorem counter_moved : counter.Equivalent := by
 /-- A call of a claim with these variables, with zeros in memory. -/
 theorem alike_of_zeros {c : Matchmark.Variables.Claim} (ready : c.function.Ready stack start.regs)
     (apart : c.Apart stack stack) (noParts : c.function.memory = [])
-    (registers : ∀ i, i ∈ c.function.args ∨ i ∈ c.function.mayRead ∨ i = 4#5 → i ∉ c.function.addresses)
+    (registers : ∀ i, i ∈ c.function.args ∨ i ∈ c.function.mayRead ∨ i = 4#5 → i ∉ c.function.addressArgs)
     (gp : c.gp = none) (noWords : ∀ y ∈ c.variables, y.words = []) :
     c.Alike c.function stack stack ⟨start.regs, table []⟩ ⟨start.regs, table []⟩ :=
   alike_of_tables ready apart noParts registers gp noWords nofun nofun fun _ _ _ _ _ => rfl
@@ -273,7 +273,7 @@ theorem loop_moved : loop.Equivalent := by
 /-! ## The address of a variable that moved -/
 
 /-- `f` returns an address in `a0`. -/
-def fAddress : Matchmark.Variables.Function := { f with results := [10#5], addresses := [10#5] }
+def fAddress : Matchmark.Variables.Function := { f with results := [10#5], addressResults := [10#5] }
 
 /-- `f` returns a number in `a0`. -/
 def fNumber : Matchmark.Variables.Function := { f with results := [10#5] }
@@ -301,7 +301,7 @@ theorem address_returned : (address fAddress).Equivalent := by
     subst hv
     cases kind
   · obtain rfl := (by decide : ∀ i ∈ (address fAddress).function.results, i = 10#5) i hi
-    exact Function.sameValue_address (by decide) (SameAddress.base (x := x) (by decide) (by decide))
+    exact sameValue_address (SameAddress.base (x := x) (by decide) (by decide))
 
 /-- A caller who gets a number can tell the two sides apart. -/
 theorem number_returned : (address fNumber).Different :=
@@ -310,7 +310,7 @@ theorem number_returned : (address fNumber).Different :=
     .exit (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
       (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
       rfl rfl
-      (.inr (.inl ⟨10#5, .inr (by decide), by decide, Function.differ_number (by decide) (by decide)⟩))⟩
+      (.inr (.inl ⟨10#5, .inr (by decide), by decide, otherValue_number (by decide)⟩))⟩
 
 /-- A claim that is `equivalent` is not `different`. -/
 theorem counter_not_different : ¬ counter.Different := Claim.not_different_of_equivalent counter_moved
@@ -332,7 +332,7 @@ theorem past_end_not_equivalent : ¬ pastEnd.Equivalent := by
     (p := .at 0x1000#32 [] ⟨start.regs, table []⟩) 4 (target := 0x100#32) (by decide)
   have rightRun := Side.stops_at_exit (side := pastEnd.rightSide start.regs)
     (p := .at 0x2000#32 [] ⟨start.regs, table []⟩) 4 (target := 0x100#32) (by decide)
-  have apart : ∀ v w, SameAddress pastEnd.variables stack stack v w → v = 0x9004#32 → w = 0xa004#32 → False := by
+  have apart : ∀ v w, SameAddress pastEnd.variables v w → v = 0x9004#32 → w = 0xa004#32 → False := by
     intro v w same left right
     cases same with
     | @«variable» z hz n hn =>
@@ -347,7 +347,7 @@ theorem past_end_not_equivalent : ¬ pastEnd.Equivalent := by
   | exit left right _ _ answers =>
     cases leftRun.unique left
     cases rightRun.unique right
-    exact apart _ _ ((answers.results 10#5 (by decide)).address (by decide)) (by decide) (by decide)
+    exact apart _ _ (SameValue.address (answers.results 10#5 (by decide))) (by decide) (by decide)
 
 /--
 `x = y` where the two variables changed places. The machine code is the same on both sides:
@@ -366,7 +366,7 @@ theorem same_code_differs : sameCode.Different :=
     .exit (Side.stops_at_exit 6 (target := 0x100#32) (by decide))
       (Side.stops_at_exit 6 (target := 0x100#32) (by decide))
       rfl rfl (.inr (.inr (.inl ⟨x.left + .ofNat 32 0, x.right + .ofNat 32 0, .variable (by decide) (by decide)
-        (by decide), not_inWord (by decide) _, by decide, .inl (by decide)⟩)))⟩
+        (by decide), not_inWord (by decide) _, by decide, .inl (by decide), .inl ⟨x, by decide, by decide⟩⟩)))⟩
 
 /-- Three variables, which are in another order on the right -/
 def z : Variable := { name := "z", left := 0x9008#32, right := 0xa008#32, size := 4 }
@@ -387,7 +387,7 @@ theorem byte_behind_differs : behind.Different :=
         (by decide) (by decide)) rfl (by decide) (by decide),
     .exit (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
       (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
-      rfl rfl (.inr (.inl ⟨10#5, .inr (by decide), by decide, Function.differ_number (by decide) (by decide)⟩))⟩
+      rfl rfl (.inr (.inl ⟨10#5, .inr (by decide), by decide, otherValue_number (by decide)⟩))⟩
 
 /--
 `return &y - &x;`: `lui a0, 0xa; lui a5, 0x9; sub a0, a0, a5; ret` on the left, and the same with `0x9` and `0xa`
@@ -403,7 +403,7 @@ theorem distance_differs : distance.Different :=
       (alike_of_zeros (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl (by decide)) rfl nofun nofun,
     .exit (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
       (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
-      rfl rfl (.inr (.inl ⟨10#5, .inr (by decide), by decide, Function.differ_number (by decide) (by decide)⟩))⟩
+      rfl rfl (.inr (.inl ⟨10#5, .inr (by decide), by decide, otherValue_number (by decide)⟩))⟩
 
 /-- A variable `p` of four bytes, which holds no address for the claim -/
 def p : Variable := { name := "p", left := 0xb000#32, right := 0xc000#32, size := 4 }
@@ -423,6 +423,6 @@ theorem stored_address_differs : stored.Different :=
     .exit (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
       (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
       rfl rfl (.inr (.inr (.inl ⟨p.left + .ofNat 32 1, p.right + .ofNat 32 1, .variable (by decide) (by decide)
-        (by decide), not_inWord (by decide) _, by decide, .inl (by decide)⟩)))⟩
+        (by decide), not_inWord (by decide) _, by decide, .inl (by decide), .inl ⟨p, by decide, by decide⟩⟩)))⟩
 
 end Tests.Variables

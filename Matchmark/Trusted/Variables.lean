@@ -14,7 +14,8 @@ each of them: its address on the left, its address on the right, and its size. A
 - Byte `n` of a variable on the left and byte `n` of the same variable on the right are the same byte. A byte outside
   of both stacks and of all variables is the same byte at the same address on both sides, as in `Calls.lean`.
 - A number in a register or in memory counts as the same if it is equal on both sides. A register or a word in a
-  variable that the claim names as an address counts as the same if it is the address of the same byte on both sides.
+  variable that the claim names as an address counts as the same if it is the address of the same byte on both sides,
+  or the same number outside of all variables.
 
 A claim without variables, without registers that hold an address and without values for `gp` asks what a claim of
 `Calls.lean` asks. `docs/design/moved-variables.md` explains the definitions with examples.
@@ -56,8 +57,10 @@ structure Variable where
 
 /-- A function as in `Calls.lean`, with the registers in which it gets or returns an address. -/
 structure Function extends Calls.Function where
-  /-- registers among `args`, `mayRead` and `results` whose value is an address -/
-  addresses : List Reg := []
+  /-- registers among `args` and `mayRead` that hold an address when the function is called -/
+  addressArgs : List Reg := []
+  /-- registers among `results` that hold an address when the function returns -/
+  addressResults : List Reg := []
   deriving DecidableEq, Repr
 
 /-- The question put to Matchmark. -/
@@ -84,18 +87,23 @@ def Variable.leftBytes (x : Variable) : Region := ⟨x.left, x.size, x.kind == .
 /-- The bytes of the variable on the right -/
 def Variable.rightBytes (x : Variable) : Region := ⟨x.right, x.size, x.kind == .data⟩
 
+/-- The address is in no variable on either side. -/
+def Elsewhere (V : List Variable) (a : Word) : Prop :=
+  ∀ x ∈ V, ¬ x.leftBytes.Has a 1 ∧ ¬ x.rightBytes.Has a 1
+
 /-- The address is in neither stack and in no variable on either side. -/
 def Outside (V : List Variable) (S T : Calls.Stack) (a : Word) : Prop :=
-  ¬ S.Has a ∧ ¬ T.Has a ∧ ∀ x ∈ V, ¬ x.leftBytes.Has a 1 ∧ ¬ x.rightBytes.Has a 1
+  ¬ S.Has a ∧ ¬ T.Has a ∧ Elsewhere V a
 
 /--
-`a` on the left and `b` on the right are the address of the same byte: of the same place in the same variable, or of
-the same place outside of the stacks and of all variables.
+`a` on the left and `b` on the right count as the address of the same byte: of the same place in the same variable,
+or the same number outside of all variables. An address in a stack is such a number: it counts only where it is the
+same number on both sides, and the stacks of the two sides are at other places.
 -/
-inductive SameAddress (V : List Variable) (S T : Calls.Stack) : Word → Word → Prop
+inductive SameAddress (V : List Variable) : Word → Word → Prop
   | variable {x : Variable} (h : x ∈ V) {n : Nat} (hn : n < x.size) :
-      SameAddress V S T (x.left + .ofNat 32 n) (x.right + .ofNat 32 n)
-  | outside {a : Word} (h : Outside V S T a) : SameAddress V S T a a
+      SameAddress V (x.left + .ofNat 32 n) (x.right + .ofNat 32 n)
+  | outside {a : Word} (h : Elsewhere V a) : SameAddress V a a
 
 /--
 The byte at `a` on the left and the byte at `b` on the right are the same byte to a function with this memory: they
@@ -126,14 +134,22 @@ structure SameMemory (V : List Variable) (memory : List Calls.Memory) (S T : Cal
     Prop where
   bytes : ∀ a b, Partners V memory S T r q a b → ¬ InWord V a → m a = n b
   words : ∀ x ∈ V, ∀ o ∈ x.words,
-    SameAddress V S T (readMem m (x.left + .ofNat 32 o) 4) (readMem n (x.right + .ofNat 32 o) 4)
+    SameAddress V (readMem m (x.left + .ofNat 32 o) 4) (readMem n (x.right + .ofNat 32 o) 4)
+
+/-- The value `v` on the left and `w` on the right are the same: the address of the same byte, or the same number. -/
+def SameValue (V : List Variable) (address : Bool) (v w : Word) : Prop :=
+  if address then SameAddress V v w else v = w
+
+/-- The register `i` holds an address when the function is called. -/
+def Function.addressAtCall (f : Function) (i : Reg) : Bool :=
+  i ∈ f.addressArgs
 
 /--
-The value `v` of the register `i` on the left and `w` on the right are the same to the function: the address of the
-same byte if the function gets or returns an address in `i`, and otherwise the same number.
+The register `i` holds an address when the function returns: a result if the function names it in `addressResults`,
+and any other register if it held an address at the call.
 -/
-def Function.SameValue (f : Function) (V : List Variable) (S T : Calls.Stack) (i : Reg) (v w : Word) : Prop :=
-  if i ∈ f.addresses then SameAddress V S T v w else v = w
+def Function.addressAtReturn (f : Function) (i : Reg) : Bool :=
+  if i ∈ f.results then i ∈ f.addressResults else i ∈ f.addressArgs
 
 /-- `gp` has the value that the claim gives for each side, or the same value on both sides. -/
 def Claim.GlobalPointer (c : Claim) (r q : Regs) : Prop :=
@@ -156,7 +172,7 @@ structure Claim.Alike (c : Claim) (f : Function) (S T : Calls.Stack) (s t : Stat
   apart : c.Apart S T
   /-- `tp` has the same role in all functions -/
   registers : ∀ i, i ∈ f.args ∨ i ∈ f.mayRead ∨ i = 4#5 →
-    f.SameValue c.variables S T i (read s.regs i) (read t.regs i)
+    SameValue c.variables (f.addressAtCall i) (read s.regs i) (read t.regs i)
   gp : c.GlobalPointer s.regs t.regs
   memory : SameMemory c.variables (f.memory.filter (·.use ≠ .fill)) S T s.regs t.regs s.mem t.mem
   /-- bytes that are one byte on one side are one byte on the other -/
@@ -173,7 +189,7 @@ structure Claim.Answers (c : Claim) (f : Function) (S T : Calls.Stack) (s t s' t
   /-- no function changes a constant -/
   constants : ∀ x ∈ c.variables, x.kind = .constant → ∀ a,
     (x.leftBytes.Has a 1 → s'.mem a = s.mem a) ∧ (x.rightBytes.Has a 1 → t'.mem a = t.mem a)
-  results : ∀ i ∈ f.results, f.SameValue c.variables S T i (read s'.regs i) (read t'.regs i)
+  results : ∀ i ∈ f.results, SameValue c.variables (f.addressAtReturn i) (read s'.regs i) (read t'.regs i)
   memory : SameMemory c.variables (f.memory.filter (·.use ≠ .scratch)) S T s.regs t.regs s'.mem t'.mem
 
 /-- The description of a function that is only named. A run knows it by the part that `Calls.lean` has. -/
@@ -233,9 +249,27 @@ in a variable or just behind its end.
 def Near (V : List Variable) (a b : Word) : Prop :=
   a = b ∨ ∃ x ∈ V, ∃ n ≤ x.size, a = x.left + .ofNat 32 n ∧ b = x.right + .ofNat 32 n
 
-/-- The values `v` and `w` of the register `i` are different numbers, and also no two addresses of one byte. -/
-def Function.Differ (f : Function) (V : List Variable) (i : Reg) (v w : Word) : Prop :=
-  if i ∈ f.addresses then ¬ Near V v w else v ≠ w
+/-- The values `v` and `w` are different numbers, or addresses that are not even near. -/
+def OtherValue (V : List Variable) (address : Bool) (v w : Word) : Prop :=
+  if address then ¬ Near V v w else v ≠ w
+
+/-- A byte at `a` counts when the function returns, unless only `scratch` parts of its memory have it. -/
+def Counts (memory : List Calls.Memory) (r : Regs) (a : Word) : Prop :=
+  (∀ p ∈ memory, ¬ (p.region r).Has a 1) ∨ ∃ p ∈ memory, (p.region r).Has a 1 ∧ p.use ≠ .scratch
+
+/-- The byte at `a` on the left is in a variable. -/
+def InVariable (V : List Variable) (a : Word) : Prop :=
+  ∃ x ∈ V, x.leftBytes.Has a 1
+
+/--
+The byte at `a` on the left and the byte at `b` on the right are in a word of 4 bytes, at the same place, that holds
+another number on each side, and these numbers are near: they are the same place in a variable on each side. Such a
+word may hold an address. The claim can say so only for words in variables, so elsewhere a difference in such a word
+does not count for `different`.
+-/
+def UnmarkedAddress (V : List Variable) (m n : Mem) (a b : Word) : Prop :=
+  ∃ k < 4, readMem m (a - .ofNat 32 k) 4 ≠ readMem n (b - .ofNat 32 k) 4 ∧
+    Near V (readMem m (a - .ofNat 32 k) 4) (readMem n (b - .ofNat 32 k) 4)
 
 /--
 A call of the function that is compared which counts for `different`: both sides run on one stack, and the states
@@ -244,9 +278,9 @@ differ only in what moved: in the variables, in `gp`, and in registers that hold
 structure Claim.Start (c : Claim) (S : Calls.Stack) (s t : State) : Prop where
   alike : c.Alike c.function S S s t
   back : read s.regs 1#5 = read t.regs 1#5
-  registers : ∀ i, i ≠ 3#5 → i ∉ c.function.addresses → read s.regs i = read t.regs i
-  addresses : ∀ i ∈ c.function.addresses, SameAddress c.variables S S (read s.regs i) (read t.regs i)
-  memory : ∀ a, (∀ x ∈ c.variables, ¬ x.leftBytes.Has a 1 ∧ ¬ x.rightBytes.Has a 1) → s.mem a = t.mem a
+  registers : ∀ i, i ≠ 3#5 → i ∉ c.function.addressArgs → read s.regs i = read t.regs i
+  addresses : ∀ i ∈ c.function.addressArgs, SameAddress c.variables (read s.regs i) (read t.regs i)
+  memory : ∀ a, Elsewhere c.variables a → s.mem a = t.mem a
 
 /--
 Something that the named functions can answer makes the two sides differ. The left side began in the state `s₀` and
@@ -259,12 +293,12 @@ inductive Claim.Differ (c : Claim) (S : Calls.Stack) (s₀ t₀ : State) : Calls
       (alignedLeft : a.Aligned) (alignedRight : b.Aligned)
       (differ : a.target ≠ b.target ∨
         (∃ i, (i ∈ Calls.kept ∨ i ∈ c.function.results) ∧ (i = 3#5 → c.gp = none) ∧
-          c.function.Differ c.variables i (read a.regs i) (read b.regs i)) ∨
+          OtherValue c.variables (c.function.addressAtReturn i) (read a.regs i) (read b.regs i)) ∨
         (∃ x y, Partners c.variables (c.function.memory.filter (·.use ≠ .scratch)) S S s₀.regs t₀.regs x y ∧
-          ¬ InWord c.variables x ∧ a.mem x ≠ b.mem y ∧
-          ((∀ p ∈ c.function.memory, ¬ (p.region s₀.regs).Has x 1) ∨
-            ∃ p ∈ c.function.memory, (p.region s₀.regs).Has x 1 ∧ p.use ≠ .scratch)) ∨
+          ¬ InWord c.variables x ∧ a.mem x ≠ b.mem y ∧ Counts c.function.memory s₀.regs x ∧
+          (InVariable c.variables x ∨ ¬ UnmarkedAddress c.variables a.mem b.mem x y)) ∨
         ∃ x ∈ c.variables, ∃ o ∈ x.words,
+          (∀ k < 4, Counts c.function.memory s₀.regs (x.left + .ofNat 32 (o + k))) ∧
           ¬ Near c.variables (readMem a.mem (x.left + .ofNat 32 o) 4) (readMem b.mem (x.right + .ofNat 32 o) 4)) :
       c.Differ S s₀ t₀ p q
   /-- one side calls a function, and the other side calls another one or returns -/
@@ -275,10 +309,14 @@ inductive Claim.Differ (c : Claim) (S : Calls.Stack) (s₀ t₀ : State) : Calls
       (left : (c.leftSide s₀.regs).Stops p (.call f back s))
       (right : (c.rightSide t₀.regs).Stops q (.call f back' t))
       (readyLeft : (c.describe f).Ready S s.regs) (readyRight : (c.describe f).Ready S t.regs)
-      (differ : (∃ i ∈ (c.describe f).args, (c.describe f).Differ c.variables i (read s.regs i) (read t.regs i)) ∨
+      (differ : (∃ i ∈ (c.describe f).args,
+          OtherValue c.variables ((c.describe f).addressAtCall i) (read s.regs i) (read t.regs i)) ∨
         ∃ p ∈ (c.describe f).memory, p.use ≠ .fill ∧ ∃ n < p.size,
           ¬ InWord c.variables ((p.region s.regs).base + .ofNat 32 n) ∧
-          s.mem ((p.region s.regs).base + .ofNat 32 n) ≠ t.mem ((p.region t.regs).base + .ofNat 32 n)) :
+          s.mem ((p.region s.regs).base + .ofNat 32 n) ≠ t.mem ((p.region t.regs).base + .ofNat 32 n) ∧
+          (InVariable c.variables ((p.region s.regs).base + .ofNat 32 n) ∨
+            ¬ UnmarkedAddress c.variables s.mem t.mem ((p.region s.regs).base + .ofNat 32 n)
+              ((p.region t.regs).base + .ofNat 32 n))) :
       c.Differ S s₀ t₀ p q
   /-- both call the same function, which cannot tell the two sides apart, and they differ after the call -/
   | later {p q : Calls.Point} {f : Calls.Function} {back back' : List Word} {s t s' t' : State}
@@ -286,7 +324,7 @@ inductive Claim.Differ (c : Claim) (S : Calls.Stack) (s₀ t₀ : State) : Calls
       (right : (c.rightSide t₀.regs).Stops q (.call f back' t))
       (alike : c.Alike (c.describe f) S S s t) (returns : f.returns = true)
       (answers : c.Answers (c.describe f) S S s t s' t')
-      (registers : ∀ i, i ∉ Calls.kept → read s'.regs i = read t'.regs i)
+      (registers : ∀ i, i ∉ Calls.kept → i ∉ (c.describe f).addressResults → read s'.regs i = read t'.regs i)
       (leftovers : ∀ a, f.Leftover S s.regs a → f.Leftover S t.regs a → s'.mem a = t'.mem a)
       (rest : c.Differ S s₀ t₀ ((c.leftSide s₀.regs).comeBack (read s.regs 1#5) back s')
         ((c.rightSide t₀.regs).comeBack (read t.regs 1#5) back' t')) : c.Differ S s₀ t₀ p q
