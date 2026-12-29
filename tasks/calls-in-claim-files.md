@@ -2,7 +2,7 @@
 title: Read claims about code with calls from claim files
 milestone: 5
 order: 56
-status: open
+status: done
 needs: meaning-of-calls
 size: medium
 touches: Matchmark/Trusted/ClaimFile.lean, Matchmark/Show.lean, Matchmark/Cli.lean, docs/claim-file.md, Tests/ClaimFile.lean
