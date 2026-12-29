@@ -361,9 +361,10 @@ Each file needs a symbol table with a unique, defined function of that name and 
 The command rejects code that still needs relocation by the linker, including branch relocations.
 Compile with `-mno-relax` or use a linked program to resolve them. It does not run a linker or
 fetch code from other files. The generated claim accepts every register input, except for the condition on `sp`
-of a [stack frame](#the-stack-frame), and allows `a1-a7` and `t0-t6` to differ, as for an ordinary function that returns one 32-bit value under the usual 32-bit
-calling convention (ILP32). For a 64-bit return, remove `a1` from `mayDiffer`; for a function that returns
-nothing, you may add `a0` to it. Edit the claim for a different calling convention or assumptions.
+of a [stack frame](#the-stack-frame), and allows `a1-a7` and `t0-t6` to differ, as for an ordinary function that
+returns one 32-bit value under the usual 32-bit calling convention (ILP32). For a 64-bit return, remove `a1`
+from `mayDiffer`; for a function that returns nothing, you may add `a0` to it. Edit the claim for a different
+calling convention or assumptions.
 
 An argument with fewer than 32 bits arrives in a register of 32 bits, and the caller
 [fills the rest](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention):
@@ -399,7 +400,8 @@ A claim for code that does not move `sp` names no memory and has no condition.
 
 `matchmark show` lists the frame and the condition, and so do the answers of `compare`. In JSON they are the keys
 `memory`, such as `[{"access": "scratch", "part": "16 bytes from sp - 16"}]`, and `assume`, such as
-`["sp a multiple of 16"]`. An answer about any claim that names memory has these keys.
+`["sp a multiple of 16"]`. An answer about any RISC-V claim
+of format 1 or 2 that names memory has these keys.
 
 An answer about such a claim takes for granted that
 
