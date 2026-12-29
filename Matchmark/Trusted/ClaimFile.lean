@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Lean.Data.Json
+import Matchmark.Trusted.Calls
 import Matchmark.Trusted.Challenge
 
 /-!
@@ -152,8 +153,9 @@ def condition (j : Json) : Except String Cond := do
   | none, some value => return .below reg (← text number value)
   | _, _ => throw "exactly one of the keys 'equals' and 'below' is needed"
 
-/-- A named part, before names are resolved in conditions. -/
-def memoryPart (j : Json) : Except String (String × Part) := do
+/-- A named part of memory. `use` reads what its `access` says, which depends on the kind of claim. -/
+def namedPart {α : Type} (use : String → Except String α) (j : Json) :
+    Except String (String × Reg × Word × Nat × α) := do
   let get ← object ["name", "at", "bytes", "access", "offset"] j
   let need (key : String) : Except String Json :=
     (get key).elim (.error s!"the key '{key}' is missing") .ok
@@ -162,11 +164,7 @@ def memoryPart (j : Json) : Except String (String × Part) := do
   let reg ← text register (← need "at")
   let size ← (← need "bytes").getNat?.mapError fun _ => "bytes must be a whole number from 1 to 4294967296"
   unless size > 0 && size ≤ 2 ^ 32 do throw "bytes must be a whole number from 1 to 4294967296"
-  let access ← match ← (← need "access").getStr? with
-    | "read" => pure Access.read
-    | "write" => pure Access.write
-    | "scratch" => pure Access.scratch
-    | _ => throw "access must be read, write or scratch"
+  let access ← use (← (← need "access").getStr?)
   let offset ← match get "offset" with
     | none => pure 0#32
     | some (.str s) => number s
@@ -175,7 +173,22 @@ def memoryPart (j : Json) : Except String (String × Part) := do
       unless i ≥ -2147483648 && i ≤ 4294967295 do
         throw "offset must be a whole number from -2147483648 to 4294967295"
       pure (BitVec.ofInt 32 i)
+  return (name, reg, offset, size, access)
+
+/-- A named part, before names are resolved in conditions. -/
+def memoryPart (j : Json) : Except String (String × Part) := do
+  let (name, reg, offset, size, access) ← namedPart (fun
+    | "read" => .ok Access.read
+    | "write" => .ok Access.write
+    | "scratch" => .ok Access.scratch
+    | _ => .error "access must be read, write or scratch") j
   return (name, ⟨reg, offset, size, access⟩)
+
+/-- Two parts of one list cannot have one name. -/
+def partNames (names : List String) : Except String Unit := do
+  for (name, i) in names.zipIdx do
+    if (names.take i).contains name then
+      throw s!"memory: entry {i + 1}: part name '{name}' is used twice"
 
 def conditionV2 (parts : List (String × Part)) (j : Json) : Except String Cond := do
   let get ← object ["register", "equals", "below", "multipleOf", "apart"] j
@@ -227,9 +240,7 @@ def parts (j : Json) (format : Nat := 1) : Except String Parts := do
   let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
     (get key).elim (.ok []) fun j => within key (read j)
   let memory ← optional "memory" (list memoryPart)
-  for ((name, _), i) in memory.zipIdx do
-    if (memory.take i).any (fun p => p.1 == name) then
-      throw s!"memory: entry {i + 1}: part name '{name}' is used twice"
+  partNames (memory.map Prod.fst)
   return {
     left := ← need "left"
     right := ← need "right"
@@ -276,6 +287,104 @@ def render (c : Claim) : String :=
   s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| regName ·))}\n" ++
   "}\n"
 
+
+/-- A function of a claim with calls: the one that is compared, or one that is only named. -/
+def function (j : Json) : Except String Calls.Function := do
+  let get ← object ["name", "left", "right", "arguments", "mayRead", "results", "memory", "assume", "stack",
+    "returns"] j
+  let need {α : Type} (key : String) (read : Json → Except String α) : Except String α :=
+    (get key).elim (.error s!"the key '{key}' is missing") fun x => within key (read x)
+  let optional {α : Type} (key : String) (absent : α) (read : Json → Except String α) : Except String α :=
+    (get key).elim (.ok absent) fun x => within key (read x)
+  let several (x : Json) : Except String (List Reg) := return (← list (text registers) x).flatten
+  let name ← need "name" (text fun s => if s.isEmpty then .error "name must not be empty" else .ok s)
+  let memory ← optional "memory" [] (list (namedPart fun
+    | "read" => .ok Calls.Use.read
+    | "write" => .ok .write
+    | "fill" => .ok .fill
+    | "scratch" => .ok .scratch
+    | _ => .error "access must be read, write, fill or scratch"))
+  partNames (memory.map Prod.fst)
+  -- a condition only asks where a part is, not what the function does with it
+  let places : List (String × Part) := memory.map fun (name, reg, offset, size, _) => (name, ⟨reg, offset, size, .read⟩)
+  return {
+    name
+    left := ← need "left" (text number)
+    right := ← need "right" (text number)
+    args := ← need "arguments" several
+    mayRead := ← optional "mayRead" [] several
+    results := ← need "results" several
+    memory := memory.map fun (_, reg, offset, size, use) => ⟨reg, offset, size, use⟩
+    assume := ← optional "assume" [] (list (conditionV2 places))
+    stack := ← optional "stack" 0 fun x => match x.getNat? with
+      | .ok n => if n < 2 ^ 32 then .ok n else .error "a whole number from 0 to 4294967295 is needed"
+      | .error _ => .error "a whole number from 0 to 4294967295 is needed"
+    returns := ← optional "returns" true fun x => x.getBool?.mapError fun _ => "true or false is needed" }
+
+/-- The pieces of code of one side, each with the address of its first byte. -/
+def pieces (compressed : Bool) (dir : FilePath) : Json → ExceptT String IO (List Calls.Piece)
+  | .arr items => items.toList.zipIdx.mapM fun (item, i) => ExceptT.adapt (s!"entry {i + 1}: " ++ ·) do
+    let get ← ExceptT.mk (pure (object ["at", "code"] item))
+    let some start := get "at" | throw "the key 'at' is missing"
+    let some code := get "code" | throw "the key 'code' is missing"
+    return {
+      start := ← ExceptT.mk (pure (within "at" (text number start)))
+      code := ← ExceptT.mk (within "code" <$> rv32Code compressed dir code) }
+  | _ => throw "a list is needed here"
+
+/-- The address behind the last byte of a piece. It does not wrap around. -/
+def pieceEnd (p : Calls.Piece) : Nat := p.start.toNat + (p.code.map (·.size)).sum
+
+/-- Refuses pieces that leave open which instruction is at an address. -/
+def placed (code : List Calls.Piece) : Except String Unit := do
+  for (p, i) in code.zipIdx do
+    within s!"entry {i + 1}" do
+      if p.code.isEmpty then throw "a piece of code needs at least one instruction"
+      if p.start.toNat % 2 != 0 then throw "a piece of code cannot begin at an odd address"
+      if pieceEnd p > 2 ^ 32 then throw "the code goes past the last address"
+      for (q, k) in (code.take i).zipIdx do
+        if p.start.toNat < pieceEnd q && q.start.toNat < pieceEnd p then
+          throw s!"the code overlaps that of entry {k + 1}"
+
+/-- What the parts of a claim with calls have to be to each other. -/
+def fits (c : Calls.Claim) : Except String Unit := do
+  within "left" (placed c.left)
+  within "right" (placed c.right)
+  let f := c.function
+  unless f.returns do throw "function: returns: the function that is compared cannot be one that never returns"
+  unless c.left.any (·.start == f.left) do throw s!"function: left: no piece of code begins at 0x{f.left.toHex}"
+  unless c.right.any (·.start == f.right) do throw s!"function: right: no piece of code begins at 0x{f.right.toHex}"
+  for (g, i) in c.calls.zipIdx do
+    within s!"calls: entry {i + 1}" do
+      for h in c.calls.take i do
+        if h.name == g.name then throw s!"the name '{g.name}' is used twice"
+        if h.left == g.left then throw s!"the left address 0x{g.left.toHex} is used twice"
+        if h.right == g.right then throw s!"the right address 0x{g.right.toHex} is used twice"
+      for (side, code, at_) in [("left", c.left, g.left), ("right", c.right, g.right)] do
+        if code.any (fun p => p.start.toNat ≤ at_.toNat && at_.toNat < pieceEnd p) then
+          throw s!"'{g.name}' begins inside of the {side} code of the claim, at 0x{at_.toHex}"
+
+/-- A claim with calls, from a file of format 3. -/
+def withCalls (compressed : Bool) (dir : FilePath) (j : Json) : ExceptT String IO Calls.Claim := do
+  let get ← ExceptT.mk (pure (object ["format", "processor", "function", "left", "right", "calls"] j))
+  let need (key : String) : ExceptT String IO Json :=
+    (get key).elim (throw s!"the key '{key}' is missing") pure
+  let described ← need "function"
+  let calls ← need "calls"
+  let claim : Calls.Claim := {
+    function := ← ExceptT.mk (pure (within "function" (function described)))
+    left := ← ExceptT.adapt ("left: " ++ ·) (pieces compressed dir (← need "left"))
+    right := ← ExceptT.adapt ("right: " ++ ·) (pieces compressed dir (← need "right"))
+    calls := ← ExceptT.mk (pure (within "calls" (list function calls))) }
+  ExceptT.mk (pure (fits claim))
+  return claim
+
+/-- The first instruction of a claim with calls that only processors with the M extension have. -/
+def firstMWithCalls (c : Calls.Claim) : Option String :=
+  let on (side : String) (code : List Calls.Piece) : Option String :=
+    code.findSome? fun p => (p.code.zipIdx.find? (·.1.needsM)).map fun (it, i) =>
+      s!"instruction {i + 1} of the {side} code at 0x{p.start.toHex}, {it.toHex}"
+  on "left" c.left <|> on "right" c.right
 
 /-- Arm register names do not include the program counter. -/
 def armRegister (name : String) : Except String Armv6M.Reg := do
@@ -329,17 +438,26 @@ structure Loaded where
   refused : Option String := none
 
 /--
-Reads either kind of claim, checking the format and processor before processor-specific keys. The
+What a file asks: a claim about two pieces of code, or one with calls. They are kept apart, so that a claim with
+calls is never taken for one without them.
+-/
+inductive Asked
+  | plain (loaded : Loaded)
+  | calls (claim : Calls.Claim) (refused : Option String)
+
+/--
+Reads any kind of claim, checking the format and processor before processor-specific keys. The
 file is read only once, because a pipe gives its text only once.
 -/
-def loadAny (path : FilePath) : IO Loaded := do
+def load (path : FilePath) : IO Asked := do
   let source ← IO.FS.readFile path
   let get {α : Type} (x : Except String α) : IO α := IO.ofExcept (within path.toString x)
   let j ← get (within "this is not valid JSON" (Json.parse source))
   let format ← match j.getObjVal? "format" with
   | .ok 1 => pure 1
   | .ok 2 => pure 2
-  | .ok other => throw <| IO.userError s!"{path}: format {other.compress} is not supported, only formats 1 and 2"
+  | .ok 3 => pure 3
+  | .ok other => throw <| IO.userError s!"{path}: format {other.compress} is not supported, only formats 1, 2 and 3"
   | .error _ => throw <| IO.userError s!"{path}: the key 'format' is missing"
   let processor ← get (j.getObjVal? "processor" |>.mapError fun _ => "the key 'processor' is missing")
   let dir := path.parent.getD "."
@@ -347,6 +465,12 @@ def loadAny (path : FilePath) : IO Loaded := do
   | .str "rv32i" | .str "rv32im" | .str "rv32ic" | .str "rv32imc" =>
     let multiplies := processor == .str "rv32im" || processor == .str "rv32imc"
     let compressed := processor == .str "rv32ic" || processor == .str "rv32imc"
+    let lacks (place : String) : String :=
+      let (this, other) := if compressed then ("rv32ic", "rv32imc") else ("rv32i", "rv32im")
+      s!"{this} processors do not have {place}; for a processor that has it, the claim has to say \"{other}\""
+    if format == 3 then
+      let claim ← get (← (withCalls compressed dir j).run)
+      return .calls claim (if multiplies then none else (firstMWithCalls claim).map lacks)
     let p ← get (parts j format)
     let claim : Claim := {
       left := ← get (within "left" (← rv32Code compressed dir p.left))
@@ -354,12 +478,10 @@ def loadAny (path : FilePath) : IO Loaded := do
       assume := p.assume
       mayDiffer := p.mayDiffer
       memory := p.memory }
-    let refused := if multiplies then none else (firstM claim).map fun place =>
-      let (this, other) := if compressed then ("rv32ic", "rv32imc") else ("rv32i", "rv32im")
-      s!"{this} processors do not have {place}; for a processor that has it, the claim has to say \"{other}\""
-    return { claim := .rv32 claim, refused }
+    let refused := if multiplies then none else (firstM claim).map lacks
+    return .plain { claim := .rv32 claim, refused }
   | .str "armv6-m" =>
-    if format == 2 then throw <| IO.userError s!"{path}: format 2 is not supported for armv6-m"
+    if format != 1 then throw <| IO.userError s!"{path}: format {format} is not supported for armv6-m"
     let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags"] j)
     let need (key : String) : Except String Json :=
       (fields key).elim (.error s!"the key '{key}' is missing") .ok
@@ -371,12 +493,18 @@ def loadAny (path : FilePath) : IO Loaded := do
     let mayDiffer ← get (optional "mayDiffer" (list (text armRegisters)))
     let compareFlags ← get <| (fields "compareFlags").elim (.ok false) fun x =>
       within "compareFlags" (x.getBool?.mapError fun _ => "true or false is needed")
-    return { claim := .armv6m {
+    return .plain { claim := .armv6m {
       left := ← get (within "left" (← code halfword halfwords dir left))
       right := ← get (within "right" (← code halfword halfwords dir right))
       assume, mayDiffer := mayDiffer.flatten, compareFlags } }
   | other => throw <| IO.userError <| s!"{path}: processor {other.compress} is not supported, only \"rv32i\", " ++
     "\"rv32im\", \"rv32ic\", \"rv32imc\" or \"armv6-m\""
+
+/-- Reads a claim without calls, for all that cannot work with one that has them. -/
+def loadAny (path : FilePath) : IO Loaded := do
+  match ← load path with
+  | .plain loaded => return loaded
+  | .calls .. => throw <| IO.userError s!"{path}: the claim has calls, which only show and compare read"
 
 
 def armRegName (r : Armv6M.Reg) : String :=
