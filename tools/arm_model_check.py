@@ -204,7 +204,8 @@ def output(command):
 def program(batch, destination):
     lines = ['.syntax unified', '.cpu cortex-m0', '.thumb', '.section .vectors,"a"',
              '.word 0x20004000', '.word start + 1', '.text', '.thumb_func', 'start:',
-             'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]', 'movs r0, #68', 'str r0, [r1, #8]']
+             'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]',
+             'movs r0, #68', 'str r0, [r1, #8]']
     for word, flags, regs in batch:
         # r8 to r12, `sp` and `lr` first; `sp` as the processor holds it goes to memory, as it is before
         names = ['r8', 'r9', 'r10', 'r11', 'r12', 'sp', 'lr']

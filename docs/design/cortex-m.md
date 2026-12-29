@@ -66,8 +66,8 @@ is the manual's ADD (SP plus register) and adds the same way. `mov r8, r8` (`46c
 objdump prints it as `nop`, Matchmark as `mov r8, r8`. The other hints after `bf00` are not covered.
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
-Address calculations with `pc` and those that add a constant to `sp`, loads, stores, stack operations, branches, calls and system
-instructions are not covered. Neither is any 32-bit instruction. Planned are loads of
+Address calculations with `pc` and those that add a constant to `sp`, loads, stores, stack operations,
+branches, calls and system instructions are not covered. Neither is any 32-bit instruction. Planned are loads of
 [constants behind the code](../../tasks/arm-load-constants.md), and
 [branches, loops and memory](../../tasks/arm-branches-and-memory.md).
 

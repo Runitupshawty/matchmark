@@ -264,20 +264,21 @@ A return requires bit 0 of `lr` to be one when `bx lr` runs. Put that condition 
 Matchmark never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
 there can be no `equivalent` verdict. When that is the only obstacle that the search finds, the answer
 names the missing condition. Code that writes `lr` with `mov` or `add` returns to the value it wrote, so
-there the condition is about the end of both sides, and the answer says so.
+there the lowest bit of that value counts, and the answer says so. The code is entered in Thumb
+state, the only instruction set state that Arm Cortex-M processors have. See
+[State and results](design/cortex-m.md#state-and-results) for what is not modeled about exceptions.
 
 A processor always holds a multiple of four in `sp`, but a claim allows every value there at the start.
 The search for differences tries only multiples of four. If two pieces of code differ only when `sp` is
 not one, the answer is `unknown` and names the two conditions that rule such values out:
 `{"register": "sp", "bit": 0, "equals": 0}` and `{"register": "sp", "bit": 1, "equals": 0}`. With
 them, the answer can be `equivalent`. Code such as `mov r0, sp`, `movs r1, #3` and `ands r0, r1` leaves 0 in
-r0 on a processor, and in a claim only with these two conditions. The code is entered in Thumb state, the only instruction set state that
-Arm Cortex-M processors have. See [State and results](design/cortex-m.md#state-and-results) for what
-is not modeled about exceptions.
+r0 on a processor, and in a claim only with these two conditions.
 
 For an ordinary Arm function, `"mayDiffer": ["r2", "r3", "r12", "lr"]` is a starting point;
 include or exclude registers according to the function and its calling convention. The return
-address at the end is always compared, even when `lr` is listed. Flags normally do not count after a call. See the
+address at the end is always compared, even when `lr` is listed. Flags normally do not count after a call.
+See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
 `compare` gives both verdicts, `equivalent` and `different`, for Arm claims.
 

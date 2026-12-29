@@ -218,7 +218,8 @@ signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256 and 257, random
 source and destination registers. Each run gives r8 to r12 and `lr` their own values, random or extreme, and
 records all fifteen registers and the four flags before and after the instruction. `sp` holds a multiple of
 four before each instruction, as on every processor; the values that `mov` and `add` write to it are often not
-one, so the runs check that the lowest two bits are cleared. The Lean test reads the results without QEMU or the Arm tools.
+one, so the runs check that the lowest two bits are cleared. The Lean test reads the results without QEMU or
+the Arm tools.
 
 Two further runs exercise `bx lr`. One reaches an odd return address with its low bit cleared; the
 other enters the hard fault handler for an even return address. The target in these cases is a
