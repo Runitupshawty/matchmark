@@ -27,6 +27,33 @@ theorem SameAddress.near {V : List Variable} {S T : Calls.Stack} {a b : Word} (h
   | «variable» hx hn => exact .inr ⟨_, hx, _, Nat.le_of_lt hn, rfl, rfl⟩
   | outside => exact .inl rfl
 
+/-- The first bytes of a variable on the two sides -/
+theorem SameAddress.base {V : List Variable} {S T : Calls.Stack} {x : Variable} (hx : x ∈ V) (size : 0 < x.size) :
+    SameAddress V S T x.left x.right := by
+  simpa using SameAddress.variable (S := S) (T := T) hx size
+
+theorem Function.sameValue_address {f : Function} {V : List Variable} {S T : Calls.Stack} {i : Reg} {v w : Word}
+    (address : i ∈ f.addresses) (h : SameAddress V S T v w) : f.SameValue V S T i v w := by
+  simpa [Function.SameValue, address] using h
+
+theorem Function.SameValue.address {f : Function} {V : List Variable} {S T : Calls.Stack} {i : Reg} {v w : Word}
+    (h : f.SameValue V S T i v w) (address : i ∈ f.addresses) : SameAddress V S T v w := by
+  simpa [Function.SameValue, address] using h
+
+/-- Without words that hold an address, no byte is in one. -/
+theorem not_inWord {V : List Variable} (noWords : ∀ y ∈ V, y.words = []) (a : Word) : ¬ InWord V a := by
+  rintro ⟨y, hy, o, ho, _⟩
+  rw [noWords y hy] at ho
+  cases ho
+
+theorem Function.differ_number {f : Function} {V : List Variable} {i : Reg} {v w : Word} (number : i ∉ f.addresses)
+    (h : v ≠ w) : f.Differ V i v w := by
+  simpa [Function.Differ, number] using h
+
+theorem Function.differ_address {f : Function} {V : List Variable} {i : Reg} {v w : Word} (address : i ∈ f.addresses)
+    (h : ¬ Near V v w) : f.Differ V i v w := by
+  simpa [Function.Differ, address] using h
+
 theorem Function.SameValue.not_differ {f : Function} {V : List Variable} {S T : Calls.Stack} {i : Reg} {v w : Word}
     (h : f.SameValue V S T i v w) : ¬ f.Differ V i v w := by
   unfold Function.SameValue at h
@@ -200,6 +227,19 @@ theorem Claim.Apart.write_right {c : Claim} {S T : Calls.Stack} (h : c.Apart S T
     writeMem m (x.right + .ofNat 32 o) v 4 a = m a := by
   refine write_other _ _ _ _ _ fun k hk e => h.not_right hx (n := o + k) (by omega) ?_
   rwa [← add_ofNat_add, ← e]
+
+/-- One conditional branch, and then the rest. The registers that it compares hold `v` and `w`. -/
+theorem stops_branch {side : Calls.Side} {pc pc' w : Word} {back : List Word} {s : State} {p : Calls.Point}
+    {cond : Branch} {a b : Reg} {offset v v' : Word} (fetched : Calls.fetch side.code pc = some (.word w))
+    (here : Calls.callOffset (.word w) = none) (decoded : decode w = some (.branch cond a b offset))
+    (left : RV32.read s.regs a = v) (right : RV32.read s.regs b = v')
+    (there : side.goTo (if cond.eval v v' then pc + offset else pc + 4#32) back s = .at pc' back s)
+    (rest : side.Stops (.at pc' back s) p) : side.Stops (.at pc back s) p := by
+  refine .next ?_
+  rw [← there, ← left, ← right] at rest
+  unfold Calls.Side.next
+  rw [fetched]
+  simpa [here, Encoded.decode, decoded, Encoded.size] using rest
 
 /-- What differs for sure is not the same for all answers. -/
 theorem Claim.Differ.not_same {c : Claim} {S : Calls.Stack} {s₀ t₀ : State} {p q : Calls.Point}
