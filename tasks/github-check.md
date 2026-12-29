@@ -2,7 +2,7 @@
 title: Add a GitHub Action that checks a project's claim files
 milestone: 5
 order: 50
-status: open
+status: done
 needs: first-release, keep-answers, markdown-report
 size: medium
 touches: action.yml, .github/workflows/check.yml, docs/github-check.md, README.md
