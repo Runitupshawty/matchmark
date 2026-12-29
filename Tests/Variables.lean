@@ -307,7 +307,8 @@ theorem address_returned : (address fAddress).Equivalent := by
 theorem number_returned : (address fNumber).Different :=
   ⟨stack, _, _, start_of_tables (left := []) (right := [])
       (alike_of_zeros (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl (by decide)) rfl nofun nofun,
-    .exit (Side.stops_at_exit 4 (target := 0x100#32) (by decide)) (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
+    .exit (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
+      (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
       rfl rfl
       (.inr (.inl ⟨10#5, .inr (by decide), by decide, Function.differ_number (by decide) (by decide)⟩))⟩
 
@@ -362,7 +363,8 @@ theorem same_code_differs : sameCode.Different :=
       (right := [(0xa000#32, 1#8), (0x9000#32, 2#8)])
       (alike_of_tables (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl (by decide) (by decide)
         (by decide) (by decide)) rfl (by decide) (by decide),
-    .exit (Side.stops_at_exit 6 (target := 0x100#32) (by decide)) (Side.stops_at_exit 6 (target := 0x100#32) (by decide))
+    .exit (Side.stops_at_exit 6 (target := 0x100#32) (by decide))
+      (Side.stops_at_exit 6 (target := 0x100#32) (by decide))
       rfl rfl (.inr (.inr (.inl ⟨x.left + .ofNat 32 0, x.right + .ofNat 32 0, .variable (by decide) (by decide)
         (by decide), not_inWord (by decide) _, by decide, .inl (by decide)⟩)))⟩
 
@@ -383,7 +385,8 @@ theorem byte_behind_differs : behind.Different :=
       (right := [(0xa000#32, 1#8), (0xa008#32, 2#8)])
       (alike_of_tables (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl (by decide) (by decide)
         (by decide) (by decide)) rfl (by decide) (by decide),
-    .exit (Side.stops_at_exit 4 (target := 0x100#32) (by decide)) (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
+    .exit (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
+      (Side.stops_at_exit 4 (target := 0x100#32) (by decide))
       rfl rfl (.inr (.inl ⟨10#5, .inr (by decide), by decide, Function.differ_number (by decide) (by decide)⟩))⟩
 
 /--
@@ -398,7 +401,8 @@ def distance : Matchmark.Variables.Claim := claim fNumber
 theorem distance_differs : distance.Different :=
   ⟨stack, _, _, start_of_tables (left := []) (right := [])
       (alike_of_zeros (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl (by decide)) rfl nofun nofun,
-    .exit (Side.stops_at_exit 5 (target := 0x100#32) (by decide)) (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
+    .exit (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
+      (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
       rfl rfl (.inr (.inl ⟨10#5, .inr (by decide), by decide, Function.differ_number (by decide) (by decide)⟩))⟩
 
 /-- A variable `p` of four bytes, which holds no address for the claim -/
@@ -416,7 +420,8 @@ def stored : Matchmark.Variables.Claim := claim f
 theorem stored_address_differs : stored.Different :=
   ⟨stack, _, _, start_of_tables (left := []) (right := [])
       (alike_of_zeros (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl (by decide)) rfl nofun nofun,
-    .exit (Side.stops_at_exit 5 (target := 0x100#32) (by decide)) (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
+    .exit (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
+      (Side.stops_at_exit 5 (target := 0x100#32) (by decide))
       rfl rfl (.inr (.inr (.inl ⟨p.left + .ofNat 32 1, p.right + .ofNat 32 1, .variable (by decide) (by decide)
         (by decide), not_inWord (by decide) _, by decide, .inl (by decide)⟩)))⟩
 
