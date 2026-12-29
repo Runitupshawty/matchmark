@@ -27,6 +27,7 @@ private theorem lt_carry (m a b : Nat) (ha : a < m) (hb : b < m) :
     have hlt : a - b < m := Nat.lt_of_le_of_lt (Nat.sub_le a b) ha
     rw [he, Nat.add_mod_left, Nat.mod_eq_of_lt hlt, Nat.sub_add_cancel hab]
     exact ⟨fun hn => False.elim (h hn), fun hn => False.elim (Nat.not_le_of_gt ha hn)⟩
+
 theorem ult_carry (a b : Word) : a.ult b = BitVec.carry 32 (a - b) b false := by
   have hd := (a - b).isLt
   have hb := b.isLt

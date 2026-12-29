@@ -233,7 +233,8 @@ def multiple (row n : Nat) : Known :=
   { row, zeros := match (List.range 33).find? (fun k => n.beq (2 ^ k)) with
       | some k => .ofNat 32 (2 ^ k - 1)
       | none => 0#32 }
- theorem multiple_holds {rows : Nat → BitVec 32} {row n : Nat} (h : (rows row).toNat % n = 0) :
+
+theorem multiple_holds {rows : Nat → BitVec 32} {row n : Nat} (h : (rows row).toNat % n = 0) :
     (multiple row n).Holds rows := by
   intro b
   refine ⟨fun hb => ?_, fun hb => by simp [multiple] at hb⟩
