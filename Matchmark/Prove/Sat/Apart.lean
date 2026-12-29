@@ -40,6 +40,8 @@ structure Hints where
   apart : List Apart := []
   /-- the instructions behind which a place becomes two -/
   split : List Nat := []
+  /-- the loads and stores that take a number of a table -/
+  tables : List Table := []
   deriving DecidableEq, Repr
 
 /-- An instruction that calculates, with the rows that it had in one step -/
@@ -193,7 +195,7 @@ def Trace.hints (t : Trace) (s : Paths) (turns : List Nat) (loops : List Loop) (
   let new : Apart := { first := part.first, last := part.last, reg := m.reg, down }
   let apart := (others ++ [new]).mergeSort fun a b => b.last - b.first ≤ a.last - a.first
   match m.rows with
-  | none => some { apart, split := hints.split ++ [m.index - 1] }
+  | none => some { hints with apart, split := hints.split ++ [m.index - 1] }
   | some _ => if hints.apart.contains new then none else some { hints with apart }
 
 end Matchmark.Prove.Sat
