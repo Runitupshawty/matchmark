@@ -221,9 +221,10 @@ Two parts that share a byte and give it different numbers leave no input that co
 ## Claims with calls
 
 Format 3 asks about a function that calls others, on RISC-V. [What the answers mean](design/calls.md) is defined for
-such a claim, and `matchmark show` prints how the file is understood. `matchmark compare` answers `unknown` for it,
-because the search finds no proofs about calls. A certificate can hold such a claim with a proof made elsewhere, and
-`matchmark recheck` has the judge decide it as for any other claim.
+such a claim, and `matchmark show` prints how the file is understood. `matchmark compare` answers `different` when its
+search finds and proves a difference, with what the named functions answer, and otherwise `unknown`: it has no proofs
+that there is none. A certificate can hold such a claim with a proof made elsewhere, and `matchmark recheck` has the
+judge decide it as for any other claim.
 
 ```json
 {

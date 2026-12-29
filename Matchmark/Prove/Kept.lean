@@ -128,9 +128,13 @@ def find (folder : FilePath) (claim : Challenge.AnyClaim) (dir : FilePath) : IO 
 def forget (folder : FilePath) (claim : Challenge.AnyClaim) : IO Unit :=
   discard <| locked folder do remove (folder / name claim)
 
-/-- Keeps a certificate in place of an earlier one for the same claim. -/
+/--
+Keeps a certificate in place of an earlier one for the same claim. A certificate of `different` that names no
+input, such as one about calls, is not kept: `find` could not use it.
+-/
 def keep (folder : FilePath) (c : Certificate) (checkers : List String) (exported : FilePath)
     (limit : Nat := limit) : IO Unit := do
+  if c.verdict == .different && c.input.isNone && c.armInput.isNone then return
   let .ok metadata ← exported.metadata.toBaseIO | return
   unless metadata.type == .file && metadata.byteSize.toNat ≤ 64000000 do return
   discard <| locked folder do
