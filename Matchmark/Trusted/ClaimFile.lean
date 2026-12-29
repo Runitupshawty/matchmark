@@ -417,7 +417,7 @@ def renderCalls (c : Calls.Claim) : String :=
       | .eq reg value => cond reg "equals" value
       | .below reg value => cond reg "below" value
       | .multipleOf reg n => s!"\{\"register\": {quote (regName reg)}, \"multipleOf\": {n}}"
-      | .apart a b => s!"\{\"apart\": [{quote (partName a)}, {quote (partName b)}]}"
+      | .apart a b => s!"\{\"apart\": {list [quote (partName a), quote (partName b)]}}"
     let memory := f.memory.zipIdx.map fun (p, i) =>
       let use := match p.use with | .read => "read" | .write => "write" | .fill => "fill" | .scratch => "scratch"
       s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {quote (regName p.reg)}, \"offset\": {p.offset.toInt}, " ++

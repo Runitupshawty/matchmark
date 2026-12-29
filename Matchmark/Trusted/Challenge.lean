@@ -118,7 +118,7 @@ def use : Calls.Use → String
 
 /-- `⟨10#5, 0x00000000#32, 4, .fill⟩` -/
 def memory (p : Calls.Memory) : String :=
-  s!"⟨{reg p.reg}, {word p.offset}, {p.size}, {use p.use}⟩"
+  "⟨" ++ reg p.reg ++ s!", {word p.offset}, {p.size}, {use p.use}⟩"
 
 /-- A function with every field written out. -/
 def function (f : Calls.Function) : String :=

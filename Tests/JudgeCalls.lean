@@ -123,12 +123,21 @@ def certificates (dir : FilePath) (same order : FilePath) : IO Result := do
 def suite : Suite where
   name := "judge-calls"
   run _ := IO.FS.withTempDir fun dir => do
-    let proof (name : String) (c : Calls.Claim) (d : Draft) := IO.asTask <| proofOf do
+    let proof (name : String) (c : Calls.Claim) (d : Draft) := IO.asTask do
       (← Workshop.setUpCalls (dir / name) c).try d 300
     let same ← proof "same" Tests.Calls.twice (pairDraft .equivalent "Tests.Calls.same_calls")
     let order ← proof "order" Tests.Calls.otherOrder (pairDraft .different "Tests.Calls.other_order")
+    let statements ← sideBySide [
+      roundTrip (dir / "every-field") everyField,
+      roundTrip (dir / "twice") Tests.Calls.twice,
+      withoutCalls (dir / "without-calls")]
+    -- a proof that does not compile against the statement of its own claim fails the group; the rest needs both
     let same ← IO.ofExcept same.get
     let order ← IO.ofExcept order.get
+    let (.ok same, .ok order) := (same, order)
+      | let error := fun | Except.error e => e | .ok _ => ""
+        return .all [statements,
+          check s!"a proof about calls does not compile against its claim: {error same}{error order}" false]
     let accepted := "accepted: [Lean default, "
     let judge (label : String) (c : Calls.Claim) (v : Verdict) (file : FilePath) (expected : String) :
         IO Result := do
@@ -140,9 +149,6 @@ def suite : Suite where
     let withG (label : String) (g' : Calls.Function) :=
       judge s!"the proof for another {label} of g" { twice with calls := [g'] } .equivalent same other
     let checks ← sideBySide [
-      roundTrip (dir / "every-field") everyField,
-      roundTrip (dir / "twice") twice,
-      withoutCalls (dir / "without-calls"),
       judge "the same calls" twice .equivalent same accepted,
       judge "calls in the other order" Tests.Calls.otherOrder .different order accepted,
       judge "the proof of a difference for the other verdict" Tests.Calls.otherOrder .equivalent order other,
@@ -168,6 +174,6 @@ def suite : Suite where
       withG "list of conditions" { g with assume := [.multipleOf 10#5 2] },
       withG "stack" { g with stack := g.stack + 1 },
       withG "answer to whether it returns" { g with returns := false }]
-    return .all [checks, ← certificates dir same order]
+    return .all [statements, checks, ← certificates dir same order]
 
 end Tests.JudgeCalls
