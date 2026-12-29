@@ -32,6 +32,10 @@ abbrev LowReg := BitVec 3
 /-- Convert a low register number to a register in the full bank. -/
 def low (r : LowReg) : Reg := ⟨r.toNat, by have := r.isLt; omega⟩
 
+/-- The ways to extend a byte or halfword to a whole register, and to reverse the order of bytes. -/
+inductive ByteOp | sxth | sxtb | uxth | uxtb | rev | rev16 | revsh
+  deriving DecidableEq, Repr
+
 inductive Instr
   | adds (rd rn rm : LowReg)
   | subs (rd rn rm : LowReg)
@@ -47,6 +51,7 @@ inductive Instr
   | rors (rd rm : LowReg)
   | adcs (rd rm : LowReg)
   | sbcs (rd rm : LowReg)
+  | bytes (op : ByteOp) (rd rm : LowReg)
   | addsConst (rd rn : LowReg) (value : BitVec 8)
   | subsConst (rd rn : LowReg) (value : BitVec 8)
   | rsbs (rd rn : LowReg)
@@ -103,6 +108,15 @@ def decode (w : BitVec 16) : Option Instr :=
   -- ADCS and SBCS Rdn, Rm: A5.2 and A6.7 ADC and SBC (register), encoding T1.
   else if w.extractLsb' 6 10 = 0x105#10 then some (.adcs rd rn)
   else if w.extractLsb' 6 10 = 0x106#10 then some (.sbcs rd rn)
+  -- SXTH, SXTB, UXTH and UXTB: A5.2 and A6.7, encoding T1. Rm stands where other instructions have Rn.
+  else if w.extractLsb' 6 10 = 0x2c8#10 then some (.bytes .sxth rd rn)
+  else if w.extractLsb' 6 10 = 0x2c9#10 then some (.bytes .sxtb rd rn)
+  else if w.extractLsb' 6 10 = 0x2ca#10 then some (.bytes .uxth rd rn)
+  else if w.extractLsb' 6 10 = 0x2cb#10 then some (.bytes .uxtb rd rn)
+  -- REV, REV16 and REVSH: A5.2 and A6.7, encoding T1.
+  else if w.extractLsb' 6 10 = 0x2e8#10 then some (.bytes .rev rd rn)
+  else if w.extractLsb' 6 10 = 0x2e9#10 then some (.bytes .rev16 rd rn)
+  else if w.extractLsb' 6 10 = 0x2eb#10 then some (.bytes .revsh rd rn)
   -- CMP (immediate), A5.2 and A6.7, encoding T1.
   else if w.extractLsb' 11 5 = 0x05#5 then
     some (.cmpConst (w.extractLsb' 8 3) (w.extractLsb' 0 8))
@@ -177,6 +191,17 @@ def rightAmount (amount : BitVec 5) : Nat := if amount = 0#5 then 32 else amount
 /-- The amount of a shift by a register: only its lowest eight bits count. -/
 def registerAmount (v : Word) : Nat := (v.extractLsb' 0 8).toNat
 
+/-- Extend or reverse the bytes of `x`. In the reversals byte 0 is the lowest, and the leftmost of the joined
+parts becomes the highest. -/
+def ByteOp.eval (x : Word) : ByteOp → Word
+  | .sxth => (x.extractLsb' 0 16).signExtend 32
+  | .sxtb => (x.extractLsb' 0 8).signExtend 32
+  | .uxth => (x.extractLsb' 0 16).setWidth 32
+  | .uxtb => (x.extractLsb' 0 8).setWidth 32
+  | .rev => x.extractLsb' 0 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8
+  | .rev16 => x.extractLsb' 16 8 ++ x.extractLsb' 24 8 ++ x.extractLsb' 0 8 ++ x.extractLsb' 8 8
+  | .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).signExtend 32
+
 /-- Execute a decoded calculation, reading every input before writing the destination. -/
 def exec (s : State) : Instr → State
   | .adds d n m =>
@@ -221,6 +246,7 @@ def exec (s : State) : Instr → State
   | .sbcs d m =>
     let (v, f) := addWithCarry s.flags (s.regs (low d)) (~~~(s.regs (low m)))
     ⟨write s.regs (low d) v, f⟩
+  | .bytes op d m => ⟨write s.regs (low d) (op.eval (s.regs (low m))), s.flags⟩
   | .addsConst d n i =>
     let (v, f) := arithmetic s.flags (s.regs (low n)) (i.setWidth 32) false
     ⟨write s.regs (low d) v, f⟩
