@@ -625,6 +625,34 @@ BUILDS_MISTAKES = [
     ('rules rename the processor', '["format"] ++', '["format", "processor"] ++'),
 ]
 
+ELF_CLAIM = Path('Matchmark/ElfClaim.lean')
+# Mistakes in how functions with calls are read from compiled files. The Elf and builds groups run for each of them.
+ELF_MISTAKES = [
+    ('call claims name a register as read that one file does not read', ELF_CLAIM,
+     'one.live.read &&& two.live.read &&& argumentRegs', '(one.live.read ||| two.live.read) &&& argumentRegs'),
+    ('call claims count a saved register as an argument', ELF_CLAIM, 'RegSet.of [b.toNat] else 0', '0 else 0'),
+    ('call claims pass addresses in the stack', ELF_CLAIM,
+     'let anywhere := left.stackAddresses x ||| right.stackAddresses y', 'let anywhere : RegSet := 0'),
+    ('call claims forget the result of a last jump', ELF_CLAIM, '| none => { returned := resultRegs }', '| none => {}'),
+    ('call claims forget a result that is handed on', ELF_CLAIM,
+     '||| (later.returned &&& wanted[address]?.getD 0)) &&& resultRegs', ') &&& resultRegs'),
+    ('call claims forget arguments on the stack', ELF_CLAIM, 'memory := stackParts (one.words ++ two.words)',
+     'memory := []'),
+    ('call claims leave out the frame of the caller', ELF_CLAIM, 'max most (depth + need address)',
+     'max most (need address)'),
+    ('call claims take the stack of the left side', ELF_CLAIM, 'stack := max stackA stackB }', 'stack := stackA }'),
+    ('call claims leave out cold parts', ELF_CLAIM, '!taken.contains s.address &&', 'false && !taken.contains s.address &&'),
+    ('call claims accept a call to no function', ELF_CLAIM, 'let some (from_, to) := f.body.astray.head? then',
+     'let some (from_, to) := (f.body.astray.take 0).head? then'),
+    ('a frame does not follow copies of sp', ELF_CLAIM,
+     'if a == 0#5 then get b else if b == 0#5 then get a else none', 'none'),
+    ('builds take calls to other functions as the same', BUILDS_FILE, '!= some y then .other else', '!= some y then .same else'),
+    ('builds take calls to unlisted functions as the same', BUILDS_FILE, 'if isListed name then .same else .nowhere',
+     '.same'),
+    ('builds take any place inside of a function as the same', BUILDS_FILE, ' && x - a.address + b.address == y', ''),
+    ('builds take jumps to functions as different', BUILDS_FILE, 'let isInside := kind.isSome &&',
+     'let isInside := kind.isSome ||'),
+]
 
 PROJECT = Path('Matchmark/Trusted/Project.lean')
 CERTIFICATE = Path('Matchmark/Certificate.lean')
@@ -838,31 +866,34 @@ def main : IO UInt32 := do
         return 1 if missed else 0
 
 def run_builds(selected):
-    """Check the rules for the claims of a build comparison with the group for that."""
+    """Check a build comparison, and what is read from compiled files, with the groups for that."""
     with tempfile.TemporaryDirectory(prefix='matchmark-builds-mistakes-') as tmp:
         folder = Path(tmp)
         prepare(folder)
         (folder / 'BuildsPlant.lean').write_text("""import Tests.Builds
+import Tests.Elf
 def main : IO UInt32 := do
-  let result ← Tests.Builds.suite.run ()
-  if result.failures.isEmpty then return 0
-  IO.println (String.intercalate "\\n" result.failures)
+  let failures := (← Tests.Builds.suite.run ()).failures ++ (← Tests.Elf.suite.run ()).failures
+  if failures.isEmpty then return 0
+  IO.println (String.intercalate "\\n" failures)
   return 1
 """)
-        source = (ROOT / BUILDS_FILE).read_text()
         def check():
-            built = run(['lake', 'build', 'Tests.Builds'], folder)
+            built = run(['lake', 'build', 'Tests.Builds', 'Tests.Elf'], folder)
             if built.returncode:
                 raise RuntimeError('builds build failed, not counted as noticed:\n' + built.stdout)
             return run(['lake', 'env', 'lean', '--run', 'BuildsPlant.lean'], folder)
         if check().returncode:
             raise RuntimeError('baseline builds checks failed')
         missed = []
-        for name, old, new in selected:
+        for name, path, old, new in selected:
+            source = (ROOT / path).read_text()
             if source.count(old) != 1:
                 raise RuntimeError(f'{name}: expected exactly one matching place')
-            (folder / BUILDS_FILE).write_text(source.replace(old, new, 1))
-            if check().returncode:
+            (folder / path).write_text(source.replace(old, new, 1))
+            result = check()
+            (folder / path).write_text(source)
+            if result.returncode:
                 print(f'{name}: noticed by builds checks', flush=True)
             else:
                 print(f'{name}: nobody noticed', flush=True)
@@ -965,7 +996,7 @@ def main():
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
     known = {m[0] for group in (MISTAKES, ARM_MISTAKES, FILE_MISTAKES, MEMORY_CLAIM_MISTAKES, ARM_MODEL_MISTAKES,
-                                BUILDS_MISTAKES, CALLS_MISTAKES) for m in group}
+                                BUILDS_MISTAKES, ELF_MISTAKES, CALLS_MISTAKES) for m in group}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
@@ -979,7 +1010,8 @@ def main():
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr)
         arm_model_result = 2
-    builds_selected = [m for m in BUILDS_MISTAKES if not args.only or m[0] in args.only]
+    builds = [(name, BUILDS_FILE, old, new) for name, old, new in BUILDS_MISTAKES] + ELF_MISTAKES
+    builds_selected = [m for m in builds if not args.only or m[0] in args.only]
     builds_result = run_builds(builds_selected) if builds_selected else 0
     memory_result = run_memory_claim(memory_selected) if memory_selected else 0
     file_result = run_file(file_selected) if file_selected else 0

@@ -127,7 +127,9 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
 - [ ] Functions that call others. [A call is an event](design/calls.md): in
   [claim files](../tasks/calls-in-claim-files.md), with [differences](../tasks/find-call-differences.md),
-  [proofs](../tasks/prove-calls.md), and [claims from compiled programs](../tasks/calls-from-elf.md)
+  [proofs](../tasks/prove-calls.md), [claims from compiled programs](../tasks/calls-from-elf.md), with
+  [functions that never return](../tasks/calls-that-never-return.md) and
+  [parts that compilers split off](../tasks/cold-parts-in-builds.md)
 - [ ] Code whose global variables moved to other addresses. [What the answers mean](design/moved-variables.md): in
   [claim files](../tasks/variables-in-claim-files.md), for [the judge](../tasks/judge-moved-variables.md), with
   [differences](../tasks/run-moved-variables.md), [proofs](../tasks/prove-moved-variables.md),

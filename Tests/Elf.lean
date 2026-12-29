@@ -50,6 +50,10 @@ def frames : List Result :=
     words "sp is only read" [0xfc010293#32, ret] (some 0),
     check "frame, 16-bit instructions" <|
       Elf.frame [.half 0x1141#16, .half 0x7139#16, .half 0x0141#16, .half 0x8082#16] == some 80,
+    -- c.addi sp, -16; c.mv s0, sp; c.addi sp, -16; c.mv sp, s0; c.addi sp, 16; ret
+    check "frame, 16-bit copies of sp" <|
+      Elf.frame [.half 0x1141#16, .half 0x840a#16, .half 0x1141#16, .half 0x8122#16, .half 0x0141#16,
+        .half 0x8082#16] == some 32,
     check "frame, a 16-bit load into sp" <| Elf.frame [.half 0x4102#16, .half 0x8082#16] == none]
 
 /-- What a claim says about a function: its arguments, those it perhaps reads, its results, stack and memory. -/
@@ -90,6 +94,8 @@ def withCalls : IO Result := do
     ("variable", [4], [4], ["variable(a0|a3 a4 a5 a6 a7) -> a0, stack 48",
       "sum(a0|a1 a2 a3 a4 a5 a6 a7) -> a0, stack 48"]),
     ("tail", [2], [3], ["tail(a0|) -> a0, stack 16", g]),
+    -- `pair` reads `a1` in one file only, and the two frames have 16 and 32 bytes
+    ("uneven", [6], [6], ["uneven(a0 a1|) -> a0, stack 32", "pair(a0|a1) -> a0, stack 0"]),
     -- the second piece is `rare.cold`
     ("rare", [7, 4], [7, 4], ["rare(a0 a1|) -> a0, stack 32", g])]
   let results ← cases.mapM fun (name, left, right, want) => do
@@ -109,7 +115,7 @@ def withCalls : IO Result := do
   let withoutCalls ← Elf.claim old new "sum"
   return .all <| results ++ [
     check s!"a call to no function: {refused.1}" (refused.2 == 3 && refused.1.contains
-      "elf-calls-old.elf: the call at 0x000011fc leads to 0x0000122c, where no function begins"),
+      "elf-calls-old.elf: the call at 0x000011fc leads to 0x0000124c, where no function begins"),
     check "code without calls gets no format 3" (withoutCalls.contains "\"format\": 2")]
 
 def suite : Suite := ⟨"Elf", fun _ => do

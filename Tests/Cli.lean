@@ -724,8 +724,8 @@ def buildFormats (dir : FilePath) : IO Result := do
   let same ← inFormats dir "same" table table false unproved
   let sameClaimed ← inFormats dir "same-claimed" table table true unproved
   let categories (changed : String) := [
-    ("same words but not covered", "address"), ("same words but not covered", "calls"),
-    (changed, "changed"), ("same words but not covered", "leaves"), ("only in new", "only_new"),
+    ("same words but not covered", "address"), ("same code", "calls"),
+    (changed, "changed"), ("same code", "leaves"), ("only in new", "only_new"),
     ("only in old", "only_old"), ("same words but not covered", "runs_on"), ("same code", "same"),
     ("duplicate", "twice"), ("unreadable", "unsized")]
   let claimFiles ← ["text", "json", "markdown"].mapM fun format =>

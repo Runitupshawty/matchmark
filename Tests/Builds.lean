@@ -109,9 +109,10 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     check "a new file is never overwritten" (raceRefused && raceContents == "keep"),
     check "unwritable folder refused before output" permissions,
     check s!"claim failure continues without a file: {noClaimLines}" (noClaimReport.code == 2 &&
-      noClaimFiles == ["helped.json", "no_code.json", "other_call.json", "outside_call.json", "tail.json"] &&
+      noClaimFiles == ["helped.json", "no_code.json", "other_call.json", "outside_call.json", "pair.json",
+        "tail.json", "uneven.json"] &&
       noClaimLines.contains ("changed, no claim           nowhere: Tests/data/elf-calls-old.elf: " ++
-        "the call at 0x000011fc leads to 0x0000122c, where no function begins"))]
+        "the call at 0x000011fc leads to 0x0000124c, where no function begins"))]
 
 /-- What a run with these rules writes for each changed function, or the message and whether it did anything. -/
 private def claimsWith (dir : System.FilePath) (tag : String) (rules : Option String) :
@@ -276,7 +277,8 @@ def suite : Suite := ⟨"builds", fun _ => do
   let sameCalls := ["count", "g", "kept", "local", "main", "nine", "nine_arguments", "no_arguments", "nobody_reads",
     "put", "rare", "rare.cold", "recursive", "same", "seven", "sum", "through", "twice", "variable"]
   let callStates : List (String × Builds.State) := (sameCalls.map (·, .same)) ++
-    (["helped", "no_code", "nowhere", "other_call", "outside_call", "tail"].map (·, .changed)) ++
+    (["helped", "no_code", "nowhere", "other_call", "outside_call", "pair", "tail", "uneven"].map
+      (·, .changed)) ++
     [("inner", .onlyOld), ("outer", .onlyOld), ("part", .onlyNew)]
   let sorted (states : List (String × Builds.State)) := states.mergeSort (·.1 ≤ ·.1)
   -- in a file and itself, the calls to `ext` are the same, but no line is about its code; `nowhere` calls into `g`
