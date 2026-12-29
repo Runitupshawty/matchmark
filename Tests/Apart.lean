@@ -29,6 +29,8 @@ private structure Example where
   bytes : List (List (BitVec 8))
   steps : List Nat
   apart : List Sat.Apart
+  /-- the instructions at which one place becomes two -/
+  split : List Nat := []
 
 /--
 Each round goes on in one of two lists, and there are `size` rounds. The index in the first list is on the stack.
@@ -61,7 +63,7 @@ private def examples : List Example := [
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     -- the loop up to `beqz` and the instruction behind that for each index from 0 to 3, the rest of it for 1 to 5
     steps := [1 + 4 * 6 + 5 * 3 + 2]
-    apart := [{ first := 1, last := 9, reg := 11 }] },
+    apart := [{ first := 6, last := 9, reg := 11 }] },
   /-
   The same from the last byte to the first one.
   `li a1, 4; 1: add a4, a0, a1; lbu a2, -1(a4); addi a1, a1, -1; andi t0, a2, 1; beqz t0, 2f; addi a1, a1, -1;`
@@ -73,7 +75,7 @@ private def examples : List Example := [
       addi a1 a1 (-1), add a3 a3 a2, blt zero a1 (-28), addi a0 a3 0, ret]
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [1 + 4 * 6 + 5 * 2 + 2]
-    apart := [{ first := 1, last := 8, reg := 11, down := true }] },
+    apart := [{ first := 6, last := 8, reg := 11, down := true }] },
   /-
   The first one with the index on the stack. The code uses another cell before that one, which comes first in the plan.
   `lbu a3, 0(a0); sw zero, -4(sp); 1: lw a1, -4(sp); add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; sw a1, -4(sp);`
@@ -118,7 +120,7 @@ private def examples : List Example := [
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [1 + 2 * (1 + 2 * 6 + 3 * 3 + 2) + 2]
     -- the start of the inner loop has its turn after the rest of it
-    apart := [{ first := 1, last := 9, reg := 11 }] },
+    apart := [{ first := 6, last := 9, reg := 11 }] },
   /-
   A sum that takes each byte twice, and leaves out the byte behind an odd one.
   `li a1, 0; 1: addi a1, a1, 2; li a5, 2; 2: add a4, a0, a1; lbu a2, -2(a4); add a3, a3, a2; addi a5, a5, -1;`
@@ -269,7 +271,50 @@ private def examples : List Example := [
       bne a2 t0 (-20), add a3 a0 a2, lbu a0 1 a3, ret]
     bytes := [[0, 0, 0, 0, 0], [1, 1, 1, 1, 1]]
     steps := [1 + 3 * 6 + 4 * 2 + 1]
-    apart := [{ first := 7, last := 8, reg := 12 }] }]
+    apart := [{ first := 7, last := 8, reg := 12 }] },
+  /-
+  One of two words. `sltiu a1, a1, 5; slli a1, a1, 2; add a0, a0, a1; lw a0, 0(a0); ret`
+  -/
+  { name := "a table of two words"
+    memory := [⟨a0, 0, 8, .read⟩]
+    code := [sltiu a1 a1 5, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0, ret]
+    bytes := [[]]
+    steps := [1 + 2 * 3 + 1]
+    apart := [{ first := 1, last := 3, reg := 11 }]
+    split := [0] },
+  /-
+  The first or the second byte. `srli a1, a1, 31; add a2, a0, a1; li a1, 0; lbu a0, 0(a2); ret`
+  -/
+  { name := "a bit that is lost before the load"
+    memory := [⟨a0, 0, 2, .read⟩]
+    code := [srli a1 a1 31, add a2 a0 a1, addi a1 zero 0, lbu a0 0 a2, ret]
+    bytes := [[]]
+    steps := [1 + 2 * 3 + 1]
+    apart := [{ first := 1, last := 3, reg := 11 }]
+    split := [0] },
+  /-
+  One of three bytes. `slt a3, a1, a2; sltu a1, a1, a2; add a1, a1, a3; add a0, a0, a1; lbu a0, 0(a0); ret`
+  -/
+  { name := "a sum of two bits"
+    memory := [⟨a0, 0, 3, .read⟩]
+    code := [slt a3 a1 a2, sltu a1 a1 a2, add a1 a1 a3, add a0 a0 a1, lbu a0 0 a0, ret]
+    bytes := [[]]
+    steps := [1 + 2 * (1 + 2 * 3) + 1]
+    apart := [{ first := 1, last := 4, reg := 13 }, { first := 2, last := 4, reg := 11 }]
+    split := [0, 1] },
+  /-
+  A sum over four bytes that leaves out the byte behind an odd one, without a branch for that.
+  `li a1, 0; 1: add a4, a0, a1; lbu a2, 0(a4); andi t0, a2, 1; addi a1, a1, 1; add a1, a1, t0; add a3, a3, a2;`
+  `li t1, 4; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "an index that goes up by one and a bit"
+    memory := [four]
+    code := [addi a1 zero 0, add a4 a0 a1, lbu a2 0 a4, andi t0 a2 1, addi a1 a1 1, add a1 a1 t0, add a3 a3 a2,
+      addi t1 zero 4, blt a1 t1 (-28), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    steps := [1 + 4 * (3 + 2 * 2) + 5 * 3 + 2]
+    apart := [{ first := 5, last := 8, reg := 11 }, { first := 3, last := 4, reg := 5 }]
+    split := [3] }]
 
 private def claim (memory : List Part) (assume : List Cond) (left right : List Word) : Claim :=
   inMemory memory left right [a0, a1, a2, a3, a4, a5, t0, t1] ([fourAt a0, fourAt a1, fourAt sp] ++ assume)
@@ -293,7 +338,7 @@ private def planned (e : Example) : Result :=
   let both := (plans (claim e.code e.code) e.bytes).map fun plans => (plans.left, plans.right)
   let left := (plans (claim e.code []) e.bytes).map (·.left)
   let right := (plans (claim [] e.code) e.bytes).map (·.right)
-  let plan : Sat.Plan := { steps := e.steps, turns := (Sat.allTurns (claim e.code []).left).1, apart := e.apart }
+  let plan : Sat.Plan := { steps := e.steps, turns := (Sat.allTurns (claim e.code []).left).1, apart := e.apart, split := e.split }
   let wrong (side : String) (found : Except String Sat.Plan) : Result :=
     match found with
     | .ok found => check s!"{e.name}, {side}: {repr found}" (found == plan)
@@ -329,7 +374,7 @@ private def sums : Sat.Index Sat.Summed :=
 
 /-- When a place has its turn if `a0` and `a1` have these rows. Its instruction has the turn `turn`. -/
 private def turnOf (apart : List Sat.Apart) (turn first second : Nat) : Nat :=
-  Sat.turn (some { turns := .empty, apart }) sums turn (.of (((List.range 32).set 10 first).set 11 second))
+  Sat.turn (some { turns := .empty, apart, split := [] }) sums turn (.of (((List.range 32).set 10 first).set 11 second))
 
 /--
 Places in the order in which they go on, each with the turn of its instruction and the numbers in `a0` and `a1`. From

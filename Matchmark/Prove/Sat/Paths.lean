@@ -184,10 +184,11 @@ def splitAt (order : Option Order) (index : Nat) (i : Instr) : Option Reg :=
   | some order => bif order.split.any (Nat.beq index) then bit? i else none
 
 /--
-The run may be at `p` now, with 0 or 1 in register `rd`. The place becomes two as at a branch, and the register has
-a number that is known at both.
+The run may be at `p` now, with 0 or 1 in register `rd`. If it is not known which one, the place becomes two as at a
+branch, and the register has a number that is known at both.
 -/
 def Paths.split (s : Paths) (order : Option Order) (width : Nat) (p : Place) (rd : Reg) : Paths :=
+  if (s.decided p .ne rd 0#5).isSome then s.arrive order width p else
   let zero := (s.state p.row).take rd s.next (s.next + 1) (.number 0#32)
   let s := s.having zero
   let one := (s.state p.row).take rd s.next (s.next + 1) (.number 1#32)
@@ -777,6 +778,9 @@ theorem Paths.split_holds {order : Option Order} {rd : Reg} (sound : s.Sound vs 
     (bit : ∃ b : Bool, now.regs rd = bif b then 1#32 else 0#32) :
     ∃ vs', vs <+: vs' ∧ (s.split order width p rd).Sound vs' course ∧
       (here = true ∨ s.Open vs course → (s.split order width p rd).Open vs' course) := by
+  unfold Paths.split
+  split
+  · exact arrive_holds sound hw hp
   obtain ⟨chosen, hb⟩ := bit
   let zero := (s.state p.row).take rd s.next (s.next + 1) (.number 0#32)
   let s1 := s.having zero
