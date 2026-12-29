@@ -158,6 +158,13 @@ theorem within_has {reg : Reg} {offset : Word} {size k n j : Nat} {w : Bool}
 theorem inPart_has {p : Memory} {k n j : Nat} (inside : inPart p k n = true) (hj : j < n) :
     (p.region r).Has (keyAddress r k + .ofNat 32 j) 1 := within_has inside hj
 
+/-- A part begins at this key. -/
+theorem inPart_keyOf (p : Memory) : inPart p (keyOf p.reg.toNat p.offset) p.size = true := by
+  have := p.offset.isLt
+  refine within_iff.2 ?_
+  unfold keyOf keyFrom
+  omega
+
 /-- A byte that a region has is so many bytes behind its first one. -/
 theorem has_byte {g : Region} {a : Word} (has : g.Has a 1) : ∃ n < g.size, a = g.base + .ofNat 32 n := by
   refine ⟨(a - g.base).toNat, has, ?_⟩

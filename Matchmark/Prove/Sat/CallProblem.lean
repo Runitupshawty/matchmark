@@ -21,7 +21,8 @@ open RV32 Calls
 
 /--
 Both sides at the start. The registers that hold the same on both sides are in the rows with their own numbers. The
-others are there too on the left, and 32 rows behind on the right. The conditions hold on both sides.
+others are there too on the left, and 32 rows behind on the right. The conditions hold on both sides. The bytes that
+the function may read are the same on both sides.
 -/
 def begin (f : Function) : Two :=
   let rows (shift : Nat) : Rows := .of ((List.range 32).map (startRow f shift))
@@ -31,11 +32,13 @@ def begin (f : Function) : Two :=
     other := ⟨32, rows 32, []⟩
     rows :=
       { places := [], next := both.next, families := both.families, known := both.known, results := both.results
-        sums := both.sums, facts := .empty } }
+        sums := both.sums, facts := .empty }
+    ties := (f.memory.filter (·.use ≠ .fill)).map fun p =>
+      ⟨keyOf p.reg.toNat p.offset, keyOf p.reg.toNat p.offset, p.size⟩ }
 
 /-- What contradicts itself if the two sides do the same. -/
 def callProblem (c : Calls.Claim) (n events : Nat) : Option Problem :=
-  bif c.function.memory.isEmpty then
+  bif c.function.memory.all fun p => p.reg.toNat.beq 2 || shared c.function p.reg.toNat then
     (walk c n events (.at c.function.left []) (.at c.function.right []) (begin c.function) []).bind fun (goals, s) =>
       bif goals.all fun g => g.1.blt s.next && g.2.blt s.next then
         some (compare goals.length (fun _ => true) [] (fun i => (goals.getD i (0, 0)).1)
@@ -55,17 +58,7 @@ theorem startRow_holds {vs : List Word} (same : ∀ i, shared f i.toNat = true �
 
 theorem begin_holds (alike : f.Alike S T s₀ t₀) :
     ∃ vs, (begin f).Between f S T s₀ t₀ vs s₀ t₀ := by
-  have same (i : Reg) (h : shared f i.toNat = true) : read s₀.regs i = read t₀.regs i := by
-    simp only [shared, Bool.or_eq_true] at h
-    rcases h with ((h | h) | h) | h
-    · have : i = 0#5 := BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true h)
-      simp [RV32.read, this]
-    · exact alike.registers i (.inr (.inr (.inl (BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true h)))))
-    · exact alike.registers i (.inr (.inr (.inr (BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true h)))))
-    · have mem := isIn_iff.1 h
-      rcases List.mem_append.1 mem with h | h
-      · exact alike.registers i (.inl h)
-      · exact alike.registers i (.inr (.inl h))
+  have same (i : Reg) (h : shared f i.toNat = true) : read s₀.regs i = read t₀.regs i := alike.shared h
   let holds (i : Nat) : Word := if i < 32 then read s₀.regs (.ofNat 5 i) else read t₀.regs (.ofNat 5 (i - 32))
   have holdsLeft (i : Reg) : holds i.toNat = read s₀.regs i := by
     simp only [holds, ite_eq_left i.isLt, BitVec.ofNat_toNat, BitVec.setWidth_eq]
@@ -96,9 +89,9 @@ theorem begin_holds (alike : f.Alike S T s₀ t₀) :
   refine ⟨vs, ⟨⟨?_, fun rows hr => (both rows hr).1.families, fun rows hr => (both rows hr).1.known,
     fun rows hr => (both rows hr).1.results,
     fun rows hr => (both rows hr).1.sums, by simp [begin], fun _ h => nomatch h⟩,
-    ⟨⟨fun i => ?_, fun _ _ h => nomatch h⟩, fun i => (start i).1.mono le, fun _ _ h => nomatch h⟩,
-    ⟨⟨fun i => ?_, fun _ _ h => nomatch h⟩, fun i => (start i).2.mono le, fun _ _ h => nomatch h⟩,
-    fun a l r _ _ => alike.bytes a a (.outside l r)⟩, fun _ _ _ => rfl, fun _ _ _ => rfl⟩
+    ⟨⟨fun i => ?_, fun _ _ h => nomatch h⟩, fun i => (start i).1.mono le, fun _ h => nomatch h⟩,
+    ⟨⟨fun i => ?_, fun _ _ h => nomatch h⟩, fun i => (start i).2.mono le, fun _ h => nomatch h⟩,
+    fun a b tied _ _ => ?_, fun tie mem => ?_⟩, fun _ _ _ _ => rfl, fun _ _ _ _ => rfl⟩
   · rw [show (begin f).rows.next = _ from (both _ (starts_getD vs)).2]
     change (Sat.start 64 f.assume).next + _ = _
     rw [next, List.length_append]
@@ -106,6 +99,15 @@ theorem begin_holds (alike : f.Alike S T s₀ t₀) :
     rw [row]; exact (start i).1.mono le
   · change Puts vs (Rows.of ((List.range 32).map (startRow f 32)) i.toNat) _
     rw [row]; exact (start i).2.mono le
+  · cases tied with
+    | outside l r => exact alike.bytes a a (.outside l r)
+    | tie mem hj =>
+      obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
+      rw [keyAddress_keyOf, keyAddress_keyOf]
+      exact alike.bytes _ _ (.part hp hj)
+  · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 mem
+    have here : Here f (keyOf p.reg.toNat p.offset) p.size := .inr ⟨p, (List.mem_filter.1 hp).1, inPart_keyOf p⟩
+    exact ⟨here, here⟩
 
 /-- A claim with calls is proved by a contradiction in its problem. -/
 theorem equivalent_of_calls (c : Calls.Claim) (S : Stack) (input : RV32.State)
@@ -115,13 +117,13 @@ theorem equivalent_of_calls (c : Calls.Claim) (S : Stack) (input : RV32.State)
   refine ⟨⟨S, S, input, input, ready.alike⟩, fun S T s₀ t₀ alike => ?_⟩
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   unfold callProblem at hp
-  cases alone : c.function.memory.isEmpty <;> rw [alone] at hp
-  · cases hp
-  have alone := List.isEmpty_iff.1 alone
+  obtain ⟨known, hp⟩ := of_bif hp
   obtain ⟨⟨goals, s⟩, run, hp⟩ := Option.bind_eq_some_iff.1 hp
   obtain ⟨small, rfl⟩ := some_of_bif hp
   obtain ⟨vs, between⟩ := begin_holds alike
-  refine walk_same alone alike.left alike.right between .at .at (fun vs sound g mem v v' hv hv' => ?_) run
+  have known := shared_holds (fun p hp => (Bool.or_eq_true_iff.1 (List.all_eq_true.1 known p hp)).imp
+    (fun h => BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true h)) id) alike
+  refine walk_same alike known between .at .at (fun vs sound g mem v v' hv hv' => ?_) run
   have short (g : Nat × Nat) (mem : g ∈ goals) : g.1 < vs.length ∧ g.2 < vs.length := by
     have := List.all_eq_true.1 small g mem
     rw [← sound.next]
