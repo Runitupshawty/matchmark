@@ -1,7 +1,7 @@
 ---
 title: Use variables that moved in matchmark builds
 milestone: 5
-order: 89
+order: 93
 status: open
 needs: variables-from-elf, prove-moved-variables, builds-claims, builds-firmware-trial
 size: small
@@ -24,5 +24,5 @@ variables at other addresses get an answer.
 
 ## Notes
 
-The trial found that most changed functions load or store through a register other than `sp`, and small functions
+[The trial](../docs/firmware-trial.md) found that most changed functions load or store through a register other than `sp`, and small functions
 such as one that returns the address of a variable get `different` because the variable moved.
