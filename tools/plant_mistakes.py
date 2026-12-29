@@ -654,8 +654,8 @@ CALLS_MISTAKES = [
      ''),
     ('calls claim file does not escape a name', CLAIM_FILE, 's!"\\{\\"name\\": {quote f.name}, ',
      's!"\\{\\"name\\": \\"{f.name}\\", '),
-    ('calls claim file says that every function returns', CLAIM_FILE, '\\"returns\\": {f.returns}}"',
-     '\\"returns\\": true}"'),
+    ('calls claim file says that every function returns', CLAIM_FILE, '\\"returns\\": {f.returns}{more number}}"',
+     '\\"returns\\": true{more number}}"'),
     ('calls claim file exchanges left and right', CLAIM_FILE,
      's!"  \\"left\\": {pieces c.left},\\n"', 's!"  \\"left\\": {pieces c.right},\\n"'),
     ('calls certificate takes an input', CERTIFICATE, '| .ok _, .calls _ => throw "a claim with calls has no input"',
@@ -670,7 +670,8 @@ def run(command, cwd):
                           stderr=subprocess.STDOUT, timeout=300)
 
 def prepare(folder):
-    for path in ('Matchmark', 'Tests'):
+    # the claim file tests also load the claims of the examples
+    for path in ('Matchmark', 'Tests', 'examples'):
         shutil.copytree(ROOT / path, folder / path)
     for path in ('lakefile.toml', 'lean-toolchain'):
         shutil.copy2(ROOT / path, folder / path)
@@ -810,8 +811,6 @@ def run_file(selected):
     with tempfile.TemporaryDirectory(prefix='matchmark-claim-mistakes-') as tmp:
         folder = Path(tmp)
         prepare(folder)
-        # the claim file tests also load the claims of the examples
-        shutil.copytree(ROOT / 'examples', folder / 'examples')
         (folder / 'ClaimPlant.lean').write_text("""import Tests.ClaimFile
 open Tests
 def main : IO UInt32 := do
