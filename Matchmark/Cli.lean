@@ -200,7 +200,7 @@ def armDifferences (c : Armv6M.Claim)
 
 /-- The parts of memory that hold given numbers, and how many bytes these are, if there are any. -/
 def givenJson : Challenge.AnyClaim → List (String × Json)
-  | .armv6m _ => []
+  | .armv6m _ | .calls _ => []
   | .rv32 c => if c.known.isEmpty then [] else [("givenNumbers", Json.arr <| c.known.toArray.map fun k =>
       Json.mkObj [("part", toJson (Show.part ⟨k.reg, k.offset, k.bytes.length, .read⟩)),
         ("bytes", toJson k.bytes.length)])]
