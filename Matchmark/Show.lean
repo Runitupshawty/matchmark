@@ -2,7 +2,6 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Builds
 import Matchmark.Prove.Input
 import Matchmark.Trusted.ClaimFile
 
@@ -235,8 +234,18 @@ def markdownDifference (input : String) (places : List (String × String × Stri
   s!"With {input}:\n\n" ++ table ["Place", "Left code", "Right code"]
     (places.map fun (place, left, right) => [place, s!"`{left}`", s!"`{right}`"])
 
+/--
+Names come from the files. A character that could start a new line, move the cursor or reorder the text
+is written as `?`, so that a name cannot pose as a line of the output.
+-/
+def printable (line : String) : String :=
+  line.map fun c =>
+    let n := c.val
+    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
+    else c
+
 /-- A name from a claim file. It cannot start a line of its own or move the cursor. -/
-def named (f : Calls.Function) : String := Builds.printable f.name
+def named (f : Calls.Function) : String := printable f.name
 
 def use : Calls.Use → String
   | .read => "read"

@@ -9,6 +9,8 @@ import Matchmark.Certificate
 set_option autoImplicit false
 namespace Matchmark.Builds
 
+open Matchmark.Show (printable)
+
 /-- What the list says about the functions with one name. -/
 inductive State
   | onlyOld
@@ -197,16 +199,6 @@ def compare (old new : ByteArray) : Elf.Parse Comparison := do
 def Comparison.code (c : Comparison) : UInt32 :=
   if c.functions.all (fun (_, state) => state == .same) &&
       (match c.data with | .ok [] => true | _ => false) && c.outside.isEmpty then 0 else 2
-
-/--
-Names come from the files. A character that could start a new line, move the cursor or reorder the text
-is written as `?`, so that a name cannot pose as a line of the list.
--/
-def printable (line : String) : String :=
-  line.map fun c =>
-    let n := c.val
-    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
-    else c
 
 /-- Formats one function in the listing. -/
 def functionLine (name : String) (state : State) : String :=
