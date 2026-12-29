@@ -2,7 +2,7 @@
 title: Shorten an example with calls within the time limit
 milestone: 5
 order: 97
-status: open
+status: done
 needs: prove-calls
 size: small
 touches: Matchmark/Prove.lean, Matchmark/Prove/CallDifferent.lean
@@ -24,4 +24,4 @@ as it still shows the difference. Each attempt runs both sides again. If the run
 
 ## Notes
 
-`simplifyWhile` in `Matchmark/Prove/CallDifferent.lean` makes the attempts and does not look at the clock.
+`simplifyBy` in `Matchmark/Prove/CallDifferent.lean` makes the attempts. `simplify` gives it a time.
