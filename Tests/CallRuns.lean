@@ -311,7 +311,8 @@ private def sameState (values : Fast.Values) (memory : Fast.Memory) (s : State) 
     places.all fun a => byteAt memory a == s.mem a
 
 /-- One side of a run is what `Side.follow` does. -/
-private def sameRun (side : Side) (entry : Word) (input : CallRuns.Input) (answers : Nat → Answer) (run : CallRuns.Run) : Bool :=
+private def sameRun (side : Side) (entry : Word) (input : CallRuns.Input) (answers : Nat → Answer)
+    (run : CallRuns.Run) : Bool :=
   let values := input.values
   let start : State := settle ⟨CallRuns.regsOf values, fun a => byteAt { first := input.memory } a⟩
   let (states, last) := followed side input.stack answers 200 0 (.at entry [] start)
