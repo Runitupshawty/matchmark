@@ -123,6 +123,36 @@ private def examples : List Example := [
     steps := [2 + 2 * 2 + 2]
     apart := [{ first := 2, last := 3, reg := 10 }] },
   /-
+  Once the numbers in one of the two registers stay apart, so do those in the other one.
+  `li a3, 0; beqz a2, 1f; mv a0, a1; li a3, 4; 1: add a0, a0, a3; lw a0, 0(a0); ret`
+  -/
+  { name := "an address from two registers"
+    memory := [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .read⟩]
+    code := [addi a3 zero 0, beq a2 zero 12, addi a0 a1 0, addi a3 zero 4, add a0 a0 a3, lw a0 0 a0, ret]
+    bytes := [[]]
+    steps := [4 + 2 * 2 + 1]
+    apart := [{ first := 4, last := 5, reg := 13 }] },
+  /-
+  The numbers differ from the first meeting on, and not only from that behind the copies.
+  `beqz a2, 1f; mv a0, a1; 1: beqz a3, 2f; mv a5, a0; j 3f; 2: mv a5, a0; 3: lw a0, 0(a5); ret`
+  -/
+  { name := "an address that is copied on two ways"
+    memory := [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .read⟩]
+    code := [beq a2 zero 8, addi a0 a1 0, beq a3 zero 12, addi a5 a0 0, jump 8, addi a5 a0 0, lw a0 0 a5, ret]
+    bytes := [[]]
+    steps := [2 + 2 * 5 + 1]
+    apart := [{ first := 2, last := 6, reg := 10 }] },
+  /-
+  The copy in `a5` is overwritten before the address is used.
+  `mv a5, a0; beqz a2, 1f; mv a0, a1; mv a5, a1; 1: li a5, 0; lw a0, 0(a0); ret`
+  -/
+  { name := "a copy that nobody needs"
+    memory := [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .read⟩]
+    code := [addi a5 a0 0, beq a2 zero 12, addi a0 a1 0, addi a5 a1 0, addi a5 zero 0, lw a0 0 a0, ret]
+    bytes := [[]]
+    steps := [4 + 2 * 2 + 1]
+    apart := [{ first := 4, last := 5, reg := 10 }] },
+  /-
   Looks for a byte, and loads the one behind it.
   `li a2, 0; 1: add a3, a0, a2; lbu a4, 0(a3); beq a4, a1, 2f; addi a2, a2, 1; li t0, 3; bne a2, t0, 1b;`
   `2: add a3, a0, a2; lbu a0, 1(a3); ret`

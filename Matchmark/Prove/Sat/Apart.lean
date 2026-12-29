@@ -83,24 +83,23 @@ def Trace.meeting (t : Trace) (s : Paths) (p : Place) (row : Nat) : Option Meeti
     | _ => none
   let mut waiting := [row]
   let mut seen : List Nat := []
-  let mut found : Option (Nat × Nat × Nat) := none
+  let mut found : Std.HashMap Nat (Nat × Nat) := {}
   while !waiting.isEmpty do
     let row := waiting.head!
     waiting := waiting.tail!
     if !known row && !seen.contains row then
       seen := row :: seen
       match choices[row]? with
-      | some (x, y) =>
-        if !(known x && known y) then waiting := x :: y :: waiting
-        else if found.all (row < ·.1) && t.met.any (·.1 == row) then found := some (row, x, y)
+      | some (x, y) => if known x && known y then found := found.insert row (x, y) else waiting := x :: y :: waiting
       | none => waiting := ((t.made.find? (·.1 ≤ row)).elim [] (·.2)) ++ waiting
-  let some (row, x, y) := found | return none
+  let some (row, _) := t.met.reverse.find? fun (row, _) => found.contains row | return none
+  let some rows := found[row]? | return none
   let there := t.met.filter (·.1 == row)
   -- several can hold the same number: a copy that is still needed counts, and a cell more than a register
   let needed := there.filter fun (_, _, reg) => seen.contains (p.row reg)
   let last := (if needed.isEmpty then there else needed).foldl (init := none) fun best (_, index, reg) =>
     if best.any fun (m : Nat × Nat) => reg ≤ m.2 then best else some (index, reg)
-  return last.map fun (index, reg) => { index, reg, rows := (x, y) }
+  return last.map fun (index, reg) => { index, reg, rows }
 
 /-- These turns, and all those of each loop that has some of them. A loop that has all of them does not count. -/
 def wholeLoops (loops : List Loop) (turns : Loop) : Loop :=
