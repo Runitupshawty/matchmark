@@ -562,6 +562,56 @@ def refusedVariables : List (String × String) :=
     (callsFile (more := ", 'gp': {'left': '0x9800', 'right': '0xa800', 'both': 1}"), "gp: unknown key 'both'"),
     (callsFile (more := ", 'gp': '0x9800'"), "gp: an object is needed here")]
 
+/-! The claims of the hand proofs in `Tests/Variables.lean`, written as files. -/
+
+/-- A claim file for a function `f` without named functions, with this code and these variables. -/
+def handFile (left right : String) (variables : List String) (more := "") : String :=
+  let function := "{'name': 'f', 'left': '0x1000', 'right': '0x2000'" ++
+    (if more.isEmpty then ", 'arguments': [], 'results': []" else ", " ++ more) ++ "}"
+  s!"\{'format': 3, 'processor': 'rv32i', 'function': {function}, " ++
+    s!"'left': [\{'at': '0x1000', 'code': [{left}]}], 'right': [\{'at': '0x2000', 'code': [{right}]}], " ++
+    s!"'calls': [], 'variables': [{", ".intercalate variables}]}"
+
+def handVariable (name left right : String) (bytes := 4) : String :=
+  s!"\{'name': '{name}', 'left': '{left}', 'right': '{right}', 'bytes': {bytes}, 'kind': 'data'}"
+
+def handClaims : List (String × Matchmark.Variables.Claim) :=
+  let x := handVariable "x" "0x9000" "0xa000"
+  let y := handVariable "y" "0xa000" "0x9000"
+  let number := "'arguments': [], 'results': ['a0']"
+  let address := number ++ ", 'addressResults': ['a0']"
+  let get := "'arguments': ['a0'], 'results': ['a0'], 'addressResults': ['a0']"
+  let read := "'arguments': ['a0'], 'results': ['a0'], 'addressArgs': ['a0'], " ++
+    "'memory': [{'name': 'p', 'at': 'a0', 'bytes': 1, 'access': 'read'}]"
+  let addressLeft := "'00009537', '00008067'"
+  let addressRight := "'0000a537', '00008067'"
+  [
+    (handFile "'000097b7', '0007a703', '00170713', '00e7a023', '00008067'"
+      "'0000a7b7', '0007a703', '00170713', '00e7a023', '00008067'" [x], Tests.Variables.counter),
+    (handFile "'0000a7b7', '0007a703', '000097b7', '00e7a023', '00008067'"
+      "'000097b7', '0007a703', '0000a7b7', '00e7a023', '00008067'" [x, y], Tests.Variables.swapped),
+    (handFile "'000097b7', '00878713', '0007a023', '00478793', 'fee79ce3', '00008067'"
+      "'0000a7b7', '00878713', '0007a023', '00478793', 'fee79ce3', '00008067'"
+      [handVariable "a" "0x9000" "0xa000" 8], Tests.Variables.loop),
+    (handFile addressLeft addressRight [x] number, Tests.Variables.address Tests.Variables.fNumber),
+    (handFile addressLeft addressRight [x] address, Tests.Variables.address Tests.Variables.fAddress),
+    (handFile addressLeft addressRight [x] get, Tests.Variables.address Tests.Variables.fGet),
+    (handFile "'00009537', '00450513', '00008067'" "'0000a537', '00450513', '00008067'" [x] address,
+      Tests.Variables.pastEnd),
+    (handFile "'0000a7b7', '0007a703', '000097b7', '00e7a023', '00008067'"
+      "'0000a7b7', '0007a703', '000097b7', '00e7a023', '00008067'" [x, y], Tests.Variables.sameCode),
+    (handFile "'000097b7', '0047c503', '00008067'" "'0000a7b7', '0087c503', '00008067'"
+      [handVariable "x" "0x9000" "0xa004", handVariable "y" "0x9004" "0xa000", handVariable "z" "0x9008" "0xa008"]
+      number, Tests.Variables.behind),
+    (handFile "'0000a537', '000097b7', '40f50533', '00008067'" "'00009537', '0000a7b7', '40f50533', '00008067'"
+      [x, y] number, Tests.Variables.distance),
+    (handFile "'000097b7', '0000b737', '00f72023', '00008067'" "'0000a7b7', '0000c737', '00f72023', '00008067'"
+      [x, handVariable "p" "0xb000" "0xc000"], Tests.Variables.stored),
+    (handFile "'00054503', '00008067'" "'00054503', '00008067'" [x] read, Tests.Variables.readThrough),
+    (handFile "'00000513', '00008067'" "'00000513', '00008067'" [x] address, Tests.Variables.null),
+    (handFile "'ff010513', '00008067'" "'ff010513', '00008067'" [x] (address ++ ", 'stack': 16"),
+      Tests.Variables.frame)]
+
 /-- Claims about moved variables: what is read and written, and what is refused. -/
 def variables (dir : System.FilePath) : IO Result := do
   let path := dir / "variables.json"
@@ -575,7 +625,13 @@ def variables (dir : System.FilePath) : IO Result := do
     return check s!"{text} is read as the claim that it was written from" <| match read with
       | .ok (.variables d none) => d == c && ClaimFile.renderVariables d == text
       | _ => false
-  let written ← [Tests.Variables.counter, Tests.Variables.swapped].mapM again
+  let written ← handClaims.mapM fun (text, claim) => do
+    let text := text.replace "'" "\""
+    let read ← load text
+    let same := match read with
+      | .ok (.variables d none) => d == claim
+      | _ => false
+    return Result.all [check s!"{text} is read as the claim of the hand proof" same, ← again claim]
   -- registers that hold an address, and `gp`, each of which alone makes the claim one about moved variables
   let base := Tests.Variables.counter
   let plain : Matchmark.Calls.Function :=
