@@ -95,7 +95,18 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `mov` and `add` with any register up to `lr`, and `nop`
 - [ ] [Multiplication](../tasks/arm-multiply.md)
 - [x] [Constants](../tasks/arm-load-constants.md) that stand behind the code
-- [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
+- [ ] Branches, loops and memory, as on RISC-V ([design](design/cortex-m.md#branches-memory-and-the-stack)):
+  [branches in the model](../tasks/arm-branches-in-the-model.md),
+  [the image in RISC-V code](../tasks/arm-image.md),
+  [proofs with branches](../tasks/arm-prove-branches.md),
+  [loads and stores](../tasks/arm-memory-in-the-model.md),
+  [memory in claims](../tasks/arm-memory-in-claims.md),
+  [the stack](../tasks/arm-stack-in-the-model.md),
+  [differences with memory](../tasks/arm-memory-differences.md),
+  [proofs with memory](../tasks/arm-prove-memory.md),
+  [whole compiled functions](../tasks/arm-whole-functions.md) and
+  [addresses in the code](../tasks/arm-code-addresses.md)
+- [ ] [Calls](../tasks/arm-calls.md), after [the one statement](../tasks/one-frame.md) for all processors
 - [ ] A condition that says that an argument is a [small signed number](../tasks/arm-signed-arguments.md)
 
 **Done when**

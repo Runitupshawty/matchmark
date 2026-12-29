@@ -19,7 +19,7 @@ namespace Matchmark.Prove.MemoryDifferent
 
 open RV32
 open Fast (Values Side get)
-open Search (Outcome Trials)
+open Search (Outcome Reached Trials)
 
 /-- So many bytes of memory, from this register's first value plus a constant on. -/
 private structure Cell where
@@ -103,25 +103,30 @@ private def Question.knownHold (q : Question) (values : Values) (memory : Fast.M
   (knownBytes q.claim (regs values)).all fun (address, byte) => memory.load address 1 = byte.setWidth 32
 
 /-- What the two sides do with these values. -/
-private def Question.outcome (q : Question) (limit : Nat) (values : Values) : Outcome :=
-  if !decide (q.claim.Meets (regs values)) then .nothing
+private def Question.trace (q : Question) (limit : Nat) (values : Values) (reached : Reached) :
+    Outcome × Reached :=
+  if !decide (q.claim.Meets (regs values)) then (.nothing, reached)
   else
     let memory := q.memory values
-    if !q.knownHold values memory then .nothing else
-    match q.left.run limit values memory with
-    | .late _ => .late
-    | .outside _ => .outside
-    | .returned a after m =>
-      match q.right.run limit values memory with
-      | .late _ => .late
-      | .outside _ => .outside
-      | .returned b after' n =>
+    let (first, second) := reached
+    if !q.knownHold values memory then (.nothing, (first, second)) else
+    match q.left.trace limit values memory first with
+    | (.late _, first) => (.late, (first, second))
+    | (.outside _, first) => (.outside, (first, second))
+    | (.returned a after m, first) =>
+      match q.right.trace limit values memory second with
+      | (.late _, second) => (.late, (first, second))
+      | (.outside _, second) => (.outside, (first, second))
+      | (.returned b after' n, second) =>
         let x := get a 1#5
         let y := get b 1#5
-        if (x ^^^ y) &&& 0xfffffffe#32 = 0#32 && q.watched.all (fun reg => get a reg = get b reg) &&
+        (if (x ^^^ y) &&& 0xfffffffe#32 = 0#32 && q.watched.all (fun reg => get a reg = get b reg) &&
             (q.differing values after after').isEmpty then .same m n
         else if (x ||| y) &&& 2#32 = 0#32 then .difference
-        else .nothing
+        else .nothing, (first, second))
+
+private def Question.outcome (q : Question) (limit : Nat) (values : Values) : Outcome :=
+  (q.trace limit values (#[], #[])).1
 
 /-- All loads and stores of both sides with these values. -/
 private def Question.accesses (q : Question) (limit : Nat) (values : Values) : Array Fast.Access :=
@@ -408,7 +413,9 @@ def find (c : Claim) (start : Input) (milliseconds : Nat) : IO (Trials Input) :=
   let q := Question.of c
   let start := Fast.valuesOf start
   let (q, starts) := q.starts start
-  let t ← Search.trials (q.walk starts deadline) (q.outcome searchStepLimit)
+  let t ← Search.trials (q.walk starts deadline) (q.trace searchStepLimit)
+    (.replicate c.left.length false, .replicate c.right.length false)
+  let t := { t with reached := (q.left.reached t.reached.1, q.right.reached t.reached.2) }
   return { t.map q.input with input := t.input.map (q.simplify (q.apart start)) }
 
 end Matchmark.Prove.MemoryDifferent

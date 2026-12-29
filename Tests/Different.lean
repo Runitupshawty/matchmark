@@ -247,7 +247,7 @@ def twoNumbers : Search.Question where
   sources := [0, 1]
   ranges := [(0, 2 ^ 32), (1, 2 ^ 32)]
   multipleOf := fun place => if place = 1 then 4 else 1
-  outcome := fun _ _ => .nothing
+  outcome := fun _ _ reached => (.nothing, reached)
   steps := fun _ _ => none
   straight := true
 

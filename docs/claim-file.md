@@ -336,6 +336,34 @@ values there:
 Leave out `a1` if the function returns a 64-bit value, because its upper half is in `a1`. `ra` may
 be listed too: the address that the code returns to is always compared by itself.
 
+## Lines below `equivalent`
+
+An `equivalent` verdict is about the claim as written. A condition or a list of registers can leave it with little to
+say, and `compare` adds a line when it sees a sign of that. The lines change neither the verdict nor the exit code.
+
+```text
+No trial run got to instruction 2 of the left code.
+No trial run got to instructions 4 to 7 and 9 of the right code.
+Neither side writes anything that is compared.
+```
+
+Instructions are counted from 1 on each side. `compare` runs both sides on many inputs that meet the conditions, and
+the first kind of line names the instructions that none of those runs got to. That does not show that no input gets
+there: the trial runs may have missed it. Code that nothing leads to, such as code behind a `ret` or a `bx lr`, is
+named too. Words behind the code that it loads with `ldr` are not instructions and are not named, nor is the
+halfword of padding that aligns them. Look at the conditions under `assume`. One that no input meets on one side of
+a branch makes the proof say nothing about that side.
+
+The second kind of line says that, as far as the instructions show, neither side writes a register, a flag or memory
+that the two sides are compared in. Look at `mayDiffer`, at `compare` under `arm` and at the `access` of each part
+under `memory`. A write to `ra` or `lr` counts even if it is listed, because the address that the code returns to is
+always compared. A store counts if the claim has a part with the access `write`, or a part with `read` and a part
+with `scratch` that are not kept apart. A missing line does not show that anything compared changes: an instruction
+can write the value that was there before. A claim with calls gets neither line.
+
+`recheck` does no trial runs, so it can add the second line only. With `--json`, the numbers are under
+`noTrialRunReached`, as `left` and `right`, and the second line is `"nothingComparedIsWritten": true`.
+
 ## Mistakes are errors
 
 Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not

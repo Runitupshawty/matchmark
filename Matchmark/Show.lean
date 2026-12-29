@@ -243,6 +243,27 @@ def armScope (c : Armv6M.Claim) : String :=
   let start := if c.align then "\nBoth pieces of code start at a multiple of four." else ""
   s!"Inputs: {inputs}\nCompared: the return address and all registers{regs}{flags}{start}{warning}"
 
+/-- `instruction 4`, `instructions 4 to 7` or `instructions 2, 4 to 7 and 9`, for numbers in rising order. -/
+def instructions (numbers : List Nat) : String :=
+  let runs := numbers.foldr (init := ([] : List (Nat × Nat))) fun n runs =>
+    match runs with
+    | (first, last) :: rest => if n + 1 = first then (n, last) :: rest else (n, n) :: runs
+    | [] => [(n, n)]
+  let parts := runs.map fun (first, last) => if first = last then s!"{first}" else s!"{first} to {last}"
+  let listed := match parts.reverse with
+    | last :: before :: earlier => ", ".intercalate (before :: earlier).reverse ++ " and " ++ last
+    | _ => String.join parts
+  (if numbers.length = 1 then "instruction " else "instructions ") ++ listed
+
+/--
+What to say below `equivalent` about code that it says little about: which instructions of each side no trial run
+got to, and that neither side writes anything that is compared.
+-/
+def little (left right : List Nat) (nothingWritten : Bool) : List String :=
+  ([("left", left), ("right", right)].filterMap fun (side, numbers) =>
+    if numbers.isEmpty then none else some s!"No trial run got to {instructions numbers} of the {side} code.") ++
+  (if nothingWritten then ["Neither side writes anything that is compared."] else [])
+
 /--
 Names come from the files. A character that could start a new line, move the cursor or reorder the text
 is written as `?`, so that a name cannot pose as a line of the output.
