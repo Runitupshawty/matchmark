@@ -10,6 +10,9 @@ from pathlib import Path
 
 DATA = Path(__file__).resolve().parent.parent / "Tests/data/arm-decode.txt"
 
+# in the order of their encodings
+CONDITIONS = ["eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le"]
+
 
 def record():
     with tempfile.TemporaryDirectory() as directory:
@@ -64,6 +67,7 @@ def record():
             ("rev16", r"r([0-7]), r([0-7])", 33),
             ("revsh", r"r([0-7]), r([0-7])", 34),
             ("bx", r"lr", 6),
+            ("bx", high, 41),
             ("eors", r"r([0-7]), r([0-7])", 7),
             ("orrs", r"r([0-7]), r([0-7])", 8),
             ("bics", r"r([0-7]), r([0-7])", 9),
@@ -79,15 +83,18 @@ def record():
             ("nop", r"", 37),
             # the offset in bytes, as objdump writes it
             ("ldr", r"r([0-7]), \[pc, #([0-9]+)\]", 38),
+            # a branch goes to an address, as objdump writes it: the halfword w stands at 4 * w
+            *((f"b{condition}.n", r"(0x[0-9a-f]+)", 39, i) for i, condition in enumerate(CONDITIONS)),
+            ("b.n", r"(0x[0-9a-f]+)", 40),
         ]
-        for mnemonic, pattern, kind in forms:
+        for mnemonic, pattern, kind, *condition in forms:
             operands = re.fullmatch(pattern, args)
             if name == mnemonic and operands:
                 aliases = {"sl": 10, "fp": 11, "ip": 12, "sp": 13, "lr": 14}
-                fields = [aliases[n] if n in aliases else int(n[1:]) if n.startswith("r") else int(n)
+                fields = [aliases[n] if n in aliases else int(n[1:]) if n.startswith("r") else int(n, 0)
                           for n in operands.groups()]
                 if kind == 16 and len(fields) == 2: fields.append(0)
-                lines.append(" ".join(map(str, [word, kind, *fields])))
+                lines.append(" ".join(map(str, [word, kind, *condition, *fields])))
                 break
     if len(seen) != 65536:
         raise RuntimeError(f"objdump produced {len(seen)} of 65536 candidate lines")

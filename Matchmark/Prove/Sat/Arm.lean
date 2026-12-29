@@ -213,7 +213,7 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     if flags then .reg .and 20#5 (place (low n)) (place (low m)) :: signAndZero 20#5 else []
   | .mov d m => .reg .or (place d) (place m) 0#5 :: alignSp d
   | .add d m => .reg .add (place d) (place d) (place m) :: alignSp d
-  | .nop | .ldrPc .. | .bxLr => []
+  | .nop | .ldrPc .. | .branch .. | .jump .. | .bx .. => []
 
 /-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
 def onlyFlags : List RV32.Instr :=
@@ -221,8 +221,8 @@ def onlyFlags : List RV32.Instr :=
 
 /--
 The calculations of the Arm code `rest`, which starts at halfword `index` of `code`, up to its first return. `none`
-means that there is none, that the model does not cover an instruction before it, or that one takes C in and the
-flags are left out. A load puts the word that it loads into its register.
+means that there is none, that it is not `bx lr`, that a branch or an instruction that the model does not cover is
+before it, or that one takes C in and the flags are left out. A load puts the word that it loads into its register.
 -/
 def calculations (flags : Bool) (code : List (BitVec 16)) (aligned : Bool) (index : Nat) :
     List (BitVec 16) → Option (List RV32.Instr)
@@ -230,7 +230,8 @@ def calculations (flags : Bool) (code : List (BitVec 16)) (aligned : Bool) (inde
   | w :: rest =>
     match decode w with
     | none => none
-    | some .bxLr => some (if flags then onlyFlags else [])
+    | some (.bx m) => if m = ⟨14, by decide⟩ then some (if flags then onlyFlags else []) else none
+    | some (.branch ..) | some (.jump ..) => none
     | some (.ldrPc t offset) =>
       if aligned then match literal code index offset with
         | some v => (calculations flags code aligned (index + 1) rest).map (.lui (place (low t)) v :: ·)
@@ -990,7 +991,11 @@ theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {
     unfold calculations at h
     split at h
     · cases h
-    · rename_i hw
+    · rename_i m hw
+      split at h
+      case isFalse => cases h
+      rename_i hm
+      subst hm
       cases h
       have ends : Ends flags ((if flags then onlyFlags else []).foldl RV32.exec r) s := by
         cases flags with
@@ -998,6 +1003,8 @@ theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {
         | true => exact onlyFlags_ends like
       rw [ends.regs] at odd
       exact ⟨s, .ret (by simp only [step, now, hw, Option.bind_some, odd, ↓reduceIte]), ends⟩
+    · cases h
+    · cases h
     · rename_i t offset hw
       split at h
       case isFalse => cases h
@@ -1014,7 +1021,7 @@ theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {
       obtain ⟨s', run, ends⟩ := ih hm next (load_like like t v) odd
       refine ⟨s', .step ?_ run, by rwa [List.foldl_cons]⟩
       simp only [step, now, hw, Option.bind_some, al, hv, ↓reduceIte, Option.map_some]
-    · rename_i i notReturn notLoad hw
+    · rename_i i notReturn notBranch notJump notLoad hw
       split at h
       · cases h
       rename_i asked
@@ -1028,7 +1035,9 @@ theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {
         cases flags <;> simp_all) odd
       refine ⟨s', .step ?_ run, by rwa [List.foldl_append]⟩
       cases i with
-      | bxLr => exact absurd rfl notReturn
+      | bx m => exact absurd rfl (notReturn m)
+      | branch c offset => exact absurd rfl (notBranch c offset)
+      | jump offset => exact absurd rfl (notJump offset)
       | ldrPc t offset => exact absurd rfl (notLoad t offset)
       | _ => simp only [step, now, hw, Option.bind_some]
 

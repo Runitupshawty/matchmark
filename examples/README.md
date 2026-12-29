@@ -31,6 +31,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-compare-negative](arm-compare-negative/) | Armv6-M | different | different | Comparing a number differs from adding its negative in the carry or overflow flag. |
 | [arm-compare-subtract](arm-compare-subtract/) | Armv6-M | equivalent | equivalent | Comparison sets the same flags as subtraction. |
 | [arm-double](arm-double/) | Armv6-M | different | different | Doubling by addition and by shifting differs in the overflow flag. |
+| [arm-larger](arm-larger/) | Armv6-M | different | different | The larger of two numbers, by a branch for signed and by a branch for unsigned numbers. |
 | [arm-lost-carry](arm-lost-carry/) | Armv6-M | different | different | Both add three, but the last addition can report a different carry or signed overflow. |
 | [arm-low-byte](arm-low-byte/) | Armv6-M | equivalent | equivalent | Masking to a byte matches moving it to the top and shifting it back. |
 | [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
