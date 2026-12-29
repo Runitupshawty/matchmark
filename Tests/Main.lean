@@ -10,6 +10,7 @@ import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
 import Tests.Builds
+import Tests.CallDifferent
 import Tests.CallRuns
 import Tests.Calls
 import Tests.Cells
@@ -57,6 +58,7 @@ def suites : List Suite := [
   ArmDecode.suite,
   ArmStep.suite,
   Builds.suite,
+  CallDifferent.suite,
   CallRuns.suite,
   Cells.suite,
   ClaimFile.suite,
