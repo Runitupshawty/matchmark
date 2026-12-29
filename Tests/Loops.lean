@@ -73,10 +73,10 @@ def backward : List Encoded := [0x00000613#32, 0x00058e63#32, 0xfff58593#32, 0x0
   0x00072783#32, 0x00f60633#32, 0xfe9ff06f#32, 0x00060513#32, 0x00008067#32]
 
 /-- The loops with a counter and with a pointer in step. Only the sum in `a0` and the registers below `a2` count. -/
-def inStep : Claim := ⟨counter, pointer, assume, [12#5, 13#5, 14#5, 15#5], buffer⟩
+def inStep : Claim := ⟨counter, pointer, assume, [12#5, 13#5, 14#5, 15#5], buffer, []⟩
 
 /-- The loop forward and the loop backward. `a1` does not count either, because the backward loop counts it down. -/
-def forwardBackward : Claim := ⟨counter, backward, assume, [11#5, 12#5, 13#5, 14#5, 15#5], buffer⟩
+def forwardBackward : Claim := ⟨counter, backward, assume, [11#5, 12#5, 13#5, 14#5, 15#5], buffer, []⟩
 
 /--
 The proof for `inStep`. What connects the loops (`Holds`): the counter is `k`, the pointer is `a0 + 4 * k`, the end
