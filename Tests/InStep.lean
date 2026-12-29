@@ -111,7 +111,7 @@ def suite : Suite where
       IO.eprintln (d.lemmas ++ "\n" ++ d.proof)
     let searched ← judged (dir / "found") c (found.draft c start left right).draft
     let narrow := { c with assume := .signed 11#5 16 :: c.assume }
-    let again ← IO.ofExcept (Statement.find narrow left right)
+    let again ← IO.ofExcept (Statement.find narrow left.loop right.loop)
     let narrowed ← judged (dir / "narrow") narrow (again.draft narrow start left right).draft
     return .all [
       check s!"the proof with a count of 16 signed bits: {narrowed}" (narrowed.startsWith accepted),
