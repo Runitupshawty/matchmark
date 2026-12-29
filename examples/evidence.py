@@ -17,13 +17,16 @@ MASK = (1 << 32) - 1
 NAMES = {name: register for register, name in enumerate(
     'zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6'.split())}
 MEMORY = 32  # the memory's place behind the registers
-# Loops whose number of rounds comes from a register that the claim allows to be large. Z3 checks
-# the counts below the bound here, and the text says why the remaining counts agree.
+# Loops whose number of rounds comes from a register that Z3 cannot follow over all that the claim allows.
+# Z3 checks the counts below the bound here, and the text says what covers the remaining counts.
 ROUNDS = {
     'loops-in-step': ('a1', 12, 'For larger counts both loops add the same words in the same order: the left '
                       'reads a0 + 4*a3 for a3 = 0 to a1 - 1, and the right reads a0 and adds 4 to it until it '
                       'reaches a0 + 4*a1, which does not wrap because a1 is below 0x40000000.'),
     'loops-in-step-sub': ('a1', 12, ''),
+    'crc32-table': ('a1', 2, 'For every length that the claim allows: exhaustive.py runs the machine words '
+                    'natively on all buffers of 0 to 4 bytes, with the buffer and the table at fixed addresses.'),
+    'crc32-table-wrong': ('a1', 2, ''),
 }
 
 
@@ -109,7 +112,17 @@ def differ(given, seconds):
     return check
 
 
-def load(memory, address, differ):
+def choose(data, offset):
+    """The byte of `data` at this offset: a choice for each bit of the offset, which Z3 decides fast."""
+    bits = (len(data) - 1).bit_length()
+    values = [z3.BitVecVal(byte, 8) for byte in data] + [z3.BitVecVal(0, 8)] * ((1 << bits) - len(data))
+    for bit in range(bits):
+        here = z3.simplify(z3.Extract(bit, bit, offset) == 1)
+        values = [z3.simplify(z3.If(here, values[i + 1], values[i])) for i in range(0, len(values), 2)]
+    return values[0]
+
+
+def load(memory, address, differ, constants=()):
     """The byte at this address. Stores that are always somewhere else are left out, which keeps the terms small."""
     while z3.is_store(memory):
         before, place, value = memory.children()
@@ -118,13 +131,20 @@ def load(memory, address, differ):
         if not differ(place, address):
             break
         memory = before
-    return memory[address]
+    value = memory[address]
+    if not z3.is_store(memory):
+        for first, data in constants:
+            offset = z3.simplify(address - first)
+            value = z3.If(z3.ULT(offset, num(len(data))), choose(data, offset), value)
+    return value
 
 
-def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
+def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True), constants=()):
     """For each way through the code its condition and what the registers hold at the end.
 
     Only the ways that an input takes for which `given` is true.
+    `constants` has the start and the bytes of each large part whose numbers the claim gives: a load gets them
+    from there, unless a store may have changed them.
     With the list `uses`, the code may load and store. Then the memory is behind the registers, in `initial`
     as at the end, and the list gets each access: the condition of its path, address, size, whether it stores.
     """
@@ -174,9 +194,9 @@ def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
                     regs[MEMORY] = z3.Store(regs[MEMORY], place, z3.Extract(8 * i + 7, 8 * i, regs[rs2]))
                 paths.append((index + 1, regs, condition, steps + 1))
                 continue
-            v = load(regs[MEMORY], places[0], elsewhere)
+            v = load(regs[MEMORY], places[0], elsewhere, constants)
             for place in places[1:]:
-                v = z3.Concat(load(regs[MEMORY], place, elsewhere), v)
+                v = z3.Concat(load(regs[MEMORY], place, elsewhere, constants), v)
             if size < 4:
                 v = (z3.ZeroExt if f3 & 4 else z3.SignExt)(32 - 8 * size, v)
             v = z3.simplify(v)
@@ -630,7 +650,10 @@ def main():
             if path.parent.name in ROUNDS:
                 counter, bound, _ = ROUNDS[path.parent.name]
                 given = z3.And(given, z3.ULT(regs[NAMES[counter]], num(bound)))
-            left, right = (execute(claim[side], regs, args.seconds, uses, given) for side in ('left', 'right'))
+            constants = [(start(part, regs), given_bytes(part, path.parent))
+                         for part in claim.get('memory', []) if 'holds' in part and part['bytes'] > 64]
+            left, right = (execute(claim[side], regs, args.seconds, uses, given, constants)
+                           for side in ('left', 'right'))
             solver = z3.Solver()
             solver.set(timeout=args.seconds * 1000)
             solver.add(given)

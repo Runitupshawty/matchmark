@@ -46,6 +46,9 @@ Find whether the evidence or Matchmark is wrong first. If Matchmark is wrong, fo
 
 An answer over about 40 seconds on a fast computer can exceed GitHub's 120-second limit on a busy run.
 
+For an `unknown` that costs much time or memory, give `expected.json` a `seconds` field: the check then searches only
+that long. Say so in the example's `README.md`, with the reason.
+
 ## If the example table conflicts
 
 `tools/examples.py record` writes all of `examples/README.md`; take either side and record again.
