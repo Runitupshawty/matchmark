@@ -131,7 +131,7 @@ or atomic instruction. These commands name the frame in their claims and ask aga
 ```sh
 names='copysign fdt_header_size_ get_panic_fd isblank iscntrl isxdigit minip_get_hostname strerror
   testnetif_peer_mac'
-python3 - $names <<'END'
+python3 - $(echo $names) <<'END'
 import json, sys
 for name in sys.argv[1:]:
     with open(f'claims/{name}.json') as file:
