@@ -93,13 +93,13 @@ def Workshop.setUp (dir : FilePath) (claim : Claim) (modules : Option FilePath :
 /-- Sets up a workshop for an Arm claim. -/
 def Workshop.setUpArm (dir : FilePath) (claim : Armv6M.Claim) (modules : Option FilePath := none) :
     IO Workshop := do
-  let w ← Workshop.setUp dir ⟨[], [], [], [], [], []⟩ modules
+  let w ← Workshop.setUp dir { left := [], right := [], assume := [], mayDiffer := [] } modules
   return { w with armClaim := some claim }
 
 /-- Sets up a workshop for a claim with calls. -/
 def Workshop.setUpCalls (dir : FilePath) (claim : Calls.Claim) (modules : Option FilePath := none) :
     IO Workshop := do
-  let w ← Workshop.setUp dir ⟨[], [], [], [], []⟩ modules
+  let w ← Workshop.setUp dir { left := [], right := [], assume := [], mayDiffer := [] } modules
   return { w with callsClaim := some claim }
 
 /-- The start of the statement file, which defines the claim. -/
