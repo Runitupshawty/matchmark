@@ -255,8 +255,8 @@ private def refused : List (String × Claim × List String) := [
 /-! ## Tables with given numbers -/
 
 /-- Words from `a0` on that hold these numbers -/
-private def given (numbers : List Nat) (left right : List Word) : Claim :=
-  { inMemory [⟨a0, 0, 4 * numbers.length, .read⟩] left right [a1, a2, a3, a4, a5, t0, t1] with
+private def given (numbers : List Nat) (left right : List Word) (access : Access := .read) : Claim :=
+  { inMemory [⟨a0, 0, 4 * numbers.length, access⟩] left right [a1, a2, a3, a4, a5, t0, t1] with
     known := [⟨a0, 0, ClaimFile.wordBytes (numbers.map (BitVec.ofNat 32))⟩] }
 
 /-- `table[a1 & mask]`, with words in the table -/
@@ -284,7 +284,22 @@ private def bitsInLoop : List Word :=
 
 private def bitCounts : List Nat := (List.range 16).map fun n => (Nat.toDigits 2 n).count '1'
 
+/-- `table[1] = a2`, then what is in `table[1]` -/
+private def storeFixed : List Word := [sw a2 4 a0, lw a0 4 a0]
+
+/-- `table[a1 & 3] = a2`, then what is in `table[a1 & 3]`, or with `other` in `table[1]` -/
+private def storeChosen (other : Bool := false) : List Word :=
+  [andi a1 a1 3, slli a1 a1 2, add a1 a1 a0, sw a2 0 a1] ++ if other then [lw a0 4 a0] else [lw a0 0 a1]
+
+/-- The same store, and then `a0` is `a2`, or the number that the claim gives for `table[1]` -/
+private def storeAndKeep (old : Bool) : List Word :=
+  [andi a1 a1 3, slli a1 a1 2, add a1 a1 a0, sw a2 0 a1, addi a0 (if old then zero else a2) (if old then 20 else 0)]
+
 private def givenProved : List (String × Claim) := [
+  ("a store to an address that the code names replaces a given number",
+    given [10, 20, 30, 40] storeFixed [sw a2 4 a0, addi a0 a2 0] .write),
+  ("a store to an address that depends on the input replaces a given number",
+    given [10, 20, 30, 40] (storeChosen) (storeAndKeep false) .write),
   ("the set bits of a byte, from two lookups and in a loop", given bitCounts bitsByTable bitsInLoop),
   ("the squares of 0 to 15", given squares (lookUp 15) square),
   ("three times an index from a table of four words",
@@ -292,6 +307,10 @@ private def givenProved : List (String × Claim) := [
 
 /-- A difference, and the index in `a1` that the input has to have, as far as the code uses it -/
 private def givenRefuted : List (String × Claim × Nat × Nat) := [
+  ("a load behind a store does not see the old number",
+    given [10, 20, 30, 40] storeFixed [sw a2 4 a0, addi a0 zero 20] .write, 0, 0),
+  ("nor does a load behind a store to an address that depends on the input",
+    given [10, 20, 30, 40] (storeChosen true) (storeAndKeep true) .write, 3, 1),
   ("the squares with one wrong number", given wrongSquares (lookUp 15) square, 15, 11)]
 
 def suite : Suite where
