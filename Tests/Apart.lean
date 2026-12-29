@@ -338,7 +338,8 @@ private def planned (e : Example) : Result :=
   let both := (plans (claim e.code e.code) e.bytes).map fun plans => (plans.left, plans.right)
   let left := (plans (claim e.code []) e.bytes).map (·.left)
   let right := (plans (claim [] e.code) e.bytes).map (·.right)
-  let plan : Sat.Plan := { steps := e.steps, turns := (Sat.allTurns (claim e.code []).left).1, apart := e.apart, split := e.split }
+  let turns := (Sat.allTurns (claim e.code []).left).1
+  let plan : Sat.Plan := { steps := e.steps, turns, apart := e.apart, split := e.split }
   let wrong (side : String) (found : Except String Sat.Plan) : Result :=
     match found with
     | .ok found => check s!"{e.name}, {side}: {repr found}" (found == plan)
@@ -355,10 +356,14 @@ private def otherSide : Result :=
     right.apart == [{ first := 2, last := 3, reg := 10 }] && right.steps == [2 + 2 * 2 + 1]
   | .error why => check s!"an address that the other side has as a number: {why}" false
 
-/-- With too many addresses of this kind or too many places there is no plan. The reason names the first address. -/
-private def tooMany : Result :=
+/--
+With too many addresses of this kind or too many places there is no plan, and neither if the address depends on a
+number that is not 0 or 1. The reason names the first address.
+-/
+private def noPlan : Result :=
   let one := [addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lw a3 0 a4]
   let addresses := claim [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [] ((List.replicate 17 one).flatten ++ [ret]) []
+  let twoOrNone := claim [⟨a0, 0, 4, .read⟩] [] [andi a1 a1 2, add a0 a0 a1, lbu a0 0 a0, ret] []
   let lists := twoLists 60
   let places := claim lists.memory lists.assume lists.code []
   let none (name : String) (found : Except String Sat.Plans) (reason : String) : Result :=
@@ -366,6 +371,7 @@ private def tooMany : Result :=
     | .ok _ => check name false
     | .error why => check s!"{name}: {why}" (why.contains reason)
   .all [none "17 addresses" (plans addresses [[]]) "the left code gets to instruction 4,",
+    none "a number that is 0 or 2" (plans twoOrNone [[]]) "the left code gets to instruction 3,",
     none lists.name (plans places lists.bytes) "the left code gets to instruction 5,"]
 
 /-- Sums for the order of the places: row `48 + n` holds the number `n`. -/
@@ -409,6 +415,6 @@ private def whole : Result :=
 
 def suite : Suite where
   name := "what stays apart"
-  run _ := return .all (examples.map planned ++ [otherSide, tooMany, order, whole])
+  run _ := return .all (examples.map planned ++ [otherSide, noPlan, order, whole])
 
 end Tests.Apart
