@@ -374,6 +374,84 @@ private def load (old new : System.FilePath) : IO Comparison := do
 def list (old new : System.FilePath) : IO Report := do
   return (← load old new).report
 
+/-- The fields that a rules file gives for claims, as written. -/
+private structure Fields where
+  mayDiffer : Option Json := none
+  assume : Option Json := none
+  memory : Option Json := none
+
+/-- A field of a function replaces that of `all`. -/
+private def Fields.over (own all : Fields) : Fields :=
+  ⟨own.mayDiffer <|> all.mayDiffer, own.assume <|> all.assume, own.memory <|> all.memory⟩
+
+/-- Reads the fields as the parser of claim files does. -/
+private def Fields.parts (f : Fields) : Except String ClaimFile.Parts :=
+  let given := [("mayDiffer", f.mayDiffer), ("assume", f.assume), ("memory", f.memory)].filterMap
+    fun (key, value) => value.map (key, ·)
+  ClaimFile.parts (Json.mkObj ([("left", Json.arr #[]), ("right", Json.arr #[])] ++ given)) 2
+
+private def fields (j : Json) : Except String Fields := do
+  let get ← ClaimFile.object ["mayDiffer", "assume", "memory"] j
+  return ⟨get "mayDiffer", get "assume", get "memory"⟩
+
+/-- The rules for claims: those for all functions, and for each named function those that hold for it. -/
+structure Rules where
+  private all : Fields := {}
+  private functions : List (String × Fields) := []
+
+/--
+Reads rules. `all` has to be valid by itself, and the rules of a function together with the fields that it
+takes from `all`. Every name has to be one of `names`.
+-/
+private def Rules.parse (names : List String) (j : Json) : Except String Rules := do
+  let get ← ClaimFile.object ["all", "functions"] j
+  let all ← match get "all" with
+    | none => pure {}
+    | some j => ClaimFile.within "all" do
+      let all ← fields j
+      discard all.parts
+      pure all
+  let entries ← match get "functions" with
+    | none => pure []
+    | some (.obj entries) => pure entries.toList
+    | some _ => throw "functions: an object is needed here"
+  let functions ← entries.mapM fun (name, j) => ClaimFile.within "functions" <| ClaimFile.within name do
+    unless names.contains name do throw "neither program has a function of this name"
+    let own ← fields j
+    let merged := own.over all
+    match merged.parts with
+    | .ok _ => pure (name, merged)
+    | .error e =>
+      -- `all` is valid, so a condition of it can only fail with the memory of this function
+      throw <| if own.assume.isNone && e.startsWith "assume:" then s!"with `assume` of `all`: {e}" else e
+  return { all, functions }
+
+/-- Reads a rules file. An error names the file and the place in it. -/
+private def Rules.load (path : System.FilePath) (names : List String) : IO Rules := do
+  let source ← try IO.FS.readFile path
+    catch e => throw <| IO.userError s!"{path}: {e}"
+  IO.ofExcept <| ClaimFile.within path.toString do
+    let j ← ClaimFile.within "this is not valid JSON" (Json.parse source)
+    Rules.parse names j
+
+/--
+Puts the rules for a function into its default claim. The processor and the code stay as they are, and so
+does every field for which there is no rule; the others are written as the renderer of claim files does.
+-/
+private def Rules.apply (rules : Rules) (name : String) (claim : String) : Except String String := do
+  let f := (rules.functions.lookup name).getD rules.all
+  if f.mayDiffer.isNone && f.assume.isNone && f.memory.isNone then return claim
+  let parts ← f.parts
+  let written ← Json.parse <| ClaimFile.render
+    { left := [], right := [], assume := parts.assume, mayDiffer := parts.mayDiffer, memory := parts.memory }
+  let mut result ← Json.parse claim
+  let keys := ["format"] ++ (if f.mayDiffer.isSome then ["mayDiffer"] else []) ++
+    (if f.assume.isSome then ["assume"] else []) ++ (if f.memory.isSome then ["memory"] else [])
+  for key in keys do
+    -- the renderer leaves out `memory` if there are no parts
+    if let .ok value := written.getObjVal? key then result := result.setObjVal! key value
+  return result.pretty ++ "\n"
+
 /-- Creates a file only if it does not exist. -/
 private def writeNew (path : System.FilePath) (contents : String) : IO Unit := do
   let handle ← IO.FS.Handle.mk path .writeNew
@@ -382,8 +460,11 @@ private def writeNew (path : System.FilePath) (contents : String) : IO Unit := d
 
 /-- Writes claims and reports each answer in function order, saying each line of text as it is known. -/
 def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String × List String))
-    (say : String → IO Unit) : IO Report := do
+    (say : String → IO Unit) (rulesFile : Option System.FilePath := none) : IO Report := do
   let c ← load old new
+  let rules ← match rulesFile with
+    | none => pure {}
+    | some path => Rules.load path (c.functions.map Prod.fst)
   try
     Certificate.checkFree dir
     IO.FS.createDirAll dir
@@ -402,7 +483,8 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
       | .error e =>
         row := { row with answer := some "no claim", details := [e.toString] }
         answers := (name, .noClaim) :: answers
-      | .ok contents =>
+      | .ok standard =>
+        let contents ← IO.ofExcept (rules.apply name standard)
         let path := dir / file
         try writeNew path contents
         catch e => throw <| IO.userError s!"{dir}: {e}"
