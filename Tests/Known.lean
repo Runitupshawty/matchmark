@@ -46,7 +46,7 @@ private def judged (c : Claim) (seconds : Nat := 120) :
     IO (Except String (Verdict × Option Input × System.FilePath)) := IO.FS.withTempDir fun dir => do
   let proposal ← proposeRv c dir seconds
   let (verdict, input, exported) ← match proposal with
-    | .equivalent exported => pure (Verdict.equivalent, none, exported)
+    | .equivalent exported _ => pure (Verdict.equivalent, none, exported)
     | .different input exported => pure (.different, some input, exported)
     | .armDifferent .. => return .error "a proof about Arm code"
     | .none reason => return .error reason

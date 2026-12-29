@@ -18,7 +18,7 @@ namespace Matchmark.Prove.Different
 
 open RV32
 open Fast (Values Side get step written reads)
-open Search (Outcome Trials)
+open Search (Outcome Reached Trials)
 open System (FilePath)
 
 /-- The registers whose values before the code can matter for the `wanted` ones after it. -/
@@ -57,25 +57,33 @@ private def Question.compare (q : Question) (a b : Values) (left right : Nat) : 
   else if (x ||| y) &&& 2#32 = 0#32 then .difference
   else .nothing
 
-private def Question.outcome (q : Question) (limit : Nat) (input : Values) : Outcome :=
+private def Question.trace (q : Question) (limit : Nat) (input : Values) (reached : Reached) :
+    Outcome × Reached :=
   let counts := q.claim.assume.all fun
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
     | .multipleOf reg n => (get input reg).toNat % n = 0
     | .apart a b => decide ((Cond.apart a b).Holds (fun r => get input r))
-  if !counts then .nothing
-  else match q.left.straight, q.right.straight with
+  if !counts then (.nothing, reached)
+  else
+    let (first, second) := reached
+    match q.left.straight, q.right.straight with
     -- all runs are equally long, so nobody needs the number of steps
-    | some left, some right => q.compare (left.foldl step input) (right.foldl step input) 0 0
+    | some left, some right =>
+      (q.compare (left.foldl step input) (right.foldl step input) 0 0,
+        (first.setIfInBounds 0 true, second.setIfInBounds 0 true))
     | _, _ =>
-      match q.left.run limit input with
-      | .late _ => .late
-      | .outside _ => .outside
-      | .returned a _ m =>
-        match q.right.run limit input with
-        | .late _ => .late
-        | .outside _ => .outside
-        | .returned b _ n => q.compare a b m n
+      match q.left.trace limit input {} first with
+      | (.late _, first) => (.late, (first, second))
+      | (.outside _, first) => (.outside, (first, second))
+      | (.returned a _ m, first) =>
+        match q.right.trace limit input {} second with
+        | (.late _, second) => (.late, (first, second))
+        | (.outside _, second) => (.outside, (first, second))
+        | (.returned b _ n, second) => (q.compare a b m n, (first, second))
+
+private def Question.outcome (q : Question) (limit : Nat) (input : Values) : Outcome :=
+  (q.trace limit input (#[], #[])).1
 
 /-- The number of steps of the side that takes longer, if both return. -/
 private def Question.steps (q : Question) (limit : Nat) (input : Values) : Option Nat := do
@@ -91,7 +99,8 @@ private def Question.searchQuestion (q : Question) (start : Values) : Search.Que
     sources := q.sources.map (·.toNat)
     ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limitOf conditions reg)
     multipleOf := fun i => steps[i]!
-    outcome := q.outcome
+    outcome := q.trace
+    blank := (.replicate q.claim.left.length false, .replicate q.claim.right.length false)
     steps := q.steps
     straight := q.left.straight.isSome && q.right.straight.isSome }
 
@@ -119,7 +128,9 @@ def find (c : Claim) (milliseconds : Nat) : IO (Trials Input) := do
   let .ok start := Input.meeting c.assume | return {}
   if !c.memory.isEmpty then return ← MemoryDifferent.find c start milliseconds
   let values := Fast.valuesOf start
-  let t ← ((Question.of c).searchQuestion values).find values milliseconds
+  let q := Question.of c
+  let t ← (q.searchQuestion values).find values milliseconds
+  let t := { t with reached := (q.left.reached t.reached.1, q.right.reached t.reached.2) }
   return t.map fun values => { registers := Fast.registersOf values }
 
 /-- Proves that this input shows a difference. -/

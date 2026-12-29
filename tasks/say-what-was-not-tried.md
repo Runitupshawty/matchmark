@@ -2,7 +2,7 @@
 title: Say which instructions no trial run reached
 milestone: 5
 order: 60
-status: open
+status: done
 needs:
 size: medium
 touches: Matchmark/Prove, Matchmark/Prove.lean, Matchmark/Cli.lean, Tests, docs/claim-file.md
