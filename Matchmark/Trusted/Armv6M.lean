@@ -5,7 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 /-! Armv6-M registers, flags, and the supported instruction encodings.
 
-Source: Armv6-M Architecture Reference Manual, DDI 0419E, sections A5.1, A5.2 and A6.7:
+Source: Armv6-M Architecture Reference Manual, DDI 0419E, sections A5.1, A5.2, A6.7 and B1.4:
 https://developer.arm.com/documentation/ddi0419/latest
 Anything outside these encodings is not covered.
 -/
@@ -26,7 +26,7 @@ structure Flags where
   v : Bool
   deriving DecidableEq, Repr
 
-/-- Most instruction operands use r0 through r7; register CMP can also use r8 through r14. -/
+/-- Most instruction operands use r0 through r7; register CMP, MOV and ADD can also use r8 through r14. -/
 abbrev LowReg := BitVec 3
 
 /-- Convert a low register number to a register in the full bank. -/
@@ -60,6 +60,9 @@ inductive Instr
   | asrsConst (rd rm : LowReg) (amount : BitVec 5)
   | cmpConst (rn : LowReg) (value : BitVec 8)
   | cmp (rn rm : Reg)
+  | mov (rd rm : Reg)
+  | add (rdn rm : Reg)
+  | nop
   | cmn (rn rm : LowReg)
   | tst (rn rm : LowReg)
   | bxLr
@@ -129,8 +132,21 @@ def decode (w : BitVec 16) : Option Instr :=
     let n := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat
     let m := (w.extractLsb' 3 4).toNat
     if h : n < 15 ∧ m < 15 ∧ ¬ (n < 8 ∧ m < 8) then some (.cmp ⟨n, h.1⟩ ⟨m, h.2.1⟩) else none
+  -- ADD Rdn, Rm: A5.2 and A6.7 ADD (register), encoding T2, and ADD (SP plus register), encodings T1 and T2,
+  -- which add the same two registers. PC as either register is not covered.
+  else if w.extractLsb' 8 8 = 0x44#8 then
+    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat
+    let m := (w.extractLsb' 3 4).toNat
+    if h : d < 15 ∧ m < 15 then some (.add ⟨d, h.1⟩ ⟨m, h.2⟩) else none
+  -- MOV Rd, Rm: A5.2 and A6.7 MOV (register), encoding T1. PC as either register is not covered.
+  else if w.extractLsb' 8 8 = 0x46#8 then
+    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat
+    let m := (w.extractLsb' 3 4).toNat
+    if h : d < 15 ∧ m < 15 then some (.mov ⟨d, h.1⟩ ⟨m, h.2⟩) else none
   -- BX LR: A5.2 and A6.7 BX, encoding T1, restricted to r14.
   else if w = 0x4770#16 then some .bxLr
+  -- NOP: A5.2 hint instructions and A6.7 NOP, encoding T1. The other hints are not covered.
+  else if w = 0xbf00#16 then some .nop
   else none
 
 /-- A machine state, with the instruction position kept separately. -/
@@ -141,6 +157,11 @@ structure State where
 /-- Store a value without changing any other register. -/
 def write (r : Regs) (i : Reg) (v : Word) : Regs :=
   fun j => if j = i then v else r j
+
+/-- Store a value as MOV and ADD do. A write to `sp`, r13, clears its lowest two bits (manual B1.4, the assignment
+`R[n] = value`). -/
+def put (r : Regs) (i : Reg) (v : Word) : Regs :=
+  write r i (if i.val = 13 then v &&& 0xfffffffc#32 else v)
 
 /-- Set N and Z from a result, preserving the other flags. -/
 def nz (f : Flags) (v : Word) : Flags :=
@@ -269,6 +290,9 @@ def exec (s : State) : Instr → State
   | .cmp n m => ⟨s.regs, (arithmetic s.flags (s.regs n) (s.regs m) true).2⟩
   | .cmn n m => ⟨s.regs, (arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false).2⟩
   | .tst n m => ⟨s.regs, nz s.flags (s.regs (low n) &&& s.regs (low m))⟩
+  | .mov d m => ⟨put s.regs d (s.regs m), s.flags⟩
+  | .add d m => ⟨put s.regs d (s.regs d + s.regs m), s.flags⟩
+  | .nop => s
   | .bxLr => s
 
 /-- A return records its target and the entire final state. -/

@@ -107,7 +107,7 @@ for that input.
 
 `equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
 for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
-is `unknown` even when both sides always do the same ([planned](../tasks/loops-without-a-limit.md): loops
+is `unknown` even when both sides always do the same ([planned](design/beyond-straight-line.md#loops-without-a-known-limit): loops
 without a limit). A condition such as `below` can give the limit.
 [How it works](how-it-works.md#loops) says how far a loop is followed. An unsupported instruction does no
 harm as long as no input gets there. The same goes for a branch that leads out of the code: `equivalent` is possible
@@ -192,8 +192,9 @@ are apart, the answer is `unknown`, and the reason names the condition.
 ## Claims with calls
 
 Format 3 asks about a function that calls others, on RISC-V. [What the answers mean](design/calls.md) is defined for
-such a claim, and `matchmark show` prints how the file is understood. `matchmark compare` answers `unknown` for it.
-`matchmark recheck` takes no such file, and no certificate holds one.
+such a claim, and `matchmark show` prints how the file is understood. `matchmark compare` answers `unknown` for it,
+because the search finds no proofs about calls. A certificate can hold such a claim with a proof made elsewhere, and
+`matchmark recheck` has the judge decide it as for any other claim.
 
 ```json
 {
@@ -260,16 +261,25 @@ from 0 to 31 and a numeric 0 or 1, for example `{"register": "lr", "bit": 0, "eq
 A flag condition uses `N`, `Z`, `C` or `V`, for example `{"flag": "C", "equals": 1}`.
 `compareFlags` is a boolean; if omitted, flags may differ.
 
-A return requires bit 0 of `lr` to be one. Put that condition in the claim yourself: Matchmark
-never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
+A return requires bit 0 of `lr` to be one when `bx lr` runs. Put that condition in the claim yourself:
+Matchmark never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
 there can be no `equivalent` verdict. When that is the only obstacle that the search finds, the answer
-names the missing condition. The code is entered in Thumb state, the only instruction set state that
-Arm Cortex-M processors have. See [State and results](design/cortex-m.md#state-and-results) for what
-is not modeled about exceptions.
+names the missing condition. Code that writes `lr` with `mov` or `add` returns to the value it wrote, so
+there the lowest bit of that value counts, and the answer says so. The code is entered in Thumb
+state, the only instruction set state that Arm Cortex-M processors have. See
+[State and results](design/cortex-m.md#state-and-results) for what is not modeled about exceptions.
+
+A processor always holds a multiple of four in `sp`, but a claim allows every value there at the start.
+The search for differences tries only multiples of four. If two pieces of code differ only when `sp` is
+not one, the answer is `unknown` and names the two conditions that rule such values out:
+`{"register": "sp", "bit": 0, "equals": 0}` and `{"register": "sp", "bit": 1, "equals": 0}`. With
+them, the answer can be `equivalent`. Code such as `mov r0, sp`, `movs r1, #3` and `ands r0, r1` leaves 0 in
+r0 on a processor, and in a claim only with these two conditions.
 
 For an ordinary Arm function, `"mayDiffer": ["r2", "r3", "r12", "lr"]` is a starting point;
 include or exclude registers according to the function and its calling convention. The return
-address is always compared separately. Flags normally do not count after a call. See the
+address at the end is always compared, even when `lr` is listed. Flags normally do not count after a call.
+See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
 `compare` gives both verdicts, `equivalent` and `different`, for Arm claims.
 
@@ -305,9 +315,10 @@ nothing about that side.
 
 The second kind of line says that, as far as the instructions show, neither side writes a register, a flag or memory
 that the two sides are compared in. Look at `mayDiffer`, at `compare` under `arm` and at the `access` of each part
-under `memory`. A write to `ra` counts even if `ra` is listed, and a store counts if the claim has a part with the
-access `write`, or a part with `read` and a part with `scratch` that are not kept apart. A missing line does not show
-that anything compared changes: an instruction can write the value that was there before.
+under `memory`. A write to `ra` or `lr` counts even if it is listed, because the address that the code returns to is
+always compared. A store counts if the claim has a part with the access `write`, or a part with `read` and a part
+with `scratch` that are not kept apart. A missing line does not show that anything compared changes: an instruction
+can write the value that was there before. A claim with calls gets neither line.
 
 `recheck` does no trial runs, so it can add the second line only. With `--json`, the numbers are under
 `noTrialRunReached`, as `left` and `right`, and the second line is `"nothingComparedIsWritten": true`.
@@ -396,6 +407,39 @@ data is the same
 `--seconds N` sets the search time per changed function. The default claims allow registers `a1` to `a7`
 and `t0` to `t6` to differ and name no memory. A load or store gives `unknown` until the user adds the
 memory it uses to its claim. Inspect and edit each saved claim before using it for another comparison.
+
+### Rules for the claims
+
+`--rules FILE`, together with `--claims`, sets `mayDiffer`, `assume` and `memory` of the claims. The file is
+a JSON object with `all`, for every function, and `functions`, for single functions by name. Both are optional.
+
+```json
+{
+  "all": {"mayDiffer": ["a1-a7", "t0-t6"]},
+  "functions": {
+    "parse": {
+      "assume": [{"register": "a0", "multipleOf": 4}],
+      "memory": [{"name": "input", "at": "a0", "bytes": 4, "access": "read"}]
+    }
+  }
+}
+```
+
+The three fields mean what they mean in a claim file, as [above](#the-keys) and under [memory](#memory), with
+the conditions of format 2. A field of a function replaces the whole field of `all`, so `[]` removes it. A
+field that the function does not have comes from `all`. A field that neither has is as `matchmark claim` writes
+it: `mayDiffer` is `a1-a7` and `t0-t6`, and there are no conditions and no memory.
+
+A claim has the code and the processor that it would have without rules. The fields that rules give are written
+out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
+under the names `part1`, `part2` and so on. The format is `2` if the rules use memory or its conditions.
+
+Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
+is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim
+file would not take, a name that neither program has, or a file that is missing or is not JSON. `all` has to be
+valid by itself, and the rules of a function together with the fields that it takes from `all`. So an `apart`
+condition of `all` needs its two parts in the `memory` of `all`, and in that of every function that has its own
+`memory` and takes the conditions of `all`.
 
 `--json` and `--markdown` write the whole result when it is complete, with or without `--claims`. They say
 what the text says, and the exit code is the same. The two cannot be used together.

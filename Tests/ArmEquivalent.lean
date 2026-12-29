@@ -158,7 +158,22 @@ def proved : List (String × Armv6M.Claim) := [
   -- `movs r2, #16; movs r0, r1; rors r0, r2`
   ("rev and rev16 swap the halfwords", registers (flags [0xba08, 0xba40] [0x2210, 0x0008, 0x41d0] [] [2])),
   ("revsh is rev16 and sxth", flags [0xbac8] [0xba48, 0xb200]),
-  ("uxth of a byte changes nothing, the flags either", flags [0xb2c8, 0xb280] [0xb2c8])] ++
+  ("uxth of a byte changes nothing, the flags either", flags [0xb2c8, 0xb280] [0xb2c8]),
+  -- `mov r8, lr; mov lr, r0; add r1, lr; mov lr, r8` and `add r1, r0`
+  ("lr saved in a high register, used and put back", flags [0x46f0, 0x4686, 0x4471, 0x46c6] [0x4401] [] [8]),
+  -- `mov lr, r0; add r1, r0` in both orders: `lr` may be even at the start, it is odd at the end
+  ("a return address that the code sets",
+    ⟨[0x4686, 0x4401, ret], [0x4401, 0x4686, ret], [.bit 0 0 true], [], false⟩),
+  -- `add r8, r9` and the same sum through r12
+  ("a sum of high registers", registers (flags [0x44c8] [0x46c4, 0x46c8, 0x44e0] [] [12])),
+  ("mov r8, r8 is nop", flags [0x46c0] [0xbf00]),
+  ("nop changes nothing", flags [0xbf00] []),
+  -- `mov sp, r0` and `mov sp, r0; mov sp, sp`
+  ("sp written twice", flags [0x4685] [0x4685, 0x46ed]),
+  -- `add sp, r1` with r1 zero, if `sp` is a multiple of four
+  ("sp aligned by the conditions", flags [0x448d] [] [.eq 1 0, .bit 13 0 false, .bit 13 1 false]),
+  -- `mov r1, r0` and `movs r1, r0`, without the flags
+  ("mov of low registers", registers (flags [0x4601] [0x0001]))] ++
   oneFlag.map fun (flag, c) => (s!"all but the flag {flag}", registers c)
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
@@ -226,7 +241,18 @@ def refuted : List (String × Armv6M.Claim) := [
   -- `movs r2, #16; movs r0, r1; rors r0, r2`
   ("rev16 does not swap the halfwords", registers (flags [0xba48] [0x2210, 0x0008, 0x41d0] [] [2])),
   ("revsh is not sxth", registers (flags [0xbac8] [0xb208])),
-  ("uxtb keeps the flags and ands does not", flags [0xb2c8] [0x20ff, 0x4008])] ++
+  ("uxtb keeps the flags and ands does not", flags [0xb2c8] [0x20ff, 0x4008]),
+  -- one claim for each instruction with high registers that changes something
+  ("mov r8, r1 changes r8", flags [0x4688] []),
+  ("mov lr, r0 returns elsewhere", flags [0x4686] []),
+  ("mov lr, r0 returns elsewhere, also with lr under mayDiffer", flags [0x4686] [] [] [14]),
+  ("add lr, r1 returns elsewhere", flags [0x448e] [] [.eq 1 2]),
+  ("mov sp, r0 changes sp", flags [0x4685] []),
+  ("add r8, r9 changes r8", flags [0x44c8] []),
+  ("add r8, r9 is not add r9, r8", registers (flags [0x44c8] [0x44c1])),
+  ("add r0, r1 is not mov r0, r1", registers (flags [0x4408] [0x4608])),
+  ("mov is not movs, with the flags", flags [0x4601] [0x0001]),
+  ("lr saved but not put back", flags [0x46f0, 0x4686, 0x4471] [0x4401] [] [8])] ++
   oneFlag.map fun (flag, c) => (s!"only the flag {flag}", c)
 
 def suite : Suite where
@@ -234,7 +260,7 @@ def suite : Suite where
   run _ := do
     let search (c : Armv6M.Claim) : IO ArmEquivalent.Outcome := IO.FS.withTempDir fun dir => do
       -- if nothing meets the conditions, the search gets an input that does not count
-      let start := (ArmDifferent.meeting c.assume).getD (.replicate 19 1)
+      let start := (ArmDifferent.meeting c.assume (ArmDifferent.writesLr c)).getD (.replicate 19 1)
       ArmEquivalent.prove (← Workshop.setUpArm dir c) c start 120
     let describe : ArmEquivalent.Outcome → String
       | .proved _ => "proved"
@@ -254,6 +280,11 @@ def suite : Suite where
         | _ => false) ++
       group [("no condition on `lr`", { andsTwice with assume := [] })] (fun _ outcome => match outcome with
         | .failed reason => reason.contains "only if the lowest bit of `lr` is one"
+        | _ => false) ++
+      -- `add sp, r1` with r1 zero differs only where `sp` is not a multiple of four
+      group [("no condition on `sp`", flags [0x448d] [] [.eq 1 0])] (fun _ outcome => match outcome with
+        | .failed reason => reason.contains "{\"register\": \"sp\", \"bit\": 0, \"equals\": 0}" &&
+          reason.contains "{\"register\": \"sp\", \"bit\": 1, \"equals\": 0}"
         | _ => false) ++
       -- nothing returns for these inputs, or there are none, and so nothing may be proved
       group [("an even `lr`", { andsTwice with assume := [.eq 14 4] }),

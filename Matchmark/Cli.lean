@@ -31,10 +31,12 @@ def help : String :=
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
 
-  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N]] [--json | --markdown]
+  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N] [--rules FILE]]
+                                   [--json | --markdown]
       Lists functions and compares data and other code in two programs.
       --claims DIR       write claims in this new or empty folder and compare changed functions
       --seconds N        search for a proof for about N seconds (60 if not given)
+      --rules FILE       set mayDiffer, assume and memory of the claims, for all or single functions
       --json, --markdown  write the whole result as one JSON object or as Markdown, when it is complete
       Without --claims: the exit code is 0 only if every function is covered and has the same code,
       and everything else that is compared is the same. Otherwise it is 2. This is no proof.
@@ -72,7 +74,7 @@ The first line of a compare or recheck answer is one of these words. --json prin
 /-- What the user asked for. -/
 inductive Command
   | claim (left right : FilePath) (name : String)
-  | builds (old new : FilePath) (claims : Option (FilePath × Nat))
+  | builds (old new : FilePath) (claims : Option (FilePath × Nat)) (rules : Option FilePath)
   | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat) (fresh : Bool)
   | recheck (certificate : FilePath) (claim : Option FilePath)
   | show (claim : FilePath)
@@ -109,11 +111,14 @@ def command : List String → Except String Command
     let some name := options.lookup "--function" | throw "claim needs --function NAME"
     return .claim left right name
   | "builds" :: rest => do
-    let ([old, new], options) ← sort ["--claims", "--seconds"] rest | throw "builds needs two ELF files"
+    let ([old, new], options) ← sort ["--claims", "--seconds", "--rules"] rest | throw "builds needs two ELF files"
     if (options.lookup "--seconds").isSome && (options.lookup "--claims").isNone then
       throw "--seconds needs --claims"
+    if (options.lookup "--rules").isSome && (options.lookup "--claims").isNone then
+      throw "--rules needs --claims"
     let n ← seconds options
     return .builds old new ((options.lookup "--claims").map fun path => (path, n))
+      ((options.lookup "--rules").map .mk)
   | "compare" :: rest => do
     let ([claim], options) ← sort ["--certificate", "--seconds"] (rest.filter (· ≠ "--fresh"))
       | throw "compare needs one claim file"
@@ -208,13 +213,16 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
         let flags := [s!"N = {i.2.n}", s!"Z = {i.2.z}", s!"C = {i.2.c}", s!"V = {i.2.v}"]
         ", ".intercalate (regs ++ ["all other registers 0"] ++ flags)
       (values, input.map describe, input.map Certificate.armInputJson)
+    | .calls _ => ([], none, none)
   { word := Certificate.verdictName c.verdict
     code := match c.verdict with | .equivalent => 0 | .different => 1
     text :=
       inputText.toList.map (fun input => s!"With {input}:") ++
       shown.map (fun (place, left, right) =>
         s!"  {place} is {left} after the left code and {right} after the right code") ++
-      [(match c.claim with | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim),
+      [(match c.claim with
+        | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim
+        | .calls claim => Show.withCalls claim),
         s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
       inputJson.toList.map ("input", ·) ++
@@ -263,6 +271,7 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
     let noDifference := match claimAny with
       | .rv32 claim => input.elim true (differences claim · |>.isEmpty)
       | .armv6m claim => armInput.elim true (armDifferences claim · |>.isEmpty)
+      | .calls _ => false
     if verdict == .different && noDifference then
       return .error s!"The proposed input does not show a difference within {Prove.searchStepLimit} steps."
     return .ok (c, checkers, exported)
@@ -275,7 +284,7 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
   let about (claim reason : String) : Answer :=
     let answer := Answer.without "unknown" 2 reason
     { answer with markdown := answer.markdown ++ [claim] }
-  -- no proof is about calls, so a claim with calls gets neither a search nor a kept proof
+  -- the search finds no proofs about calls, so a claim with calls gets neither a search nor a kept proof
   let ⟨claimAny, refused⟩ ← match asked with
     | .plain loaded => pure loaded
     | .calls claim refused =>
@@ -335,13 +344,16 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
         | .rv32 claim =>
           (c.input.elim true (differences claim · |>.isEmpty), s!" within {Prove.searchStepLimit} steps")
         | .armv6m claim => (c.armInput.elim true (armDifferences claim · |>.isEmpty), "")
+        -- a proof of `different` about calls names no input, and the theorem says the rest
+        | .calls _ => (false, "")
       if c.verdict == .different && noDifference then
         return rejected s!"The certificate's input does not show a difference{limit}."
       let answer := Answer.verdict c checkers
       -- no trial runs here, so only the line about what is written
       let answer := answer.little { nothingWritten := c.verdict == .equivalent && Prove.writesNothing c.claim }
-      let code := match c.claim with | .rv32 claim => Show.code claim | .armv6m claim => Show.armCode claim
-      return { answer with text := code :: answer.text }
+      let code := match c.claim with
+        | .rv32 claim => some (Show.code claim) | .armv6m claim => some (Show.armCode claim) | .calls _ => none
+      return { answer with text := code.toList ++ answer.text }
 
 def printed (line : String) : IO Unit := do
   let out ← IO.getStdout
@@ -369,7 +381,7 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       if json then return write (.without "error" 3 "claim does not accept --json")
       if markdown then return write (.without "error" 3 "claim does not accept --markdown")
       return (← Elf.claim left right name, 0)
-    | .ok (.builds old new claims) =>
+    | .ok (.builds old new claims rules) =>
       let report ← match claims with
       | none => Builds.list old new
       | some (dir, seconds) =>
@@ -379,6 +391,7 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
             let result ← compare path none seconds answers search
             return (result.word, result.text)
           catch e => return ("error", [e.toString])) (if json || markdown then fun _ => pure () else say)
+          rules
       return (report.output json markdown claims.isSome, report.code)
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")

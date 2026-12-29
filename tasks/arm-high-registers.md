@@ -2,7 +2,7 @@
 title: Cover mov and add on Armv6-M high registers, and nop
 milestone: 4
 order: 160
-status: open
+status: done
 needs: arm-model-mistakes
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs

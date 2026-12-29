@@ -98,6 +98,15 @@ def grantedFor : Challenge.AnyClaim → List String
     "The State and results section of docs/design/cortex-m.md says what is left out about exceptions.",
     "Every input meets the conditions under 'assume' in claim.json.",
     "Whoever calls the code does not rely on the registers under 'mayDiffer' in claim.json."]
+  | .calls c => [
+    "The processor carries out these instructions as Matchmark/Trusted/RV32.lean says.",
+    "Each side is entered at its first instruction, and nothing but the functions under 'calls' in claim.json " ++
+      "changes its state meanwhile.",
+    "This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.",
+    "Whoever calls the code relies only on what the description of the function in claim.json names."] ++
+    c.calls.map fun f =>
+      s!"The function {(Json.str f.name).compress} meets its description under 'calls' in claim.json, " ++
+        "as the section on what the answer takes for granted in docs/design/calls.md says."
 
 /-- Makes sure that a certificate can go into this folder, which must be new or empty. -/
 def checkFree (dir : FilePath) : IO Unit := do
@@ -117,6 +126,7 @@ def write (dir : FilePath) (c : Certificate) (checkers : List String) (exported 
   let input := match c.claim with
     | .rv32 _ => c.input.elim [] fun input => [("input", inputJson input)]
     | .armv6m _ => c.armInput.elim [] fun input => [("input", armInputJson input)]
+    | .calls _ => []
   IO.FS.writeFile (dir / "certificate.json") <| (·.pretty ++ "\n") <| Json.mkObj <| [
     ("format", toJson 1),
     ("verdict", toJson (verdictName c.verdict)),
@@ -156,6 +166,7 @@ def read (dir : FilePath) : IO Certificate := do
         let regs ← (entries.filter fun (name, _) => !( ["N", "Z", "C", "V"] : List String).contains name).mapM fun (name, value) =>
           return (← ClaimFile.armRegister name, ← ClaimFile.text ClaimFile.number value)
         pure (none, some (regs, flags))
+      | .ok _, .calls _ => throw "a claim with calls has no input"
     return { claim, verdict, input, armInput, madeBy := ← j.getObjValAs? String "madeBy" }
 
 

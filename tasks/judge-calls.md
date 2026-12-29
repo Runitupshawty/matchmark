@@ -2,7 +2,7 @@
 title: Have proofs about code with calls judged
 milestone: 5
 order: 57
-status: open
+status: done
 needs: calls-in-claim-files
 size: medium
 touches: Matchmark/Trusted/Challenge.lean, Matchmark/Trusted/Project.lean, Matchmark/Certificate.lean, Tests/Judge.lean, docs/trusted-base.md

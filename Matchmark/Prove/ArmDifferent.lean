@@ -31,8 +31,14 @@ def input (v : Values) : Input :=
 def values (i : Input) : Values :=
   putFlags (i.1.foldl (fun a (r, w) => a.set! r.val w) (.replicate 19 0)) i.2
 
-/-- An input meeting all conditions and having a return address the model can use. -/
-def meeting (conditions : List Armv6M.Cond) : Option Values := Id.run do
+/-- Whether the code writes `lr`, so that it can return even if `lr` is even at the start. -/
+def writesLr (c : Armv6M.Claim) : Bool :=
+  (c.left ++ c.right).any fun w => match decode w with
+    | some (.mov d _) | some (.add d _) => d.val == 14
+    | _ => false
+
+/-- An input meeting all conditions. Unless `even` allows it, `lr` is odd, so that `bx lr` returns. -/
+def meeting (conditions : List Armv6M.Cond) (even : Bool := false) : Option Values := Id.run do
   let mut v : Values := (Array.replicate 19 0#32).set! 14 1
   for cond in conditions do
     match cond with
@@ -41,7 +47,7 @@ def meeting (conditions : List Armv6M.Cond) : Option Values := Id.run do
     | .flag f true => v := v.set! (flagIndex f) 1
     | _ => pure ()
   let s := state v
-  if !(v[14]!).getLsbD 0 || !conditions.all (fun c => decide (c.Holds s)) then return none
+  if (!even && !(v[14]!).getLsbD 0) || !conditions.all (fun c => decide (c.Holds s)) then return none
   return some v
 
 private def step (v : Values) (i : Instr) : Values := Id.run do
@@ -107,7 +113,9 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .cmp n m => return putFlags v (arithmetic f v[n.val]! v[m.val]! true).2
   | .cmn n m => return putFlags v (arithmetic f (get n) (get m) false).2
   | .tst n m => return putFlags v (nz f (get n &&& get m))
-  | .bxLr => return v
+  | .mov d m => return v.set! d.val (put (state v).regs d v[m.val]! d)
+  | .add d m => return v.set! d.val (put (state v).regs d (v[d.val]! + v[m.val]!) d)
+  | .nop | .bxLr => return v
 
 /-- Decodes the instructions up to the first return. -/
 private def prepare : List (BitVec 16) → Option (List Instr)
@@ -121,12 +129,15 @@ private def prepare : List (BitVec 16) → Option (List Instr)
 def run (code : List Instr) (v : Values) : Values := code.foldl step v
 
 private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Values) : Search.Question :=
+  -- a processor holds only multiples of four in `sp`, so other values show nothing
   let compare (v : Values) : Search.Outcome := Id.run do
-    if !(v[14]!).getLsbD 0 || !(List.range 4).all (fun i => v[i + 15]!.toNat < 2) ||
+    if v[13]!.toNat % 4 != 0 || !(List.range 4).all (fun i => v[i + 15]!.toNat < 2) ||
         !c.assume.all (fun cond => decide (cond.Holds (state v))) then return .nothing
     let a := run left v
     let b := run right v
-    if (List.finRange 15).all (fun r => r ∈ c.mayDiffer || a[r.val]! == b[r.val]!) &&
+    -- `bx lr` returns only to an odd `lr`, and both sides have to return to the same place
+    if !a[14]!.getLsbD 0 || !b[14]!.getLsbD 0 then return .nothing
+    if a[14]! == b[14]! && (List.finRange 15).all (fun r => r ∈ c.mayDiffer || a[r.val]! == b[r.val]!) &&
         (!c.compareFlags || flags a == flags b) then return .same 0 0
     return .difference
   -- the code has no branches, so a run gets to everything up to the first return: `find` adds that
@@ -139,7 +150,7 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     | .below r w => if r.val == i then min n w.toNat else n
     | _ => n
   let high := (left ++ right).flatMap fun
-    | .cmp n m => [n.val, m.val].filter (· ≥ 8)
+    | .cmp n m | .mov n m | .add n m => [n.val, m.val].filter (· ≥ 8)
     | _ => []
   -- C counts from the start if an instruction adds it, even when the flags are not compared
   let carry := (left ++ right).any fun
@@ -156,6 +167,7 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
       (fun w => [w, w + 1, w - 1, -w, -(w + 1), -(w - 1)]) |>.eraseDups
     sources := sources
     ranges := (sources.filter (· ∉ fixed)).map fun i => (i, if i ≥ 15 then 2 else bound i)
+    multipleOf := fun i => if i = 13 then 4 else 1
     outcome := outcome
     blank := (.replicate c.left.length false, .replicate c.right.length false)
     steps := fun _ _ => some (max (left.length + 1) (right.length + 1))
@@ -169,7 +181,7 @@ def showsFast (c : Armv6M.Claim) (v : Values) : Bool :=
 
 /-- Search only when both sides return and some starting state can count. -/
 def find (c : Armv6M.Claim) (milliseconds : Nat) : IO (Search.Trials Search.Values) := do
-  let some start := meeting c.assume | return {}
+  let some start := meeting c.assume (writesLr c) | return {}
   let some left := prepare c.left | return {}
   let some right := prepare c.right | return {}
   let t ← (question c left right start).find start milliseconds
@@ -192,7 +204,9 @@ private def codeObstacle (side : String) (code : List (BitVec 16)) : Option Stri
 /-- Why the search cannot return a verdict for this claim. -/
 def obstacle (c : Armv6M.Claim) : Option String :=
   codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
-    if (meeting c.assume).isNone then some "no input with an odd `lr` meets the conditions" else none
+    if (meeting c.assume (writesLr c)).isSome then none
+    else if writesLr c then some "no input meets the conditions"
+    else some "no input with an odd `lr` meets the conditions"
 
 /-- Source for the state that the proof checks. -/
 def Input.source (i : Input) : String :=

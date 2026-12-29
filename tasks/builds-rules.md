@@ -2,7 +2,7 @@
 title: Set the rules for all claims of a build comparison in one file
 milestone: 5
 order: 87
-status: open
+status: done
 needs: builds-claims
 size: medium
 touches: Matchmark/Builds.lean, Matchmark/Cli.lean, Tests/Cli.lean, docs/claim-file.md

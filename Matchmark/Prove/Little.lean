@@ -47,17 +47,21 @@ private def writesArm (c : Armv6M.Claim) : Bool :=
     let (register, flags) : Option Nat × Bool := match i with
       | .bytes _ d _ => (some d.toNat, false)
       | .cmpConst .. | .cmp .. | .cmn .. | .tst .. => (none, true)
-      | .bxLr => (none, false)
+      | .bxLr | .nop => (none, false)
+      | .mov d _ | .add d _ => (some d.val, false)
       | .adds d .. | .subs d .. | .movs d _ | .ands d _ | .eors d _ | .orrs d _ | .bics d _ | .mvns d _
       | .lsls d _ | .lsrs d _ | .asrs d _ | .rors d _ | .adcs d _ | .sbcs d _ | .addsConst d .. | .subsConst d ..
       | .rsbs d _ | .lslsConst d .. | .lsrsConst d .. | .asrsConst d .. => (some d.toNat, true)
     flags && c.compareFlags ||
-      register.any fun r => !c.mayDiffer.any (·.val == r)
+      -- the return address is compared even if `lr` may differ
+      register.any fun r => r == 14 || !c.mayDiffer.any (·.val == r)
 
 /-- Whether neither side writes anything that is compared. -/
 def writesNothing : Challenge.AnyClaim → Bool
   | .rv32 c => !writesRv c
   | .armv6m c => !writesArm c
+  -- the called functions may write anything
+  | .calls _ => false
 
 /-- The places, from 1, that are not marked. -/
 private def missed (length : Nat) (reached : Array Bool) : List Nat :=
@@ -68,14 +72,18 @@ What to say about a claim that is proved. `reached` is what the trial runs of th
 as for a kept proof, a short round of trial runs is made here.
 -/
 def little (claim : Challenge.AnyClaim) (reached : Option Search.Reached) : IO Little := do
+  -- no search is about calls
+  if claim matches .calls _ then return {}
   let reached ← match reached with
     | some reached => pure reached
     | none => match claim with
       | .rv32 c => pure (← Different.find c 1000).reached
       | .armv6m c => pure (← ArmDifferent.find c 1000).reached
+      | .calls _ => pure (#[], #[])
   let (left, right) := match claim with
     | .rv32 c => (c.left.length, c.right.length)
     | .armv6m c => (c.left.length, c.right.length)
+    | .calls _ => (0, 0)
   return { left := missed left reached.1, right := missed right reached.2, nothingWritten := writesNothing claim }
 
 end Matchmark.Prove

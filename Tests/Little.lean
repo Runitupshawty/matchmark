@@ -92,7 +92,13 @@ private def written : List (String × Challenge.AnyClaim × Bool) := [
   -- `uxtb r0, r0`
   ("an Arm instruction that sets no flags", arm [0xb2c0, 0x4770] [0x4770] [0] true, true),
   ("the same into a register that is compared", arm [0xb2c0, 0x4770] [0x4770] [] true, false),
-  ("Arm code behind `bx lr`", arm [0x4770, 0x1840] [0x4770], true)]
+  ("Arm code behind `bx lr`", arm [0x4770, 0x1840] [0x4770], true),
+  -- `mov lr, r0`, `mov r8, r0`, `add r8, r0` and `nop`
+  ("`lr`, although it may differ", arm [0x4686, 0x4770] [0x4770] [14], false),
+  ("a `mov` into a register that may differ", arm [0x4680, 0x4770] [0x4770] [8], true),
+  ("a `mov` into a register that is compared", arm [0x4680, 0x4770] [0x4770], false),
+  ("an `add` into a register that is compared", arm [0x4480, 0x4770] [0x4770], false),
+  ("`nop` alone", arm [0xbf00, 0x4770] [0x4770], true)]
 
 private def facts : IO Result := do
   sideBySide <| unreached.map fun (label, claim, left, right) => do

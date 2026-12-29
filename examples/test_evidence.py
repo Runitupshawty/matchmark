@@ -111,6 +111,33 @@ class ArmEvidenceTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.run_arm([word], [0, 0])
 
+    def test_high_register_move_and_add(self):
+        initial = [0x10000000 * i + 0x13 for i in range(15)]
+        cases = [('4640', 0, initial[8]), ('4688', 8, initial[1]), ('46e6', 14, initial[12]),
+                 ('4685', 13, initial[0] & 0xfffffffc), ('466f', 7, initial[13]), ('4611', 1, initial[2]),
+                 ('44d2', 10, initial[10] * 2 & 0xffffffff), ('44f5', 13, (initial[13] + initial[14]) & 0xfffffffc),
+                 ('446d', 5, (initial[5] + initial[13]) & 0xffffffff), ('4408', 0, initial[0] + initial[1]),
+                 ('46c0', 8, initial[8]), ('bf00', 0, initial[0])]
+        flags = [True, False, True, False]
+        for word, changed, value in cases:
+            with self.subTest(word=word):
+                regs = [evidence.num(v) for v in initial]
+                out, fs, _, _ = evidence.arm_execute([word, '4770'], regs, list(map(z3.BoolVal, flags)))
+                expected = initial[:]
+                expected[changed] = value
+                self.assertEqual([z3.simplify(v).as_long() for v in out], expected)
+                self.assertEqual([z3.is_true(z3.simplify(f)) for f in fs], flags)
+        for word in ('4678', '4687', '46f7', '4478', '4487', '44ff', 'bf10'):
+            with self.assertRaises(ValueError):
+                evidence.arm_execute([word, '4770'], [evidence.num(0)] * 15, [z3.BoolVal(False)] * 4)
+
+    def test_return_to_a_written_link_register(self):
+        regs = [evidence.num(0)] * 14 + [evidence.num(2)]
+        regs[0] = evidence.num(0x101)
+        _, _, returned, target = evidence.arm_execute(['4686', '4770'], regs, [z3.BoolVal(False)] * 4)
+        self.assertTrue(z3.is_true(z3.simplify(returned)))
+        self.assertEqual(z3.simplify(target).as_long(), 0x100)
+
     def test_unknown_instruction_and_missing_return_are_errors(self):
         for words in (['be00'], ['2000']):
             with self.assertRaises(ValueError):

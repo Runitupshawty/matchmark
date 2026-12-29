@@ -188,7 +188,7 @@ out is given up at once. If a test run or an input that the solver names leaves 
 There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
 through one side together may take four times as many steps. Proofs for loops without a limit are
-[planned](../tasks/loops-without-a-limit.md).
+[planned](design/beyond-straight-line.md#loops-without-a-known-limit).
 
 ### Using decisions again
 
@@ -298,9 +298,17 @@ nothing is calculated for them. Two details of the flags:
   amount is 0, and it is zero from 33 on. A shift to the right by a constant needs no comparison: its amount
   is a number from 1 to 32, and the instruction says 0 for 32.
 
+`mov` and `add` copy or add whole rows. One that writes `sp` then masks its row with `0xfffffffc`, as the
+processor clears the lowest two bits.
+
 `bx lr` returns only if the lowest bit of `lr` is one. So the last clause also says that this bit could be
-zero, and the clauses contradict each other only if the conditions of the claim rule that out. If that is all
-that is missing, the answer is `unknown` and says so.
+zero at the end of either side, and the clauses contradict each other only if the conditions of the claim rule
+that out. The final values of `lr` are compared like the other registers, so the two sides return to the same
+place. If the lowest bit is all that is missing, the answer is `unknown` and says so.
+
+The clauses let `sp` hold any value at the start. If the solver finds a difference only with an `sp` that is
+not a multiple of four, it is asked again with bits 0 and 1 of `sp` fixed to zero. If the clauses then
+contradict each other, the answer is `unknown` and names the two conditions that the claim is missing.
 
 Covered are the instructions of the [Arm model](../Matchmark/Trusted/Armv6M.lean), up to the first `bx lr`.
 There are no branches among them.

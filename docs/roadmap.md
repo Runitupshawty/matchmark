@@ -91,7 +91,8 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
   that ends with `bx lr`
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
-- [ ] The other instructions that calculate: high registers and multiplication
+- [x] `mov` and `add` with any register up to `lr`, and `nop`
+- [ ] [Multiplication](../tasks/arm-multiply.md)
 - [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
 - [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 
@@ -117,6 +118,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Code whose [global variables moved](../tasks/moved-variables.md) to other addresses
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [x] [Answer for each of them](../tasks/builds-claims.md)
+- [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree

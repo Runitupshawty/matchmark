@@ -23,6 +23,17 @@ def calculation (label : String) (code : BitVec 16) (a b : Word) (f : Flags)
       t.regs ⟨2, by decide⟩ == 0x12345678#32 && t.regs ⟨1, by decide⟩ == b)
   | _ => check label false
 
+/-- A state where every register holds a different value, with the two lowest bits of `sp` not both zero. -/
+def distinct (f : Flags) : State := ⟨fun r => 0x9e3779b9#32 * BitVec.ofNat 32 (r.val + 1), f⟩
+
+/-- One instruction changes the registers in `changes` and nothing else, the flags included. -/
+def moved (label : String) (code : BitVec 16) (changes : List (Nat × Word)) : Result :=
+  let s := distinct ⟨true, false, true, false⟩
+  match step [code] 0 s with
+  | some (.at 1 t) => check label (t.flags == s.flags &&
+      (List.finRange 15).all fun i => t.regs i == (changes.lookup i.val).getD (s.regs i))
+  | _ => check label false
+
 -- Neither a missing instruction nor a calculation without a return can finish a run.
 example (e : Exit) (s : State) : ¬ Returns [] e 0 s := by
   intro h
@@ -202,6 +213,30 @@ def suite : Suite where
       check "0xba80 is not an instruction" ((decode 0xba80#16).isNone),
       calculation "destination is second add input" 0x1808#16 5#32 7#32 f 12#32 (flags false false false false),
       calculation "shift destination is amount" 0x40c0#16 1#32 7#32 f 0#32 (flags false true true true),
+      moved "mov r0, r8" 0x4640#16 [(0, 0x8ff34781#32)],
+      moved "mov r8, r1" 0x4688#16 [(8, 0x3c6ef372#32)],
+      moved "mov lr, r12" 0x46e6#16 [(14, 0x08d12e65#32)],
+      moved "mov r7, sp" 0x466f#16 [(7, 0xa708a81e#32)],
+      moved "mov sp, r0 clears the two lowest bits" 0x4685#16 [(13, 0x9e3779b8#32)],
+      moved "mov r1, r2" 0x4611#16 [(1, 0xdaa66d2b#32)],
+      moved "add r10, r10" 0x44d2#16 [(10, 0x98c475e6#32)],
+      moved "add sp, lr clears the two lowest bits" 0x44f5#16 [(13, 0xec48c9f4#32)],
+      moved "add r5, sp" 0x446d#16 [(5, 0x5c558274#32)],
+      moved "add r0, r1" 0x4408#16 [(0, 0xdaa66d2b#32)],
+      moved "add r8, sp" 0x44e8#16 [(8, 0x36fbef9f#32)],
+      moved "add sp, sp" 0x44ed#16 [(13, 0x4e11503c#32)],
+      moved "nop" 0xbf00#16 [],
+      moved "mov r8, r8" 0x46c0#16 [],
+      check "mov r0, pc is not covered" ((decode 0x4678#16).isNone),
+      check "mov pc, lr is not covered" ((decode 0x46f7#16).isNone),
+      check "mov pc, r0 is not covered" ((decode 0x4687#16).isNone),
+      check "add r0, pc is not covered" ((decode 0x4478#16).isNone),
+      check "add pc, r0 is not covered" ((decode 0x4487#16).isNone),
+      check "add pc, pc is not covered" ((decode 0x44ff#16).isNone),
+      check "yield is not covered" ((decode 0xbf10#16).isNone),
+      check "sev is not covered" ((decode 0xbf40#16).isNone),
+      check "an unallocated hint is not covered" ((decode 0xbf50#16).isNone),
+      check "it is not covered" ((decode 0xbf01#16).isNone),
       check "odd lr returns with cleared bit and unchanged state" (match step [0x4770#16] 0 (initial 2#32 3#32 0x101#32 f) with
         | some (.exit e) => e.target == 0x100#32 && e.state.flags == f && e.state.regs ⟨0, by decide⟩ == 2#32
         | _ => false),
