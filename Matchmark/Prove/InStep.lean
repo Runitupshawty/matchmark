@@ -22,9 +22,10 @@ branches inside. `Loop.of` finds those. The search here has three parts:
    leaves it, and code without branches from there to a `ret`.
 2. `Statement.find` runs both sides on a few dozen inputs and writes down the registers each time a side is at the
    start of its loop. The rounds of both sides say how many go in a step. It keeps what holds in all runs: that the
-   number of steps is the value of a register at the start, or that value divided by a power of two, registers that are a sum of registers at the start plus a constant times `k`, and registers that are equal
-   on both sides. Then it starts both loops from states in which the statement holds, with any values in the other
-   registers, and drops each part that is false after one step, until what is left is kept by every step.
+   number of steps is the value of a register at the start, or that value divided by a power of two, registers that
+   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. Then it
+   starts both loops from states in which the statement holds, with any values in the other registers, and drops each
+   part that is false after one step, until what is left is kept by every step.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
    `start`, `round` and `finish` lemmas, and the verdict. Each lemma follows the instructions one by one with the
    step lemmas of `Loops.lean`, and closes every goal with `simp` and `bv_omega`.
@@ -198,8 +199,8 @@ private def table (r : Regs) : Array Word := Array.ofFn fun (i : Fin 32) => r (B
 /--
 An input for test run number `n` that meets the conditions of the claim, if this one does. Registers get random
 values, rounded down to a multiple where a condition asks for one. A register that has to be below a number gets one of
-the 13 lowest values that the conditions allow if `short`, so that loops whose rounds it counts end soon. Memory holds random bytes, except where the
-claim gives numbers.
+the 13 lowest values that the conditions allow if `short`, so that loops whose rounds it counts end soon. Memory holds
+random bytes, except where the claim gives numbers.
 -/
 def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
   let random (i : Nat) := mix (UInt64.ofNat (1000003 * n + i))

@@ -159,6 +159,6 @@ def suite : Suite where
     let refused ← (← refused dir).mapM fun (name, why, says) => do
       let got ← says
       return check s!"{name}: {got}" (got == s!"no proof: {why}")
-    return .all (accepted ++ refused ++ (← dropped dir) ++ (← steps))
+    return .all (accepted :: refused ++ (← dropped dir) ++ (← steps))
 
 end Tests.Rounds
