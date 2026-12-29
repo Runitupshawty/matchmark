@@ -209,8 +209,9 @@ With ra = 0x00000100, sp = 0x00007f00, all other registers 0, all memory 0, and 
   At call 2 the left side returns and the right side calls g.
 ```
 
-If the trial runs only differ in a way that perhaps does not count, the answer is `unknown`, and the reason names the
-call and the register or the byte, and says why it does not count:
+The trial runs start only with registers that meet the `assume` of the compared function. If they only differ in a way
+that perhaps does not count, the answer is `unknown`, and the reason names the call and the register or the byte, and
+says why it does not count:
 
 - `g` perhaps reads the register (`mayRead`), or the byte is not in a part that `g` reads.
 - A description does not cover a call: the reason names the call and what fails, such as `sp` not a multiple of 16 or

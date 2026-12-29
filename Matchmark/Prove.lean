@@ -154,6 +154,9 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
     | .failed reason => pure reason
   let found ← CallDifferent.find claim ((← left) / 2)
   if let some e := found.shown then return ← different e
+  if found.tried = 0 then
+    return .none ("The search found no input that meets the conditions on the compared function, so there were no " ++
+      "trial runs.")
   let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
   match found.perhaps with
   | some (e, d) =>

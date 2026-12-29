@@ -228,8 +228,7 @@ def allowed (c : Claim) : Option Input := do
 
 /-- A number that meets the conditions about this register alone. That is this one if it meets them. -/
 def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
-  let v := (inRange c.assume reg (.ofNat 32 (value.toNat % limitOf c.assume reg))).toNat
-  .ofNat 32 (v - v % multipleOf c.assume reg)
+  fitted c.assume reg value
 
 /-- The most cells that the search knows by name. -/
 private def mostCells : Nat := 64
