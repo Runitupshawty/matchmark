@@ -85,6 +85,35 @@ private def examples : List Example := [
     steps := [2 + 6 * 8 + 9 * 3 + 2]
     apart := [{ first := 2, last := 12, reg := 14 }, { first := 2, last := 12, reg := 15 }] },
   /-
+  Three bytes from the last to the first one, of which the odd ones go to the end of a buffer.
+  `li a4, 3; li a5, 3; 1: add t0, a0, a4; lbu a2, -1(t0); addi a4, a4, -1; andi t1, a2, 1; beqz t1, 2f;`
+  `addi a5, a5, -1; add t1, a1, a5; sb a2, 0(t1); 2: bnez a4, 1b; mv a0, a5; ret`
+  -/
+  { name := "an index that goes down or stays the same"
+    memory := [⟨a0, 0, 3, .read⟩, ⟨a1, 0, 3, .write⟩]
+    assume := [.apart ⟨a0, 0, 3, .read⟩ ⟨a1, 0, 3, .write⟩]
+    code := [addi a4 zero 3, addi a5 zero 3, add t0 a0 a4, lbu a2 (-1) t0, addi a4 a4 (-1), andi t1 a2 1,
+      beq t1 zero 16, addi a5 a5 (-1), add t1 a1 a5, sb a2 0 t1, bne a4 zero (-32), addi a0 a5 0, ret]
+    bytes := [[0, 0, 0], [1, 1, 1]]
+    -- the loop up to its last instruction for 1 + 2 + 3 pairs of numbers, and that one for 2 + 3 + 4 pairs
+    steps := [2 + 8 * 6 + 9 + 2]
+    apart := [{ first := 2, last := 10, reg := 15, down := true },
+      { first := 2, last := 10, reg := 14, down := true }] },
+  /-
+  The sum of the first example over two bytes, calculated twice.
+  `li a5, 2; 1: li a1, 0; 2: add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; andi t0, a2, 1; beqz t0, 3f;`
+  `addi a1, a1, 1; 3: add a3, a3, a2; li t1, 2; blt a1, t1, 2b; addi a5, a5, -1; bnez a5, 1b; mv a0, a3; ret`
+  -/
+  { name := "a loop in a loop"
+    memory := [four]
+    code := [addi a5 zero 2, addi a1 zero 0, add a4 a0 a1, lbu a2 0 a4, addi a1 a1 1, andi t0 a2 1, beq t0 zero 8,
+      addi a1 a1 1, add a3 a3 a2, addi t1 zero 2, blt a1 t1 (-32), addi a5 a5 (-1), bne a5 zero (-44),
+      addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    steps := [1 + 2 * (1 + 2 * 6 + 3 * 3 + 2) + 2]
+    -- the start of the inner loop has its turn after the rest of it
+    apart := [{ first := 1, last := 9, reg := 11 }] },
+  /-
   `beqz a2, 1f; mv a0, a1; 1: lw a3, 0(a0); lw a4, 4(a0); add a0, a3, a4; ret`
   -/
   { name := "one of two parts of memory"
