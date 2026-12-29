@@ -59,8 +59,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [c-without-optimization](c-without-optimization/) | RV32I | equivalent | equivalent | The same C function with its variables on the stack, and optimized. |
 | [call-as-a-jump](call-as-a-jump/) | RV32I | equivalent | equivalent | A call and a return, against a jump to the called function, which returns to the caller itself. |
 | [call-too-many](call-too-many/) | RV32I | different | different | A call too many: one call of `g` and its answer doubled, against two calls added. |
-| [calls-in-a-loop](calls-in-a-loop/) | RV32I | equivalent | equivalent | Asks a function until it answers something else than 0, at most ten times, compiled with `-O0` and with `-O2`. |
-| [calls-in-a-loop-wrong](calls-in-a-loop-wrong/) | RV32I | different | different | The same loop, but one side asks at most nine times. |
+| [calls-in-a-loop](calls-in-a-loop/) | RV32I | equivalent | equivalent | A loop that calls a function until it answers something else than 0, at most ten times, compiled with `-O0` and with `-O2`. |
+| [calls-in-a-loop-wrong](calls-in-a-loop-wrong/) | RV32I | different | different | The loop of `calls-in-a-loop` with at most ten calls and with at most nine. |
 | [calls-optimization-levels](calls-optimization-levels/) | RV32I | equivalent | equivalent | Three calls compiled with `-O0` and with `-O2`: numbers in the stack frame, or in `s0` and `s1`. |
 | [calls-with-memory](calls-with-memory/) | RV32I | equivalent | equivalent | A call that gets the address of a variable in the stack frame and memory from the caller, compiled with `-O0` and with `-O2`. |
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
@@ -80,7 +80,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [count-quoted](count-quoted/) | RV32I | equivalent | equivalent | Characters between quotes in five bytes, where a backslash takes the next one along: GCC's `-O2` code goes on by one byte or by two, and its `-O1` code by one. |
 | [count-quoted-escape](count-quoted-escape/) | RV32I | different | different | The count of `count-quoted`, but on one side a quote behind a backslash ends the string. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
-| [crc32-table](crc32-table/) | RV32I | equivalent | unknown | CRC-32 of up to four bytes, bit by bit against one lookup per byte in a table of 256 words. |
+| [crc32-table](crc32-table/) | RV32I | equivalent | equivalent | CRC-32 of up to four bytes, bit by bit against one lookup per byte in a table of 256 words. |
 | [crc32-table-wrong](crc32-table-wrong/) | RV32I | different | different | `crc32-table` with one wrong word among the 256 of the table. |
 | [digit-range](digit-range/) | RV32I | different | different | A bug in a C library: a test for the digits 1 to 9 that also accepts every smaller character. |
 | [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |

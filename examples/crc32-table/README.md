@@ -10,10 +10,9 @@ The buffer is limited: the claim allows 0 to 4 bytes (`a1` below 5).
 The source is C, compiled with GCC 16.2.0 using `-march=rv32i -mabi=ilp32 -O2`. The claim compares all registers except
 `t0` through `t6` and `a1` through `a7`, and all of memory.
 
-The results are the same, and Matchmark answers `unknown`: the proof about lookups among 256 words is too large for
-the search ([cheaper lookups in large tables](../../tasks/large-table-lookups.md)).
-The check of the examples asks with `--seconds 30` (`seconds` in `expected.json`): with 120 seconds, Lean takes more
-than 20 GB of memory before the answer is `unknown`.
+The results are the same, and the answer is `equivalent`. Each bit of the index changes the same bits of the word in
+the table, whatever the other bits are. The proof uses this, and has no choice between
+[the 256 words](../../docs/how-it-works.md#tables).
 
 [crc32-table-wrong](../crc32-table-wrong/) is the same claim with one wrong word in the table. See `expected.json`
 for the independent evidence.

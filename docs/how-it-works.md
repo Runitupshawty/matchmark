@@ -132,7 +132,7 @@ shift by a register takes a row for each of the five bits of the amount.
 Of each sum the search remembers which rows it adds up, how many times each of them, and a constant. This is
 its *total*. A row that is a sum itself does not appear there, only the rows that it adds up. So the same sum
 has the same total, whichever way it was added up. Subtracting a row is adding it 2^32 - 1 times, and a shift
-to the left by a constant is a multiplication. This settles three questions without the solver:
+to the left by a constant is a multiplication. This settles these questions without the solver:
 
 - Is this sum there already? Then it is in the same row. After `addi sp, sp, -32` and `addi sp, sp, 32`,
   `sp` is in the row that it had before. A loop that adds up an array from the first element to the last
@@ -141,6 +141,8 @@ to the left by a constant is a multiplication. This settles three questions with
 - Do two sums differ by a constant? Then a branch that asks whether they are equal has one way, as at the
   end of a loop that moves a pointer. Which of the two is smaller depends on the rows, because a sum can
   pass the highest address and go on at zero. The solver decides that.
+- Do two sums differ by one row and a constant? Then a branch that asks whether they are equal compares this row with
+  a number. So a loop that ends when the pointer `p + i` is `p + n` asks the same as one that ends when `i` is `n`.
 
 A total is one large number, with 64 bits for the constant and 64 bits for each row. To add up two sums, the
 proof checkers add two such numbers. That is one step for them, no matter how many rows there are. Only the
@@ -272,6 +274,14 @@ and in no others. With a stack and a buffer in one claim, this takes the conditi
 If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
 missing.
 
+### Exclusive or of bits
+
+Checksums such as CRC-32 only shift, mask and combine with exclusive or. Every bit of their result is then the
+exclusive or of some bits of the input. The search keeps for each row which bits these are, its *mix*, and two results
+with the same mix are in the same row. So a CRC that takes one bit at a time ends in the same row as one that takes
+eight bits at a time, without a step of the solver. A mix is one natural number with 32 bits for each bit of the first
+512 rows, because the checkers do an exclusive or of two large numbers in one step.
+
 ### Tables
 
 In `table[x & 15]` the address depends on the input, so no single cell belongs to this load. Test runs say which part
@@ -282,7 +292,13 @@ takes one choice for each number of the table: between the old number and the st
 
 The clauses also have the case that the address is outside of the table or between two of its numbers. The solver has
 to show that this cannot happen, from the conditions of the claim or from the code, as with `x & 15`. If the index
-can be 16, there is no proof, and the reason names an input for which the code leaves the table.
+can be 16, there is no proof, and the reason names an input for which the code leaves the table. If the row is known
+to have ones only in bits that keep the address in the table, as after a mask, there is nothing to show.
+
+In some tables with given numbers, each bit of the index changes the same bits of the number, whatever the other bits
+are. The table of a CRC is one, and so is any table whose numbers come from the index by shifts and exclusive ors. The
+search finds these tables by looking at the numbers. A load then takes no choices, but for each bit of the index one
+exclusive or with a number that is zero if the bit is zero. For 256 words that is eight in place of 255.
 
 - A table has at most 256 numbers. Behind that the answer is `unknown`.
 - A load or store has one table: one part of memory, the same in every run. All numbers of the table have the size
@@ -381,11 +397,13 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Operations.lean` | Which rows and clauses each operation gets |
 | `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
 | `Total.lean` | Sums: which rows they add up, how many times each of them, and a constant |
+| `Mix.lean` | Exclusive ors: which bits of which rows they combine, and a constant |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Bytes.lean` | The row of a number that is loaded as several bytes, and the rows of the bytes of a number that is stored |
 | `Access.lean` | What one instruction does to the rows of a place: a calculation, or a load or store at a register's first value plus a constant |
+| `Linear.lean` | Tables in which each bit of the index changes the same bits of the number |
 | `Lookup.lean` | Loads and stores in a table: the choice between its numbers, and whether the address is that of one of them |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and so can a result that is 0 or 1. Two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
