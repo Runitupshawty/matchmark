@@ -24,6 +24,7 @@ structure Workshop where
   dir : FilePath
   claim : Claim
   armClaim : Option Armv6M.Claim := none
+  callsClaim : Option Calls.Claim := none
   /-- the folder with Lean's programs -/
   programs : FilePath
   /-- the folder with the compiled modules that drafts can import -/
@@ -38,6 +39,8 @@ structure Draft where
   lemmas : String := ""
   /-- the tactics that prove the theorem, indented by two spaces -/
   proof : String
+  /-- modules that are compiled here first, so that the draft can import them: path and content -/
+  modules : List (String × String) := []
 
 /-- The registers for an input, as Lean source. -/
 def Input.regsSource (input : Input) : String :=
@@ -48,11 +51,6 @@ def Input.regsSource (input : Input) : String :=
 def Input.source (input : Input) : String :=
   let bytes := input.bytes.map fun (address, byte) => s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else "
   s!"⟨{input.regsSource}, fun a => {String.join bytes}0#8⟩"
-
-/-- The whole source file for a draft. -/
-def Draft.source (d : Draft) (c : Claim) : String :=
-  String.join (d.imports.map fun m => s!"import {m}\n") ++
-  Challenge.header c ++ d.lemmas ++ "\n" ++ Challenge.statement d.verdict ++ d.proof ++ "\n"
 
 /--
 What Lean's judge wants to find in an exported proof besides the theorem: the axioms, and the
@@ -82,16 +80,33 @@ def Workshop.setUpArm (dir : FilePath) (claim : Armv6M.Claim) (modules : Option 
   let w ← Workshop.setUp dir ⟨[], [], [], [], []⟩ modules
   return { w with armClaim := some claim }
 
+/-- Sets up a workshop for a claim with calls. -/
+def Workshop.setUpCalls (dir : FilePath) (claim : Calls.Claim) (modules : Option FilePath := none) :
+    IO Workshop := do
+  let w ← Workshop.setUp dir ⟨[], [], [], [], []⟩ modules
+  return { w with callsClaim := some claim }
+
+/-- The start of the statement file, which defines the claim. -/
+def Workshop.header (w : Workshop) : String :=
+  match w.armClaim, w.callsClaim with
+  | some c, _ => Challenge.armHeader c
+  | none, some c => Challenge.callsHeader c
+  | none, none => Challenge.header w.claim
+
 /-- Compiles a draft and exports it. The error says why that did not work. -/
 def Workshop.try (w : Workshop) (d : Draft) (seconds : Nat) : IO (Except String FilePath) := do
-  let source := match w.armClaim with
-    | none => d.source w.claim
-    | some c => String.join (d.imports.map fun m => s!"import {m}\n") ++
-        Challenge.armHeader c ++ d.lemmas ++ "\n" ++ Challenge.statement d.verdict ++ d.proof ++ "\n"
+  let source := String.join (d.imports.map fun m => s!"import {m}\n") ++
+    w.header ++ d.lemmas ++ "\n" ++ Challenge.statement d.verdict ++ d.proof ++ "\n"
   Project.writeFile w.dir "Solution.lean" source
   let run (program : String) (args : Array String) (seconds : Nat) :=
     Project.run w.dir (w.programs / program).toString args seconds
       #[("LEAN_PATH", some s!"{w.modules}{System.SearchPath.separator}.")]
+  for (path, content) in d.modules do
+    Project.writeFile w.dir path content
+    let some built ← run "lean" #["-o", (FilePath.mk path).withExtension "olean" |>.toString, path] seconds
+      | return .error s!"{path} was not compiled after {seconds} seconds"
+    if built.code != 0 then
+      return .error (built.out ++ built.err)
   let some built ← run "lean" #["-o", "Solution.olean", "Solution.lean"] seconds
     | return .error s!"the proof was not finished after {seconds} seconds"
   if built.code != 0 then

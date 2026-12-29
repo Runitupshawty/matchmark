@@ -2,7 +2,7 @@
 title: Design proofs for loops without a limit and write two by hand
 milestone: 3
 order: 140
-status: open
+status: done
 needs: prove-memory
 size: medium
 touches: docs/design/beyond-straight-line.md, Tests, tasks

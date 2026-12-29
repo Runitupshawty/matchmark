@@ -392,7 +392,7 @@ def suite : Suite where
   name := "search for differences in memory"
   run _ := do
     let found := different.map fun (label, c, registers, rows, places) => do
-      let some simple := (← Different.find c 10000).input | return check s!"{label} is found" false
+      let some simple := (← Different.find c 60000).input | return check s!"{label} is found" false
       IO.FS.withTempDir fun dir => do
         let proof ← Different.prove (← Workshop.setUp dir c) simple 120
         return .all [
@@ -408,7 +408,8 @@ def suite : Suite where
         (t.input.isNone && t.same > 0 && right t && stuck && t.lateInput.isSome == (t.late > 0) &&
           t.outsideInput.isSome == (t.outside > 0))
     let foundSoon := soon.map fun (label, c, most) => do
-      let t ← Different.find c 10000
+      -- the number of runs counts, so a busy computer gets more time than the search needs
+      let t ← Different.find c 60000
       return check s!"{label} is found after {t.same + t.outside} runs without a difference" <|
         t.input.isSome && t.same + t.outside ≤ most
     let claims := ((List.range 400).mapM madeUp |>.run (mkStdGen 1)).1
