@@ -217,8 +217,9 @@ private def codeObstacle (side : String) (code : List (BitVec 16)) (aligned : Bo
     | some .bxLr => none
     | some (.ldrPc ..) =>
       if aligned then some s!"{which}, loads a word that is not in the listed code"
-      else some <| s!"{which}, loads a word behind the code, and the claim does not say where the code " ++
-        "starts. Add \"align\": 4 to the claim only if both functions really start at a multiple of four."
+      else some <| s!"{which}, loads a word behind the code, and the claim does not say that the code " ++
+        "starts at a multiple of four. Add \"align\": 4 to the claim only if both functions really start at " ++
+        "a multiple of four."
     | _ => some s!"the model does not cover {which}"
 
 /-- Why the search cannot return a verdict for this claim. -/
