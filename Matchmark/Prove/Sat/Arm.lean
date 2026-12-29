@@ -84,6 +84,10 @@ def byteCalculations : ByteOp → RV32.Reg → RV32.Reg → List RV32.Instr
       .imm .srl 21#5 m 8#32, .imm .and 21#5 21#5 0xff#32,
       .reg .or d 20#5 21#5 ]
 
+/-- A write to `sp` clears its lowest two bits. -/
+def alignSp (d : Reg) : List RV32.Instr :=
+  if d.val = 13 then [.imm .and (place d) (place d) 0xfffffffc#32] else []
+
 /--
 The calculations that an instruction does. The flags are left out if nobody asks for them. An instruction that
 takes C in asks for them, and has no calculations without them.
@@ -207,7 +211,9 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     if flags then .reg .add 20#5 n m :: carryAndOverflow n m ++ signAndZero 20#5 else []
   | .tst n m =>
     if flags then .reg .and 20#5 (place (low n)) (place (low m)) :: signAndZero 20#5 else []
-  | .bxLr => []
+  | .mov d m => .reg .or (place d) (place m) 0#5 :: alignSp d
+  | .add d m => .reg .add (place d) (place d) (place m) :: alignSp d
+  | .nop | .bxLr => []
 
 /-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
 def onlyFlags : List RV32.Instr :=
@@ -689,6 +695,24 @@ theorem carry_in_bit (a b : Word) (c : Bool) : decide (2 ^ 32 ≤ a.toNat + b.to
   rw [out, word, BitVec.carry_succ 31, BitVec.getLsbD_add_add_bool (by decide)]
   cases a.getLsbD 31 <;> cases b.getLsbD 31 <;> cases BitVec.carry 31 a b c <;> rfl
 
+/-- A write as `mov` and `add` do it, with `sp` aligned afterwards. Registers from 16 on stay as they were. -/
+theorem put_like {r : RV32.Regs} {regs : Regs} (h : ∀ i, RV32.read r (place i) = regs i) (d : Reg) (v : Word) :
+    (∀ j, RV32.read ((alignSp d).foldl RV32.exec (RV32.write r (place d) v)) (place j) = put regs d v j) ∧
+      ∀ k : RV32.Reg, 16 ≤ k.toNat →
+        RV32.read ((alignSp d).foldl RV32.exec (RV32.write r (place d) v)) k = RV32.read r k := by
+  have low (k : RV32.Reg) (hk : 16 ≤ k.toNat) : (k = 0#5) = False := eq_false fun e => by subst e; simp at hk
+  unfold alignSp put write
+  by_cases hd : d.val = 13
+  · simp only [hd, ↓reduceIte, List.foldl_cons, List.foldl_nil, RV32.exec, read_write, place_eq, place_ne_zero,
+      RV32.Op.eval]
+    refine ⟨fun j => ?_, fun k hk => ?_⟩
+    · by_cases hj : j = d <;> simp [hj, h]
+    · simp [low k hk, low_place _ k hk]
+  · simp only [hd, ↓reduceIte, List.foldl_nil, read_write, place_eq, place_ne_zero]
+    refine ⟨fun j => ?_, fun k hk => ?_⟩
+    · by_cases hj : j = d <;> simp [hj, h]
+    · simp [low k hk, low_place _ k hk]
+
 set_option maxRecDepth 4096 in
 /-- An instruction does what its calculations do. -/
 theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (i : Instr)
@@ -704,6 +728,8 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
         simp only [regs, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq', BitVec.sshiftRight_eq', BitVec.reduceAnd,
           BitVec.reduceToNat, extend_half, extend_byte, keep_half, keep_byte, reverse_word, reverse_halves,
           reverse_signed_byte]
+    case false.mov d m | true.mov d m | false.add d m | true.add d m =>
+      rw [(put_like regs d _).1 j]
     case false.adcs | false.sbcs => exact absurd (asked rfl) Bool.false_ne_true
     case true.adcs d m | true.sbcs d m =>
       have carry : (RV32.read r 18#5).getLsbD 31 = s.flags.c := h.flag rfl .c
@@ -741,6 +767,13 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
         | simpa only [flagPlace, flagBit, Flag.read] using flag .z
         | simpa only [flagPlace, flagBit, Flag.read] using carry
         | simpa only [flagPlace, flagBit, Flag.read] using flag .v
+    case mov.n d m | mov.z d m | mov.c d m | mov.v d m | add.n d m | add.z d m | add.c d m | add.v d m =>
+      rw [(put_like regs d _).2 _ (by decide)]
+      first
+      | simpa only [flagPlace, flagBit, Flag.read] using flag .n
+      | simpa only [flagPlace, flagBit, Flag.read] using flag .z
+      | simpa only [flagPlace, flagBit, Flag.read] using carry
+      | simpa only [flagPlace, flagBit, Flag.read] using flag .v
     case adds.c a b =>
       rw [carry_bit]
       simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
@@ -920,17 +953,12 @@ theorem onlyFlags_ends {r : RV32.Regs} {s : State} (h : Like true r s) :
   · rw [← h.flag rfl f, ← and_flagWord]
     cases f <;> simp only [onlyFlags, List.map_cons, List.map_nil, flagPlace] <;> calculate
 
-/-- No instruction changes `lr`. -/
-theorem exec_lr (s : State) (i : Instr) : (exec s i).regs ⟨14, by decide⟩ = s.regs ⟨14, by decide⟩ := by
-  have other (d : LowReg) : (⟨14, by decide⟩ : Reg) ≠ low d := by
-    revert d; decide
-  cases i <;> simp only [exec, write] <;> first | rfl | exact ite_eq_right (other _)
-
-/-- The code returns, and the calculations end with what it returns with. -/
+/-- The code returns, and the calculations end with what it returns with. The return address is the final `lr`
+with its lowest bit cleared; `odd` says that the calculations end with an odd `lr`. -/
 theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : List RV32.Instr} {index : Nat}
     {r : RV32.Regs} {s : State} (h : calculations flags rest = some is) (there : code.drop index = rest)
-    (like : Like flags r s) (odd : (s.regs ⟨14, by decide⟩).getLsbD 0 = true) :
-    ∃ s', Returns code ⟨s.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, s'⟩ index s ∧
+    (like : Like flags r s) (odd : (RV32.read (is.foldl RV32.exec r) (place ⟨14, by decide⟩)).getLsbD 0 = true) :
+    ∃ s', Returns code ⟨s'.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, s'⟩ index s ∧
       Ends flags (is.foldl RV32.exec r) s' := by
   induction rest generalizing index is r s with
   | nil => cases h
@@ -943,10 +971,12 @@ theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : Lis
     · cases h
     · rename_i hw
       cases h
-      refine ⟨s, .ret (by simp only [step, now, hw, Option.bind_some, odd, ↓reduceIte]), ?_⟩
-      cases flags with
-      | false => exact ⟨like.regs, nofun⟩
-      | true => exact onlyFlags_ends like
+      have ends : Ends flags ((if flags then onlyFlags else []).foldl RV32.exec r) s := by
+        cases flags with
+        | false => exact ⟨like.regs, nofun⟩
+        | true => exact onlyFlags_ends like
+      rw [ends.regs] at odd
+      exact ⟨s, .ret (by simp only [step, now, hw, Option.bind_some, odd, ↓reduceIte]), ends⟩
     · rename_i i notReturn hw
       split at h
       · cases h
@@ -956,9 +986,9 @@ theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : Lis
       have next : code.drop (index + 1) = rest := by
         rw [← List.drop_drop, there]
         rfl
+      rw [List.foldl_append] at odd
       obtain ⟨s', run, ends⟩ := ih hm next (translate_like like i fun reads => by
-        cases flags <;> simp_all) (by rw [exec_lr]; exact odd)
-      rw [exec_lr] at run
+        cases flags <;> simp_all) odd
       refine ⟨s', .step ?_ run, by rwa [List.foldl_append]⟩
       cases i with
       | bxLr => exact absurd rfl notReturn

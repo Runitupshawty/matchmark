@@ -33,6 +33,10 @@ def record():
         if not match:
             continue
         name, args = match[3], match[4].split("@")[0].split(";")[0].strip()
+        # objdump names 46c0 `nop`, with `mov r8, r8` in its comment
+        if name == "nop" and match[4].split("@")[-1].strip() == "(mov r8, r8)":
+            name, args = "mov", "r8, r8"
+        high = r"(r(?:1[0-4]|[0-9])|sl|fp|ip|sp|lr)"
         forms = [
             ("cmp", r"r([0-7]), #([0-9]+)", 19),
             ("cmp", r"(r(?:1[0-4]|[0-9])|sl|fp|ip|sp|lr), (r(?:1[0-4]|[0-9])|sl|fp|ip|sp|lr)", 20),
@@ -70,6 +74,9 @@ def record():
             ("negs", r"r([0-7]), r([0-7])", 15),
             ("rsbs", r"r([0-7]), r([0-7]), #0", 15),
             ("mvns", r"r([0-7]), r([0-7])", 10),
+            ("mov", rf"{high}, {high}", 35),
+            ("add", rf"{high}, {high}", 36),
+            ("nop", r"", 37),
         ]
         for mnemonic, pattern, kind in forms:
             operands = re.fullmatch(pattern, args)

@@ -12,8 +12,10 @@ What `Check` does for RISC-V, for the calculations that `Arm` makes of Arm code.
 the same clauses for each calculation, and the same comparison at the end. Only the start differs, because
 a condition can also be about one bit or a flag, and Arm code with branches is not covered.
 
-`bx lr` returns only if the lowest bit of `lr` is one. So the clause for the comparison also says that it
-could be zero, and a proof is found only if the conditions rule that out.
+`bx lr` returns only if the lowest bit of `lr` is one when it runs. So the clause for the comparison also
+says that it could be zero at the end of either side, and a proof is found only if that is ruled out. `lr`
+always counts: with its lowest bit one on both sides, the two return addresses are the same exactly when the
+two values of `lr` are.
 -/
 
 set_option autoImplicit false
@@ -45,6 +47,9 @@ def start (assume : List Armv6M.Cond) : State :=
   let s := Sat.start 32 (limits assume)
   { s with known := knownBits s.row assume ++ s.known }
 
+/-- The link register. -/
+abbrev lr : Armv6M.Reg := ⟨14, by decide⟩
+
 /-- Does calculations one after the other. -/
 def calculate : List RV32.Instr → State → Option State
   | [], s => some s
@@ -53,9 +58,11 @@ def calculate : List RV32.Instr → State → Option State
     | none => none
     | some s => ready s.next fun next => calculate rest { s with next }
 
-/-- The registers that count: those that may not differ and, if the claim compares them, the flags. -/
+/-- The registers that count: `lr`, which gives the return address, those that may not differ and, if the claim
+compares them, the flags. -/
 def counts (c : Armv6M.Claim) (i : Nat) : Bool :=
-  (1 ≤ i && i ≤ 15 && !c.mayDiffer.any fun reg => reg.val + 1 == i) || (c.compareFlags && 16 ≤ i && i ≤ 19)
+  (1 ≤ i && i ≤ 15 && (i == 15 || !c.mayDiffer.any fun reg => reg.val + 1 == i)) ||
+    (c.compareFlags && 16 ≤ i && i ≤ 19)
 
 /-- Whether the calculations follow the flags: the claim compares them, or an instruction takes C in. -/
 def follows (c : Armv6M.Claim) : Bool :=
@@ -73,9 +80,18 @@ def problem (c : Armv6M.Claim) : Option Problem :=
       match calculate right { a with row := s.row } with
       | none => none
       | some b =>
-        some (compare 32 (counts c) [⟨s.row (place ⟨14, by decide⟩).toNat, 0, false⟩] a.row b.row b.next
-          b.families b.known)
+        some (compare 32 (counts c) [⟨a.row (place lr).toNat, 0, false⟩, ⟨b.row (place lr).toNat, 0, false⟩]
+          a.row b.row b.next b.families b.known)
   | _, _ => none
+
+/-- The rows that hold `lr` at the end of the left side and of the right side, as in `problem`. -/
+def endRows (c : Armv6M.Claim) : Option (Nat × Nat) := do
+  let left ← calculations (follows c) c.left
+  let right ← calculations (follows c) c.right
+  let s := start c.assume
+  let a ← calculate left s
+  let b ← calculate right { a with row := s.row }
+  return (a.row (place lr).toNat, b.row (place lr).toNat)
 
 /-! ## Why this is right -/
 
@@ -184,26 +200,35 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
   obtain ⟨returned, same⟩ := registers_same contradiction nextb (fun rows hrows => (fb rows hrows).families)
     (fun rows hrows => (fb rows hrows).known)
     (fun i rows hrows => (fa rows (hrows.of_prefix leb)).row i) fun i rows hrows => (fb rows hrows).row i
-  -- so both sides return, and nothing that counts can differ
+  -- so both sides end with an odd `lr`, return, and nothing that counts can differ
   have like := registers_like (follows c) s
-  have odd : (s.regs ⟨14, by decide⟩).getLsbD 0 = true := by
-    cases hodd : (s.regs ⟨14, by decide⟩).getLsbD 0 with
+  have oddAt {row : Nat} {v : Word} (puts : Puts vb row v) (l : Lit) (hl : l = ⟨row, 0, false⟩)
+      (no : ¬ Settles vb l true) : v.getLsbD 0 = true := by
+    subst hl
+    cases hodd : v.getLsbD 0 with
     | true => rfl
     | false =>
-      refine absurd ⟨by simp, fun rows hrows => ?_⟩ (returned _ (.head _))
+      refine absurd ⟨by simp, fun rows hrows => ?_⟩ no
       simp only [Lit.eval]
-      rw [(began rows (hrows.of_prefix (lea.trans leb))).row, like.regs, hodd]
+      rw [puts rows hrows, hodd]
       rfl
-  obtain ⟨sa, runa, enda⟩ := calculations_run (index := 0) hleft rfl like odd
-  obtain ⟨sb, runb, endb⟩ := calculations_run (index := 0) hright rfl like odd
-  refine ⟨_, _, runa, runb, rfl, fun i hi => ?_, fun flags => ?_⟩
+  have odda := oddAt (fun rows hrows => (fa rows (hrows.of_prefix leb)).row (place lr)) _ rfl
+    (returned _ (.head _))
+  have oddb := oddAt (fun rows hrows => (fb rows hrows).row (place lr)) _ rfl
+    (returned _ (.tail _ (.head _)))
+  obtain ⟨sa, runa, enda⟩ := calculations_run (index := 0) hleft rfl like odda
+  obtain ⟨sb, runb, endb⟩ := calculations_run (index := 0) hright rfl like oddb
+  have sameLr : sa.regs lr = sb.regs lr := by
+    rw [← enda.regs, ← endb.regs]
+    exact same _ (by simp [counts, place])
+  refine ⟨_, _, runa, runb, ⟨by simp only [sameLr], fun i hi => ?_, fun flags => ?_⟩⟩
   · rw [← enda.regs, ← endb.regs]
     refine same _ ?_
     have := i.isLt
     have number : (place i).toNat = i.val + 1 := by simp [place]; omega
     simp only [counts, number, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
       List.any_eq_false, beq_iff_eq]
-    refine .inl ⟨by omega, fun reg hreg he => hi ?_⟩
+    refine .inl ⟨by omega, .inr fun reg hreg he => hi ?_⟩
     have : reg = i := Fin.ext (by omega)
     exact this ▸ hreg
   · have followed : follows c = true := by simp [follows, flags]
