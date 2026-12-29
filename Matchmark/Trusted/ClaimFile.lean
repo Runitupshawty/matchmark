@@ -430,6 +430,54 @@ def fits (compressed : Bool) (c : Calls.Claim) : Except String Unit := do
 def unmoved (c : Variables.Claim) : Calls.Claim :=
   { function := c.function.toFunction, left := c.left, right := c.right, calls := c.calls.map (·.toFunction) }
 
+/--
+What the definitions of `Variables.lean` take for granted about the variables. A claim without it would be one about
+which nothing can be said, or would mean something else than what is written: a word that does not fit into its
+variable or that is in code would not count, and a variable that goes past the last address would go on at the first
+one.
+-/
+def variablesFit (c : Variables.Claim) : Except String Unit := do
+  for (x, i) in c.variables.zipIdx do
+    within s!"variables: entry {i + 1}" do
+      for (side, start, code) in [("left", x.left, c.left), ("right", x.right, c.right)] do
+        if start.toNat + x.size > 2 ^ 32 then throw s!"{side}: the {x.size} bytes go past the last address"
+        for (p, k) in code.zipIdx do
+          if start.toNat < pieceEnd p && p.start.toNat < start.toNat + x.size then
+            throw s!"{side}: the variable has a byte in the code of the claim, in entry {k + 1} of '{side}'"
+      for (y, k) in (c.variables.take i).zipIdx do
+        if y.name == x.name then throw s!"name: entry {k + 1} has the same name"
+        for (side, mine, other) in [("left", x.left, y.left), ("right", x.right, y.right)] do
+          if mine.toNat < other.toNat + y.size && other.toNat < mine.toNat + x.size then
+            throw s!"{side}: the variable shares a byte with entry {k + 1}"
+      for (g, k) in c.calls.zipIdx do
+        for (side, start, function) in [("left", x.left, g.left), ("right", x.right, g.right)] do
+          if x.kind != .code && start.toNat ≤ function.toNat && function.toNat < start.toNat + x.size then
+            throw s!"{side}: entry {k + 1} of 'calls' begins in this variable, so its kind has to be code"
+      unless x.kind != .code || x.addresses.isEmpty do
+        throw "addresses: a variable of the kind code has no words that hold an address"
+      for (o, j) in x.addresses.zipIdx do
+        within s!"addresses: entry {j + 1}" do
+          unless o + 4 ≤ x.size do
+            throw s!"the 4 bytes from byte {o} do not fit into the {x.size} bytes of the variable"
+          for (p, k) in (x.addresses.take j).zipIdx do
+            if o < p + 4 && p < o + 4 then throw s!"the word shares a byte with that of entry {k + 1}"
+
+/-- A register holds an address only if the function reads it, or returns something in it. -/
+def addressesFit (f : Variables.Function) : Except String Unit := do
+  for r in f.addressArgs do
+    unless f.args.contains r || f.mayRead.contains r do
+      throw s!"addressArgs: '{regName r}' is neither in 'arguments' nor in 'mayRead'"
+  for r in f.addressResults do
+    unless f.results.contains r do throw s!"addressResults: '{regName r}' is not in 'results'"
+
+/-- What the parts of a claim that may name moved variables have to be to each other. -/
+def movedFits (compressed : Bool) (c : Variables.Claim) : Except String Unit := do
+  fits compressed (unmoved c)
+  within "function" (addressesFit c.function)
+  for (f, i) in c.calls.zipIdx do
+    within s!"calls: entry {i + 1}" (addressesFit f)
+  variablesFit c
+
 /-- The claim says something that a claim with calls cannot say. -/
 def moved (c : Variables.Claim) : Bool :=
   !c.variables.isEmpty || c.gp.isSome ||
@@ -481,7 +529,7 @@ def withCalls (compressed : Bool) (dir : FilePath) (j : Json) : ExceptT String I
     variables := ← ExceptT.mk (pure ((get "variables").elim (.ok []) fun x =>
       within "variables" (list variableEntry x)))
     gp := ← ExceptT.mk (pure ((get "gp").elim (.ok none) fun x => within "gp" (some <$> globalPointers x))) }
-  ExceptT.mk (pure (fits compressed (unmoved claim)))
+  ExceptT.mk (pure (movedFits compressed claim))
   return claim
 
 /-- The first instruction of a claim with calls that only processors with the M extension have. -/

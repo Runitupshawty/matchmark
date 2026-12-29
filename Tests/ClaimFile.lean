@@ -492,6 +492,76 @@ Right:
     check s!"a claim with calls is shown:\n{shown}" (shown.startsWith expected)] ++
     mentions.map (fun text => check s!"show prints {text}:\n{fullShown}" (fullShown.contains text))
 
+/-- A variable of a claim file, with some of its values replaced, or with more behind them. -/
+def variableText (name := "x") (left := "0x9000") (right := "0xa000") (bytes := "8") (kind := "data")
+    (more := "") : String :=
+  s!"\{'name': '{name}', 'left': '{left}', 'right': '{right}', 'bytes': {bytes}, 'kind': '{kind}'{more}}"
+
+/-- `callsFile` with these variables. -/
+def variablesFile (variables : List String) (function := compared)
+    (calls := s!"[{only "g" "0x2ffc" "0x3ffc"}]") : String :=
+  callsFile (function := function) (calls := calls) (more := s!", 'variables': [{", ".intercalate variables}]")
+
+/-- Claim files about moved variables that are refused, and what the message says. -/
+def refusedVariables : List (String × String) :=
+  let one (text message : String) := (variablesFile [text], "variables: entry 1: " ++ message)
+  let second (text message : String) :=
+    (variablesFile [variableText, text], "variables: entry 2: " ++ message)
+  let g (more : String) := s!"[\{'name': 'g', 'left': '0x2ffc', 'right': '0x3ffc', {more}}]"
+  [
+    one "{'name': 'x', 'left': '0x9000', 'right': '0xa000', 'kind': 'data'}" "the key 'bytes' is missing",
+    one "{'left': '0x9000', 'right': '0xa000', 'bytes': 4, 'kind': 'data'}" "the key 'name' is missing",
+    one "{'name': 'x', 'right': '0xa000', 'bytes': 4, 'kind': 'data'}" "the key 'left' is missing",
+    one "{'name': 'x', 'left': '0x9000', 'bytes': 4, 'kind': 'data'}" "the key 'right' is missing",
+    one "{'name': 'x', 'left': '0x9000', 'right': '0xa000', 'bytes': 4}" "the key 'kind' is missing",
+    one (variableText (name := "")) "name: name must not be empty",
+    one (variableText (bytes := "0")) "bytes: a whole number from 1 to 4294967296 is needed",
+    one (variableText (bytes := "4294967297")) "bytes: a whole number from 1 to 4294967296 is needed",
+    one (variableText (bytes := "'4'")) "bytes: a whole number from 1 to 4294967296 is needed",
+    one (variableText (left := "0x100000000")) "left: ",
+    one (variableText (left := "0xfffffffc")) "left: the 8 bytes go past the last address",
+    one (variableText (right := "0xfffffff9")) "right: the 8 bytes go past the last address",
+    one (variableText (kind := "text")) "kind: data, constant or code is needed",
+    one (variableText (more := ", 'size': 4")) "unknown key 'size'",
+    second (variableText (left := "0x9100") (right := "0xa100")) "name: entry 1 has the same name",
+    second (variableText (name := "y") (left := "0x9007") (right := "0xa100"))
+      "left: the variable shares a byte with entry 1",
+    second (variableText (name := "y") (left := "0x9100") (right := "0x9ffd"))
+      "right: the variable shares a byte with entry 1",
+    second (variableText (name := "y") (left := "0x9100") (right := "0xa000") (kind := "code"))
+      "right: the variable shares a byte with entry 1",
+    one (variableText (left := "0x1004")) "left: the variable has a byte in the code of the claim, in entry 1",
+    one (variableText (left := "0xffc") (kind := "code"))
+      "left: the variable has a byte in the code of the claim, in entry 1",
+    one (variableText (right := "0x2007") (kind := "constant"))
+      "right: the variable has a byte in the code of the claim, in entry 1",
+    one (variableText (left := "0x2ffc")) "left: entry 1 of 'calls' begins in this variable",
+    one (variableText (right := "0x3ff8") (kind := "constant")) "right: entry 1 of 'calls' begins in this variable",
+    one (variableText (kind := "code") (more := ", 'addresses': [0]")) "addresses: a variable of the kind code",
+    one (variableText (more := ", 'addresses': [6]"))
+      "addresses: entry 1: the 4 bytes from byte 6 do not fit into the 8 bytes",
+    one (variableText (more := ", 'addresses': [-4]")) "addresses: entry 1: a whole number is needed",
+    one (variableText (more := ", 'addresses': [0, 0]"))
+      "addresses: entry 2: the word shares a byte with that of entry 1",
+    one (variableText (more := ", 'addresses': [2, 4]"))
+      "addresses: entry 2: the word shares a byte with that of entry 1",
+    (variablesFile [] (function := with_ "'addressArgs': ['a1']"),
+      "function: addressArgs: 'a1' is neither in 'arguments' nor in 'mayRead'"),
+    (variablesFile [] (function := with_ "'addressResults': ['a1']"),
+      "function: addressResults: 'a1' is not in 'results'"),
+    (variablesFile [] (function := with_ "'addressArgs': ['b0']"), "function: addressArgs: entry 1: unknown register"),
+    (variablesFile [] (calls := g "'arguments': [], 'results': [], 'addressArgs': ['a0']"),
+      "calls: entry 1: addressArgs: 'a0' is neither"),
+    (variablesFile [] (calls := g "'arguments': ['a0'], 'results': [], 'addressResults': ['a0']"),
+      "calls: entry 1: addressResults: 'a0' is not in 'results'"),
+    -- two descriptions of one function, which differ only in where the addresses are
+    (variablesFile [] (calls := s!"[{only "g" "0x2ffc" "0x3ffc"}, {only "g" "0x2ffc" "0x3ffc"}]"),
+      "calls: entry 2: the name 'g' is used twice"),
+    (callsFile (more := ", 'gp': {'left': '0x9800'}"), "gp: the key 'right' is missing"),
+    (callsFile (more := ", 'gp': {'right': '0x9800'}"), "gp: the key 'left' is missing"),
+    (callsFile (more := ", 'gp': {'left': '0x9800', 'right': '0xa800', 'both': 1}"), "gp: unknown key 'both'"),
+    (callsFile (more := ", 'gp': '0x9800'"), "gp: an object is needed here")]
+
 /-- Claims about moved variables: what is read and written, and what is refused. -/
 def variables (dir : System.FilePath) : IO Result := do
   let path := dir / "variables.json"
@@ -536,7 +606,23 @@ def variables (dir : System.FilePath) : IO Result := do
   let asBefore ← match ← load fullText with
     | .ok (.calls c none) => pure (c == fullClaim && ClaimFile.renderAny (.calls c) == fullText)
     | _ => pure false
-  return .all <| written ++ alone ++ printed ++ examples ++ [
+  let refusals ← refusedVariables.mapM fun (text, message) => do
+    let text := text.replace "'" "\""
+    match ← load text with
+    | .ok _ => return check s!"{text} is refused" false
+    | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
+  -- right behind each other, up to the last address, words side by side, code at a named function
+  let edges ← [
+    variablesFile [variableText, variableText (name := "y") (left := "0x9008") (right := "0x9ff8")],
+    variablesFile [variableText (left := "0xfffffff8") (more := ", 'addresses': [4, 0]")],
+    variablesFile [variableText (left := "0x2ffc") (right := "0x3ffc") (kind := "code")],
+    variablesFile [variableText (left := "0x1008") (right := "0x1ff8")],
+    variablesFile [] (function := with_ "'mayRead': ['a1'], 'addressArgs': ['a0-a1'], 'addressResults': ['a0']")
+  ].mapM fun text => do
+    let text := text.replace "'" "\""
+    let read ← load text
+    return check s!"{text} is read" read.toOption.isSome
+  return .all <| written ++ alone ++ printed ++ refusals ++ edges ++ examples ++ [
     check "a claim with calls is read and written as before" (asBefore && ClaimFile.renderCalls fullClaim == fullText)]
 
 def suite : Suite where
