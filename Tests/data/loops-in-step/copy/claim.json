@@ -1,0 +1,64 @@
+{
+  "format": 2,
+  "processor": "rv32i",
+  "left": [
+    "00000693",
+    "02c6f063",
+    "00269713",
+    "00e507b3",
+    "0007a803",
+    "00e587b3",
+    "0107a023",
+    "00168693",
+    "fe5ff06f",
+    "00008067"
+  ],
+  "right": [
+    "00261713",
+    "00e50733",
+    "00e50c63",
+    "00052803",
+    "0105a023",
+    "00450513",
+    "00458593",
+    "fedff06f",
+    "00008067"
+  ],
+  "memory": [
+    {
+      "name": "from",
+      "at": "a0",
+      "bytes": 16384,
+      "access": "read"
+    },
+    {
+      "name": "to",
+      "at": "a1",
+      "bytes": 16384,
+      "access": "write"
+    }
+  ],
+  "assume": [
+    {
+      "register": "a0",
+      "multipleOf": 4
+    },
+    {
+      "register": "a1",
+      "multipleOf": 4
+    },
+    {
+      "register": "a2",
+      "below": "0x1000"
+    },
+    {
+      "apart": [
+        "from",
+        "to"
+      ]
+    }
+  ],
+  "mayDiffer": [
+    "a0-a7"
+  ]
+}

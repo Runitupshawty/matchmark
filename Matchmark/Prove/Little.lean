@@ -46,6 +46,7 @@ private def writesArm (c : Armv6M.Claim) : Bool :=
   (upToReturn c.left ++ upToReturn c.right).filterMap id |>.any fun i =>
     let (register, flags) : Option Nat × Bool := match i with
       | .bytes _ d _ => (some d.toNat, false)
+      | .ldrPc t _ => (some t.toNat, false)
       | .cmpConst .. | .cmp .. | .cmn .. | .tst .. => (none, true)
       | .bxLr | .nop => (none, false)
       | .mov d _ | .add d _ => (some d.val, false)
@@ -63,9 +64,28 @@ def writesNothing : Challenge.AnyClaim → Bool
   -- the called functions may write anything
   | .calls _ => false
 
-/-- The places, from 1, that are not marked. -/
-private def missed (length : Nat) (reached : Array Bool) : List Nat :=
-  (List.range length).filterMap fun i => if reached.getD i false then none else some (i + 1)
+/-- The places, from 1, that are not marked. Those in `data` hold no instructions and are left out. -/
+private def missed (length : Nat) (reached : Array Bool) (data : List Nat := []) : List Nat :=
+  (List.range length).filterMap fun i => if reached.getD i false || data.contains i then none else some (i + 1)
+
+/--
+The places behind the code that hold no instructions: the words that `ldr` instructions before the first return
+load, and a halfword of padding (`0000`, `nop` or `mov r8, r8`) that puts the first of them at a multiple of four.
+-/
+private def loaded (code : List (BitVec 16)) : List Nat :=
+  let upToReturn := (code.map Armv6M.decode).takeWhile (· != some .bxLr)
+  let words := upToReturn.zipIdx.flatMap fun
+    | (some (.ldrPc _ offset), i) =>
+      let first := (2 * i + 4) / 4 * 2 + 2 * offset.toNat
+      [first, first + 1]
+    | _ => []
+  match words.min? with
+  | some first =>
+    let before := first - 1
+    let padding := before % 2 == 1 && upToReturn.length < before &&
+      [0x0000#16, 0xbf00#16, 0x46c0#16].contains (code.getD before 0xffff#16)
+    if padding then before :: words else words
+  | none => []
 
 /--
 What to say about a claim that is proved. `reached` is what the trial runs of the search got to. Without it,
@@ -81,9 +101,9 @@ def little (claim : Challenge.AnyClaim) (reached : Option Search.Reached) : IO L
       | .armv6m c => pure (← ArmDifferent.find c 1000).reached
       | .calls _ => pure (#[], #[])
   let (left, right) := match claim with
-    | .rv32 c => (c.left.length, c.right.length)
-    | .armv6m c => (c.left.length, c.right.length)
-    | .calls _ => (0, 0)
-  return { left := missed left reached.1, right := missed right reached.2, nothingWritten := writesNothing claim }
+    | .rv32 c => (missed c.left.length reached.1, missed c.right.length reached.2)
+    | .armv6m c => (missed c.left.length reached.1 (loaded c.left), missed c.right.length reached.2 (loaded c.right))
+    | .calls _ => ([], [])
+  return { left, right, nothingWritten := writesNothing claim }
 
 end Matchmark.Prove

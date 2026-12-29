@@ -194,12 +194,30 @@ def armWord (w : BitVec 16) : String :=
   | some .nop => "nop"
   | some (.cmn n m) => s!"cmn {r n}, {r m}"
   | some (.tst n m) => s!"tst {r n}, {r m}"
+  | some (.ldrPc t i) => s!"ldr {r t}, [pc, #{4 * i.toNat}]"
   | some .bxLr => "bx lr"
 
+/--
+One line for each halfword. Behind the first `bx lr` the halfwords are numbers that the code may load, not
+instructions. A load shows the word that it loads, or why it loads none.
+-/
+def armSide (name : String) (code : List (BitVec 16)) (aligned : Bool) : String :=
+  let returns := code.findIdx? (Armv6M.decode · == some .bxLr)
+  let line (w : BitVec 16) (index : Nat) :=
+    if returns.any (· < index) then s!"  {w.toHex}  (a number, not run)" else
+    match Armv6M.decode w with
+    | some (.ldrPc _ offset) =>
+      let loads := if !aligned then
+          "loads nothing: the claim does not say that the code starts at a multiple of four"
+        else match Armv6M.literal code index offset with
+          | some v => s!"loads 0x{v.toHex}"
+          | none => "loads nothing: the word is not in the listed code"
+      s!"  {w.toHex}  {armWord w}  ({loads})"
+    | _ => s!"  {w.toHex}  {armWord w}"
+  "\n".intercalate (name :: code.zipIdx.map fun (w, index) => line w index)
+
 def armCode (c : Armv6M.Claim) : String :=
-  let side (name : String) (words : List (BitVec 16)) :=
-    name :: words.map fun w => s!"  {w.toHex}  {armWord w}"
-  "\n".intercalate (side "Left:" c.left ++ side "Right:" c.right)
+  armSide "Left:" c.left c.align ++ "\n" ++ armSide "Right:" c.right c.align
 
 def armScope (c : Armv6M.Claim) : String :=
   let conds := c.assume.map fun
@@ -220,7 +238,8 @@ def armScope (c : Armv6M.Claim) : String :=
     | _ => false
   let warning := if odd || writesLr then "" else
     "\nThe code does not return for an even lr, so nothing can be equivalent."
-  s!"Inputs: {inputs}\nCompared: the return address and all registers{regs}{flags}{warning}"
+  let start := if c.align then "\nBoth pieces of code start at a multiple of four." else ""
+  s!"Inputs: {inputs}\nCompared: the return address and all registers{regs}{flags}{start}{warning}"
 
 /-- `instruction 4`, `instructions 4 to 7` or `instructions 2, 4 to 7 and 9`, for numbers in rising order. -/
 def instructions (numbers : List Nat) : String :=

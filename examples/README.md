@@ -35,6 +35,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
 | [arm-merge-unmasked](arm-merge-unmasked/) | Armv6-M | different | different | Without the second mask, bits of the second number from outside the mask get into the result. |
 | [arm-negate](arm-negate/) | Armv6-M | equivalent | equivalent | Negation agrees with complement plus one, including the flags. |
+| [arm-reverse-bits](arm-reverse-bits/) | Armv6-M | equivalent | equivalent | reverse32 from the RP2040 boot ROM, which loads two constants from behind its code, reverses the bits of r0 as code that swaps single bits, pairs and groups of four and then reverses the bytes. |
 | [arm-rotate](arm-rotate/) | Armv6-M | equivalent | equivalent | Rotation by at most 32. |
 | [arm-rotate-any-amount](arm-rotate-any-amount/) | Armv6-M | different | different | Rotation differs. |
 | [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
@@ -84,6 +85,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [largest-byte](largest-byte/) | RV32I | equivalent | equivalent | The largest of five bytes: GCC's `-O1` code goes back to the start of the loop from two places, and its `-O2` code from one. |
 | [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
+| [loops-in-step](loops-in-step/) | RV32I | equivalent | equivalent | Sum words with a counter against a moving pointer, for any number of words. |
+| [loops-in-step-sub](loops-in-step-sub/) | RV32I | different | different | Sum words against subtracting them, with loops that can run for any number of words. |
 | [magic-number](magic-number/) | RV32I | equivalent | equivalent | The mark at the start of an ELF file, compared byte by byte and as one word. |
 | [magic-number-reversed](magic-number-reversed/) | RV32I | different | different | The same mark as one word with its bytes in the wrong order: different for two of 2^32 headers. |
 | [max-unsigned](max-unsigned/) | RV32I | equivalent | equivalent | Unsigned maximum using masks. |

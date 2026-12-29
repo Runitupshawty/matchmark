@@ -37,7 +37,11 @@ private def loads (assume : List Cond) : Challenge.AnyClaim :=
 
 private def arm (left right : List (BitVec 16)) (mayDiffer : List Armv6M.Reg := []) (compareFlags := false) :
     Challenge.AnyClaim :=
-  .armv6m ⟨left, right, [.bit 14 0 true], mayDiffer, compareFlags⟩
+  .armv6m { left, right, assume := [.bit 14 0 true], mayDiffer, compareFlags }
+
+/-- An Arm claim whose code starts at a multiple of four, so that it can load words behind it. -/
+private def constant (left right : List (BitVec 16)) : Challenge.AnyClaim :=
+  .armv6m { left, right, assume := [.bit 14 0 true], mayDiffer := [], compareFlags := false, align := true }
 
 /-- Claims, and the instructions of each side that no trial run gets to. -/
 private def unreached : List (String × Challenge.AnyClaim × List Nat × List Nat) := [
@@ -52,7 +56,13 @@ private def unreached : List (String × Challenge.AnyClaim × List Nat × List N
   ("a load that is reached", loads [], [], []),
   ("Arm code behind `bx lr`", arm [0x1840, 0x4770, 0x1840, 0x1840] [0x1840, 0x4770], [3, 4], []),
   ("Arm code behind `bx lr` on the right", arm [0x1840, 0x4770] [0x1840, 0x4770, 0x1840], [], [3]),
-  ("Arm code that is reached", arm [0x1840, 0x4770] [0x1808, 0x4770], [], [])]
+  ("Arm code that is reached", arm [0x1840, 0x4770] [0x1808, 0x4770], [], []),
+  -- `ldr r0, [pc, #0]`, `bx lr` and the word that is loaded, which is no instruction
+  ("a word behind the code", constant [0x4800, 0x4770, 0x0001, 0x0000] [0x4800, 0x4770, 0x0001, 0x0000], [], []),
+  ("code between `bx lr` and a word", constant [0x4801, 0x4770, 0x1840, 0x4770, 0x0001, 0x0000] [0x4770],
+    [3, 4], []),
+  -- `bx lr`, padding, and the word
+  ("padding before a word", constant [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000] [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000], [], [])]
 
 private def memory (mayDiffer : List RV32.Reg) (parts : List Part) (assume : List Cond := []) : Challenge.AnyClaim :=
   -- `sw a1, 0(a0)`
@@ -98,7 +108,8 @@ private def written : List (String × Challenge.AnyClaim × Bool) := [
   ("a `mov` into a register that may differ", arm [0x4680, 0x4770] [0x4770] [8], true),
   ("a `mov` into a register that is compared", arm [0x4680, 0x4770] [0x4770], false),
   ("an `add` into a register that is compared", arm [0x4480, 0x4770] [0x4770], false),
-  ("`nop` alone", arm [0xbf00, 0x4770] [0x4770], true)]
+  ("`nop` alone", arm [0xbf00, 0x4770] [0x4770], true),
+  ("a loaded word into a register that is compared", constant [0x4800, 0x4770, 0x0001, 0x0000] [0x4770], false)]
 
 private def facts : IO Result := do
   sideBySide <| unreached.map fun (label, claim, left, right) => do

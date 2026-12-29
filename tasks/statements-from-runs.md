@@ -5,7 +5,7 @@ order: 143
 status: open
 needs: loops-in-step-from-the-search
 size: medium
-touches: Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, examples
+touches: Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, examples, Matchmark/Prove/InStep.lean
 check: tools/check.sh
 ---
 
@@ -28,3 +28,7 @@ says how it proposes the connecting statement.
 
 [Semantic program alignment](https://theory.stanford.edu/~aiken/publications/papers/pldi19.pdf), sections 4.4 to 4.6,
 has the recipe. [Counter](https://shubhanigupta.github.io/pubs/oopsla20.pdf) keeps the refuting inputs.
+
+`Statement.find` in `Matchmark/Prove/InStep.lean` takes one-to-one statements from runs: the rounds register,
+linear values on each side and registers equal across the sides. It drops parts that a round from sampled states
+breaks, and parts that Lean does not prove; it keeps no refuting inputs.

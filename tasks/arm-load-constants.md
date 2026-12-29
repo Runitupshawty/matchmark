@@ -2,7 +2,7 @@
 title: Cover Armv6-M loads of constants that stand behind the code
 milestone: 4
 order: 180
-status: open
+status: done
 needs: arm-constant-shifts, arm-bytes
 size: medium
 touches: Matchmark/Trusted, Matchmark/Show.lean, Matchmark/Cli.lean, Matchmark/Prove, Tests, tools, examples, docs

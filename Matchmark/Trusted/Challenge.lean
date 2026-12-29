@@ -102,7 +102,8 @@ def armHeader (c : Armv6M.Claim) : String :=
   s!"  right := {list armHalfword c.right}\n" ++
   s!"  assume := {list armCond c.assume}\n" ++
   s!"  mayDiffer := {list armReg c.mayDiffer}\n" ++
-  s!"  compareFlags := {c.compareFlags}\n\n"
+  s!"  compareFlags := {c.compareFlags}\n" ++
+  (if c.align then "  align := true\n" else "") ++ "\n"
 
 /-! ## Claims with calls -/
 
