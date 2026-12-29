@@ -24,5 +24,6 @@ variables at other addresses get an answer.
 
 ## Notes
 
-[The trial](../docs/firmware-trial.md) found that most changed functions load or store through a register other than `sp`, and small functions
-such as one that returns the address of a variable get `different` because the variable moved.
+[The trial](../docs/firmware-trial.md) found that most changed functions load or store through a register other
+than `sp`, and small functions such as one that returns the address of a variable get `different` because the
+variable moved.
