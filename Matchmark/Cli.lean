@@ -216,7 +216,8 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
       shown.map (fun (place, left, right) =>
         s!"  {place} is {left} after the left code and {right} after the right code") ++
       [(match c.claim with
-        | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim | .calls claim => Show.withCalls claim),
+        | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim
+        | .calls claim => Show.withCalls claim),
         s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
       inputJson.toList.map ("input", ·) ++

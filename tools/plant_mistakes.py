@@ -474,7 +474,8 @@ FILE_MISTAKES = [
      'unless c.right.any (·.start ≤ f.right)'),
     ('calls loadAny takes the calls claim as plain',
      '| .calls claim refused => return { claim := .calls claim, refused }',
-     '| .calls c refused => return { claim := .rv32 { left := c.left.flatMap (·.code), right := c.right.flatMap (·.code), assume := [], mayDiffer := [] }, refused }'),
+     '| .calls c refused => return { claim := .rv32 { left := c.left.flatMap (·.code), '
+     'right := c.right.flatMap (·.code), assume := [], mayDiffer := [] }, refused }'),
     ('calls pieces need no alignment',
      'aligned compressed "at: the address" p.start', 'pure ()'),
     ('calls named functions need no alignment',
@@ -781,7 +782,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES} | {m[0] for m in ARM_MODEL_MISTAKES} | {m[0] for m in CALLS_MISTAKES}
+    known = {m[0] for group in (MISTAKES, ARM_MISTAKES, FILE_MISTAKES, MEMORY_CLAIM_MISTAKES, ARM_MODEL_MISTAKES,
+                                CALLS_MISTAKES) for m in group}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]

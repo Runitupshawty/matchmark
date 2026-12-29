@@ -38,13 +38,16 @@ def everyField : Calls.Claim where
 /-- The claim without calls from the statement that the judge has always been given. -/
 def plain : Claim := ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5], []⟩
 
-#guard Challenge.sourceFor (.rv32 plain) .equivalent ==
-  "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n  left := [0x00000013#32]\n  right := [0x00000013#32]\n  assume := [.eq 1#5 0x00000002#32]\n  mayDiffer := [3#5]\n\ntheorem verdict : claim.Equivalent := by\n  sorry\n"
-
-#guard Challenge.sourceFor (.rv32 plain) .different == Challenge.source plain .different
-
--- a name as Lean source
-#guard Challenge.string "a\"\\\n\u0000\u0085\u2028é𝄞" == "\"a\\\"\\\\\\u000a\\u0000\\u0085\\u2028\\u00e9𝄞\""
+/-- The statement of a claim without calls stays as it is, and names come out as Lean strings. -/
+def written : Result := .all [
+  check "the statement of a claim without calls changed" <| Challenge.sourceFor (.rv32 plain) .equivalent ==
+    "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n" ++
+    "  left := [0x00000013#32]\n  right := [0x00000013#32]\n  assume := [.eq 1#5 0x00000002#32]\n" ++
+    "  mayDiffer := [3#5]\n\ntheorem verdict : claim.Equivalent := by\n  sorry\n",
+  check "the statement of a difference without calls changed" <|
+    Challenge.sourceFor (.rv32 plain) .different == Challenge.source plain .different,
+  check "a name is not written as a Lean string" <| Challenge.string "a\"\\\n\u0000\u0085\u2028é𝄞" ==
+    "\"a\\\"\\\\\\u000a\\u0000\\u0085\\u2028\\u00e9𝄞\""]
 
 /-- The draft for a proof in `Tests/CallPairs.lean`: it gives the claim of the statement to that theorem. -/
 def pairDraft (verdict : Verdict) (theoremName : String) : Draft where
@@ -130,7 +133,8 @@ def suite : Suite where
     let statements ← sideBySide [
       roundTrip (dir / "every-field") everyField,
       roundTrip (dir / "twice") Tests.Calls.twice,
-      withoutCalls (dir / "without-calls")]
+      withoutCalls (dir / "without-calls"),
+      pure written]
     -- a proof that does not compile against the statement of its own claim fails the group; the rest needs both
     let same ← IO.ofExcept same.get
     let order ← IO.ofExcept order.get

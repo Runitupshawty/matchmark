@@ -3,10 +3,10 @@
 What the answers mean for a function that calls others ([milestone 5](../roadmap.md#5-everyday-use)). The
 definitions are in [`Matchmark/Trusted/Calls.lean`](../../Matchmark/Trusted/Calls.lean), next to [the
 statement](../../Matchmark/Trusted/Claim.lean) for code without calls. [Claim
-files](../claim-file.md#claims-with-calls) hold such claims. The search has no proofs about calls, so `matchmark compare`
-answers `unknown` for such a claim. The judge decides a proof made elsewhere: it writes the claim as Lean source next
-to the statement, and a [certificate](../certificate.md) with such a claim goes through `matchmark recheck` like any
-other. The judge builds `Calls.lean` only for a claim with calls.
+files](../claim-file.md#claims-with-calls) hold such claims. The search has no proofs about calls, so `matchmark
+compare` answers `unknown` for such a claim. The judge decides a proof made elsewhere: it writes the claim as Lean
+source next to the statement, and a [certificate](../certificate.md) with such a claim goes through `matchmark
+recheck` like any other. The judge builds `Calls.lean` only for a claim with calls.
 
 The two versions of the code are called the left and the right side.
 
