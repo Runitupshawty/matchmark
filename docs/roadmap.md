@@ -96,6 +96,7 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [ ] [Multiplication](../tasks/arm-multiply.md)
 - [x] [Constants](../tasks/arm-load-constants.md) that stand behind the code
 - [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
+- [ ] A condition that says that an argument is a [small signed number](../tasks/arm-signed-arguments.md)
 
 **Done when**
 
