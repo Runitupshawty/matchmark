@@ -87,6 +87,7 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .sbcs d m =>
     let (w, f) := addWithCarry f (get d) (~~~(get m))
     return putFlags (v.set! d.toNat w) f
+  | .bytes op d m => return v.set! d.toNat (op.eval (get m))
   | .addsConst d n imm | .subsConst d n imm =>
     let (w, f) := arithmetic f (get n) (imm.setWidth 32) (match i with | .subsConst .. => true | _ => false)
     return putFlags (v.set! d.toNat w) f
