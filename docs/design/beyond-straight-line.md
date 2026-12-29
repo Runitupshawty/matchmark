@@ -303,21 +303,156 @@ the reason in the answer name an input.
 
 ## Loops without a known limit
 
-Planned: [loops-without-a-limit](../../tasks/loops-without-a-limit.md).
-
 A loop with a known limit is unrolled, as [above](#proofs-for-code-with-branches). A loop over a buffer of any
-length cannot be unrolled. Its proof needs a statement that connects both loops and is true each time both
-are at their start, such as "both have added up the first `i` bytes, and `i` is the same". Such a statement
-connects a place on the left with one on the right. If it is true at the start and stays true from one round
-to the next, it is true at the end. One more number has to get smaller with each round, so that both loops
-end.
+length cannot be unrolled. Its proof uses a *connecting statement*: a statement about a state on the left and one on
+the right that is true each time both are at the start of their loops. If it is true when both first get there, and
+stays true from one round to the next, then it is true when the loops end, and from there both return with the same
+result.
 
-The rounds are proved as above. The search proposes the statement from test runs, for example from values
-that are equal in them, and Lean checks it. A wrong guess only costs time.
+Two proofs of this kind are written by hand in [`Tests/Loops.lean`](../../Tests/Loops.lean), and the judge accepts
+them:
 
-Two loops that add up the same buffer from the front and from the back have no equal sums on the way: after `i`
-rounds one has the first `i` elements and the other the last `i`. Each loop is then connected with the same
-mathematical function, here the sum of a range of elements, and both end with the sum of the whole buffer.
+- *In step.* One loop counts `i` from 0 to `n` and reads the word at `a0 + 4 * i`. The other moves a pointer from
+  `a0` to `a0 + 4 * n`. Both add up the words. The connecting statement says that the left counter is `k`, the right
+  pointer is `a0 + 4 * k`, the right end is `a0 + 4 * n`, the two sums are the same, memory is as it was, and the
+  other registers are as at the start.
+- *Forward and backward.* One loop adds up the words from the first to the last, the other from the last to the
+  first. After `i` rounds one has the first `i` words and the other the last `i`, so no sum on the way is equal.
+  Each loop is connected with the same function instead: `wordsSum m a k`, the sum of the first `k` words from
+  `a`. The forward loop holds `wordsSum k` after `k` rounds, and the backward loop holds the total less `wordsSum n`
+  when `n` words are left. Both end with the total.
+
+For each, a test changes one instruction in the code of the claim and shows that the same proof is refused.
+
+### What a proof consists of
+
+[`Loops.lean`](../../Matchmark/Prove/Loops.lean) has what does not depend on the code:
+
+- `Reaches`: a run from one instruction to another in any number of steps.
+- `Returns.together`: if a statement about two states with `n` rounds left is true at the start, leads to the same
+  statement with `n - 1` rounds left after one round of each loop, and leads to results that agree when no rounds are
+  left, then both loops return with results that agree. `Returns.of_rounds` is the same for one loop.
+- One lemma for each kind of step, which says what an instruction does, given what decodes there.
+- `wordsSum`, with `wordsSum_succ`: the sum of `k + 1` words is the sum of `k` words plus the word at `a + 4 * k`.
+
+The part a program writes depends on the claim:
+
+1. A fact for each instruction, that it decodes to what it is, each proved by `rfl`.
+2. The connecting statement, or one statement for each loop if they are connected through a function.
+3. A *start* lemma: from the first instruction, each side reaches the start of its loop, and the statement holds
+   with as many rounds left as the claim's length register says.
+4. A *round* lemma: from the start of the loop with `n + 1` rounds left, each side gets back to the start, and the
+   statement holds with `n` rounds left.
+5. A *finish* lemma: with no rounds left, each side returns, and the results agree.
+6. The verdict, which joins them with `Returns.together` or `Returns.of_rounds`.
+
+The hand proofs prove 3 to 5 with the step lemmas, `simp` and `bv_omega`. Each such lemma is a piece of code
+without a loop: from one place to another, with branches. That is what the search already proves with the
+[SAT solver](#proofs-for-code-with-branches), so in the design the solver proves them, and Lean tactics are kept
+for the steps that join them.
+
+### Clauses for a round
+
+The solver gets each of the three lemmas as a problem of the kind it already solves, with a different start and
+end:
+
+- **Start.** The usual start, at instruction 0 with the inputs in their rows. The end is the start of each loop, and
+  the solver refutes "a place is open elsewhere, or the statement is false here".
+- **Round.** Both sides start at the start of their loop. The registers in the statement get rows made from a few
+  new rows: one for each number the statement names, such as `k` and the sum. A register that the statement says
+  equals one on the other side gets the same row, and the pointer gets the rows of `a0 + 4 * k`. The registers
+  that the statement says are as at the start get the rows of the inputs. Each side does one round, and the solver
+  refutes "the loop does not come back, or the statement with `k + 1` is false there". The branch that leaves the
+  loop is one of the ways that do not come back, so the condition that a round is left has to hold too.
+- **Finish.** Both sides start where the statement holds with no rounds left, and the end is the usual one: the
+  results agree.
+
+A loop that reads memory reads at an address calculated from `k`. Unlike a [table](#calculated-addresses), the
+buffer has no number of words that the search can go through one by one. So a load from memory that the round has not
+written gets a new row for the word, and for two such loads, one on each side, the solver gets the clauses "if the
+addresses are equal, so are the words". The Lean proof uses that both read the same memory there. A function such as `wordsSum` is a row too. The solver
+never learns what it means. It gets one row for `wordsSum k`, one for `wordsSum (k + 1)`, and the clauses of an
+addition that join them with the word at `a0 + 4 * k`. That is `wordsSum_succ`, and the Lean proof uses it there.
+
+The number of rounds left, `n`, is not a row. The statement names it only as "`k` + `n` is the length", so a round
+is a problem about `k` and `k + 1`.
+
+### Where functions are defined
+
+`wordsSum` is in `Matchmark/Prove/Loops.lean`, outside the trusted files. A proof can use any function that is
+defined there, and the judge checks its definition along with the proof, as it does for any lemma there. The claim
+does not mention it: the claim says only that both sides return with the same result. So a wrong function can only
+make a proof fail. Each new function comes with the lemma that the solver's clauses stand for, such as
+`wordsSum_succ`. The search knows which loops one fits: a loop that adds a word to a register in each round fits a sum
+taken from one end, and a sum taken from the other end is the total less a sum from the start.
+
+### How both loops end
+
+`Returns` means that the code returns, so each proof shows that both loops end. The number of rounds left is the
+measure: `Returns.together` goes by induction on it, and the round lemma brings it from `n + 1` to `n`. For the
+in-step pair it is the length less the counter. For the backward loop it is the counter itself. The search takes it
+from the statement: a counter that goes up by one to a limit, or down by one to zero, or a pointer that moves by a
+constant to an end. The round has to show that the loop is not left while rounds are left, and the finish that it is
+left when none are.
+
+### Statements from test runs
+
+The search runs both sides on test inputs, as it does now, and records the registers each time a side is at the start
+of a loop. It then proposes:
+
+- *Which rounds belong together.* For a register on each side, `c1 * left - c2 * right = k`, with `c1` and `c2` from
+  1, 2, 4, 8 and 16, one of them 1, and `k` from the runs. In the in-step pair this matches the counter with the
+  pointer: `4 * counter - pointer = -a0` in every run.
+- *What is true there.* Every equation that all runs agree on: registers equal across the two sides, a register
+  that is its value at the start plus a constant times the counter, a limit, and memory equal to what it was.
+- *A function.* When no sum is equal across the sides, each side's sum is compared with `wordsSum` and with the total
+  less `wordsSum`, at the counter.
+
+The solver checks the round with the statement. If it finds an input that breaks it, the parts that this input
+refutes are dropped, the input is kept, and the next statement is tried on the kept inputs first, as in
+[Counter](https://shubhanigupta.github.io/pubs/oopsla20.pdf). Lean checks the result. A wrong guess only costs
+time.
 
 A user can help the search with a file of hints. It says which instruction on the left goes with which one on
-the right, and what is equal there. Hints are not part of the claim, and no verdict rests on them.
+the right, and what is equal there. Hints are not part of the claim, and no verdict rests on them. They are read
+from their own file, because `Matchmark/Trusted/ClaimFile.lean` is trusted.
+
+### What a claim has to say
+
+A part of memory has a size that is a number. A buffer of `n` words, where `n` is in a register, has no such size.
+The hand proofs use a claim that says what the claim language can say: `a0` is a multiple of 4, `a1` is below
+2<sup>30</sup>, and a part of 2<sup>32</sup> - 4 bytes from `a0` may be read. Both proofs show that only the first
+`a1` words are read, but the claim does not ask for that. Code that reads past them, up to the end of that part, but
+does not use what it reads can still be `equivalent`. A claim for any length needs a part whose size is a register times a constant, so that
+the claim itself forbids reading past the buffer
+([planned](../../tasks/parts-sized-by-a-register.md)).
+
+### What gets `unknown`
+
+The search proves loops whose rounds go together one to one, or `c1` to `c2`, with a statement made of equations and
+of functions such as `wordsSum`. These changes are not covered, and the answer is `unknown`:
+
+- one loop split in two, such as one that adds up two buffers in one loop against two loops;
+- two loops joined into one;
+- work done in blocks, as in a loop unrolled four times with a loop for the rest;
+- rounds in another order, as in a loop that goes from both ends to the middle. The one case that is covered is a
+  sum taken from the other end, through `wordsSum`.
+
+None of these can be proved with one statement at the start of two loops, because no round on one side goes with one
+round on the other. A loop that writes to memory in another order is harder still: the statement would have to say
+which of an unlimited number of words have been written.
+
+Planned, in this order:
+
+1. [loops-in-step-from-the-search](../../tasks/loops-in-step-from-the-search.md): the in-step pair, from `matchmark
+   compare` to an accepted proof.
+2. [rounds-from-the-solver](../../tasks/rounds-from-the-solver.md): the start, round and finish lemmas from the
+   solver.
+3. [statements-from-runs](../../tasks/statements-from-runs.md): rounds that go `c1` to `c2`, and the refuted
+   inputs kept.
+4. [sums-from-the-other-end](../../tasks/sums-from-the-other-end.md): the forward and backward pair from the
+   search.
+5. [parts-sized-by-a-register](../../tasks/parts-sized-by-a-register.md): a part whose size is a register times a
+   constant.
+6. [loops-that-get-unknown](../../tasks/loops-that-get-unknown.md): the changes above get `unknown` with a reason.
+7. [hints-for-loops](../../tasks/hints-for-loops.md): a file of hints.
