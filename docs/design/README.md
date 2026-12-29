@@ -1,7 +1,8 @@
 # Design
 
-What Matchmark's answers mean, what they rest on and how its parts fit together. Three pages have the details of
-one part each: [branches, memory and loops](beyond-straight-line.md), [calls](calls.md) and [Armv6-M](cortex-m.md).
+What Matchmark's answers mean, what they rest on and how its parts fit together. Four pages have the details of
+one part each: [branches, memory and loops](beyond-straight-line.md), [calls](calls.md),
+[moved variables](moved-variables.md) and [Armv6-M](cortex-m.md).
 
 ## Answers
 

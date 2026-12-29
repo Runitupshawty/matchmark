@@ -29,3 +29,5 @@ adds a number to the address of the instruction. The definitions for calls give 
 The [RISC-V manual](https://docs.riscv.org/reference/isa/unpriv/rv32.html) has both instructions. An assembler writes a
 far `call g` as an `auipc` and a `jalr` through the same register, and a linker makes a `jal` of the two if `g` is near
 enough. So the same source code can have either form in two builds.
+
+[`auipc-addresses`](auipc-addresses.md) adds `auipc` to the model for the addresses of variables that moved.
