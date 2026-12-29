@@ -9,16 +9,16 @@ set_option autoImplicit false
 namespace Matchmark.Prove
 open Armv6M
 
-def armRun (code : List (BitVec 16)) : Nat → Nat → State → Option Exit
+def armRun (code : List (BitVec 16)) (aligned : Bool) : Nat → Nat → State → Option Exit
   | 0, _, _ => none
   | n + 1, index, s =>
-    match step code index s with
+    match step code aligned index s with
     | none => none
     | some (.exit e) => some e
-    | some (.at next s) => armRun code n next s
+    | some (.at next s) => armRun code aligned n next s
 
-theorem returns_of_armRun {code : List (BitVec 16)} {e : Exit} {n index : Nat} {s : State}
-    (h : armRun code n index s = some e) : Returns code e index s := by
+theorem returns_of_armRun {code : List (BitVec 16)} {aligned : Bool} {e : Exit} {n index : Nat} {s : State}
+    (h : armRun code aligned n index s = some e) : Returns code aligned e index s := by
   induction n generalizing index s with
   | zero => cases h
   | succ n ih =>
@@ -40,7 +40,7 @@ instance armAgreeDecidable (c : Claim) (a b : Exit) : Decidable (c.Agree a b) :=
   infer_instance
 
 def armShows (c : Claim) (s : State) (n : Nat) : Bool :=
-  match armRun c.left n 0 s, armRun c.right n 0 s with
+  match armRun c.left c.align n 0 s, armRun c.right c.align n 0 s with
   | some a, some b => c.Allows s ∧ ¬ c.Agree a b
   | _, _ => false
 

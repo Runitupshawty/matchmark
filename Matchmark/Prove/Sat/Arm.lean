@@ -213,24 +213,32 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     if flags then .reg .and 20#5 (place (low n)) (place (low m)) :: signAndZero 20#5 else []
   | .mov d m => .reg .or (place d) (place m) 0#5 :: alignSp d
   | .add d m => .reg .add (place d) (place d) (place m) :: alignSp d
-  | .nop | .bxLr => []
+  | .nop | .ldrPc .. | .bxLr => []
 
 /-- Leaves of each flag's register only the bit that is the flag, so that whole registers can be compared. -/
 def onlyFlags : List RV32.Instr :=
   [Flag.n, .z, .c, .v].map fun f => .imm .and (flagPlace f) (flagPlace f) (flagWord f true)
 
 /--
-The calculations of Arm code up to its first return. `none` means that there is none, that the model does not
-cover an instruction before it, or that one takes C in and the flags are left out.
+The calculations of the Arm code `rest`, which starts at halfword `index` of `code`, up to its first return. `none`
+means that there is none, that the model does not cover an instruction before it, or that one takes C in and the
+flags are left out. A load puts the word that it loads into its register.
 -/
-def calculations (flags : Bool) : List (BitVec 16) → Option (List RV32.Instr)
+def calculations (flags : Bool) (code : List (BitVec 16)) (aligned : Bool) (index : Nat) :
+    List (BitVec 16) → Option (List RV32.Instr)
   | [] => none
   | w :: rest =>
     match decode w with
     | none => none
     | some .bxLr => some (if flags then onlyFlags else [])
+    | some (.ldrPc t offset) =>
+      if aligned then match literal code index offset with
+        | some v => (calculations flags code aligned (index + 1) rest).map (.lui (place (low t)) v :: ·)
+        | none => none
+      else none
     | some i =>
-      if readsCarry i && !flags then none else (calculations flags rest).map (translate flags i ++ ·)
+      if readsCarry i && !flags then none
+      else (calculations flags code aligned (index + 1) rest).map (translate flags i ++ ·)
 
 /-! ## Why this is right -/
 
@@ -934,6 +942,18 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
     all_goals try simp only [invert_word]
     all_goals first | exact flag .n | exact flag .z | exact flag .c | exact flag .v
 
+/-- A load writes one register and leaves the flags. -/
+theorem load_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (t : LowReg) (v : Word) :
+    Like flags (RV32.exec r (.lui (place (low t)) v)) ⟨write s.regs (low t) v, s.flags⟩ := by
+  refine ⟨fun j => ?_, fun hf f => ?_⟩
+  · simp only [RV32.exec, read_write, place_ne_zero, place_eq, ↓reduceIte, write]
+    by_cases hj : j = low t <;> simp [hj, h.regs]
+  · have := h.flag hf f
+    cases f <;> simpa only [RV32.exec, read_write, flagPlace,
+      low_place _ _ (by decide : 16 ≤ (16#5 : RV32.Reg).toNat), low_place _ _ (by decide : 16 ≤ (17#5 : RV32.Reg).toNat),
+      low_place _ _ (by decide : 16 ≤ (18#5 : RV32.Reg).toNat), low_place _ _ (by decide : 16 ≤ (19#5 : RV32.Reg).toNat),
+      BitVec.reduceEq, ↓reduceIte, Flag.read] using this
+
 /-- At the end the registers hold what the Arm registers hold, and each flag that counts is a whole number. -/
 structure Ends (flags : Bool) (r : RV32.Regs) (s : State) : Prop where
   regs : ∀ i, RV32.read r (place i) = s.regs i
@@ -955,10 +975,11 @@ theorem onlyFlags_ends {r : RV32.Regs} {s : State} (h : Like true r s) :
 
 /-- The code returns, and the calculations end with what it returns with. The return address is the final `lr`
 with its lowest bit cleared; `odd` says that the calculations end with an odd `lr`. -/
-theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : List RV32.Instr} {index : Nat}
-    {r : RV32.Regs} {s : State} (h : calculations flags rest = some is) (there : code.drop index = rest)
-    (like : Like flags r s) (odd : (RV32.read (is.foldl RV32.exec r) (place ⟨14, by decide⟩)).getLsbD 0 = true) :
-    ∃ s', Returns code ⟨s'.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, s'⟩ index s ∧
+theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {is : List RV32.Instr}
+    {index : Nat} {r : RV32.Regs} {s : State} (h : calculations flags code aligned index rest = some is)
+    (there : code.drop index = rest) (like : Like flags r s)
+    (odd : (RV32.read (is.foldl RV32.exec r) (place ⟨14, by decide⟩)).getLsbD 0 = true) :
+    ∃ s', Returns code aligned ⟨s'.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, s'⟩ index s ∧
       Ends flags (is.foldl RV32.exec r) s' := by
   induction rest generalizing index is r s with
   | nil => cases h
@@ -977,7 +998,23 @@ theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : Lis
         | true => exact onlyFlags_ends like
       rw [ends.regs] at odd
       exact ⟨s, .ret (by simp only [step, now, hw, Option.bind_some, odd, ↓reduceIte]), ends⟩
-    · rename_i i notReturn hw
+    · rename_i t offset hw
+      split at h
+      case isFalse => cases h
+      rename_i al
+      split at h
+      case h_2 => cases h
+      rename_i v hv
+      simp only [Option.map_eq_some_iff] at h
+      obtain ⟨more, hm, rfl⟩ := h
+      have next : code.drop (index + 1) = rest := by
+        rw [← List.drop_drop, there]
+        rfl
+      rw [List.foldl_cons] at odd
+      obtain ⟨s', run, ends⟩ := ih hm next (load_like like t v) odd
+      refine ⟨s', .step ?_ run, by rwa [List.foldl_cons]⟩
+      simp only [step, now, hw, Option.bind_some, al, hv, ↓reduceIte, Option.map_some]
+    · rename_i i notReturn notLoad hw
       split at h
       · cases h
       rename_i asked
@@ -992,6 +1029,7 @@ theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : Lis
       refine ⟨s', .step ?_ run, by rwa [List.foldl_append]⟩
       cases i with
       | bxLr => exact absurd rfl notReturn
+      | ldrPc t offset => exact absurd rfl (notLoad t offset)
       | _ => simp only [step, now, hw, Option.bind_some]
 
 /-- The 32 registers for a state at the start. -/

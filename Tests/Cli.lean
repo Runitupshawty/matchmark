@@ -114,7 +114,7 @@ def armSearch (dir : FilePath) : IO Result := do
   tamper certificate changedClaim "claim.json" (swap "2001" "2002")
   let badClaim ← respond ["recheck", changedClaim.toString]
   -- `adds r0, r0, r1` and `adds r0, r1, r0`, with the flags
-  let swapped : Armv6M.Claim := ⟨[0x1840, 0x4770], [0x1808, 0x4770], [.bit 14 0 true], [], true⟩
+  let swapped : Armv6M.Claim := ⟨[0x1840, 0x4770], [0x1808, 0x4770], [.bit 14 0 true], [], true, false⟩
   let same := dir / "arm-search-same.json"
   let sameCertificate := dir / "arm-search-same-certificate"
   IO.FS.writeFile same (ClaimFile.renderAny (.armv6m swapped))
@@ -135,7 +135,7 @@ def armSearch (dir : FilePath) : IO Result := do
   IO.FS.writeFile even (ClaimFile.renderAny (.armv6m { swapped with assume := [] }))
   let unknown ← respond ["compare", even.toString, "--seconds", "5"]
   -- `add r8, r9` against the same sum through r12, and against `add r9, r8`
-  let highSum : Armv6M.Claim := ⟨[0x44c8, 0x4770], [0x46c4, 0x46c8, 0x44e0, 0x4770], [.bit 14 0 true], [12], false⟩
+  let highSum : Armv6M.Claim := ⟨[0x44c8, 0x4770], [0x46c4, 0x46c8, 0x44e0, 0x4770], [.bit 14 0 true], [12], false, false⟩
   let high := dir / "arm-search-high.json"
   IO.FS.writeFile high (ClaimFile.renderAny (.armv6m highSum))
   let highSame ← respond ["compare", high.toString, "--certificate", (dir / "arm-search-high-certificate").toString]
@@ -143,6 +143,27 @@ def armSearch (dir : FilePath) : IO Result := do
   let highOther := dir / "arm-search-high-other.json"
   IO.FS.writeFile highOther (ClaimFile.renderAny (.armv6m { highSum with right := [0x44c1, 0x4770] }))
   let highDiffers ← respond ["compare", highOther.toString, "--seconds", "5"]
+  -- `ldr r0, [pc, #0]` with 0x12345678 behind `bx lr`, against the same number built with shifts and sums
+  let built : List (BitVec 16) := [0x2012, 0x0200, 0x3034, 0x0200, 0x3056, 0x0200, 0x3078, 0x4770]
+  let loaded : Armv6M.Claim :=
+    { left := [0x4800, 0x4770, 0x5678, 0x1234], right := built, assume := [.bit 14 0 true], mayDiffer := []
+      compareFlags := false, align := true }
+  let load := dir / "arm-search-load.json"
+  IO.FS.writeFile load (ClaimFile.renderAny (.armv6m loaded))
+  let loadSame ← respond ["compare", load.toString, "--certificate", (dir / "arm-search-load-certificate").toString]
+  let loadRechecked ← respond ["recheck", (dir / "arm-search-load-certificate").toString]
+  let loadUnaligned := dir / "arm-search-load-unaligned"
+  tamper (dir / "arm-search-load-certificate") loadUnaligned "claim.json"
+    (swap "\"compareFlags\": false,\n  \"align\": 4" "\"compareFlags\": false")
+  let badLoad ← respond ["recheck", loadUnaligned.toString]
+  let loadOther := dir / "arm-search-load-other.json"
+  IO.FS.writeFile loadOther (ClaimFile.renderAny (.armv6m { loaded with left := [0x4800, 0x4770, 0x5679, 0x1234] }))
+  let loadDiffers ← respond ["compare", loadOther.toString, "--seconds", "5", "--certificate",
+    (dir / "arm-search-load-other-certificate").toString]
+  let loadDiffersAgain ← respond ["recheck", (dir / "arm-search-load-other-certificate").toString]
+  let loadNoAlign := dir / "arm-search-load-no-align.json"
+  IO.FS.writeFile loadNoAlign (ClaimFile.renderAny (.armv6m { loaded with align := false }))
+  let noAlign ← respond ["compare", loadNoAlign.toString, "--seconds", "5"]
   -- proofs that are good, but not for what the search says about them
   let proof := certificate / "proof.export"
   let flags : Armv6M.Flags := ⟨false, false, false, false⟩
@@ -172,7 +193,14 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "no condition on `lr`" unknown "unknown" 2 "lowest bit of `lr`",
     expect "a sum of high registers" highSame "equivalent" 0 "Proof accepted",
     expect "a sum of high registers again" highRechecked "equivalent" 0 "Proof accepted",
-    expect "a sum into the other high register" highDiffers "different" 1 "Proof accepted"]
+    expect "a sum into the other high register" highDiffers "different" 1 "Proof accepted",
+    expect "a loaded word" loadSame "equivalent" 0 "Proof accepted",
+    expect "a loaded word again" loadRechecked "equivalent" 0 "Proof accepted",
+    expect "a loaded word without align" badLoad "rejected" 2,
+    expect "another loaded word" loadDiffers "different" 1 "Proof accepted",
+    expect "another loaded word again" loadDiffersAgain "different" 1 "Proof accepted",
+    expect "a load in a claim without align" noAlign "unknown" 2
+      "Add \"align\": 4 to the claim only if both functions really start at a multiple of four."]
 
 /-- Text that would be a title, a link, a table and HTML if it got out of its block of code. -/
 def breakout : String := "```\n# title\n<b>x</b> [y](https://example.com) | z |"

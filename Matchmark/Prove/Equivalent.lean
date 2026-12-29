@@ -63,11 +63,8 @@ those for which the code takes many steps help. They have to meet the conditions
 all inputs, the solver names another one.
 -/
 def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcome := do
-  let start ← match Input.meeting w.claim.assume with
-    | .ok start => pure (start.withKnown w.claim)
-    | .error reason => return .failed s!"{reason.capitalize}."
-  -- the proof needs an input that counts, so the bytes with given numbers must not clash
-  let some start := [start, MemoryDifferent.apart w.claim start].find? (decide <| w.claim.Allows ·.state)
+  if let .error reason := Input.meeting w.claim.assume then return .failed s!"{reason.capitalize}."
+  let some start := MemoryDifferent.allowed w.claim
     | return .failed "The search found no input that counts: parts with given numbers share a byte and differ in it."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)

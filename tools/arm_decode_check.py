@@ -77,6 +77,8 @@ def record():
             ("mov", rf"{high}, {high}", 35),
             ("add", rf"{high}, {high}", 36),
             ("nop", r"", 37),
+            # the offset in bytes, as objdump writes it
+            ("ldr", r"r([0-7]), \[pc, #([0-9]+)\]", 38),
         ]
         for mnemonic, pattern, kind in forms:
             operands = re.fullmatch(pattern, args)
