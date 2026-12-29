@@ -2,15 +2,16 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.Access
+import Matchmark.Prove.Sat.Linear
 
 /-!
 # Loads and stores whose address depends on the input
 
 `table[i]` is in one of the cells of the table, and the solver has to find out in which. A row holds how far the
 address is behind the first cell. Its bits choose: the highest one between the two halves of the table, the next one
-between the two halves of that, and so on. So a load of one of `n` numbers makes `n - 1` choices. A store makes one
-for each number, between the stored one and the old one.
+between the two halves of that, and so on. So a load of one of `n` numbers makes `n - 1` choices. If the numbers are
+given and each bit changes them by the same exclusive or (`Linear`), it makes four instructions for each bit instead.
+A store makes a choice for each number, between the stored one and the old one.
 
 A literal says whether the address is that of a number in the table at all. If it is not, the place goes to
 `nowhere`, as at a way out of the code. So there is a proof only if the solver shows that this cannot happen.
@@ -57,6 +58,21 @@ def Paths.select (s : Paths) (row : Rows) (d bit : Nat) : (depth : Nat) → List
       let (x, s) := s.select row d bit depth high
       let (y, s) := s.select row d bit depth (all.take (2 ^ depth))
       ready x fun x => ready y fun y => s.choose ⟨d, bit + depth, true⟩ x y
+
+/-- The numbers in these cells, if each is in one cell and the same in every run. -/
+def Paths.given (s : Paths) (row : Rows) : List (List Slot) → Option (List Nat)
+  | [] => some []
+  | [slot] :: rest => ((Total.ofRow s.sums (row slot.number)).bind Total.number).bind fun v =>
+    (s.given row rest).map (v.toNat :: ·)
+  | _ => none
+
+/-- As `Paths.select`, but without choices if each bit changes the numbers by the same exclusive or. -/
+def Paths.pick (s : Paths) (row : Rows) (d bit depth : Nat) (all : List (List Slot)) : Nat × Paths :=
+  -- for a few numbers the choices are as short
+  match bif Nat.ble 4 depth then (s.given row all).bind fun numbers => (basis depth numbers).bind fun (first, more) =>
+      s.linear row d bit first more else none with
+  | some found => found
+  | none => s.select row d bit depth all
 
 /-- For each of these cells a row with its part of the number in row `x`. -/
 def Paths.pieces (s : Paths) (x : Nat) : List Slot → List Nat × Paths
@@ -120,7 +136,7 @@ def Paths.lookup (s : Paths) (layout : Layout) (p : Place) (i : Instr) : Option 
     match i with
     | .load op rd rs1 offset =>
       (s.within layout p.row t rs1 offset op.size false).bind fun (all, d, hit, s) =>
-        let (z, s) := s.select p.row d op.size.log2 (depthOf t.count) all
+        let (z, s) := s.pick p.row d op.size.log2 (depthOf t.count) all
         ready z fun z => (s.loaded p.row op rd z).map fun (row, s) => (hit, row, s)
     | .store op rs1 rs2 offset =>
       (s.within layout p.row t rs1 offset op.size true).map fun (all, d, hit, s) =>
@@ -340,6 +356,63 @@ theorem Paths.select_holds {row : Rows} {mem : Mem} {d bit depth n : Nat} {all :
           refine wy ?_
           rw [List.length_take]
           exact Nat.lt_min.2 ⟨Nat.mod_lt _ (Nat.two_pow_pos _), less⟩
+
+theorem placeAt_chosen (v : Word) (bit depth : Nat) :
+    placeAt (fun k => v.getLsbD (bit + k)) depth = chosen v bit depth := by
+  induction depth with
+  | zero => rw [chosen, Nat.pow_zero, Nat.mod_one, placeAt]
+  | succ depth ih => rw [chosen_succ, placeAt, ih]
+
+theorem Paths.given_holds {row : Rows} {mem : Mem} {n : Nat} {all : List (List Slot)} {numbers : List Nat}
+    {a : Nat → Word} {store : Bool} (sound : s.Sound vs course) (hn : n ≤ 4)
+    (cell : ∀ i b m, course.cells[i]? = some (b, m) → Puts vs (row (32 + i)) (readMem mem b m))
+    (elements : Elements all parts r course.cells a n store) (h : s.given row all = some numbers) {j : Nat}
+    (hj : j < all.length) : numbers[j]? = some (readMem mem (a j) n).toNat := by
+  induction all generalizing numbers j a with
+  | nil => cases hj
+  | cons slots rest ih =>
+    unfold Paths.given at h
+    split at h
+    · rename_i none
+      cases none
+    · rename_i slot rest' split
+      cases split
+      obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨numbers', hs, rfl⟩ := Option.map_eq_some_iff.1 h
+      cases j with
+      | zero =>
+        obtain ⟨vs', le, sound', -, hz⟩ := content_holds sound hn cell (elements 0 _ rfl)
+        obtain ⟨t, ht, hv⟩ := Option.bind_eq_some_iff.1 hv
+        have hr := starts_getD vs'
+        have same : readMem mem (a 0) n = v := (hz _ hr).symm.trans
+          ((Total.ofRow_holds (sound.sums _ (hr.of_prefix le)) ht).trans (Total.number_holds hv))
+        rw [same]
+        rfl
+      | succ j =>
+        exact ih (a := fun j => a (j + 1)) (fun j slots hj => elements (j + 1) slots hj) hs (Nat.lt_of_succ_lt_succ hj)
+    · cases h
+
+theorem Paths.pick_holds {row : Rows} {mem : Mem} {d bit depth n : Nat} {all : List (List Slot)} {a : Nat → Word}
+    {v : Word} {store : Bool} {now : Regs} (sound : s.Sound vs course) (hn : n ≤ 4) (hb : bit + depth ≤ 32)
+    (regs : ∀ i : Reg, Puts vs (row i.toNat) (read now i))
+    (cell : ∀ i b m, course.cells[i]? = some (b, m) → Puts vs (row (32 + i)) (readMem mem b m))
+    (hd : Puts vs d v) (some : all ≠ []) (elements : Elements all parts r course.cells a n store) :
+    ∃ vs' w, vs <+: vs' ∧ (s.pick row d bit depth all).2.Sound vs' course ∧
+      (s.pick row d bit depth all).2.places = s.places ∧ Puts vs' (s.pick row d bit depth all).1 w ∧
+      (chosen v bit depth < all.length → w = readMem mem (a (chosen v bit depth)) n) := by
+  unfold Paths.pick
+  split
+  · rename_i found h
+    cases large : Nat.ble 4 depth <;> rw [large] at h
+    · cases h
+    · obtain ⟨numbers, hg, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨first, more⟩, hb', h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨vs', le, sound', same, hz⟩ := linear_holds sound regs hd hb (basis_inside hb') h
+      refine ⟨vs', _, le, sound', same, hz, fun less => ?_⟩
+      have entry := given_holds sound hn cell elements hg less
+      rw [← placeAt_chosen] at entry
+      rw [← basis_holds hb' _ entry, placeAt_chosen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  · exact select_holds sound hn hb cell hd some elements
 
 /-! ### Stores -/
 
@@ -641,8 +714,8 @@ theorem Paths.lookup_holds {i : Instr} {hit : Lit} {row : Rows} {s' : Paths} {co
     have hn : op.size ∈ [1, 2, 4] := by cases op <;> decide
     obtain ⟨vs1, v, value, a, le1, sound1, same1, hdist, hhit, some, few, elements, yes⟩ :=
       within_holds sound hn began hp.reg hw
-    obtain ⟨vs2, w, le2, sound2, same2, hz, hv⟩ := select_holds (row := p.row) (mem := now.mem) sound1
-      (by cases op <;> decide) few (fun i b m hi => (hp.cell hi).mono le1) hdist some elements
+    obtain ⟨vs2, w, le2, sound2, same2, hz, hv⟩ := pick_holds (row := p.row) (mem := now.mem) sound1
+      (by cases op <;> decide) few (fun i => (hp.reg i).mono le1) (fun i b m hi => (hp.cell hi).mono le1) hdist some elements
     simp only [Sat.ready_eq] at h
     obtain ⟨⟨row', s2⟩, hl, h⟩ := Option.map_eq_some_iff.1 h
     cases h
