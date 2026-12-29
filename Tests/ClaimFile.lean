@@ -667,6 +667,18 @@ def variables (dir : System.FilePath) : IO Result := do
     match ← load text with
     | .ok _ => return check s!"{text} is refused" false
     | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
+  -- every kind, the words with addresses and `gp` are read as what is written
+  let written_ := variablesFile
+    [variableText (more := ", 'addresses': [4, 0]"),
+      variableText (name := "y") (left := "0x9100") (right := "0xa200") (kind := "constant"),
+      variableText (name := "z") (left := "0x9300") (right := "0xa400") (bytes := "2") (kind := "code")]
+  let gpText := (written_.dropEnd 1).toString ++ ", 'gp': {'left': '0x9800', 'right': '0xa800'}}"
+  let kinds := match ← load (gpText.replace "'" "\"") with
+    | .ok (.variables c none) => c.gp == some (0x9800#32, 0xa800#32) && c.variables == [
+        { name := "x", left := 0x9000#32, right := 0xa000#32, size := 8, kind := .data, addresses := [4, 0] },
+        { name := "y", left := 0x9100#32, right := 0xa200#32, size := 8, kind := .constant },
+        { name := "z", left := 0x9300#32, right := 0xa400#32, size := 2, kind := .code }]
+    | _ => false
   -- right behind each other, up to the last address, words side by side, code at a named function
   let edges ← [
     variablesFile [variableText, variableText (name := "y") (left := "0x9008") (right := "0x9ff8")],
@@ -697,7 +709,8 @@ def variables (dir : System.FilePath) : IO Result := do
     | .error e =>
       let clean := harmless e && !e.contains '\n' && e.contains "v?FAKE??"
       return check s!"the message has the name without control characters: {e.quote}" clean
-  return .all <| written ++ alone ++ printed ++ refusals ++ edges ++ printedName :: refusedNames ++ examples ++ [
+  return .all <| written ++ alone ++ printed ++ refusals ++ edges ++ check s!"{gpText} is read as it is written" kinds ::
+    printedName :: refusedNames ++ examples ++ [
     check "a claim with calls is read and written as before" (asBefore && ClaimFile.renderCalls fullClaim == fullText)]
 
 def suite : Suite where

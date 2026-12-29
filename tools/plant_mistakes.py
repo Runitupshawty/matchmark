@@ -597,6 +597,17 @@ FILE_MISTAKES = [
     ('holds in calls dropped', 'if holds.isSome then throw', 'if false then throw'),
     ('render holds byte order reversed', '("0x" ++ (byte 3 ++ byte 2 ++ byte 1 ++ byte 0)',
      '("0x" ++ (byte 0 ++ byte 1 ++ byte 2 ++ byte 3)'),
+    ('variable left and right exchanged',
+     'left := ← need "left" (text number)\n    right := ← need "right" (text number)\n    size',
+     'left := ← need "right" (text number)\n    right := ← need "left" (text number)\n    size'),
+    ('constant variable read as data', '| "constant" => .ok .constant', '| "constant" => .ok .data'),
+    ('address arguments read into the results', 'optional "addressResults" [] several',
+     'optional "addressArgs" [] several'),
+    ('value of gp left out', '(get "gp").elim (.ok none) fun x => within "gp" (some <$> globalPointers x)',
+     '.ok none'),
+    ('shared bytes checked on the left only', '[("left", x.left, y.left), ("right", x.right, y.right)]',
+     '[("left", x.left, y.left)]'),
+    ('variable one byte too small', 'then .ok n else .error count', 'then .ok (n - 1) else .error count'),
 ]
 
 BUILDS_FILE = Path('Matchmark/Builds.lean')
@@ -799,6 +810,8 @@ def run_file(selected):
     with tempfile.TemporaryDirectory(prefix='matchmark-claim-mistakes-') as tmp:
         folder = Path(tmp)
         prepare(folder)
+        # the claim file tests also load the claims of the examples
+        shutil.copytree(ROOT / 'examples', folder / 'examples')
         (folder / 'ClaimPlant.lean').write_text("""import Tests.ClaimFile
 open Tests
 def main : IO UInt32 := do
