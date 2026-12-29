@@ -121,6 +121,9 @@ def keptInScratch : Calls.Claim :=
 /-- `return g(2 * x) + 1;` where `g` needs more of the stack than `f` has left -/
 def deepCall : Calls.Claim := { twice with calls := [{ gNumber with stack := 64 }] }
 
+/-- `return g(2 * x) + 1;` where `f` has so many bytes of stack. With `g` the left side takes 48, the right side 64. -/
+def withStack (bytes : Nat) : Calls.Claim := { twice with function := { twice.function with stack := bytes } }
+
 /-- `return g(1);` with the code of `g` in the claim: `return x + 1;` with one instruction and with two -/
 def withSameCode : Calls.Claim :=
   { withCode with right := withCode.right.take 1 ++
@@ -175,7 +178,12 @@ def table : List (String × Calls.Claim × Expected) := [
     .reason "At call 1, of g, the proof does not show the condition"),
   ("a stack pointer that is no multiple of 16 at the call", unaligned,
     .reason "sp` on the left side is not known"),
-  ("int x = 5; g(&x); and int x = 7; g(&x);", otherVariable, .reason "does not cover the memory that the function gets"),
+  ("63 bytes of stack where the right side and g take 64", withStack 63,
+    .reason "`sp` on the right side is not known to be a multiple of 16 with 32 bytes"),
+  ("47 bytes of stack where the left side and g take 48", withStack 47,
+    .reason "`sp` on the left side is not known to be a multiple of 16 with 32 bytes"),
+  ("int x = 5; g(&x); and int x = 7; g(&x);", otherVariable,
+    .reason "does not cover the memory that the function gets"),
   ("g(…, 5); and g(…, 7); on the stack", otherArgument, .reason "does not cover the memory that the function gets"),
   ("a load before and after g(&x)", movedLoad, .reason "does not cover the memory that the function gets"),
   ("other numbers in a register that is no result", otherScratchRegister, .reason "At the end the proof does not show"),
@@ -199,16 +207,35 @@ def meets (w : Workshop) (c : Calls.Claim) (expected : Expected) : IO (Bool × S
     | .failed reason, .reason part => ((reason.splitOn part).length > 1, reason)
     | .failed reason, _ => (false, reason)
 
+/--
+Pairs with one call, and whether there is a question for the solver. `look` gives the reason for a pair without one
+before `callProblem` is asked, so the table does not show what `callProblem` itself says.
+-/
+def questions : List (String × Calls.Claim × Bool) := [
+  ("64 bytes of stack where the right side and g take 64", withStack 64, true),
+  ("63 bytes of stack where the right side and g take 64", withStack 63, false),
+  ("47 bytes of stack where the left side and g take 48", withStack 47, false),
+  ("a called function that needs more stack than there is", deepCall, false),
+  ("a stack pointer that is no multiple of 16 at the call", unaligned, false),
+  ("a called function that gets memory", otherVariable, false),
+  ("a compared function that gets memory", scratchByte, false),
+  ("a branch", constantOfTwo, false),
+  ("a call on one side only", leftOut, false)]
+
 def suite : Suite where
   name := "prove code with calls"
   run _ := IO.FS.withTempDir fun dir => do
     let w ← Workshop.setUpCalls dir twice
-    .all <$> table.mapM fun (label, c, expected) => do
+    let asked := questions.map fun (label, c, expected) =>
+      check s!"{label}: there should be {if expected then "a" else "no"} question for the solver" <|
+        (Matchmark.Prove.Sat.callProblem c CallDifferent.steps 2).isSome == expected
+    let answers ← table.mapM fun (label, c, expected) => do
       let (met, answer) ← meets w c expected
       let wanted := match expected with
         | .proof => "a proof"
         | .difference => "a difference"
         | .reason part => s!"a reason with \"{part}\""
       return check s!"{label}: {wanted} was expected, and the answer was: {answer}" met
+    return .all (asked ++ answers)
 
 end Tests.CallEquivalent
