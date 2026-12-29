@@ -25,10 +25,10 @@ sides meet. The search here has three parts:
 2. `Statement.find` runs both sides on a few dozen inputs and writes down the registers each time a side is at the
    start of its loop. The rounds of both sides say how many go in a step. It keeps what holds in all runs: that the
    number of steps is the value of a register at the start, or that value divided by a power of two, registers that
-   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. The
-   register with the number of steps can be divided by a power of two in such a sum. If registers are left over on
-   both sides, it compares them with the sum of the first `k` words that a loop reads and with that of the last `k`.
-   Then it starts both loops from states in which the statement holds, with any values in
+   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. In
+   place of a sum of registers, it can take what the code in front of the loop calculates for that register. If
+   registers are left over on both sides, it compares them with the sum of the first `k` words that a loop reads and
+   with that of the last `k`. Then it starts both loops from states in which the statement holds, with any values in
    the other registers, and drops each part that is false after one step, until what is left is kept by every step.
    Two registers that lose the same value this way may still be equal, which is tried next.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
@@ -293,6 +293,13 @@ def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
   let mem : Mem := fun a => known.getD a (.ofNat 8 (mix (UInt64.ofNat a.toNat ^^^ salt)).toNat)
   if c.Allows ⟨regs, mem⟩ then some ⟨regs, mem⟩ else none
 
+/-- Whether the proof with `simp` and `bv_omega` can be about this value: it adds, subtracts and shifts by a number. -/
+def Expr.plain : Expr → Bool
+  | .reg _ | .const _ => true
+  | .count _ => false
+  | .op o a b => (o = .add || o = .sub) && a.plain && b.plain
+  | .imm o a _ => (o = .add || o = .sll || o = .srl) && a.plain
+
 /-- Runs code from the first instruction, and gives the states each time it is at `head`, if it returns. -/
 def visits (code : List Encoded) (parts : List Region) (head : Nat) (s : State) (limit : Nat) :
     Option (List State) := Id.run do
@@ -332,26 +339,64 @@ private def factors : List Word := [1, 2, 4, 8, 0xffffffff, 0xfffffffe, 0xffffff
 
 private def allRegs : List Reg := (List.range' 1 31).map (BitVec.ofNat 5)
 
+/-! ### What the code in front of a loop calculates -/
+
+/-- `o` on two calculated values, worked out if both are numbers. -/
+private def Expr.combine (o : Op) : Expr → Expr → Expr
+  | .const a, .const b => .const (o.eval a b)
+  | a, .const b => if b = 0#32 && (o = .add || o = .or) then a else .imm o a b
+  | a, b => if o = .add && a = .const 0#32 then b else .op o a b
+
+private def Expr.size : Expr → Nat
+  | .reg _ | .count _ | .const _ => 1
+  | .op _ a b => a.size + b.size + 1
+  | .imm _ a _ => a.size + 1
+
 /--
-Sums of registers to try for a value that starts at the same place in each run, simplest first. The last ones have a
-part of `length`, the register that says how many steps there are: its value divided by up to 2 to the power of the
-number given with it.
+What each register holds when a run has come to `head` this many times, calculated from the registers at the start. A
+register has no value here if it comes from memory, or if its calculation is long.
 -/
-private def bases (reg : Reg) (length : Reg × Nat) : List (List Term) :=
-  let one (y : Reg) : Term := { reg := y }
-  let parts : List Term := (List.range' 1 length.2).flatMap fun shift =>
-    factors.map fun factor => { factor, reg := length.1, shift }
+def calculated (code : List Encoded) (parts : List Region) (head times : Nat) (s : State) (limit : Nat) :
+    Option (Array (Option Expr)) := Id.run do
+  let mut index := 0
+  let mut s := s
+  let mut left := times
+  let mut values : Array (Option Expr) := Array.ofFn fun (i : Fin 32) =>
+    some (if i.val = 0 then .const 0#32 else .reg (.ofNat 5 i.val))
+  for _ in [:limit] do
+    if left = 0 then return some values
+    let value (i : Reg) : Option Expr := values[i.toNat]!
+    let written : Option (Reg × Option Expr) := match code[index]?.bind Encoded.decode with
+      | some (.reg op rd rs1 rs2) => some (rd, do return .combine op (← value rs1) (← value rs2))
+      | some (.imm op rd rs1 w) => some (rd, do return .combine op (← value rs1) (.const w))
+      | some (.lui rd w) => some (rd, some (.const w))
+      | some (.load _ rd ..) => some (rd, none)
+      | _ => none
+    if let some (rd, e) := written then
+      if rd ≠ 0#5 then values := values.set! rd.toNat (e.filter (·.size ≤ 32))
+    match step code parts index s with
+    | some (.at i s') =>
+      let registers := table s'.regs
+      s := ⟨ofArray registers, s'.mem⟩
+      if i = head then left := left - 1
+      index := i
+    | _ => return none
+  return none
+
+/-- Sums of registers to try for a value that starts at the same place in each run, simplest first. -/
+private def bases (reg : Reg) : List (List Term) :=
+  let one (y : Reg) : Term := { value := .reg y }
   [[]] ++ [[one reg]] ++ (allRegs.filter (· ≠ reg)).map (fun y => [one y]) ++
-    (allRegs.flatMap fun z => (factors.filter (· ≠ 1#32)).map fun factor => [{ factor, reg := z }]) ++
-    (allRegs.flatMap fun y => (allRegs.filter (· ≠ y)).flatMap fun z =>
-      factors.map fun factor => [one y, { factor, reg := z }]) ++
-    parts.map (fun part => [part]) ++ allRegs.flatMap fun y => parts.map fun part => [one y, part]
+    (allRegs.flatMap fun z => (factors.filter (· ≠ 1#32)).map fun factor => [{ factor, value := .reg z }]) ++
+    allRegs.flatMap fun y => (allRegs.filter (· ≠ y)).flatMap fun z =>
+      factors.map fun factor => [one y, { factor, value := .reg z }]
 
 /--
 A value for a register that fits all runs. Each run is the input and the register's value at each start of the loop,
-where `first` steps are done the first time. `length` is as for `bases`.
+where `first` steps are done the first time. `front` is what the code in front of the loop puts in the register, if that
+is known. It is tried last.
 -/
-def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) (length : Reg × Nat := (0#5, 0)) :
+def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) (front : Option Expr := none) :
     Option Linear := do
   let some (_, a :: b :: _) := runs.find? (·.2.length ≥ 2) | none
   let perRound := b - a
@@ -360,7 +405,7 @@ def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) (lengt
   unless fits do none
   let starts := runs.filterMap fun (s, values) => values.head?.map (s, ·)
   let (s0, v0) ← starts.head?
-  bases reg length |>.findSome? fun terms =>
+  bases reg ++ front.toList.map (fun e => ([{ value := e }] : List Term)) |>.findSome? fun terms =>
     let v : Linear := { terms, perRound }
     let v := { v with constant := v0 - v.eval s0 fun _ => 0#32 }
     if starts.all fun (s, start) => v.eval s (fun _ => 0#32) == start then
@@ -599,8 +644,11 @@ def sumFacts (c : Claim) (loops : Loop × Loop) (before : Nat) (left right : Lis
     let (onLeft, onRight) := (facts false left, facts true right)
     if onLeft.isEmpty || onRight.isEmpty then none else some (first, onLeft ++ onRight)
 
-/-- Takes the connecting statement from test runs of both sides. -/
-def Statement.find (c : Claim) (left right : Loop) : Except String Statement := do
+/--
+Takes the connecting statement from test runs of both sides. The values in it that the code in front of a loop
+calculates, and that are no sum of registers, are those that `only` allows.
+-/
+def Statement.find (c : Claim) (left right : Loop) (only : Expr → Bool := Expr.plain) : Except String Statement := do
   let runs := (List.range runCount).filterMap fun n => do
     let s ← sample c n true
     let parts := c.parts s.regs
@@ -630,8 +678,15 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
     | throw "the number of rounds does not come from a register at the start"
   let series (right : Bool) (reg : Reg) : List (Regs × List Word) :=
     runs.map fun (s, l, r) => (s.regs, (if right then r else l).map (read ·.regs reg))
+  -- what the way to the first step calculates, in a run that has one
+  let fronts (code : List Encoded) (loop : Loop) (rounds : Nat) : Array (Option Expr) :=
+    let times := first * (rounds - loop.behind.getD 0) + if loop.head = 0 then 0 else 1
+    ((runs.find? (·.2.1.length ≥ 2)).bind fun (s, _) => calculated code (c.parts s.regs) loop.head times s 4096).getD #[]
+  let (leftFronts, rightFronts) := (fronts c.left left leftRounds, fronts c.right right rightRounds)
   let linear (right : Bool) (written : List Reg) : List Fact :=
-    written.filterMap fun reg => (linearFor reg first (series right reg) (st.rounds, st.shift)).map (.linear right reg)
+    written.filterMap fun reg =>
+      let front := ((if right then rightFronts else leftFronts)[reg.toNat]?.join).filter only
+      (linearFor reg first (series right reg) front).map (.linear right reg)
   let onLeft := linear false leftWritten
   let onRight := linear true rightWritten
   let fixed (facts : List Fact) (reg : Reg) := facts.any fun | .linear _ x _ => x == reg | _ => false
@@ -664,7 +719,7 @@ def num (w : Word) : String := if w.toNat < 65536 then s!"{w.toNat}#32" else s!"
 
 private def reg (r : Reg) : String := Challenge.reg r
 
-private def short {α : Type} [Repr α] (x : α) : String :=
+def short {α : Type} [Repr α] (x : α) : String :=
   "." ++ ((reprStr x).splitOn ".").getLast!
 
 /-- An instruction as Lean source, as `Encoded.decode` gives it. -/
@@ -678,10 +733,25 @@ def instrSource : Instr → String
   | .store op rs1 rs2 offset => s!"(.store {short op} {reg rs1} {reg rs2} {num offset})"
   | .ret => ".ret"
 
+/-- A calculated value as Lean source. Those that are not `plain` have the operation in it by its name. -/
+def Expr.source (k : String) : Expr → String
+  | .reg r => s!"read s.regs {Challenge.reg r}"
+  | .count .done => k
+  | .count c => short c
+  | .const w => num w
+  | .op .add a b => s!"({a.source k} + {b.source k})"
+  | .op .sub a b => s!"({a.source k} - {b.source k})"
+  | .op o a b => s!"Op.eval {short o} ({a.source k}) ({b.source k})"
+  | .imm o a w =>
+    match o with
+    | .add => s!"({a.source k} + {num w})"
+    | .sll => s!"({num (.ofNat 32 (2 ^ (w.toNat % 32)))} * {a.source k})"
+    | .srl => s!"({a.source k} >>> {w.toNat % 32})"
+    | _ => s!"Op.eval {short o} ({a.source k}) {num w}"
+
 def Linear.source (v : Linear) (k : String) : String :=
   let terms := v.terms.map fun t =>
-    let value := if t.shift = 0 then s!"read s.regs {reg t.reg}" else s!"(read s.regs {reg t.reg} >>> {t.shift})"
-    if t.factor = 1#32 then value else s!"{num t.factor} * {value}"
+    if t.factor = 1#32 then t.value.source k else s!"{num t.factor} * {t.value.source k}"
   let constant := if v.constant = 0#32 then [] else [num v.constant]
   let perRound := if v.perRound = 0#32 then [] else if v.perRound = 1#32 then [k] else [s!"{num v.perRound} * {k}"]
   match terms ++ constant ++ perRound with

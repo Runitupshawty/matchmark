@@ -227,8 +227,10 @@ records the registers at the start of each step, and keeps:
 - the register whose value at the start is the number of steps, or that number times a power of two. For a power above
   1, the claim has to say that the register is a multiple of it,
 - registers that are a sum of at most two registers at the start, each times a small power of two, plus a
-  constant and a constant times `k`, on either side. If the number of steps is a register divided by a power of two, one
-  of the two can be that register, divided by this power or a smaller one, so a counter of the steps left is known too,
+  constant and a constant times `k`, on either side. In place of the registers, such a sum can have what the code in
+  front of the loop calculates, such as a shifted length that the loop counts down, or a byte copied into all four
+  places of a word. The search follows a test run to the first step for that, and a register that was loaded from
+  memory has no such value. The tactics only get values that take sums, differences and shifts by a number,
 - registers that are equal on both sides,
 - registers that are such a sum plus or minus the sum of the first `k` words, or of the last `k`, if nothing else fits
   a register on each side. The words are those that a load in one of the loops reads, one behind the other in memory

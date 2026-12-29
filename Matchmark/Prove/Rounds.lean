@@ -30,9 +30,17 @@ open System (FilePath)
 /-- A register as Lean source. -/
 private def reg (r : Reg) : String := s!"{r.toNat}#5"
 
+/-- A calculated value as Lean source. -/
+private def expr : Expr → String
+  | .reg r => s!"(.reg {reg r})"
+  | .count c => s!"(.count {short c})"
+  | .const w => s!"(.const {num w})"
+  | .op o a b => s!"(.op {short o} {expr a} {expr b})"
+  | .imm o a w => s!"(.imm {short o} {expr a} {num w})"
+
 /-- A value as Lean source. -/
 private def linear (v : Linear) : String :=
-  let terms := v.terms.map fun t => s!"⟨{num t.factor}, {reg t.reg}, {t.shift}⟩"
+  let terms := v.terms.map fun t => s!"⟨{num t.factor}, {expr t.value}⟩"
   s!"⟨{terms}, {num v.constant}, {num v.perRound}, {num v.forward}, {num v.backward}⟩"
 
 /-- A connecting statement as Lean source. -/
@@ -216,7 +224,7 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
     | .ok s => pure s
     | .error reason => return .notCovered reason
   let some start := MemoryDifferent.allowed w.claim | return .failed "the search found no input that counts"
-  let st ← match Statement.find w.claim left right with
+  let st ← match Statement.find w.claim left right (only := fun _ => true) with
     | .ok st => pure st
     | .error reason => return .failed reason
   match (← refine w st left right start seconds).1 with

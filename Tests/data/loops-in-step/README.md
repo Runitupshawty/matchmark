@@ -33,6 +33,8 @@ These write memory in each round:
 | `copy-loads-first` | Copies two words in a round: each load before its store, or both loads first |
 | `load-behind-store` | Adds `a2` to each word in place, and sums what it loads back or what it has stored |
 | `fill-by-bytes` | Writes a word of zeros with one `sw` or with four `sb` |
+| `halves-of-a-word` | Stores `a2` with one `sw`, or with two `sh` and `srli a5, a2, 16` in front of the loop |
+| `byte-four-times` | Fills `a2` bytes one at a time, or with words made of four copies of the byte in front of the loop |
 
 In these, a branch in front of the loop returns if there are no words, and the loop tests at its end, as a compiler
 writes it:
@@ -61,6 +63,10 @@ Alike but not equal, and `compare` shows an input where they differ:
 | `second-word-twice` | adds two words in a round, but reads the first one twice |
 | `rare-word-counts` | does not add 1 if one of the words is `0x12345000`, as the left one of `rare-word` does here |
 | `copy-may-overlap` | is that of `copy-loads-first`, and nothing says that the buffers are apart |
+| `halves-exchanged` | is that of `halves-of-a-word`, and stores the two halves the wrong way round |
+| `shifted-by-eight` | is that of `halves-of-a-word` with a shift by 8 |
+| `byte-twice` | is that of `byte-four-times`, and leaves the upper byte of each word 0 |
+| `rare-half` | is that of `halves-of-a-word`, and clears `a5` if `a2` is `0x12345000`, which no test run comes across |
 | `old-word` | is that of `load-behind-store`, and sums the words from before the store |
 | `check-returns-one` | returns 1 instead of 0 if there are no words |
 | `check-first-left-out` | moves its pointer to the second word before the first round |

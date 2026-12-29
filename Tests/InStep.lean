@@ -22,8 +22,9 @@ open System (FilePath)
 /-- The statement that `Tests/Loops.lean` proves `inStep` with. -/
 def handStatement : Statement where
   rounds := 11#5
-  facts := [.linear false 13#5 { perRound := 1#32 }, .linear true 10#5 { terms := [{ reg := 10#5 }], perRound := 4#32 },
-    .linear true 14#5 { terms := [{ reg := 10#5 }, { factor := 4#32, reg := 11#5 }] }, .same 12#5 12#5]
+  facts := [.linear false 13#5 { perRound := 1#32 },
+    .linear true 10#5 { terms := [{ value := .reg 10#5 }], perRound := 4#32 },
+    .linear true 14#5 { terms := [{ value := .reg 10#5 }, { factor := 4#32, value := .reg 11#5 }] }, .same 12#5 12#5]
   sameMemory := false
   leftWritten := [12#5, 13#5, 14#5, 15#5]
   rightWritten := [10#5, 12#5, 14#5, 15#5]
@@ -46,11 +47,13 @@ def pairs : List (String × String) := [
   ("check-counts-sevens", "equivalent"), ("copy-positive", "equivalent"), ("copy-loads-first", "equivalent"),
   ("load-behind-store", "equivalent"), ("fill-by-bytes", "equivalent"), ("check-copy", "equivalent"),
   ("check-fill", "equivalent"), ("half-count", "equivalent"), ("check-quarter-count", "equivalent"),
+  ("halves-of-a-word", "equivalent"), ("byte-four-times", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
   ("only-zero", "different"), ("absolute-wrong-way", "different"), ("odd-length", "different"),
   ("second-word-twice", "different"), ("rare-word-counts", "different"), ("check-returns-one", "different"),
   ("check-first-left-out", "different"), ("copy-may-overlap", "different"), ("old-word", "different"),
-  ("half-count-odd", "different"),
+  ("half-count-odd", "different"), ("halves-exchanged", "different"), ("shifted-by-eight", "different"),
+  ("byte-twice", "different"), ("rare-half", "different"),
   ("check-left-out", "the loops are not in step"),
   ("one-loop-split", "could not match the loop at instruction 4 of the left code with the loops at instructions 5 and " ++
     "10 of the right code"),

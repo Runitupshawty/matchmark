@@ -52,7 +52,7 @@ set_option autoImplicit false
 namespace Matchmark.Prove.Sat
 
 open RV32
-open InStep (Statement Linear Count Now)
+open InStep (Expr Statement Linear Count Now)
 
 /-! ## The registers of a side -/
 

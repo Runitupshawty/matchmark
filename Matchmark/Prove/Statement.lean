@@ -37,18 +37,32 @@ inductive Count
 /-- The number for each `Count` at one time. -/
 abbrev Now := Count → Word
 
-/-- A number times what a register holds at the start of the code. That can be shifted right first, which divides it by
-a power of two. -/
-structure Term where
-  factor : Word := 1#32
-  reg : Reg
-  shift : Nat := 0
+/-- A value from the registers at the start, `k`, the steps done, and the sums of the first and the last `k` words. -/
+inductive Expr
+  | reg (r : Reg)
+  | count (c : Count)
+  | const (w : Word)
+  | op (o : Op) (a b : Expr)
+  /-- `o` on `a` and a number in the instruction -/
+  | imm (o : Op) (a : Expr) (w : Word)
   deriving DecidableEq, Repr
 
-def Term.eval (t : Term) (s : Regs) : Word := t.factor * read s t.reg >>> t.shift
+def Expr.eval (s : Regs) (now : Now) : Expr → Word
+  | .reg r => read s r
+  | .count c => now c
+  | .const w => w
+  | .op o a b => o.eval (a.eval s now) (b.eval s now)
+  | .imm o a w => o.eval (a.eval s now) w
 
-/-- A value at the start of the loop: registers at the start of the code times numbers, a constant, and numbers times
-`k`, the steps done, and times the sums of the first and of the last `k` words. -/
+/-- A number times a value. -/
+structure Term where
+  factor : Word := 1#32
+  value : Expr
+  deriving DecidableEq, Repr
+
+/-- A value at the start of the loop: a sum of numbers times registers at the start of the code or values that the code
+in front of the loop calculates, a constant, and numbers times `k`, the steps done, and times the sums of the first and
+of the last `k` words. -/
 structure Linear where
   terms : List Term := []
   constant : Word := 0#32
@@ -58,7 +72,7 @@ structure Linear where
   deriving DecidableEq, Repr
 
 def Linear.eval (v : Linear) (s : Regs) (now : Now) : Word :=
-  v.terms.foldl (fun sum t => sum + t.eval s) 0#32 + v.constant + v.perRound * now .done +
+  v.terms.foldl (fun sum t => sum + t.factor * t.value.eval s now) 0#32 + v.constant + v.perRound * now .done +
     v.forward * now .forward + v.backward * now .backward
 
 /-- Whether the value has a sum of words in it. -/

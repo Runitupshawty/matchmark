@@ -1,0 +1,43 @@
+{
+  "format": 2,
+  "processor": "rv32i",
+  "left": [
+    "00058a63",
+    "00c52023",
+    "00450513",
+    "fff58593",
+    "ff1ff06f",
+    "00008067"
+  ],
+  "right": [
+    "01065793",
+    "00058c63",
+    "00c51023",
+    "00f51123",
+    "00450513",
+    "fff58593",
+    "fedff06f",
+    "00008067"
+  ],
+  "memory": [
+    {
+      "name": "words",
+      "at": "a0",
+      "bytes": 16384,
+      "access": "write"
+    }
+  ],
+  "assume": [
+    {
+      "register": "a0",
+      "multipleOf": 4
+    },
+    {
+      "register": "a1",
+      "below": "0x1000"
+    }
+  ],
+  "mayDiffer": [
+    "a0-a7"
+  ]
+}

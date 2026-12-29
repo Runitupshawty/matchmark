@@ -457,7 +457,9 @@ of a loop. It then proposes:
 - *What is true there.* Every equation that all runs agree on: registers equal across the two sides, a register
   that is its value at the start plus a constant times the counter, a limit, and memory equal to what it was. A side
   with two or four of the other's rounds in one can count its own rounds, from a length that it shifts right in front
-  of the loop. So a value can have the register with the length in it, divided by a power of two.
+  of the loop, and a compiler works out in front of a loop what does not change in it. So a value can be what that code
+  calculates from the registers at the start. It is written out in the statement, and the solver gets clauses for it
+  in the problem for a step as in the one for the start.
 - *A function.* When registers are left over on both sides, they are compared with the sum of the first `k` words and
   with that of the last `k`, which is the total less a `wordsSum`. The words are those that a load in one of the loops
   goes through.
