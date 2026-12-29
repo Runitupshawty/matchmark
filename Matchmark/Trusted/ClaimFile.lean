@@ -335,27 +335,38 @@ def pieces (compressed : Bool) (dir : FilePath) : Json → ExceptT String IO (Li
 /-- The address behind the last byte of a piece. It does not wrap around. -/
 def pieceEnd (p : Calls.Piece) : Nat := p.start.toNat + (p.code.map (·.size)).sum
 
+/--
+A processor jumps only to a multiple of two, and without 16-bit instructions, so without `compressed`, only to a
+multiple of four.
+-/
+def aligned (compressed : Bool) (what : String) (address : RV32.Word) : Except String Unit := do
+  let (size, word, having) := if compressed then (2, "two", "with") else (4, "four", "without")
+  unless address.toNat % size == 0 do
+    throw s!"{what} 0x{address.toHex} is not a multiple of {word}, as it has to be {having} 16-bit instructions"
+
 /-- Refuses pieces that leave open which instruction is at an address. -/
-def placed (code : List Calls.Piece) : Except String Unit := do
+def placed (compressed : Bool) (code : List Calls.Piece) : Except String Unit := do
   for (p, i) in code.zipIdx do
     within s!"entry {i + 1}" do
       if p.code.isEmpty then throw "a piece of code needs at least one instruction"
-      if p.start.toNat % 2 != 0 then throw "a piece of code cannot begin at an odd address"
+      aligned compressed "at: the address" p.start
       if pieceEnd p > 2 ^ 32 then throw "the code goes past the last address"
       for (q, k) in (code.take i).zipIdx do
         if p.start.toNat < pieceEnd q && q.start.toNat < pieceEnd p then
           throw s!"the code overlaps that of entry {k + 1}"
 
 /-- What the parts of a claim with calls have to be to each other. -/
-def fits (c : Calls.Claim) : Except String Unit := do
-  within "left" (placed c.left)
-  within "right" (placed c.right)
+def fits (compressed : Bool) (c : Calls.Claim) : Except String Unit := do
+  within "left" (placed compressed c.left)
+  within "right" (placed compressed c.right)
   let f := c.function
   unless f.returns do throw "function: returns: the function that is compared cannot be one that never returns"
   unless c.left.any (·.start == f.left) do throw s!"function: left: no piece of code begins at 0x{f.left.toHex}"
   unless c.right.any (·.start == f.right) do throw s!"function: right: no piece of code begins at 0x{f.right.toHex}"
   for (g, i) in c.calls.zipIdx do
     within s!"calls: entry {i + 1}" do
+      aligned compressed "left: the address" g.left
+      aligned compressed "right: the address" g.right
       for h in c.calls.take i do
         if h.name == g.name then throw s!"the name '{g.name}' is used twice"
         if h.left == g.left then throw s!"the left address 0x{g.left.toHex} is used twice"
@@ -376,7 +387,7 @@ def withCalls (compressed : Bool) (dir : FilePath) (j : Json) : ExceptT String I
     left := ← ExceptT.adapt ("left: " ++ ·) (pieces compressed dir (← need "left"))
     right := ← ExceptT.adapt ("right: " ++ ·) (pieces compressed dir (← need "right"))
     calls := ← ExceptT.mk (pure (within "calls" (list function calls))) }
-  ExceptT.mk (pure (fits claim))
+  ExceptT.mk (pure (fits compressed claim))
   return claim
 
 /-- The first instruction of a claim with calls that only processors with the M extension have. -/

@@ -305,12 +305,27 @@ def refusedCalls : List (String × String) := [
   (callsFile (left := "[]"), "function: left: no piece of code begins"),
   -- pieces of code
   (callsFile (left := "[{'at': '0x1000', 'code': []}]"), "left: entry 1: a piece of code needs at least one"),
-  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x1009"}]"),
-    "left: entry 2: a piece of code cannot begin at an odd address"),
-  (callsFile (right := s!"[{calling "0x2000"}, {calling "0x2006"}]"),
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x100a"}]"),
+    "left: entry 2: at: the address 0x0000100a is not a multiple of four, as it has to be without 16-bit instructions"),
+  (callsFile (right := s!"[{calling "0x2000"}, {calling "0x200a"}]") (processor := "'rv32im'"),
+    "right: entry 2: at: the address 0x0000200a is not a multiple of four"),
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x1009"}]") (processor := "'rv32ic'"),
+    "left: entry 2: at: the address 0x00001009 is not a multiple of two, as it has to be with 16-bit instructions"),
+  (callsFile (right := s!"[{calling "0x2000"}, {calling "0x2009"}]") (processor := "'rv32imc'"),
+    "right: entry 2: at: the address 0x00002009 is not a multiple of two"),
+  -- where a named function begins
+  (callsFile (calls := s!"[{only "g" "0x3002" "0x4000"}]"),
+    "calls: entry 1: left: the address 0x00003002 is not a multiple of four"),
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x4002"}]") (processor := "'rv32im'"),
+    "calls: entry 1: right: the address 0x00004002 is not a multiple of four"),
+  (callsFile (calls := s!"[{only "g" "0x3001" "0x4000"}]") (processor := "'rv32ic'"),
+    "calls: entry 1: left: the address 0x00003001 is not a multiple of two"),
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x4001"}]") (processor := "'rv32imc'"),
+    "calls: entry 1: right: the address 0x00004001 is not a multiple of two"),
+  (callsFile (right := s!"[{calling "0x2000"}, {calling "0x2006"}]") (processor := "'rv32ic'"),
     "right: entry 2: the code overlaps that of entry 1"),
   -- the second piece begins before the first and reaches into it
-  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x0ffa"}]"),
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x0ffa"}]") (processor := "'rv32ic'"),
     "left: entry 2: the code overlaps that of entry 1"),
   (callsFile (left := s!"[{calling "0x1000"}, {calling "0x1000"}]"), "left: entry 2: the code overlaps"),
   (callsFile (left := s!"[{calling "0x1000"}, {calling "0xfffffffc"}]"),
@@ -324,9 +339,10 @@ def refusedCalls : List (String × String) := [
     "calls: entry 2: the right address 0x00004000 is used twice"),
   (callsFile (calls := s!"[{only "g" "0x1000" "0x4000"}]"),
     "calls: entry 1: 'g' begins inside of the left code of the claim, at 0x00001000"),
-  (callsFile (calls := s!"[{only "g" "0x1006" "0x4000"}]"), "'g' begins inside of the left code"),
-  (callsFile (calls := s!"[{only "g" "0x3000" "0x2007"}]"),
-    "'g' begins inside of the right code of the claim, at 0x00002007")]
+  (callsFile (calls := s!"[{only "g" "0x1006" "0x4000"}]") (processor := "'rv32ic'"),
+    "'g' begins inside of the left code"),
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x2006"}]") (processor := "'rv32ic'"),
+    "'g' begins inside of the right code of the claim, at 0x00002006")]
 
 /-- A full claim: two pieces of code on each side, and two named functions with all that can be said. -/
 def fullFile : String := "{'format': 3, 'processor': 'rv32imc',

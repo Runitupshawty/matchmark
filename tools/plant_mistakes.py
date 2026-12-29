@@ -456,6 +456,10 @@ FILE_MISTAKES = [
     ('calls loadAny takes the calls claim as plain',
      '| .calls .. => throw <| IO.userError s!"{path}: the claim has calls, which only show and compare read"',
      '| .calls c _ => return { claim := .rv32 { left := c.left.flatMap (·.code), right := c.right.flatMap (·.code), assume := [], mayDiffer := [] } }'),
+    ('calls pieces need no alignment',
+     'aligned compressed "at: the address" p.start', 'pure ()'),
+    ('calls named functions need no alignment',
+     'aligned compressed "left: the address" g.left\n      aligned compressed "right: the address" g.right', 'pure ()'),
 ]
 
 

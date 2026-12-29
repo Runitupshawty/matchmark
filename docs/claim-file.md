@@ -241,8 +241,9 @@ Addresses are strings, like the numbers in conditions. The reader also refuses
 
 - two named functions with one name or, on one side, one address,
 - a named function that begins inside of a piece of code,
-- pieces of code of one side that overlap, begin at an odd address, have no instructions or go past the last
-  address,
+- pieces of code of one side that overlap, have no instructions or go past the last address,
+- an `at` of a piece, or a `left` or `right` of a named function, that is not a multiple of four on `"rv32i"` or
+  `"rv32im"`, or not a multiple of two on `"rv32ic"` or `"rv32imc"`: a processor does not jump there,
 - a compared function at whose address no piece begins,
 - a part of memory without bytes, and two parts of one description with one name.
 
@@ -368,6 +369,38 @@ data is the same
 `--seconds N` sets the search time per changed function. The default claims allow registers `a1` to `a7`
 and `t0` to `t6` to differ and name no memory. A load or store gives `unknown` until the user adds the
 memory it uses to its claim. Inspect and edit each saved claim before using it for another comparison.
+
+`--json` and `--markdown` write the whole result when it is complete, with or without `--claims`. They say
+what the text says, and the exit code is the same. The two cannot be used together.
+
+`--json` prints one object:
+
+```json
+{"data":{"differing":[]},"exitCode":1,"functions":[
+  {"answer":"unknown","category":"changed","claim":"claims/parse.json",
+   "details":["instruction 1 of the left code, 00052503, uses memory, and the claim names none"],
+   "name":"parse"},
+  {"category":"same code","name":"main"}],
+ "outside":[]}
+```
+
+| Field | Content |
+|---|---|
+| `exitCode` | The exit code of the command |
+| `functions` | One object for each function name |
+| `name` | The name as the file gives it |
+| `category` | `only in old`, `only in new`, `same code`, `same words but not covered`, `changed`, `duplicate` or `unreadable` |
+| `reason` | Why the function is `unreadable` or `same words but not covered` |
+| `answer` | With `--claims`, for a changed function: `equivalent`, `different`, `unknown`, `error` or `no claim` |
+| `claim` | The path of the claim file, if one was written |
+| `details` | The lines that the text shows under an answer other than `equivalent`, or why there is no claim |
+| `data` | `differing`: the names of the data that differ. Or `notCompared`: the reason |
+| `outside` | One line for each difference outside the functions and the data |
+
+`--markdown` prints the exit code, a table that counts the functions in each category, the functions of
+each category, and the lines about data and other code. Everything that comes from a file stands in a block
+of code, with `?` for each control character, as in text. If the command cannot do its work, both formats
+print the answer `error` and the reason, as `matchmark compare` does.
 
 With `--claims`, the exit code is 1 if a function is different, otherwise 3 if an answer is an error,
 otherwise 2 if a function or other compared part is not known to be the same, and 0 if all are the same.

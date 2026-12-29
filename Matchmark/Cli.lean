@@ -31,10 +31,11 @@ def help : String :=
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
 
-  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N]]
+  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N]] [--json | --markdown]
       Lists functions and compares data and other code in two programs.
       --claims DIR       write claims in this new or empty folder and compare changed functions
       --seconds N        search for a proof for about N seconds (60 if not given)
+      --json, --markdown  write the whole result as one JSON object or as Markdown, when it is complete
       Without --claims: the exit code is 0 only if every function is covered and has the same code,
       and everything else that is compared is the same. Otherwise it is 2. This is no proof.
       With --claims: 1 means a function is different; otherwise 3 means an error, 2 means a function
@@ -356,17 +357,16 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       if markdown then return write (.without "error" 3 "claim does not accept --markdown")
       return (← Elf.claim left right name, 0)
     | .ok (.builds old new claims) =>
-      if json || markdown then return write (.without "error" 3 "builds does not accept --json or --markdown")
-      match claims with
+      let report ← match claims with
       | none => Builds.list old new
       | some (dir, seconds) =>
         needJudge
-        let code ← Builds.answer old new dir (fun path => do
+        Builds.answer old new dir (fun path => do
           try
             let result ← compare path none seconds answers search
             return (result.word, result.text)
-          catch e => return ("error", [e.toString])) say
-        return ("", code)
+          catch e => return ("error", [e.toString])) (if json || markdown then fun _ => pure () else say)
+      return (report.output json markdown claims.isSome, report.code)
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")
       return (Show.asked (← ClaimFile.load path), 0)
