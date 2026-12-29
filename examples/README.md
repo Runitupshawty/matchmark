@@ -59,6 +59,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [c-without-optimization](c-without-optimization/) | RV32I | equivalent | equivalent | The same C function with its variables on the stack, and optimized. |
 | [call-as-a-jump](call-as-a-jump/) | RV32I | equivalent | equivalent | A call and a return, against a jump to the called function, which returns to the caller itself. |
 | [call-too-many](call-too-many/) | RV32I | different | different | A call too many: one call of `g` and its answer doubled, against two calls added. |
+| [calls-in-a-loop](calls-in-a-loop/) | RV32I | equivalent | equivalent | Asks a function until it answers something else than 0, at most ten times, compiled with `-O0` and with `-O2`. |
+| [calls-in-a-loop-wrong](calls-in-a-loop-wrong/) | RV32I | different | different | The same loop, but one side asks at most nine times. |
 | [calls-optimization-levels](calls-optimization-levels/) | RV32I | equivalent | equivalent | Three calls compiled with `-O0` and with `-O2`: numbers in the stack frame, or in `s0` and `s1`. |
 | [calls-with-memory](calls-with-memory/) | RV32I | equivalent | equivalent | A call that gets the address of a variable in the stack frame and memory from the caller, compiled with `-O0` and with `-O2`. |
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |

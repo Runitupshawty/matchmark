@@ -2,7 +2,7 @@
 title: Prove that branches and loops with calls do the same
 milestone: 5
 order: 62
-status: open
+status: done
 needs: prove-calls
 size: medium
 touches: Matchmark/Prove/CallEquivalent.lean, Tests/CallEquivalent.lean, examples

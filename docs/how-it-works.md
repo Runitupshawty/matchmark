@@ -65,6 +65,7 @@ The search files divide the work this way:
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
 | `Prove/CallDifferent.lean` | Finds inputs and answers of called functions that show a difference in RISC-V code with calls |
 | `Prove/CallEquivalent.lean` | Looks for a proof that two pieces of RISC-V code with calls do the same |
+| `Prove/CallLook.lean` | Decides which ways through code with calls a proof follows, and says why one fails |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |
 | `Prove/Rounds.lean`, `Prove/Sat/Round.lean` | The same with the SAT solver, for loops with branches inside |
 | `Prove/Loops.lean` | The lemmas that proofs about loops use: runs between two places, and both loops round by round |
@@ -393,7 +394,9 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `CallRun.lean` | Code with calls: what an instruction does to the rows of one side and to the bytes that both sides have in common, up to the next call or the end |
 | `CallDemand.lean` | Code with calls: the conditions of a called function as pairs of rows |
 | `CallMemory.lean` | Code with calls: where the memory of a called function is, what has to be the same in it, and what is known after the call |
-| `CallWalk.lean` | Code with calls: both sides from call to call, and the rows that a call makes new |
+| `CallEvent.lean` | Code with calls: what has to be the same at a call, and the rows that a call makes new |
+| `CallWays.lean` | Code with calls: the two ways behind a branch, and which runs a goal is about |
+| `CallWalk.lean` | Code with calls: both sides from call to call, along all their ways |
 | `CallProblem.lean` | What `Check.lean` does, for a claim with calls |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
