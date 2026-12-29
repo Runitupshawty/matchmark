@@ -42,13 +42,16 @@ Code with such a step should get `equivalent` when both sides do the same.
 
 With GCC 16.2.0 and `-O2`, `sltu` compares the byte with `0xdf`, and `add` adds the result to the index.
 
-A place can become two at any instruction, as at a branch: in one of them the register holds 0, and in the other one
-it holds 1. That is right if all other bits of the register are zero, which `Known` in
-[Rows.lean](../Matchmark/Prove/Sat/Rows.lean) can say. The two then [stay
-apart](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches) like any others with different pointers.
+A place becomes two behind an instruction whose result is always 0 or 1: in one of them the register holds 0, and in
+the other one 1. `bit?` in [Paths.lean](../Matchmark/Prove/Sat/Paths.lean) says which instructions these are. The two
+then [stay apart](../docs/design/beyond-straight-line.md#proofs-for-code-with-branches) like any others with different
+pointers.
 
-The plan says at which instruction and for which register. As for the places that stay apart, a proof is right with any
-choice, so nothing has to be proved about it.
+The plan says at which instructions, and the register is the one that they set. As for the places that stay apart, a
+proof is right with any choice, so nothing has to be proved about it.
 
-Each such step makes up to twice as many places, until they meet again. So this is for numbers with two or three
-values. [calculated-addresses](calculated-addresses.md) covers tables.
+Each such step makes up to twice as many places, until they meet again. So a number has two values, or a few more if it
+is made from several results.
+
+Not covered: a number with more values from one instruction, such as `c & 6`.
+[calculated-addresses](calculated-addresses.md) covers that, and tables.
