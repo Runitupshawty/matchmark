@@ -32,7 +32,7 @@ private def reg (r : Reg) : String := s!"{r.toNat}#5"
 
 /-- A value as Lean source. -/
 private def linear (v : Linear) : String :=
-  let terms := v.terms.map fun (factor, r) => s!"({num factor}, {reg r})"
+  let terms := v.terms.map fun t => s!"⟨{num t.factor}, {reg t.reg}, {t.shift}⟩"
   s!"⟨{terms}, {num v.constant}, {num v.perRound}, {num v.forward}, {num v.backward}⟩"
 
 /-- A connecting statement as Lean source. -/

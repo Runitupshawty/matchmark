@@ -18,7 +18,7 @@ set_option autoImplicit false
 namespace Matchmark.Prove.Sat
 
 open RV32
-open InStep (Linear Count Now)
+open InStep (Term Linear Count Now)
 
 /-! ## Values that the rows calculate -/
 
@@ -108,18 +108,38 @@ theorem plus_eval {sum : Expr} {f : Word} {e e' : Expr} (h : plus sum f e = some
   · obtain ⟨term, ht, rfl⟩ := Option.map_eq_some_iff.1 h
     simp [Expr.eval, Op.eval, times_eval ht]
 
+/-- A term as such an expression, if its factor is as for `times`. -/
+def ofTerm (t : Term) : Option Expr :=
+  if t.shift = 0 then times t.factor (.reg t.reg)
+  else if t.shift < 32 then times t.factor (.imm .srl (.reg t.reg) (.ofNat 32 t.shift))
+  else none
+
+theorem ofTerm_eval {t : Term} {e : Expr} (h : ofTerm t = some e) (s : Regs) (now : Now) :
+    e.eval s now = t.eval s := by
+  unfold ofTerm at h
+  split at h
+  · rename_i zero
+    simp [times_eval h, Expr.eval, Term.eval, zero]
+  split at h
+  · rename_i small
+    have amount : (BitVec.ofNat 32 t.shift).toNat = t.shift := by
+      rw [BitVec.toNat_ofNat]
+      exact Nat.mod_eq_of_lt (by omega)
+    simp only [times_eval h, Expr.eval, Term.eval, Op.eval, amount_eq small, BitVec.ushiftRight_eq', amount]
+  · cases h
+
 /-- A value of `InStep` as such an expression, if each factor is zero, a power of two, or a power of two below zero. -/
 def ofLinear (v : Linear) : Option Expr := do
-  let sum ← v.terms.foldlM (fun sum (factor, reg) => (times factor (.reg reg)).map (.op .add sum)) (.const 0#32)
+  let sum ← v.terms.foldlM (fun sum t => (ofTerm t).map (.op .add sum)) (.const 0#32)
   let sum ← plus (.op .add sum (.const v.constant)) v.perRound (.count .done)
   let sum ← plus sum v.forward (.count .forward)
   plus sum v.backward (.count .backward)
 
 theorem ofLinear_eval {v : Linear} {e : Expr} (h : ofLinear v = some e) (s : Regs) (now : Now) :
     e.eval s now = v.eval s now := by
-  have terms (ts : List (Word × Reg)) (start : Expr) (sum : Expr)
-      (h : ts.foldlM (fun sum (factor, reg) => (times factor (.reg reg)).map (.op .add sum)) start = some sum) :
-      sum.eval s now = ts.foldl (fun sum (factor, reg) => sum + factor * read s reg) (start.eval s now) := by
+  have terms (ts : List Term) (start : Expr) (sum : Expr)
+      (h : ts.foldlM (fun sum t => (ofTerm t).map (.op .add sum)) start = some sum) :
+      sum.eval s now = ts.foldl (fun sum t => sum + t.eval s) (start.eval s now) := by
     induction ts generalizing start with
     | nil =>
       cases h
@@ -128,7 +148,7 @@ theorem ofLinear_eval {v : Linear} {e : Expr} (h : ofLinear v = some e) (s : Reg
       simp only [List.foldlM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
       obtain ⟨_, ⟨term, ht, rfl⟩, h⟩ := h
       rw [ih _ h, List.foldl_cons]
-      simp [Expr.eval, Op.eval, times_eval ht]
+      simp [Expr.eval, Op.eval, ofTerm_eval ht]
   simp only [ofLinear, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨sum, hs, one, h1, two, h2, h⟩ := h
   simp only [plus_eval h, plus_eval h2, plus_eval h1, Expr.eval, Op.eval, terms _ _ _ hs, Linear.eval]

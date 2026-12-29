@@ -2,10 +2,10 @@
 title: Match loops that count half or a quarter of a length
 milestone: 3
 order: 149
-status: open
+status: done
 needs: statements-from-runs
 size: small
-touches: Matchmark/Prove/Statement.lean, Matchmark/Prove/InStep.lean, Matchmark/Prove/Sat/Round.lean, Tests/InStep.lean
+touches: Matchmark/Prove/Statement.lean, Matchmark/Prove/InStep.lean, Matchmark/Prove/Sat/Values.lean, Tests/InStep.lean, Tests/data/loops-in-step
 check: tools/check.sh
 ---
 
@@ -25,4 +25,8 @@ it. `matchmark compare` should answer `equivalent` for it against a loop that ad
 ## Notes
 
 `Statement.shift` and `Statement.rounds` in `Matchmark/Prove/Statement.lean` say what the number of steps is. The counter
-is that number less the steps done, which `Linear` cannot say, because it only has registers at the start times numbers.
+is that number less the steps done. A `Term` of a `Linear` value can shift its register right for that.
+
+The pairs `half-count`, `check-quarter-count` and `half-count-odd` in
+[`Tests/data/loops-in-step`](../Tests/data/loops-in-step/README.md) are these loops. The first has a proof with tactics,
+and the second one from the solver.

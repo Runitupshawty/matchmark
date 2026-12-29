@@ -25,9 +25,10 @@ sides meet. The search here has three parts:
 2. `Statement.find` runs both sides on a few dozen inputs and writes down the registers each time a side is at the
    start of its loop. The rounds of both sides say how many go in a step. It keeps what holds in all runs: that the
    number of steps is the value of a register at the start, or that value divided by a power of two, registers that
-   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. If
-   registers are left over on both sides, it compares them with the sum of the first `k` words that a loop reads and
-   with that of the last `k`. Then it starts both loops from states in which the statement holds, with any values in
+   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. The
+   register with the number of steps can be divided by a power of two in such a sum. If registers are left over on
+   both sides, it compares them with the sum of the first `k` words that a loop reads and with that of the last `k`.
+   Then it starts both loops from states in which the statement holds, with any values in
    the other registers, and drops each part that is false after one step, until what is left is kept by every step.
    Two registers that lose the same value this way may still be equal, which is tried next.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
@@ -331,17 +332,27 @@ private def factors : List Word := [1, 2, 4, 8, 0xffffffff, 0xfffffffe, 0xffffff
 
 private def allRegs : List Reg := (List.range' 1 31).map (BitVec.ofNat 5)
 
-/-- Sums of registers to try for a value that starts at the same place in each run, simplest first. -/
-private def bases (reg : Reg) : List (List (Word × Reg)) :=
-  [[]] ++ [[(1#32, reg)]] ++ (allRegs.filter (· ≠ reg)).map (fun y => [(1#32, y)]) ++
-    (allRegs.flatMap fun z => (factors.filter (· ≠ 1#32)).map fun m => [(m, z)]) ++
-    allRegs.flatMap fun y => (allRegs.filter (· ≠ y)).flatMap fun z => factors.map fun m => [(1#32, y), (m, z)]
+/--
+Sums of registers to try for a value that starts at the same place in each run, simplest first. The last ones have a
+part of `length`, the register that says how many steps there are: its value divided by up to 2 to the power of the
+number given with it.
+-/
+private def bases (reg : Reg) (length : Reg × Nat) : List (List Term) :=
+  let one (y : Reg) : Term := { reg := y }
+  let parts : List Term := (List.range' 1 length.2).flatMap fun shift =>
+    factors.map fun factor => { factor, reg := length.1, shift }
+  [[]] ++ [[one reg]] ++ (allRegs.filter (· ≠ reg)).map (fun y => [one y]) ++
+    (allRegs.flatMap fun z => (factors.filter (· ≠ 1#32)).map fun factor => [{ factor, reg := z }]) ++
+    (allRegs.flatMap fun y => (allRegs.filter (· ≠ y)).flatMap fun z =>
+      factors.map fun factor => [one y, { factor, reg := z }]) ++
+    parts.map (fun part => [part]) ++ allRegs.flatMap fun y => parts.map fun part => [one y, part]
 
 /--
 A value for a register that fits all runs. Each run is the input and the register's value at each start of the loop,
-where `first` steps are done the first time.
+where `first` steps are done the first time. `length` is as for `bases`.
 -/
-def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) : Option Linear := do
+def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) (length : Reg × Nat := (0#5, 0)) :
+    Option Linear := do
   let some (_, a :: b :: _) := runs.find? (·.2.length ≥ 2) | none
   let perRound := b - a
   let fits := runs.all fun (_, values) =>
@@ -349,7 +360,7 @@ def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) : Opti
   unless fits do none
   let starts := runs.filterMap fun (s, values) => values.head?.map (s, ·)
   let (s0, v0) ← starts.head?
-  bases reg |>.findSome? fun terms =>
+  bases reg length |>.findSome? fun terms =>
     let v : Linear := { terms, perRound }
     let v := { v with constant := v0 - v.eval s0 fun _ => 0#32 }
     if starts.all fun (s, start) => v.eval s (fun _ => 0#32) == start then
@@ -620,7 +631,7 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
   let series (right : Bool) (reg : Reg) : List (Regs × List Word) :=
     runs.map fun (s, l, r) => (s.regs, (if right then r else l).map (read ·.regs reg))
   let linear (right : Bool) (written : List Reg) : List Fact :=
-    written.filterMap fun reg => (linearFor reg first (series right reg)).map (.linear right reg)
+    written.filterMap fun reg => (linearFor reg first (series right reg) (st.rounds, st.shift)).map (.linear right reg)
   let onLeft := linear false leftWritten
   let onRight := linear true rightWritten
   let fixed (facts : List Fact) (reg : Reg) := facts.any fun | .linear _ x _ => x == reg | _ => false
@@ -668,8 +679,9 @@ def instrSource : Instr → String
   | .ret => ".ret"
 
 def Linear.source (v : Linear) (k : String) : String :=
-  let terms := v.terms.map fun (factor, r) =>
-    if factor = 1#32 then s!"read s.regs {reg r}" else s!"{num factor} * read s.regs {reg r}"
+  let terms := v.terms.map fun t =>
+    let value := if t.shift = 0 then s!"read s.regs {reg t.reg}" else s!"(read s.regs {reg t.reg} >>> {t.shift})"
+    if t.factor = 1#32 then value else s!"{num t.factor} * {value}"
   let constant := if v.constant = 0#32 then [] else [num v.constant]
   let perRound := if v.perRound = 0#32 then [] else if v.perRound = 1#32 then [k] else [s!"{num v.perRound} * {k}"]
   match terms ++ constant ++ perRound with
