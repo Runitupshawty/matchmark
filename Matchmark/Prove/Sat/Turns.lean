@@ -61,6 +61,12 @@ private def inOrder (ways : Array (List Nat)) : Bool :=
   back.all fun (last, first) => leadsTo ways first last &&
     back.all fun (last', first') => !(first ≤ first' && first' ≤ last && last < last')
 
+/-- A loop. Its instructions have the turns from `first` to `last`, and its start has the last one. -/
+structure Loop where
+  first : Nat
+  last : Nat
+  deriving DecidableEq, Repr
+
 /-- How far the search for an order is. -/
 private structure Search where
   /-- when the search came to each instruction: 0 if it did not yet, and `settled` once it has its turn -/
@@ -70,6 +76,8 @@ private structure Search where
   waiting : List Nat := []
   /-- the instructions that have a turn, in this order -/
   order : List Nat := []
+  /-- for each loop how many instructions had a turn when its start got one, and when the rest of it had them too -/
+  loops : List (Nat × Nat) := []
 
 private def settled : Nat := 2 ^ 62
 
@@ -97,16 +105,23 @@ private partial def visit (ways : Array (List Nat)) (index : Nat) : StateM Searc
       order := index :: s.order }
     -- the rest of a loop gets its turns as if its start were not there, and all of them are before the start
     if loop then
+      let start := (← get).order.length
       for next in ways[index]! do
         if (← get).numbers[next]! = 0 then discard <| visit ways next
+      modify fun s => { s with loops := (start, s.order.length) :: s.loops }
   return least
 
-/-- When each instruction has its turn, or nothing if that is in the order of the indices. -/
-def turns (code : List Encoded) : List Nat :=
+/-- When each instruction has its turn, and the loops. The code has at least one instruction. -/
+def allTurns (code : List Encoded) : List Nat × List Loop :=
   let ways := ways code
-  if inOrder ways then [] else
-    let (_, search) := (visit ways 0).run { numbers := .replicate ways.size 0 }
-    let none' := Array.replicate ways.size 0
-    (search.order.zipIdx.foldl (fun found (index, turn) => found.set! index turn) none').toList
+  let (_, search) := (visit ways 0).run { numbers := .replicate ways.size 0 }
+  let none' := Array.replicate ways.size 0
+  let turns := search.order.zipIdx.foldl (fun found (index, turn) => found.set! index turn) none'
+  -- the search gives the last turns first
+  let count := search.order.length
+  (turns.toList, search.loops.map fun (start, rest) => ⟨count - rest, count - start⟩)
+
+/-- When each instruction has its turn, or nothing if that is in the order of the indices. -/
+def turns (code : List Encoded) : List Nat := if inOrder (ways code) then [] else (allTurns code).1
 
 end Matchmark.Prove.Sat
