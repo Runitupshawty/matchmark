@@ -112,6 +112,13 @@ private def below (answer : String) : List String :=
   (((answer.splitOn "\n").dropWhile (!·.startsWith "Proof accepted by:")).drop 1).filter fun line =>
     !line.isEmpty && !line.startsWith "Used a kept proof" && !line.startsWith "Certificate: "
 
+/-- A search goes over the inputs twice. What either time got to is reached. -/
+private def twice : Result :=
+  let first : Search.Trials Nat := { reached := (#[true, false, false], #[false]) }
+  let second : Search.Trials Nat := { reached := (#[false, false, true], #[true]) }
+  let got := (first.or second).reached
+  check s!"two searches got to {got.1} and {got.2}" (got == (#[true, false, true], #[true]))
+
 /-- The command, in each way that it answers, for claims that it proves. -/
 private def answers (dir : System.FilePath) : IO Result := do
   let path (name : String) := (dir / name).toString
@@ -124,7 +131,7 @@ private def answers (dir : System.FilePath) : IO Result := do
     ("free", whole [one, back] [two, back] [] [10#5], "equivalent", [nothing], [nothing],
       "\"nothingComparedIsWritten\":true"),
     ("full", whole [0x00b50533#32, back] [0x00a58533#32, back], "equivalent", [], [], ""),
-    ("unlike", whole [beqz, one, back] [beqz, two, back], "different", [], [], "")]
+    ("unlike", whole [beqz, one, back] [beqz, two, back, one], "different", [], [], "")]
   sideBySide <| cases.map fun (name, claim, word, lines, rechecked, json) => do
     let file := path s!"{name}.json"
     IO.FS.writeFile file (ClaimFile.renderAny claim)
@@ -156,6 +163,7 @@ def suite : Suite where
   run _ := IO.FS.withTempDir fun dir => do
     return .all [
       words,
+      twice,
       .all <| written.map fun (label, claim, nothing) =>
         check s!"{label} counts as written: {!writesNothing claim}" (writesNothing claim == nothing),
       ← facts,
