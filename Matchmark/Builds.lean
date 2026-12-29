@@ -431,27 +431,26 @@ private def Fields.over (own all : Fields) : Fields :=
   ⟨own.mayDiffer <|> all.mayDiffer, own.assume <|> all.assume, own.memory <|> all.memory,
     own.addMemory <|> all.addMemory⟩
 
-/-- The parts of `addMemory` as they are written, with their names. A part of the rules cannot hold numbers. -/
-private def Fields.added (f : Fields) : Except String (List (String × Json)) := do
-  let some j := f.addMemory | return []
+/-- The parts of memory of a field as they are written, with their names. A part of the rules cannot hold numbers. -/
+private def named (key : String) (value : Option Json) : Except String (List (String × Json)) := do
+  let some j := value | return []
   let read (item : Json) : Except String (String × Json) := do
     let (name, _, holds) ← ClaimFile.memoryPart item
     if holds.isSome then throw "rules do not take `holds`"
     return (name, item)
-  ClaimFile.within "addMemory" (ClaimFile.list read j)
+  ClaimFile.within key (ClaimFile.list read j)
+
+private def Fields.added (f : Fields) : Except String (List (String × Json)) := named "addMemory" f.addMemory
 
 /--
 Reads the fields as the parser of claim files does, with the parts of `addMemory` after those of `memory`.
 The stack frame is not among them: `apart` conditions name parts of the rules only.
 -/
 private def Fields.parts (f : Fields) : Except String ClaimFile.Parts := do
+  let replaced ← named "memory" f.memory
   let added ← f.added
   let mut memory := f.memory
   unless added.isEmpty do
-    let replaced ← match f.memory with
-      | none => pure []
-      | some j => ClaimFile.within "memory" <|
-          ClaimFile.list (fun item => return ((← ClaimFile.memoryPart item).1, item)) j
     for ((name, _), i) in added.zipIdx do
       if (replaced ++ added.take i).any (·.1 == name) then
         throw s!"addMemory: entry {i + 1}: part name '{name}' is used twice"
