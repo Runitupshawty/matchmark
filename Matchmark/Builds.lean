@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Elf
+import Matchmark.ElfClaim
 import Matchmark.Certificate
 import Matchmark.Show
 
@@ -20,7 +20,7 @@ open Matchmark.Show (printable)
 inductive State
   | onlyOld
   | onlyNew
-  /-- The same instructions, with no dependency outside the function except data. -/
+  /-- The same instructions, and calls of the same functions. -/
   | same
   /-- Equal instructions whose meaning may depend on where the function lies. -/
   | uncovered (reason : String)
@@ -29,21 +29,54 @@ inductive State
   | unreadable (reason : String)
   deriving BEq, Repr
 
-/-- Finds the first instruction that is unsupported or leaves the function. -/
-def leaves (code : List RV32.Encoded) : Option String := Id.run do
-  for (instruction, index) in code.zipIdx do
-    let text := s!"instruction {index + 1}, {instruction.toHex}"
-    match instruction.decode with
-    | none => return some s!"the model does not cover {text}"
-    | some (.branch _ _ _ offset) | some (.jump offset) =>
-      if (RV32.target code index offset).isNone then return some s!"{text}, leads out of the function"
-    | some _ => pure ()
-  match code.getLast? with
-  | some i =>
-    match i.decode with
-    | some .ret | some (.jump _) => return none
-    | _ => return some "the code runs on past its last instruction"
-  | none => return some "the code runs on past its last instruction"
+/-- Where two functions lead outside of them. -/
+inductive Outside
+  /-- to the same function in both files -/
+  | same
+  /-- to functions that have no name in common -/
+  | other
+  /-- to a place where no function begins, in one of the files -/
+  | nowhere
+
+/-- An instruction that leads somewhere: what it is without its distance, `none` for a call, and the distance. -/
+private def leading (i : RV32.Encoded) : Option (Option RV32.Instr × RV32.Word) :=
+  match i.decode, Calls.callOffset i with
+  | some (.branch c a b offset), _ => some (some (.branch c a b 0), offset)
+  | some (.jump offset), _ => some (some (.jump 0), offset)
+  | none, some offset => some (none, offset)
+  | _, _ => none
+
+/--
+Compares the code of a function in two files. Two calls or jumps that lead to the same function are the same, also
+over another distance. `outside` says where two of them lead that go this many bytes from the first instruction.
+-/
+def state (old new : List RV32.Encoded) (outside : RV32.Word → RV32.Word → Outside := fun _ _ => .nowhere) : State :=
+    Id.run do
+  if old.length != new.length then return .changed
+  let mut uncovered := none
+  let mut start := 0#32
+  for ((x, y), index) in (old.zip new).zipIdx do
+    let text := s!"instruction {index + 1}, {x.toHex}"
+    if x.size != y.size then return .changed
+    match leading x, leading y with
+    | some (kind, far), some (kind', far') =>
+      if kind != kind' then return .changed
+      let isInside := kind.isSome && ((RV32.target old index far).isSome || (RV32.target new index far').isSome)
+      match if isInside then .nowhere else outside (start + far) (start + far') with
+      | .same => pure ()
+      | .other => return .changed
+      | .nowhere =>
+        if x != y then return .changed
+        unless isInside do uncovered := uncovered <|> some s!"{text}, leads out of the function"
+    | _, _ =>
+      if x != y then return .changed
+      if x.decode.isNone then uncovered := uncovered <|> some s!"the model does not cover {text}"
+    start := start + BitVec.ofNat 32 x.size
+  let goesOn := match old.getLast?.bind (·.decode) with
+    | some .ret | some (.jump _) => false
+    | _ => true
+  if goesOn then uncovered := uncovered <|> some "the code runs on past its last instruction"
+  return uncovered.elim .same .uncovered
 
 /-- Groups symbols under their names. -/
 private def byName (symbols : Array Elf.Symbol) : Std.HashMap String (Array Elf.Symbol) := Id.run do
@@ -52,8 +85,29 @@ private def byName (symbols : Array Elf.Symbol) : Std.HashMap String (Array Elf.
     result := result.insert symbol.name ((result[symbol.name]?.getD #[]).push symbol)
   return result
 
+/--
+Where two functions lead that go this many bytes from their first instructions. Only a function that the list has a
+line about can be the same one: about any other nobody would hear that its code differs. `inside` are functions with the
+same code. The same place in the middle of one of them is the same too: the cold part of a function jumps back like that.
+-/
+private def leadTo (old new : Elf.Places) (isListed : String → Bool) (inside : List (Elf.Symbol × Elf.Symbol))
+    (l r : Elf.Symbol) (far far' : RV32.Word) : Outside :=
+  let (spaceL, spaceR) := (old.file.space l, new.file.space r)
+  let (x, y) := (Elf.away l.address far, Elf.away r.address far')
+  match old.at_[(spaceL, x)]?, new.at_[(spaceR, y)]? with
+  | some there, some there' =>
+    match Elf.sharedName old new spaceL spaceR x with
+    | some name => if new.address spaceR name != some y then .other else if isListed name then .same else .nowhere
+    | none => if there.any fun s => there'.any (·.name == s.name) then .nowhere else .other
+  | none, none =>
+    if inside.any fun (a, b) => old.file.space a == spaceL && new.file.space b == spaceR &&
+        a.address ≤ x && x < a.address + a.size && x - a.address + b.address == y then .same else .nowhere
+  | _, _ => .nowhere
+
 /-- Compares each function name from two files. -/
 def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
+  let oldPlaces ← Elf.Places.of old
+  let newPlaces ← Elf.Places.of new
   let left ← old.symbols 2
   let right ← new.symbols 2
   if left.isEmpty || right.isEmpty then throw "no function symbols; the program may be stripped"
@@ -61,23 +115,23 @@ def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
   let rm := byName right
   let names := ((lm.toList.map Prod.fst) ++
     (rm.toList.filter (fun (name, _) => !lm.contains name)).map Prod.fst).mergeSort (· ≤ ·)
-  names.mapM fun name => do
+  let isListed (name : String) := lm.contains name && rm.contains name
+  let compare (inside : List (Elf.Symbol × Elf.Symbol)) (name : String) : State :=
     let ls := lm[name]?.getD #[]
     let rs := rm[name]?.getD #[]
-    let state : State := if ls.size > 1 || rs.size > 1 then .duplicate
-      else if ls.isEmpty then .onlyNew
-      else if rs.isEmpty then .onlyOld
-      else match ls[0]?, rs[0]? with
-        | some l, some r => match old.code l with
-          | .error e => .unreadable s!"old: {e}"
-          | .ok a => match new.code r with
-            | .error e => .unreadable s!"new: {e}"
-            | .ok b => if a != b then .changed
-              else match leaves a with
-                | some reason => .uncovered reason
-                | none => .same
-        | _, _ => .unreadable "missing symbol"
-    return (name, state)
+    if ls.size > 1 || rs.size > 1 then .duplicate
+    else match ls[0]?, rs[0]? with
+      | none, _ => .onlyNew
+      | _, none => .onlyOld
+      | some l, some r => match old.code l, new.code r with
+        | .error e, _ => .unreadable s!"old: {e}"
+        | _, .error e => .unreadable s!"new: {e}"
+        | .ok a, .ok b => Builds.state a b (leadTo oldPlaces newPlaces isListed inside l r)
+  let first := names.map fun name => (name, compare [] name)
+  let same := first.filterMap fun (name, state) => do
+    guard (state == .same)
+    return (← (lm[name]?.getD #[])[0]?, ← (rm[name]?.getD #[])[0]?)
+  return first.map fun (name, state) => (name, if state == .same then state else compare same name)
 
 /-- A loaded section, including its location, permissions and file contents. -/
 private structure DataSection where
@@ -348,8 +402,8 @@ def Comparison.report (c : Comparison) : Report :=
 /-- Formats a comparison for a person. -/
 def Comparison.text (c : Comparison) : String := c.report.text
 
-/-- Compares two files; an error about a file that cannot be read names it. -/
-private def load (old new : System.FilePath) : IO Comparison := do
+/-- Compares two files, and gives them back; an error about a file that cannot be read names it. -/
+private def load (old new : System.FilePath) : IO (Comparison × Elf.File × Elf.File) := do
   let read (path : System.FilePath) := do
     let bytes ← IO.FS.readBinFile path
     let file ← IO.ofExcept <| (Elf.File.read bytes).mapError fun e => IO.userError s!"{path}: {e}"
@@ -359,11 +413,11 @@ private def load (old new : System.FilePath) : IO Comparison := do
   let fs ← IO.ofExcept <| functions a b |>.mapError IO.userError
   let ds ← IO.ofExcept <| data a b |>.mapError IO.userError
   let rest ← IO.ofExcept <| outside a b |>.mapError IO.userError
-  return ⟨fs, ds, rest⟩
+  return (⟨fs, ds, rest⟩, a, b)
 
 /-- Reads two files and reports on them without comparing any code. -/
 def list (old new : System.FilePath) : IO Report := do
-  return (← load old new).report
+  return (← load old new).1.report
 
 /-- The fields that a rules file gives for claims, as written. -/
 private structure Fields where
@@ -460,7 +514,9 @@ private def writeNew (path : System.FilePath) (contents : String) : IO Unit := d
 /-- Writes claims and reports each answer in function order, saying each line of text as it is known. -/
 def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String × List String))
     (say : String → IO Unit) (rulesFile : Option System.FilePath := none) : IO Report := do
-  let c ← load old new
+  let (c, oldFile, newFile) ← load old new
+  let oldProgram ← IO.ofExcept <| (Elf.Program.of oldFile).mapError fun e => IO.userError s!"{old}: {e}"
+  let newProgram ← IO.ofExcept <| (Elf.Program.of newFile).mapError fun e => IO.userError s!"{new}: {e}"
   let rules ← match rulesFile with
     | none => pure {}
     | some path => Rules.load path (c.functions.map Prod.fst)
@@ -477,10 +533,9 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
   for ((name, state), file) in c.functions.zip files do
     let mut row : Row := { name, state }
     if state == .changed then
-      let claim ← (Elf.claim old new name).toBaseIO
-      match claim with
+      match Elf.claimOf old new oldProgram newProgram name with
       | .error e =>
-        row := { row with answer := some "no claim", details := [e.toString] }
+        row := { row with answer := some "no claim", details := [e] }
         answers := (name, .noClaim) :: answers
       | .ok standard =>
         let contents ← IO.ofExcept (rules.apply name standard)

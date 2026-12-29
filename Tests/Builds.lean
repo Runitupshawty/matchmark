@@ -89,21 +89,11 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     return ("equivalent", [])) (fun _ => pure ())).toBaseIO
   let raceContents ← IO.FS.readFile (raceDir / "parse.json")
   let raceRefused := match race with | .error _ => true | .ok _ => false
-  let gone := dir / "old.elf"
-  IO.FS.writeBinFile gone (← IO.FS.readBinFile old)
   let said ← IO.mkRef ([] : List String)
-  let noClaimReport ← Builds.answer gone new (dir / "no-claim") (fun _ => do
-    IO.FS.removeFile gone
-    return ("equivalent", [])) (fun line => said.modify (· ++ [line]))
-  let noClaimCode := noClaimReport.code
+  let noClaimReport ← Builds.answer "Tests/data/elf-calls-old.elf" "Tests/data/elf-calls-new.elf" (dir / "no-claim")
+    (fun _ => pure ("equivalent", [])) (fun line => said.modify (· ++ [line]))
   let noClaimLines ← said.get
-  let noClaimFiles ← (dir / "no-claim").readDir
-  let reason (name : String) : IO String := do
-    let result ← (Elf.claim gone new name).toBaseIO
-    let why := match result with | .error e => e.toString.replace "\n" "?" | .ok _ => "a claim was made"
-    return s!"changed, no claim           {name}: {why}"
-  let noParse ← reason "parse"
-  let noSum ← reason "sum"
+  let noClaimFiles := (← (dir / "no-claim").readDir).toList.map (·.fileName) |>.mergeSort (· ≤ ·)
   return .all [
     check "streamed lines and call order" (code == 1 && lines == expected),
     check "written claim content" (saved == expectedClaim),
@@ -118,8 +108,10 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     check "an unreadable program is named and no folder is made" (badNamed && !badMade),
     check "a new file is never overwritten" (raceRefused && raceContents == "keep"),
     check "unwritable folder refused before output" permissions,
-    check "claim failure continues without a file" (noClaimCode == 2 && noClaimFiles.size == 1 &&
-      noClaimLines.contains noParse && noClaimLines.contains noSum)]
+    check s!"claim failure continues without a file: {noClaimLines}" (noClaimReport.code == 2 &&
+      noClaimFiles == ["helped.json", "no_code.json", "other_call.json", "outside_call.json", "tail.json"] &&
+      noClaimLines.contains ("changed, no claim           nowhere: Tests/data/elf-calls-old.elf: " ++
+        "the call at 0x000011fc leads to 0x0000122c, where no function begins"))]
 
 /-- What a run with these rules writes for each changed function, or the message and whether it did anything. -/
 private def claimsWith (dir : System.FilePath) (tag : String) (rules : Option String) :
@@ -272,13 +264,23 @@ def suite : Suite := ⟨"builds", fun _ => do
     Builds.functions a b
   let expected : List (String × Builds.State) := [
     ("address", .uncovered "the model does not cover instruction 1, 00000517"),
-    ("calls", .uncovered "the model does not cover instruction 1, fe5ff0ef"),
+    ("calls", .same),
     ("changed", .changed),
-    ("leaves", .uncovered "instruction 1, fddff06f, leads out of the function"),
+    ("leaves", .same),
     ("only_new", .onlyNew), ("only_old", .onlyOld),
     ("runs_on", .uncovered "the code runs on past its last instruction"),
     ("same", .same), ("twice", .duplicate),
     ("unsized", .unreadable "old: function unsized has no size")]
+  let callsOld ← IO.FS.readBinFile "Tests/data/elf-calls-old.elf"
+  let callsNew ← IO.FS.readBinFile "Tests/data/elf-calls-new.elf"
+  let sameCalls := ["count", "g", "kept", "local", "main", "nine", "nine_arguments", "no_arguments", "nobody_reads",
+    "put", "rare", "rare.cold", "recursive", "same", "seven", "sum", "through", "twice", "variable"]
+  let callStates : List (String × Builds.State) := (sameCalls.map (·, .same)) ++
+    (["helped", "no_code", "nowhere", "other_call", "outside_call", "tail"].map (·, .changed)) ++
+    [("inner", .onlyOld), ("outer", .onlyOld), ("part", .onlyNew)]
+  let sorted (states : List (String × Builds.State)) := states.mergeSort (·.1 ≤ ·.1)
+  -- in a file and itself, the calls to `ext` are the same, but no line is about its code; `nowhere` calls into `g`
+  let ownCalls := ((compare callsOld callsOld).toOption.getD []).filter (·.2 != .same)
   let identical := match compare oldBytes oldBytes with
     | .ok xs => xs.all fun (_, state) => state != .changed && state != .onlyOld && state != .onlyNew
     | .error _ => false
@@ -331,9 +333,9 @@ def suite : Suite := ⟨"builds", fun _ => do
     | .ok c => c.text.endsWith "data not compared: the linker still changes .data\n" && c.code == 2
     | .error _ => false
   let fullText := "same words but not covered  address: the model does not cover instruction 1, 00000517\n" ++
-    "same words but not covered  calls: the model does not cover instruction 1, fe5ff0ef\n" ++
+    "same code                   calls\n" ++
     "changed                     changed\n" ++
-    "same words but not covered  leaves: instruction 1, fddff06f, leads out of the function\n" ++
+    "same code                   leaves\n" ++
     "only in new                 only_new\nonly in old                 only_old\n" ++
     "same words but not covered  runs_on: the code runs on past its last instruction\n" ++
     "same code                   same\nduplicate                   twice\n" ++
@@ -426,6 +428,11 @@ def suite : Suite := ⟨"builds", fun _ => do
       | .ok c => c.text == fullText
       | .error _ => false),
     check "function comparison" ((compare oldBytes newBytes).toOption == some expected),
+    check "calls and jumps to the same functions"
+      ((compare callsOld callsNew).toOption.map sorted == some (sorted callStates)),
+    check s!"calls to code without a line: {repr ownCalls}" (ownCalls == [
+      ("no_code", .uncovered "instruction 4, 6ed030ef, leads out of the function"),
+      ("outside_call", .uncovered "instruction 1, 6110306f, leads out of the function")]),
     check "identical files have no changed or missing functions" identical,
     check "stripped program is rejected" (match compare stripped stripped with
       | .error e => e == "no function symbols; the program may be stripped"
