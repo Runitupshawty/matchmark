@@ -220,7 +220,7 @@ def counts (c : Claim) (cells : List Cell) (i : Nat) : Bool :=
 def problem (c : Claim) (cells : List Cell) (left right : Plan) : Option Problem :=
   let layout := layout c cells
   let bytes := byteRows 32 cells
-  let s := start layout.width c.assume bytes (givenRows c 32 cells)
+  let s := start layout.width c.assume bytes (givenRows (givenBytes c) 32 cells)
   match side c.left layout left s (ownBytes bytes .empty) with
   | none => none
   | some a =>
@@ -650,16 +650,16 @@ theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : RV32.Stat
     have own := byteOf_read s.mem (cell.address s.regs) (n := 1) (k := 0) (by decide) (by decide)
     rw [BitVec.add_zero, ← read_one] at own
     exact ⟨width ▸ Nat.add_lt_add_left (List.getElem?_eq_some_iff.1 here).1 32, held_cell s here ▸ own⟩
-  have given : ∀ g ∈ givenRows c 32 cells, g.1 < (layout c cells).width ∧ held addresses s g.1 = g.2 := by
+  have given : ∀ g ∈ givenRows (givenBytes c) 32 cells, g.1 < (layout c cells).width ∧ held addresses s g.1 = g.2 := by
     intro ⟨z, value⟩ hg
-    obtain ⟨j, cell, hj, found, rfl⟩ := givenRows_mem hg
+    obtain ⟨j, cell, number, hj, found, rfl, rfl⟩ := givenRows_mem hg
     have here : addresses[j]? = some (cell.address s.regs, cell.size) := by simp [addresses, hj, Cell.span]
     exact ⟨width ▸ Nat.add_lt_add_left (List.getElem?_eq_some_iff.1 here).1 32,
       (held_cell s here).trans (Cell.given_holds allows found)⟩
   obtain ⟨first, next, places, began⟩ := start_rows (holds := held addresses s) hr
     (width ▸ Nat.le_add_right ..) (held_reg addresses s) small given
   have row (i : Nat) (hi : i < 32 + addresses.length) :
-      Puts first ((start (layout c cells).width c.assume (byteRows 32 cells) (givenRows c 32 cells)).row i)
+      Puts first ((start (layout c cells).width c.assume (byteRows 32 cells) (givenRows (givenBytes c) 32 cells)).row i)
         (held addresses s i) := by
     rw [start_row (width ▸ hi)]
     exact places i (width ▸ hi)

@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.Index
+import Matchmark.Prove.Sat.Total
 import Matchmark.Trusted.RV32
 
 /-!
@@ -32,8 +32,24 @@ def limit : Nat := 512
 /-- In each of the lowest `n` places the number `c`. -/
 def every (n c : Nat) : Nat := (4294967296 ^ n - 1) / 4294967295 * c
 
-/-- How many places a mix has. -/
-def places (t : Nat) : Nat := t.log2 / 32 + 1
+/--
+The last row that this is a mix of, if it is a mix of rows. It is found by halves: `Nat.log2` takes Lean's kernel many
+seconds and gigabytes for a number of this size.
+-/
+def lastRow (t : Nat) : Nat := ready (t >>> 32) fun n => Total.placeOf 13 n / 16
+
+/-- So many places have room for all of a mix. -/
+def places (t : Nat) : Nat :=
+  ready (32 * lastRow t + 33) fun n => bif t.blt (4294967296 ^ n) then n else t.log2 / 32 + 1
+
+theorem lt_places (t : Nat) : t < 4294967296 ^ places t := by
+  rw [places, ready_eq]
+  cases h : t.blt (4294967296 ^ (32 * lastRow t + 33)) with
+  | true => simpa using h
+  | false =>
+    refine Nat.lt_of_lt_of_le Nat.lt_log2_self ?_
+    rw [Bool.cond_false, show 4294967296 = 2 ^ 32 from rfl, ← Nat.pow_mul]
+    exact Nat.pow_le_pow_right (by decide) (by omega)
 
 /-- What a mix is found by. -/
 def key (t : Nat) : Nat := t % 251
@@ -52,7 +68,7 @@ def single (x : Nat) : Nat := diagonal <<< (32 + 1024 * x)
 
 /-- The row `x`, if this is the mix of nothing but the number in it. -/
 def alone (t : Nat) : Option Nat :=
-  ready ((t.log2 - 32) / 1024) fun x => bif x.blt limit && t.beq (single x) then some x else none
+  ready (lastRow t) fun x => bif x.blt limit && t.beq (single x) then some x else none
 
 /-- The mix of the number in row `x`, if it is below 256. -/
 def lowByte (x : Nat) : Nat := masked (single x) 255
@@ -178,9 +194,9 @@ theorem every_testBit {b c : Nat} (hb : b < 32) (hc : c < 4294967296) (n i : Nat
 
 /-- Behind its places, a mix has no bits. -/
 theorem beyond {t i : Nat} (h : ¬ i < places t) (b : Nat) : t.testBit (32 * i + b) = false := by
-  refine Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le Nat.lt_log2_self (Nat.pow_le_pow_right (by decide) ?_))
-  unfold places at h
-  omega
+  refine Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (lt_places t) ?_)
+  rw [show 4294967296 = 2 ^ 32 from rfl, ← Nat.pow_mul]
+  exact Nat.pow_le_pow_right (by decide) (by omega)
 
 theorem masked_testBit {t c b : Nat} (hb : b < 32) (hc : c < 4294967296) (i : Nat) :
     (masked t c).testBit (32 * i + b) = (t.testBit (32 * i + b) && c.testBit b) := by
@@ -346,7 +362,7 @@ theorem of_single {x : Nat} (hx : x < limit) : Of rows (single x) (rows x) := fu
 theorem alone_holds {t x : Nat} {v : Word} (h : alone t = some x) (hv : Of rows t v) : rows x = v := by
   unfold alone at h
   rw [ready_eq] at h
-  generalize (t.log2 - 32) / 1024 = y at h
+  generalize lastRow t = y at h
   cases ok : y.blt limit && t.beq (single y) <;> rw [ok] at h <;> cases h
   simp only [Bool.and_eq_true, Nat.blt_eq] at ok
   exact (of_single ok.1).unique (Nat.eq_of_beq_eq_true ok.2 ▸ hv)

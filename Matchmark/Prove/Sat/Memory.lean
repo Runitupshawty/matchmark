@@ -155,28 +155,44 @@ structure Table where
 
 /-! ## Numbers that the claim gives -/
 
-/-- The number that the claim gives for the byte at what the register holds at the start, plus this constant. -/
-def givenByte (c : Claim) (reg : Reg) (offset : Word) : Option (BitVec 8) :=
-  c.known.findSome? fun k =>
-    let first := Cell.of c.assume k.reg k.offset false
-    if first.reg = reg then k.bytes[(offset - first.offset).toNat]? else none
+/--
+The bytes that a claim gives numbers for, each as its base register, the distance from what that register holds at the
+start, and the number. The distance also finds it, so a table of a thousand bytes is not searched from its start.
+-/
+abbrev GivenBytes := Index (Nat × Nat × Nat)
 
-/-- The number in `n` bytes from this address on, if the claim gives all of them. The lowest byte comes first. -/
-def givenFrom (c : Claim) (reg : Reg) (offset : Word) : Nat → Option Word
-  | 0 => some 0#32
-  | n + 1 => (givenByte c reg offset).bind fun byte =>
-    (givenFrom c reg (offset + 1#32) n).map fun (rest : Word) => rest <<< 8 ||| byte.setWidth 32
+/-- With the bytes from this distance on. -/
+def GivenBytes.fill (reg : Nat) : (distance : Nat) → List (BitVec 8) → GivenBytes → GivenBytes
+  | _, [], t => t
+  | distance, byte :: rest, t =>
+    ready ((distance + 1) % 4294967296) fun next => fill reg next rest (t.add (reg, distance, byte.toNat) distance)
+
+/-- All bytes that the claim gives numbers for. -/
+def givenBytes (c : Claim) : GivenBytes :=
+  c.known.foldl (fun t k =>
+    let first := Cell.of c.assume k.reg k.offset false
+    ready first.reg.toNat fun reg => ready first.offset.toNat fun distance => .fill reg distance k.bytes t) .empty
+
+/-- The number in `n` bytes from this distance on, if the claim gives all of them. The lowest byte comes first. -/
+def GivenBytes.number (t : GivenBytes) (reg : Nat) : (distance n : Nat) → Option Nat
+  | _, 0 => some 0
+  | distance, n + 1 =>
+    match Index.first (fun e => e.2.1.beq distance && e.1.beq reg) (t.get distance) with
+    | none => none
+    | some (_, _, byte) =>
+      ready ((distance + 1) % 4294967296) fun next => (t.number reg next n).map fun rest => rest * 256 + byte
 
 /-- What the cell holds at the start, if the claim gives numbers for all of its bytes. -/
-def Cell.given (cell : Cell) (c : Claim) : Option Word := givenFrom c cell.reg cell.offset cell.size
+def Cell.given (cell : Cell) (t : GivenBytes) : Option Nat :=
+  ready cell.offset.toNat fun distance => t.number cell.reg.toNat distance cell.size
 
 /-- The rows of those cells that the claim gives numbers for, with these numbers. The first cell is in row `z`. -/
-def givenRows (c : Claim) : (z : Nat) → List Cell → List (Nat × Word)
+def givenRows (t : GivenBytes) : (z : Nat) → List Cell → List (Nat × Word)
   | _, [] => []
   | z, cell :: rest =>
-    match cell.given c with
-    | some value => (z, value) :: givenRows c (z + 1) rest
-    | none => givenRows c (z + 1) rest
+    match cell.given t with
+    | some value => ready value fun value => (z, .ofNat 32 value) :: givenRows t (z + 1) rest
+    | none => givenRows t (z + 1) rest
 
 /-- All cells of a proof. -/
 structure Layout where
@@ -483,55 +499,116 @@ structure Layout.Holds (l : Layout) (parts : List Region) (r : Regs) (cells : Li
   width : l.width = 32 + cells.length
   slots : ∀ slot ∈ l.slots, slot.Holds parts r cells
 
-/-- A byte that the claim gives holds its number in every input that counts. -/
-theorem givenByte_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {reg : Reg} {offset : Word}
-    {byte : BitVec 8} (h : givenByte c reg offset = some byte) : s.mem (read s.regs reg + offset) = byte := by
-  obtain ⟨k, hk, found⟩ := List.exists_of_findSome?_eq_some h
-  simp only at found
-  split at found
-  · rename_i same
-    have first := Cell.of_address allows.meets k.reg k.offset false
-    rw [Cell.address, same] at first
-    have member : (byte, (offset - (Cell.of c.assume k.reg k.offset false).offset).toNat) ∈ k.bytes.zipIdx :=
-      List.mem_zipIdx_iff_getElem?.2 found
-    have := allows.2 k hk _ member
-    simp only at this
-    have back (a b : Word) : a + (b - a) = b := by rw [BitVec.add_comm, BitVec.sub_add_cancel]
-    rwa [← first, BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_assoc, back] at this
-  · cases found
+/-- Each of these bytes holds its number, with these registers and this memory. -/
+def GivenBytes.Hold (t : GivenBytes) (r : Regs) (m : Mem) : Prop :=
+  ∀ reg distance byte, (reg, distance, byte) ∈ t →
+    (m (read r (.ofNat 5 reg) + .ofNat 32 distance)).toNat = byte
 
-theorem givenFrom_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {reg : Reg} {n : Nat} :
-    ∀ {offset : Word} {value : Word}, givenFrom c reg offset n = some value →
-      readMem s.mem (read s.regs reg + offset) n = value := by
+theorem next_word (distance : Nat) :
+    BitVec.ofNat 32 ((distance + 1) % 4294967296) = BitVec.ofNat 32 distance + 1#32 := by
+  apply BitVec.eq_of_toNat_eq
+  simp
+
+theorem GivenBytes.fill_holds {r : Regs} {m : Mem} {reg : Nat} {bytes : List (BitVec 8)} :
+    ∀ {distance : Nat} {t : GivenBytes}, t.Hold r m →
+      (∀ i byte, bytes[i]? = some byte → m (read r (.ofNat 5 reg) + (.ofNat 32 distance + .ofNat 32 i)) = byte) →
+      (GivenBytes.fill reg distance bytes t).Hold r m := by
+  induction bytes with
+  | nil => exact fun ht _ => ht
+  | cons byte rest ih =>
+    intro distance t ht here
+    rw [GivenBytes.fill, ready_eq]
+    refine ih (fun reg' distance' byte' h => ?_) (fun i other hi => ?_)
+    · rcases Index.mem_add h with same | h
+      · cases same
+        have := here 0 byte rfl
+        rw [BitVec.add_zero] at this
+        rw [this]
+      · exact ht _ _ _ h
+    · have := here (i + 1) other hi
+      rwa [next_word, BitVec.add_assoc, BitVec.add_comm 1#32, ← BitVec.ofNat_add]
+
+/-- The bytes that the claim gives hold their numbers in every input that counts. -/
+theorem givenBytes_hold {c : Claim} {s : RV32.State} (allows : c.Allows s) : (givenBytes c).Hold s.regs s.mem := by
+  have start : GivenBytes.Hold .empty s.regs s.mem := fun _ _ _ h => absurd h Index.not_mem_empty
+  have fold (known : List Known) (inside : ∀ k ∈ known, k ∈ c.known) (t : GivenBytes) (ht : t.Hold s.regs s.mem) :
+      GivenBytes.Hold (known.foldl (fun t k =>
+        let first := Cell.of c.assume k.reg k.offset false
+        ready first.reg.toNat fun reg => ready first.offset.toNat fun distance => .fill reg distance k.bytes t) t)
+        s.regs s.mem := by
+    induction known generalizing t with
+    | nil => exact ht
+    | cons k known ih =>
+      refine ih (fun k hk => inside k (List.mem_cons_of_mem _ hk)) _ ?_
+      simp only [ready_eq]
+      refine GivenBytes.fill_holds ht fun i byte hi => ?_
+      have first := Cell.of_address allows.meets k.reg k.offset false
+      rw [Cell.address] at first
+      have := allows.2 k (inside k List.mem_cons_self) (byte, i) (List.mem_zipIdx_iff_getElem?.2 hi)
+      simp only at this
+      rwa [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.ofNat_toNat, BitVec.setWidth_eq, ← BitVec.add_assoc, first]
+  exact fold c.known (fun _ h => h) .empty start
+
+theorem word_of_bytes (rest : Nat) (byte : BitVec 8) :
+    (BitVec.ofNat 32 rest) <<< 8 ||| byte.setWidth 32 = BitVec.ofNat 32 (rest * 256 + byte.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  have small := byte.isLt
+  have join : rest * 256 + byte.toNat = rest <<< 8 ||| byte.toNat := by
+    rw [← Nat.shiftLeft_add_eq_or_of_lt small, Nat.shiftLeft_eq]
+  rw [join]
+  apply Nat.eq_of_testBit_eq
+  intro i
+  simp only [BitVec.toNat_or, BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_setWidth, Nat.testBit_or,
+    Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft]
+  by_cases h : i < 32 <;> by_cases h' : 8 ≤ i <;> simp [h, h']
+  rw [decide_eq_true (by omega : i - 8 < 32), Bool.true_and]
+
+theorem GivenBytes.number_holds {t : GivenBytes} {r : Regs} {m : Mem} (ht : t.Hold r m) {reg n : Nat} :
+    ∀ {distance value : Nat}, t.number reg distance n = some value →
+      readMem m (read r (.ofNat 5 reg) + .ofNat 32 distance) n = .ofNat 32 value := by
   induction n with
   | zero => intro _ _ h; cases h; rfl
   | succ n ih =>
-    intro offset value h
-    obtain ⟨byte, hb, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.1 h
-    rw [readMem, givenByte_holds allows hb, BitVec.add_assoc, ih hr]
+    intro distance value h
+    rw [GivenBytes.number] at h
+    split at h
+    · cases h
+    · rename_i found
+      obtain ⟨here, there⟩ := Index.of_first found
+      simp only [Bool.and_eq_true, Nat.beq_eq] at here
+      obtain ⟨rfl, rfl⟩ := here
+      have byte := ht _ _ _ (Index.mem_of_mem_get there)
+      rw [ready_eq] at h
+      obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.1 h
+      have := ih hr
+      rw [next_word, ← BitVec.add_assoc] at this
+      rw [readMem, this, word_of_bytes, byte]
 
 /-- A cell that the claim gives numbers for holds them in every input that counts. -/
-theorem Cell.given_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {cell : Cell} {value : Word}
-    (h : cell.given c = some value) : readMem s.mem (cell.address s.regs) cell.size = value :=
-  givenFrom_holds allows h
+theorem Cell.given_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {cell : Cell} {value : Nat}
+    (h : cell.given (givenBytes c) = some value) :
+    readMem s.mem (cell.address s.regs) cell.size = .ofNat 32 value := by
+  rw [Cell.given, ready_eq] at h
+  have := GivenBytes.number_holds (givenBytes_hold allows) h
+  rwa [BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.ofNat_toNat, BitVec.setWidth_eq] at this
 
-theorem givenRows_mem {c : Claim} {first z : Nat} {value : Word} {cells : List Cell}
-    (h : (z, value) ∈ givenRows c first cells) : ∃ j cell, cells[j]? = some cell ∧ cell.given c = some value ∧
-      z = first + j := by
+theorem givenRows_mem {t : GivenBytes} {first z : Nat} {value : Word} {cells : List Cell}
+    (h : (z, value) ∈ givenRows t first cells) : ∃ j cell number, cells[j]? = some cell ∧
+      cell.given t = some number ∧ value = .ofNat 32 number ∧ z = first + j := by
   induction cells generalizing first with
   | nil => cases h
   | cons cell rest ih =>
     unfold givenRows at h
     split at h
-    · rename_i found
+    · rename_i number found
+      rw [ready_eq] at h
       rcases List.mem_cons.1 h with same | h
       · cases same
-        exact ⟨0, cell, rfl, found, rfl⟩
-      · obtain ⟨j, other, hj, given, rfl⟩ := ih h
-        exact ⟨j + 1, other, hj, given, Nat.add_right_comm ..⟩
-    · obtain ⟨j, other, hj, given, rfl⟩ := ih h
-      exact ⟨j + 1, other, hj, given, Nat.add_right_comm ..⟩
+        exact ⟨0, cell, number, rfl, found, rfl, rfl⟩
+      · obtain ⟨j, other, number, hj, given, same, rfl⟩ := ih h
+        exact ⟨j + 1, other, number, hj, given, same, Nat.add_right_comm ..⟩
+    · obtain ⟨j, other, number, hj, given, same, rfl⟩ := ih h
+      exact ⟨j + 1, other, number, hj, given, same, Nat.add_right_comm ..⟩
 
 theorem Layout.Holds.find {l : Layout} {parts : List Region} {cells : List (Word × Nat)} {base : Nat} {plus : Word}
     {slot : Slot} (h : l.Holds parts r cells) (found : l.find base plus = some slot) :

@@ -204,7 +204,7 @@ def State.mixed (s : State) (t : Nat) : Option Nat :=
   | none =>
     match Mix.alone t with
     | some z => some z
-    | none => ready ((t.log2 - 32) / 1024) fun x =>
+    | none => ready (Mix.lastRow t) fun x =>
       (s.results.get x).findSome? fun
         | .byte z => bif x.blt Mix.limit && t.beq (Mix.lowByte x) && z.beq x then some x else none
         | _ => none
@@ -410,7 +410,7 @@ theorem State.Fits.mixed {s : State} {rows : Nat → Word} {r : Regs} (fits : s.
       cases h
       exact Mix.alone_holds hz hv
     · rw [ready_eq] at h
-      generalize (t.log2 - 32) / 1024 = x at h
+      generalize Mix.lastRow t = x at h
       obtain ⟨d, hd, h⟩ := List.exists_of_findSome?_eq_some h
       have holds := fits.results d (Index.mem_of_mem_get hd)
       cases d with
