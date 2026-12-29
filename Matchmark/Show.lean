@@ -174,6 +174,9 @@ def armWord (w : BitVec 16) : String :=
   | some (.asrsConst d m i) => s!"asrs {r d}, {r m}, #{Armv6M.rightAmount i}"
   | some (.cmpConst n i) => s!"cmp {r n}, #{i.toNat}"
   | some (.cmp n m) => s!"cmp {ClaimFile.armRegName n}, {ClaimFile.armRegName m}"
+  | some (.mov d m) => s!"mov {ClaimFile.armRegName d}, {ClaimFile.armRegName m}"
+  | some (.add d m) => s!"add {ClaimFile.armRegName d}, {ClaimFile.armRegName m}"
+  | some .nop => "nop"
   | some (.cmn n m) => s!"cmn {r n}, {r m}"
   | some (.tst n m) => s!"tst {r n}, {r m}"
   | some .bxLr => "bx lr"
@@ -197,7 +200,11 @@ def armScope (c : Armv6M.Claim) : String :=
     | .eq r v => r.val == 14 && v.getLsbD 0
     | .bit r i v => r.val == 14 && i.val == 0 && v
     | _ => false
-  let warning := if odd then "" else "\nThe code does not return for an even lr, so nothing can be equivalent."
+  let writesLr := (c.left ++ c.right).any fun w => match Armv6M.decode w with
+    | some (.mov d _) | some (.add d _) => d.val == 14
+    | _ => false
+  let warning := if odd || writesLr then "" else
+    "\nThe code does not return for an even lr, so nothing can be equivalent."
   s!"Inputs: {inputs}\nCompared: the return address and all registers{regs}{flags}{warning}"
 
 def claimAny : Challenge.AnyClaim → String

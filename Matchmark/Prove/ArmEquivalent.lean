@@ -59,18 +59,34 @@ def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : I
     | .ok exported => return .proved exported
     | .error reason => return .failed reason
   | .input rows =>
-    let input := fromRows rows
-    if input[14]!.getLsbD 0 then return .refuted input
-    -- With an even `lr` nothing returns, so this input shows nothing. Is there one with an odd `lr`?
-    let odd := Sat.Arm.knownBit (Sat.Arm.place ⟨14, by decide⟩).toNat 0 true
-    match ← solve { problem with known := odd :: problem.known } with
-    | .input rows =>
-      let input := fromRows rows
-      -- the conditions may say themselves that `lr` is even
-      if input[14]!.getLsbD 0 then return .refuted input
-      return .failed "The conditions rule out that the lowest bit of `lr` is one, so nothing returns."
+    -- An input shows something only if both sides end with an odd `lr`, so that both return, and if `sp` is a
+    -- multiple of four, as it always is on a processor. If not, the solver looks again with that known.
+    let some (ra, rb) := Sat.Arm.endRows c
+      | return .failed "the code does not return, or has an instruction that the model does not cover"
+    let row (rows : List RV32.Word) (i : Nat) := rows.getD i 0#32
+    let odd (rows : List RV32.Word) := (row rows ra).getLsbD 0 && (row rows rb).getLsbD 0
+    let aligned (rows : List RV32.Word) := (fromRows rows)[13]!.toNat % 4 == 0
+    if odd rows && aligned rows then return .refuted (fromRows rows)
+    let oddKnown := [ra, rb].map fun r => Sat.Arm.knownBit r 0 true
+    let spRow := (Sat.Arm.place ⟨13, by decide⟩).toNat
+    let alignedKnown := [0, 1].map fun bit => Sat.Arm.knownBit spRow bit false
+    match ← solve { problem with known := oddKnown ++ problem.known } with
     | .failed reason => return .failed reason
     | .contradiction _ => return .failed <| "Code returns with `bx lr` only if the lowest bit of `lr` " ++
-      "is one, and no condition says so. A SAT solver found no other reason against the claim."
+      "is one, and no condition says so for the end of both sides. A SAT solver found no other reason " ++
+      "against the claim."
+    | .input rows =>
+      -- the conditions may say themselves that `lr` is even, or that `sp` is not a multiple of four
+      if !odd rows then
+        return .failed "The conditions rule out that the lowest bit of `lr` is one at the end, so nothing returns."
+      if aligned rows then return .refuted (fromRows rows)
+      match ← solve { problem with known := oddKnown ++ alignedKnown ++ problem.known } with
+      | .failed reason => return .failed reason
+      | .input rows =>
+        if odd rows && aligned rows then return .refuted (fromRows rows)
+        return .failed "The conditions rule out that `sp` is a multiple of four, which it always is on a processor."
+      | .contradiction _ => return .failed <| "The code differs only if `sp` is not a multiple of four, which " ++
+        "a processor never holds there, and no condition says so. Add the two conditions " ++
+        "{\"register\": \"sp\", \"bit\": 0, \"equals\": 0} and {\"register\": \"sp\", \"bit\": 1, \"equals\": 0}."
 
 end Matchmark.Prove.ArmEquivalent

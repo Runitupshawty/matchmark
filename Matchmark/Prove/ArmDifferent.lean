@@ -107,7 +107,9 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .cmp n m => return putFlags v (arithmetic f v[n.val]! v[m.val]! true).2
   | .cmn n m => return putFlags v (arithmetic f (get n) (get m) false).2
   | .tst n m => return putFlags v (nz f (get n &&& get m))
-  | .bxLr => return v
+  | .mov d m => return v.set! d.val (put (state v).regs d v[m.val]! d)
+  | .add d m => return v.set! d.val (put (state v).regs d (v[d.val]! + v[m.val]!) d)
+  | .nop | .bxLr => return v
 
 /-- Decodes the instructions up to the first return. -/
 private def prepare : List (BitVec 16) → Option (List Instr)
@@ -121,12 +123,15 @@ private def prepare : List (BitVec 16) → Option (List Instr)
 def run (code : List Instr) (v : Values) : Values := code.foldl step v
 
 private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Values) : Search.Question :=
+  -- a processor holds only multiples of four in `sp`, so other values show nothing
   let outcome (_ : Nat) (v : Values) : Search.Outcome := Id.run do
-    if !(v[14]!).getLsbD 0 || !(List.range 4).all (fun i => v[i + 15]!.toNat < 2) ||
+    if v[13]!.toNat % 4 != 0 || !(List.range 4).all (fun i => v[i + 15]!.toNat < 2) ||
         !c.assume.all (fun cond => decide (cond.Holds (state v))) then return .nothing
     let a := run left v
     let b := run right v
-    if (List.finRange 15).all (fun r => r ∈ c.mayDiffer || a[r.val]! == b[r.val]!) &&
+    -- `bx lr` returns only to an odd `lr`, and both sides have to return to the same place
+    if !a[14]!.getLsbD 0 || !b[14]!.getLsbD 0 then return .nothing
+    if a[14]! == b[14]! && (List.finRange 15).all (fun r => r ∈ c.mayDiffer || a[r.val]! == b[r.val]!) &&
         (!c.compareFlags || flags a == flags b) then return .same 0 0
     return .difference
   let fixed := c.assume.filterMap fun | .eq r _ => some r.val | _ => none
@@ -134,7 +139,7 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     | .below r w => if r.val == i then min n w.toNat else n
     | _ => n
   let high := (left ++ right).flatMap fun
-    | .cmp n m => [n.val, m.val].filter (· ≥ 8)
+    | .cmp n m | .mov n m | .add n m => [n.val, m.val].filter (· ≥ 8)
     | _ => []
   -- C counts from the start if an instruction adds it, even when the flags are not compared
   let carry := (left ++ right).any fun
@@ -151,6 +156,7 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
       (fun w => [w, w + 1, w - 1, -w, -(w + 1), -(w - 1)]) |>.eraseDups
     sources := sources
     ranges := (sources.filter (· ∉ fixed)).map fun i => (i, if i ≥ 15 then 2 else bound i)
+    multipleOf := fun i => if i = 13 then 4 else 1
     outcome := outcome
     steps := fun _ _ => some (max (left.length + 1) (right.length + 1))
     straight := true }
