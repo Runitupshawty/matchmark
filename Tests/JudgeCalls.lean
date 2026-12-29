@@ -61,7 +61,8 @@ def roundTrip (dir : FilePath) (c : Calls.Claim) : IO Result := do
   let names := (c.function :: c.calls).map (·.name.toList.map Char.toNat)
   let lemmas := "example : claim = (" ++ (reprStr c).replace "\n" " " ++ " : Calls.Claim) := by decide +kernel\n" ++
     s!"example : (claim.function :: claim.calls).map (·.name.toList.map Char.toNat) = {names} := by decide +kernel\n"
-  let compiled ← (← Workshop.setUpCalls dir c).try { verdict := .equivalent, lemmas, proof := "  sorry" } 300
+  let compiled ← try (← Workshop.setUpCalls dir c).try { verdict := .equivalent, lemmas, proof := "  sorry" } 300
+    catch e => pure (.error e.toString)
   return check s!"the statement does not define the claim that was read: {compiled}" compiled.isOk
 
 /--
@@ -127,7 +128,7 @@ def suite : Suite where
   name := "judge-calls"
   run _ := IO.FS.withTempDir fun dir => do
     let proof (name : String) (c : Calls.Claim) (d : Draft) := IO.asTask do
-      (← Workshop.setUpCalls (dir / name) c).try d 300
+      try (← Workshop.setUpCalls (dir / name) c).try d 300 catch e => pure (.error e.toString)
     let same ← proof "same" Tests.Calls.twice (pairDraft .equivalent "Tests.Calls.same_calls")
     let order ← proof "order" Tests.Calls.otherOrder (pairDraft .different "Tests.Calls.other_order")
     let statements ← sideBySide [
