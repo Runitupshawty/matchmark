@@ -14,7 +14,8 @@ the left loop, the right loop has done one round too. The proof rests on a *conn
 both sides at the start of their loops, with `k` rounds done. `Returns.together` in `Matchmark/Prove/Loops.lean`
 takes it from round to round.
 
-The search has three parts:
+`Matchmark/Prove/Rounds.lean` proves the same lemmas with the SAT solver, from the same statement, for loops with
+branches inside. `Loop.of` finds those. The search here has three parts:
 
 1. `Shape.of` finds the start of each loop from the code. Only one form is covered: code without branches up to the
    loop, one loop with one way back to its start and one way out, no branch inside the loop other than the one that

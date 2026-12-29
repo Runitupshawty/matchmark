@@ -116,6 +116,14 @@ def suite : Suite where
       check "a jump to the test at the end of the loop"
         (notCovered testsAtTheEnd == "the code before the loop has a branch or a jump"),
       check "a branch inside the loop" (notCovered absoluteSum == "a branch inside the loop stays in it"),
+      check "the start of a loop entered at its test" ((Loop.of testsAtTheEnd).toOption.map (·.head) == some 7),
+      check "the instructions of a round with a branch"
+        ((Loop.of absoluteSum).toOption.map (·.round.mergeSort) == some [1, 2, 3, 4, 5, 6, 7, 8]),
+      -- `li a2, 1`, `addi a2, a2, -1`, `bnez a2, -4`, and the last two again
+      check "two loops" (match Loop.of [0x00100613#32, 0xfff60613#32, 0xfe061ee3#32, 0xfff60613#32, 0xfe061ee3#32,
+          0x00008067#32] with
+        | .error e => e == "it has more than one loop"
+        | .ok _ => false),
       check "the side that is not covered is named"
         (match shapes { c with right := testsAtTheEnd } with
          | .error e => e == "the right code is not covered: the code before the loop has a branch or a jump"
