@@ -2,8 +2,8 @@
 
 What does [`matchmark builds`](claim-file.md#two-builds-of-a-program) say about a whole firmware that is built once
 for speed and once for size? All 1889 changed functions get `unknown`. No function gets `equivalent` or
-`different`. The main reason is that the claims name no memory, and compiled functions keep registers on the
-stack.
+`different`. The main reason is that the claims of the version that was measured name no memory, and compiled
+functions keep registers on the stack.
 
 ## The firmware
 
@@ -117,7 +117,7 @@ the code of the two sides, and one function can be counted in several of its lin
 
 | What | Where it is handled |
 |---|---|
-| Stack frames (1881 functions) | [Name the stack frame in claims from compiled files](../tasks/claims-stack-frame.md) |
+| Stack frames (1881 functions) | `matchmark` [names the stack frame](claim-file.md#the-stack-frame) in claims from compiled files |
 | Memory behind other registers (1586) | A user names it with [`--rules`](claim-file.md#rules-for-the-claims) |
 | Calls, and jumps to another function (1496 and 507) | [Claims about functions with calls from compiled files](../tasks/calls-from-elf.md), [proofs](../tasks/prove-calls.md), and [proofs with branches and loops](../tasks/prove-calls-in-loops.md) |
 | Addresses of variables and constants that moved | [Code whose global variables moved](../tasks/moved-variables.md) |
