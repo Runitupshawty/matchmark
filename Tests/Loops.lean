@@ -200,11 +200,11 @@ theorem start (s : State) :
   · intro x h10 h12 h13 h14 h15
     simp [read_write, h10, h12, h13, h14, h15]
 "
-  proof := "  refine ⟨⟨fun _ => 0#32, ?_⟩, ?_⟩
+  proof := "  refine ⟨⟨⟨fun _ => 0#32, fun _ => 0#8⟩, ?_⟩, ?_⟩
   · simp [Claim.Allows, claim, Cond.Holds, RV32.read]
   · intro s allows
-    have aligned : (read s.regs 10#5).toNat % 4 = 0 := allows (.multipleOf 10#5 4) (by simp [claim])
-    have limit : (read s.regs 11#5).toNat < 1073741824 := allows (.below 11#5 0x40000000#32) (by simp [claim])
+    have aligned : (read s.regs 10#5).toNat % 4 = 0 := allows.1 (.multipleOf 10#5 4) (by simp [claim])
+    have limit : (read s.regs 11#5).toNat < 1073741824 := allows.1 (.below 11#5 0x40000000#32) (by simp [claim])
     obtain ⟨l, r, toLeft, toRight, holds⟩ := start s
     obtain ⟨a, b, ha, hb, agree⟩ :=
       Returns.together (Holds s) (claim.Agree s.regs) (round s aligned limit) (finish s) _ l r holds
@@ -361,11 +361,11 @@ theorem start (s : State) :
   · intro x h11 h12 h13 h14 h15
     simp [read_write, h12]
 "
-  proof := "  refine ⟨⟨fun _ => 0#32, ?_⟩, ?_⟩
+  proof := "  refine ⟨⟨⟨fun _ => 0#32, fun _ => 0#8⟩, ?_⟩, ?_⟩
   · simp [Claim.Allows, claim, Cond.Holds, RV32.read]
   · intro s allows
-    have aligned : (read s.regs 10#5).toNat % 4 = 0 := allows (.multipleOf 10#5 4) (by simp [claim])
-    have limit : (read s.regs 11#5).toNat < 1073741824 := allows (.below 11#5 0x40000000#32) (by simp [claim])
+    have aligned : (read s.regs 10#5).toNat % 4 = 0 := allows.1 (.multipleOf 10#5 4) (by simp [claim])
+    have limit : (read s.regs 11#5).toNat < 1073741824 := allows.1 (.below 11#5 0x40000000#32) (by simp [claim])
     obtain ⟨⟨l, toLeft, holdsLeft⟩, ⟨r, toRight, holdsRight⟩⟩ := start s
     obtain ⟨a, onLeft, ha⟩ := forward s aligned limit _ l holdsLeft
     obtain ⟨b, onRight, hb⟩ := backward s aligned limit _ r holdsRight
