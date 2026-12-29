@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Calls
 import Matchmark.Prove.Memory
+import Matchmark.Prove.Loops
 import Matchmark.Prove.ArmRun
 import Matchmark.Prove.Sat.Arm
 import Matchmark.Prove.Sat.ArmCheck
@@ -39,6 +40,7 @@ open System (FilePath)
 def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Memory.lean", include_str "Memory.lean"),
   ("Matchmark/Prove/Calls.lean", include_str "Calls.lean"),
+  ("Matchmark/Prove/Loops.lean", include_str "Loops.lean"),
   ("Matchmark/Prove/ArmRun.lean", include_str "ArmRun.lean"),
   ("Matchmark/Prove/Run.lean", include_str "Run.lean"),
   ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),
