@@ -272,7 +272,20 @@ private def squares : List Nat := (List.range 16).map (· ^ 2)
 /-- The squares with one wrong number, for the index 11 -/
 private def wrongSquares : List Nat := squares.set 11 122
 
+/-- The set bits of the byte in `a1`: one lookup for each half -/
+private def bitsByTable : List Word :=
+  [andi t0 a1 15, slli t0 t0 2, add t0 t0 a0, lw t0 0 t0, srli t1 a1 4, andi t1 t1 15, slli t1 t1 2, add t1 t1 a0,
+    lw t1 0 t1, add a0 t0 t1]
+
+/-- The same in a loop over the eight bits -/
+private def bitsInLoop : List Word :=
+  [andi a1 a1 255, addi a0 zero 0, addi a2 zero 8, andi t0 a1 1, add a0 a0 t0, srli a1 a1 1, addi a2 a2 (-1),
+    bne a2 zero (-16)]
+
+private def bitCounts : List Nat := (List.range 16).map fun n => (Nat.toDigits 2 n).count '1'
+
 private def givenProved : List (String × Claim) := [
+  ("the set bits of a byte, from two lookups and in a loop", given bitCounts bitsByTable bitsInLoop),
   ("the squares of 0 to 15", given squares (lookUp 15) square),
   ("three times an index from a table of four words",
     given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1])]
