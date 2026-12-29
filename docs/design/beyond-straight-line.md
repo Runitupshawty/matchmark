@@ -324,6 +324,10 @@ them:
 
 For each, a test changes one instruction in the code of the claim and shows that the same proof is refused.
 
+The search writes proofs of the first kind itself, in [`InStep.lean`](../../Matchmark/Prove/InStep.lean), for loops
+that go round one to one, with one start each and no loop inside. [How it works](../how-it-works.md#loops-in-step)
+says which code that covers and how the connecting statement is found.
+
 ### What a proof consists of
 
 [`Loops.lean`](../../Matchmark/Prove/Loops.lean) has what does not depend on the code:
@@ -346,7 +350,7 @@ The part a program writes depends on the claim:
 5. A *finish* lemma: with no rounds left, each side returns, and the results agree.
 6. The verdict, which joins them with `Returns.together` or `Returns.of_rounds`.
 
-The hand proofs prove 3 to 5 with the step lemmas, `simp` and `bv_omega`. Each such lemma is a piece of code
+The hand proofs and the ones that `InStep.lean` writes prove 3 to 5 with the step lemmas, `simp` and `bv_omega`. Each such lemma is a piece of code
 without a loop: from one place to another, with branches. That is what the search already proves with the
 [SAT solver](#proofs-for-code-with-branches), so in the design the solver proves them, and Lean tactics are kept
 for the steps that join them.
@@ -407,6 +411,9 @@ of a loop. It then proposes:
   that is its value at the start plus a constant times the counter, a limit, and memory equal to what it was.
 - *A function.* When no sum is equal across the sides, each side's sum is compared with `wordsSum` and with the total
   less `wordsSum`, at the counter.
+
+For rounds that go one to one, `InStep.lean` proposes the equations, starts both loops from states in which the
+statement holds, and drops each part that one round breaks; Lean drops any part it cannot prove as well.
 
 The solver checks the round with the statement. If it finds an input that breaks it, the parts that this input
 refutes are dropped, the input is kept, and the next statement is tried on the kept inputs first, as in
