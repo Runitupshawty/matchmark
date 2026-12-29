@@ -107,7 +107,7 @@ for that input.
 
 `equivalent` is possible for code with branches, and for loops that end after a limited number of rounds
 for every input. For a loop with very many rounds, or with a number of rounds that nothing limits, the answer
-is `unknown` even when both sides always do the same ([planned](../tasks/loops-without-a-limit.md): loops
+is `unknown` even when both sides always do the same ([planned](design/beyond-straight-line.md#loops-without-a-known-limit): loops
 without a limit). A condition such as `below` can give the limit.
 [How it works](how-it-works.md#loops) says how far a loop is followed. An unsupported instruction does no
 harm as long as no input gets there. The same goes for a branch that leads out of the code: `equivalent` is possible
