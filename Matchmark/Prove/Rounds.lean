@@ -85,4 +85,34 @@ def proveWith (w : Workshop) (st : Statement) (leftHead rightHead : Nat) (start 
   return (← w.try (draft w.claim st leftHead rightHead start families) (← left)).mapError fun reason =>
     "Lean did not get through the steps: " ++ (reason.takeWhile (· ≠ '\n')).toString
 
+/-- Finds the loops and the connecting statement, and looks for a proof from the three problems. -/
+def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
+  let (left, right) ← match loops w.claim with
+    | .ok s => pure s
+    | .error reason => return .notCovered reason
+  let some start := MemoryDifferent.allowed w.claim | return .failed "the search found no input that counts"
+  let st ← match Statement.find w.claim left right with
+    | .ok st => pure st
+    | .error reason => return .failed reason
+  match ← proveWith w st left.head right.head start seconds with
+  | .ok exported => return .proved exported
+  | .error reason => return .failed reason
+
+/--
+Looks for a proof of two loops in step in both ways. The proof with `simp` and `bv_omega` goes first, with half the
+time: where both work, the search and the judge are done sooner with it. The solver covers branches in the loop and
+around it, which the other does not, and the other covers stores.
+-/
+def search (w : Workshop) (seconds : Nat) : IO Outcome := do
+  let began ← IO.monoMsNow
+  let first ← InStep.prove w (seconds / 2)
+  if let .proved exported := first then return .proved exported
+  let used := ((← IO.monoMsNow) - began) / 1000
+  match first, ← prove w (seconds - used) with
+  | _, .proved exported => return .proved exported
+  | .failed one, .failed two => return .failed s!"{one}\nLoops in step, with the SAT solver: {two}."
+  | .failed one, _ => return .failed one
+  | _, .failed two => return .failed s!"Loops in step, with the SAT solver: {two}."
+  | _, other => return other
+
 end Matchmark.Prove.Rounds

@@ -150,14 +150,14 @@ def Paths.calcImm (s : Paths) (base : Rows) (o : Op) (x : Nat) (w : Word) : Opti
   (Sat.step (s.state (setRow base 1#5 x)) (.imm o 3#5 1#5 w)).map fun t => (t.row 3, s.having t)
 
 /-- A row with this number. -/
-def Paths.constant (s : Paths) (base : Rows) (w : Word) : Option (Nat × Paths) :=
+def Paths.numberRow (s : Paths) (base : Rows) (w : Word) : Option (Nat × Paths) :=
   (Sat.step (s.state base) (.lui 3#5 w)).map fun t => (t.row 3, s.having t)
 
 /-- A row with the value of `e`, with `k` in row `k`. -/
 def Paths.expr (s : Paths) (base : Rows) (k : Nat) : Expr → Option (Nat × Paths)
   | .reg r => some (base r.toNat, s)
   | .rounds => some (k, s)
-  | .const w => s.constant base w
+  | .const w => s.numberRow base w
   | .op o a b =>
     match s.expr base k a with
     | none => none
@@ -208,10 +208,10 @@ theorem Paths.calcImm_holds {base : Rows} {r : Regs} {o : Op} {x z : Nat} {a w :
   have := (fits rows hr).row 3#5
   simpa [exec, read_write] using this
 
-theorem Paths.constant_holds {base : Rows} {r : Regs} {w : Word} {z : Nat} (sound : s.Sound vs course)
-    (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (h : s.constant base w = some (z, s')) :
+theorem Paths.numberRow_holds {base : Rows} {r : Regs} {w : Word} {z : Nat} (sound : s.Sound vs course)
+    (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (h : s.numberRow base w = some (z, s')) :
     ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' z w := by
-  unfold Paths.constant at h
+  unfold Paths.numberRow at h
   obtain ⟨t, ht, eq⟩ := Option.map_eq_some_iff.1 h
   cases eq
   have ⟨sound', fits⟩ := Paths.having_holds sound regs ht
@@ -229,7 +229,7 @@ theorem Paths.expr_holds {base : Rows} {r : Regs} {k z : Nat} {kv : Word} (e : E
   | rounds =>
     cases h
     exact ⟨vs, List.prefix_rfl, sound, rfl, hk⟩
-  | const w => exact constant_holds sound regs h
+  | const w => exact numberRow_holds sound regs h
   | op o a b iha ihb =>
     simp only [Paths.expr] at h
     split at h
@@ -481,7 +481,7 @@ def Paths.inParts (s : Paths) (row : Rows) (rs1 : Reg) (offset : Word) (n : Nat)
 
 /-- If the addresses of the two loads are the same, so are their numbers. `base` has rows for the registers. -/
 def Paths.sameRead (s : Paths) (base : Rows) (x y : Read) : Option Paths :=
-  (s.constant base 1#32).bind fun (one, s) =>
+  (s.numberRow base 1#32).bind fun (one, s) =>
   (s.calc base .sub x.address y.address).bind fun (da, s) =>
   (s.calc base .sltu da one).bind fun (ea, s) =>
   (s.calc base .sub x.number y.number).bind fun (dw, s) =>
@@ -615,7 +615,7 @@ theorem Paths.sameRead_holds {m : Mem} {x y : Read} (sound : s.Sound vs course)
   obtain ⟨⟨ew, s5⟩, h5, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨z, s6⟩, h6, eq⟩ := Option.map_eq_some_iff.1 h
   cases eq
-  obtain ⟨vs1, le1, sound1, same1, hone⟩ := Paths.constant_holds sound regs h1
+  obtain ⟨vs1, le1, sound1, same1, hone⟩ := Paths.numberRow_holds sound regs h1
   have regs1 (i : Reg) := (regs i).mono le1
   obtain ⟨vs2, le2, sound2, same2, hda⟩ := Paths.calc_holds sound1 regs1 (ha.mono le1) (hb.mono le1) h2
   have regs2 (i : Reg) := (regs1 i).mono le2
@@ -1211,8 +1211,8 @@ theorem round_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit 
   obtain ⟨k, hk, lmem, rmem, facts, lframe, rframe⟩ := holds
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   -- the rows at the start: the registers, and what the conditions need
-  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := [])
-    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp)
+  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := []) (given := [])
+    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp) (by simp)
   have regs (i : Reg) : Puts first ((start 32 c.assume).row i.toNat) (read s.regs i) := by
     rw [start_row i.isLt]
     simpa using places i.toNat i.isLt
@@ -1325,8 +1325,8 @@ theorem start_regs {assume : List Cond} {s : RV32.State} (hr : ∀ cond ∈ assu
     ∃ first, (Paths.ofState (start 32 assume)).Sound first ⟨[], fun _ _ => True⟩ ∧
       (∀ i : Reg, Puts first ((start 32 assume).row i.toNat) (read s.regs i)) ∧
       ∀ i : Reg, Puts first i.toNat (read s.regs i) := by
-  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := [])
-    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp)
+  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := []) (given := [])
+    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp) (by simp)
   refine ⟨first, Paths.ofState_sound next began, fun i => ?_, fun i => by simpa using places i.toNat i.isLt⟩
   rw [start_row i.isLt]
   simpa using places i.toNat i.isLt

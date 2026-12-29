@@ -39,9 +39,9 @@ look alike and are not. The ones that are not must never get `equivalent`. -/
 def pairs : List (String × String) := [
   ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
   ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
-  ("given-numbers", "equivalent"),
+  ("given-numbers", "equivalent"), ("absolute-sum", "equivalent"), ("test-at-the-end", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
-  ("only-zero", "different")]
+  ("only-zero", "different"), ("absolute-wrong-way", "different")]
 
 /-- The claim of a pair. -/
 def pairClaim (name : String) : IO Claim := do
@@ -69,7 +69,7 @@ def pairsSuite : Suite where
       let c ← pairClaim name
       if (← IO.getEnv "MATCHMARK_SHOW").isSome then
         if let .ok (left, right) := shapes c then
-          if let (.ok st, some start) := (Statement.find c left right, MemoryDifferent.allowed c) then
+          if let (.ok st, some start) := (Statement.find c left.loop right.loop, MemoryDifferent.allowed c) then
             let d := (st.draft c start left right).draft
             IO.eprintln s!"{name}: {repr st}\n{d.lemmas}\n{d.proof}"
       let got ← answer (dir / name) c
@@ -104,7 +104,7 @@ def suite : Suite where
     let (left, right) ← IO.ofExcept (shapes c)
     let some start := MemoryDifferent.allowed c | throw <| IO.userError "no input counts"
     let given ← judged (dir / "given") c (handStatement.draft c start left right).draft
-    let found ← IO.ofExcept (Statement.find c left right)
+    let found ← IO.ofExcept (Statement.find c left.loop right.loop)
     if (← IO.getEnv "MATCHMARK_SHOW").isSome then
       IO.eprintln (repr found)
       let d := (found.draft c start left right).draft
