@@ -463,7 +463,8 @@ fetch code from other files. The generated claim accepts every register input, e
 of a [stack frame](#the-stack-frame), and allows `a1-a7` and `t0-t6` to differ, as for an ordinary function that
 returns one 32-bit value under the usual 32-bit calling convention (ILP32). For a 64-bit return, remove `a1`
 from `mayDiffer`; for a function that returns nothing, you may add `a0` to it. Edit the claim for a different
-calling convention or assumptions.
+calling convention or assumptions. A function that calls or jumps to another one gets a
+[claim with calls](#functions-with-calls), which has other keys.
 
 An argument with fewer than 32 bits arrives in a register of 32 bits, and the caller
 [fills the rest](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/blob/master/riscv-cc.adoc#integer-calling-convention):
@@ -492,11 +493,12 @@ code lowers `sp` by constants, the generated claim names that memory, in format 
 ```
 
 The size is the distance from the `sp` of the start down to the lowest point that `sp` gets to on any path, and the
-larger one if the two sides differ. One form of instruction is read: `addi sp, sp, constant`, also as `c.addi` and
-`c.addi16sp`. If the code of either side changes `sp` in another way (it adds a register to it, or moves or loads a
-value into it), or gets to one instruction with two different values of `sp`, the claim names no frame. A path is
-followed until it returns, leaves the code or gets to an instruction that the model does not cover, such as a call.
-A claim for code that does not move `sp` names no memory and has no condition.
+larger one if the two sides differ. Constants that are added to `sp` are followed, and so are copies of such an address
+in another register, such as a frame pointer from which `sp` is restored. If the code of either side changes `sp` in
+another way (it adds a register to it, or loads a value into it), or gets to one instruction with two different values
+of `sp`, the claim names no frame. A path is followed until it returns, leaves the code or gets to an instruction that
+the model does not cover, except for `auipc` and `fence`. A claim for code that does not move `sp` names no memory and
+has no condition.
 
 `matchmark show` lists the frame and the condition, and so do the answers of `compare`. In JSON they are the keys
 `memory`, such as `[{"access": "scratch", "part": "16 bytes from sp - 16"}]`, and `assume`, such as
@@ -516,6 +518,40 @@ Nothing at or above the `sp` of the start is part of the frame. A function that 
 gets arguments there, needs a claim that names those bytes. `sp` itself is compared at the end, as every register
 that `mayDiffer` does not list.
 
+### Functions with calls
+
+If the code of one side calls another function or jumps to one, the claim has [format 3](#claims-with-calls). The
+symbol tables tell which function an address belongs to:
+
+- A function that both files have under one name is only named, in `calls`. The claim does not contain its code, and an
+  answer takes for granted that both sides get the same function: [compare it](#two-builds-of-a-program) by itself.
+- The code of a function that only one file has becomes another piece of code of that side, and so does the code of a
+  part that the compiler split off, such as `parse.cold` or `parse.part.0`. The functions that this code calls are
+  treated in the same way.
+
+The descriptions come from the code of both files:
+
+| Key | What `claim` writes |
+|---|---|
+| `arguments` | The registers `a0` to `a7` that the function reads before it writes to them, itself or through the functions that it calls. For a named function, in both files |
+| `mayRead` | Those that it perhaps reads: only in one of the files, behind a call to code that the file does not have, or all eight if it is that code. An argument that is an address in the stack of the caller is here too, because [the two stacks can be at different places](design/calls.md) |
+| `results` | `a0` for the compared function. For a named function, `a0` and `a1` if one of the sides reads or returns them after a call |
+| `memory` | The words above `sp` that the function uses, with `scratch`: arguments that did not fit into registers |
+| `stack` | For the compared function and for each named one, the most that it can need together with everything that it calls. If that cannot be told, 4096 is counted: for a function that calls itself, one whose `sp` cannot be followed, and one whose code the file does not have |
+
+Look at the claim with `show`, and add what the code does not tell:
+
+- the memory behind a pointer, such as a variable of the caller whose address is an argument, and global variables,
+- `a1` in the `results` of the compared function if it returns 64 bits, or no results if it returns nothing,
+- `"returns": false` for a function that never comes back,
+- more `stack` for a function that calls itself more often than 4096 bytes allow.
+
+Four things are errors, and no claim is written: a call to an address where no function begins, a call to a function
+that only one file has and whose code cannot be read, a call that the linker still has to fill in, and descriptions
+that the reader of claim files would refuse. The reason has the address of the call. The model covers calls with `jal`.
+A linker makes these from the calls of a compiler unless `-mno-relax` or `--no-relax` is given, for functions that are
+at most 1 MiB apart.
+
 ## Two builds of a program
 
 [Two builds of a real firmware](firmware-trial.md) shows what it says about a whole kernel.
@@ -528,8 +564,10 @@ same code                   lookup
 data differs: .rodata, variables
 ```
 
-`same code` means the instructions match and are covered; it is not a proof. `changed` means the
-instructions differ. `only in old` and `only in new` identify missing names. `duplicate` means a name
+`same code` means the instructions match and are covered; it is not a proof. Two calls or jumps match if they lead to
+the same function, also over another distance: a function with a line of its own in the list, or the same place inside
+of a function that is `same code` itself. `changed` means the instructions differ, or two calls lead to different
+functions. `only in old` and `only in new` identify missing names. `duplicate` means a name
 is defined more than once. `unreadable` gives the reason a function cannot be read. `same words but
 not covered` identifies equal instructions whose meaning may depend on their location or is not covered.
 
@@ -552,7 +590,8 @@ data is the same
 ```
 
 `--seconds N` sets the search time per changed function. The default claims allow registers `a1` to `a7`
-and `t0` to `t6` to differ and name no memory. A load or store gives `unknown` until the user adds the
+and `t0` to `t6` to differ, and name the [stack frame](#the-stack-frame) and the [functions that are
+called](#functions-with-calls). A load or store of other memory gives `unknown` until the user adds the
 memory it uses to its claim. Inspect and edit each saved claim before using it for another comparison.
 
 ### Rules for the claims
@@ -609,6 +648,17 @@ these can have one name. The frame has no name there.
 A claim has the code and the processor that it would have without rules. The fields that rules give are written
 out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
 under the names `part1`, `part2` and so on. The format is `2` if the claim has memory or conditions of format 2.
+
+In [the claim about a function that calls others](#functions-with-calls) the rules describe the compared function. The
+descriptions of the functions that it calls still come from the code.
+
+- `mayDiffer` gives the `results`: all of `a0-a7` and `t0-t6` that it does not name. A result that the function may
+  leave as it was is also one of the `arguments`. The return address is never compared. The other registers have to be
+  kept, so with one of `sp`, `gp`, `tp` and `s0-s11` in `mayDiffer` there is `no claim`, and the line says why.
+- `memory` takes the place of the arguments on the stack.
+- `addMemory` comes after them. The frame is the `stack` of the claim and no part of memory, so no conditions are
+  added: a call with a part in the free stack does not count.
+- `assume` is the `assume` of the function.
 
 Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
 is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim

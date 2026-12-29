@@ -41,6 +41,8 @@ def frames : List Result :=
     words "nothing after an instruction outside the model" [lower, 0x00000073#32, lower32] (some 16),
     words "a register is added to sp" [lower, 0x00510133#32, ret] none,
     words "sp from another register" [lower, 0xff040113#32, ret] none,
+    words "sp from a copy of it" [lower, 0x01010413#32, lower32, 0xff040113#32, raise, ret] (some 48),
+    words "sp from a changed copy" [lower, 0x01010413#32, 0x00042403#32, 0xff040113#32, ret] none,
     words "a register is moved to sp" [0x00050113#32, ret] none,
     words "sp is loaded" [0x00052103#32, ret] none,
     words "lui sets sp" [0x00001137#32, ret] none,
@@ -48,7 +50,73 @@ def frames : List Result :=
     words "sp is only read" [0xfc010293#32, ret] (some 0),
     check "frame, 16-bit instructions" <|
       Elf.frame [.half 0x1141#16, .half 0x7139#16, .half 0x0141#16, .half 0x8082#16] == some 80,
+    -- c.addi sp, -16; c.mv s0, sp; c.addi sp, -16; c.mv sp, s0; c.addi sp, 16; ret
+    check "frame, 16-bit copies of sp" <|
+      Elf.frame [.half 0x1141#16, .half 0x840a#16, .half 0x1141#16, .half 0x8122#16, .half 0x0141#16,
+        .half 0x8082#16] == some 32,
     check "frame, a 16-bit load into sp" <| Elf.frame [.half 0x4102#16, .half 0x8082#16] == none]
+
+/-- What a claim says about a function: its arguments, those it perhaps reads, its results, stack and memory. -/
+private def described (f : Lean.Json) : Except String String := do
+  let regs (key : String) : Except String String := return " ".intercalate (← f.getObjValAs? (List String) key)
+  let parts ← f.getObjValAs? (List Lean.Json) "memory"
+  let memory ← parts.mapM fun (m : Lean.Json) => do
+    return s!" {← m.getObjValAs? String "at"}+{← m.getObjValAs? Nat "offset"}:{← m.getObjValAs? Nat "bytes"} " ++
+      (← m.getObjValAs? String "access")
+  return s!"{← f.getObjValAs? String "name"}({← regs "arguments"}|{← regs "mayRead"}) -> {← regs "results"}, " ++
+    s!"stack {← f.getObjValAs? Nat "stack"}{String.join memory}"
+
+/-- Claims about functions with calls: how many instructions each piece of code has, and what the functions say. -/
+def withCalls : IO Result := do
+  let (old, new) := ("Tests/data/elf-calls-old.elf", "Tests/data/elf-calls-new.elf")
+  let g := "g(a0|) -> a0, stack 16"
+  let all := "a0 a1 a2 a3 a4 a5 a6 a7"
+  let ext := s!"ext(|{all}) -> a0, stack 4096"
+  let cases : List (String × List Nat × List Nat × List String) := [
+    ("twice", [7], [7], ["twice(a0|) -> a0, stack 32", g]),
+    -- `inner`, `outer` and `part` are only in one file
+    ("helped", [7, 6, 10], [7, 7], ["helped(a0|) -> a0, stack 48", g, "seven(|) -> a0, stack 0"]),
+    ("no_arguments", [11], [11], ["no_arguments(|) -> a0, stack 16", "seven(|) -> a0, stack 0"]),
+    ("nine_arguments", [19], [19], ["nine_arguments(a0|) -> a0, stack 32",
+      s!"nine({all}|) -> a0, stack 0 sp+0:4 scratch"]),
+    -- the file does not have the code of `ext`
+    ("no_code", [8], [8], ["no_code(a0|a2 a3 a4 a5 a6 a7) -> a0, stack 4112", ext]),
+    ("outside_call", [1], [1], [s!"outside_call(|{all}) -> a0, stack 4096", ext]),
+    ("nobody_reads", [10], [10], ["nobody_reads(a0|) -> a0, stack 32", "g(a0|) -> , stack 16"]),
+    -- `same` returns its argument and no instruction of it reads that
+    ("through", [6], [6], ["through(a0|) -> a0, stack 32", g, "same(|a0) -> a0, stack 0"]),
+    ("other_call", [6], [6], ["other_call(a0|) -> a0, stack 32", g, "same(|a0) -> a0, stack 0"]),
+    -- the first argument is an address in the stack, which can differ
+    ("local", [9], [9], ["local(a0|) -> a0, stack 32", "put(a1|a0) -> , stack 0"]),
+    ("recursive", [7], [7], ["recursive(a0|) -> a0, stack 4128", "count(a0|) -> a0, stack 4112"]),
+    ("count", [14], [14], ["count(a0|) -> a0, stack 4112", "seven(|) -> a0, stack 0"]),
+    -- a function with a variable number of arguments stores all registers that can hold one
+    ("variable", [4], [4], ["variable(a0|a3 a4 a5 a6 a7) -> a0, stack 48",
+      "sum(a0|a1 a2 a3 a4 a5 a6 a7) -> a0, stack 48"]),
+    ("tail", [2], [3], ["tail(a0|) -> a0, stack 16", g]),
+    -- `pair` reads `a1` in one file only, and the two frames have 16 and 32 bytes
+    ("uneven", [6], [6], ["uneven(a0 a1|) -> a0, stack 32", "pair(a0|a1) -> a0, stack 0"]),
+    -- the second piece is `rare.cold`
+    ("rare", [7, 4], [7, 4], ["rare(a0 a1|) -> a0, stack 32", g])]
+  let results ← cases.mapM fun (name, left, right, want) => do
+    let text ← Elf.claim old new name
+    let read : Except String (List Nat × List Nat × List String) := do
+      let claim ← Lean.Json.parse text
+      let sizes (side : String) := do
+        (← claim.getObjValAs? (List Lean.Json) side).mapM fun piece =>
+          return (← piece.getObjValAs? (List String) "code").length
+      let functions := (← claim.getObjVal? "function") :: (← claim.getObjValAs? (List Lean.Json) "calls")
+      return (← sizes "left", ← sizes "right", ← functions.mapM described)
+    let loads ← IO.FS.withTempDir fun dir => do
+      IO.FS.writeFile (dir / "claim.json") text
+      return (← (ClaimFile.loadAny (dir / "claim.json")).toBaseIO).isOk
+    return check s!"claim about {name}: {repr read}" (loads && read.toOption == some (left, right, want))
+  let refused ← Cli.respond ["claim", old, new, "--function", "nowhere"]
+  let withoutCalls ← Elf.claim old new "sum"
+  return .all <| results ++ [
+    check s!"a call to no function: {refused.1}" (refused.2 == 3 && refused.1.contains
+      "elf-calls-old.elf: the call at 0x000011fc leads to 0x0000124c, where no function begins"),
+    check "code without calls gets no format 3" (withoutCalls.contains "\"format\": 2")]
 
 def suite : Suite := ⟨"Elf", fun _ => do
   let fileM ← IO.FS.readBinFile "Tests/data/elf-m.o"
@@ -221,7 +289,9 @@ def suite : Suite := ⟨"Elf", fun _ => do
   let missing := match Elf.select object "missing" with
     | .error e => e.contains "no function"
     | .ok _ => false
+  let calls ← withCalls
   return .all <| frames ++ [
+    calls,
     check "header error precedes damaged attributes" headerBeforeAttributes,
     check "attributes m" ((Elf.attributesMultiply handM).toOption == some true),
     check "attributes zmmul" ((Elf.attributesMultiply handZ).toOption == some true),

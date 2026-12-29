@@ -2,10 +2,10 @@
 title: Make claims about functions with calls from compiled files
 milestone: 5
 order: 63
-status: open
+status: done
 needs: calls-in-claim-files
 size: medium
-touches: Matchmark/Elf.lean, Matchmark/Cli.lean, docs/claim-file.md, Tests/Elf.lean, Tests/Cli.lean
+touches: Matchmark/ElfClaim.lean, Matchmark/Builds.lean, docs/claim-file.md, Tests/Elf.lean, Tests/Builds.lean
 check: tools/check.sh
 ---
 
