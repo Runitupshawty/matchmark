@@ -622,7 +622,26 @@ def variables (dir : System.FilePath) : IO Result := do
     let text := text.replace "'" "\""
     let read ← load text
     return check s!"{text} is read" read.toOption.isSome
-  return .all <| written ++ alone ++ printed ++ refusals ++ edges ++ examples ++ [
+  -- a name with a line break, an escape character and U+202E cannot start a line or reorder text
+  let hostile := "v\\nFAKE\\u001b\\u202e"
+  let harmless (s : String) := s.all fun c => c != '\x1b' && c != '\u202e'
+  let quoted (text : String) := text.replace "'" "\""
+  let printedName ← match ← load (quoted (variablesFile [variableText (name := hostile)])) with
+    | .ok (.variables c _) =>
+      let shown := Show.asked (.variables c none)
+      pure (check s!"{shown} has the name without control characters"
+        (harmless shown && shown.contains "Variable: v?FAKE??: left at"))
+    | _ => pure (check "a variable can have any name" false)
+  let refusedNames ← [
+    variablesFile [] (calls := s!"[{only hostile "0x2ffc" "0x3ffc"}, {only hostile "0x2ff0" "0x3ff0"}]"),
+    variablesFile [] (calls := s!"[{only hostile "0x1004" "0x3ffc"}]")
+  ].mapM fun text => do
+    match ← load (quoted text) with
+    | .ok _ => return check s!"{text} is refused" false
+    | .error e =>
+      let clean := harmless e && !e.contains '\n' && e.contains "v?FAKE??"
+      return check s!"the message has the name without control characters: {e.quote}" clean
+  return .all <| written ++ alone ++ printed ++ refusals ++ edges ++ printedName :: refusedNames ++ examples ++ [
     check "a claim with calls is read and written as before" (asBefore && ClaimFile.renderCalls fullClaim == fullText)]
 
 def suite : Suite where

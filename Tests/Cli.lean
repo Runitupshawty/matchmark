@@ -356,8 +356,13 @@ def withCalls (dir same : FilePath) : IO Result := do
   IO.FS.writeFile (dir / "gp.json") <| (calls.trimAsciiEnd.dropEnd 1).toString ++
     ", \"gp\": {\"left\": \"0x9000\", \"right\": \"0xa000\"}}"
   let movedGp ← respond ["compare", path "gp.json"] searched (answers := some kept)
+  IO.FS.writeFile (dir / "hostile.json") <|
+    (← IO.FS.readFile (dir / "variables.json")).replace "\"name\": \"x\"" "\"name\": \"x\\nequivalent\\u202e\""
+  let hostile ← respond ["compare", path "hostile.json"] searched
   return .all [
     expect "compare a claim with variables" moved "unknown" 2 variablesReason,
+    expect "a name cannot start a line of the answer" hostile "unknown" 2
+      "variables that moved: x?equivalent?.",
     expect "compare a claim with a value of gp for each side" movedGp "unknown" 2
       "The claim has addresses in registers or a value of gp for each side",
     check "nothing is kept or written for it" (!variablesKept && !variablesWritten),

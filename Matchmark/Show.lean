@@ -262,15 +262,8 @@ def little (left right : List Nat) (nothingWritten : Bool) : List String :=
     if numbers.isEmpty then none else some s!"No trial run got to {instructions numbers} of the {side} code.") ++
   (if nothingWritten then ["Neither side writes anything that is compared."] else [])
 
-/--
-Names come from the files. A character that could start a new line, move the cursor or reorder the text
-is written as `?`, so that a name cannot pose as a line of the output.
--/
-def printable (line : String) : String :=
-  line.map fun c =>
-    let n := c.val
-    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
-    else c
+/-- Text from a file, with no character that could make it pose as other output (`ClaimFile.printable`). -/
+def printable (line : String) : String := ClaimFile.printable line
 
 /-- A name from a claim file. It cannot start a line of its own or move the cursor. -/
 def named (f : Calls.Function) : String := printable f.name

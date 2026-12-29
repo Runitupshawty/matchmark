@@ -24,6 +24,16 @@ open Lean (Json)
 open RV32
 open System (FilePath)
 
+/--
+Names come from the files. A character that could start a new line, move the cursor or reorder the text
+is written as `?`, so that a name cannot pose as a line of the output.
+-/
+def printable (line : String) : String :=
+  line.map fun c =>
+    let n := c.val
+    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
+    else c
+
 /-- The usual names of the registers `x0` to `x31`. -/
 def names : List String := [
   "zero", "ra", "sp", "gp", "tp", "t0", "t1", "t2", "s0", "s1",
@@ -419,12 +429,12 @@ def fits (compressed : Bool) (c : Calls.Claim) : Except String Unit := do
       aligned compressed "left: the address" g.left
       aligned compressed "right: the address" g.right
       for h in c.calls.take i do
-        if h.name == g.name then throw s!"the name '{g.name}' is used twice"
+        if h.name == g.name then throw s!"the name '{printable g.name}' is used twice"
         if h.left == g.left then throw s!"the left address 0x{g.left.toHex} is used twice"
         if h.right == g.right then throw s!"the right address 0x{g.right.toHex} is used twice"
       for (side, code, at_) in [("left", c.left, g.left), ("right", c.right, g.right)] do
         if code.any (fun p => p.start.toNat ≤ at_.toNat && at_.toNat < pieceEnd p) then
-          throw s!"'{g.name}' begins inside of the {side} code of the claim, at 0x{at_.toHex}"
+          throw s!"'{printable g.name}' begins inside of the {side} code of the claim, at 0x{at_.toHex}"
 
 /-- The claim as one with calls, without what it says about moved variables. -/
 def unmoved (c : Variables.Claim) : Calls.Claim :=
