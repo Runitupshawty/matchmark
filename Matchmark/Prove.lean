@@ -159,6 +159,8 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
   let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
   match found.perhaps with
   | some (e, d) =>
+    -- a run that does not end shows nothing, and the search for a proof knows the loop
+    if d.place == .unfinished then return .none (tried ++ s!"no difference that counts showed up.\n{reason}")
     let (e, d) := CallDifferent.simplifyPerhaps claim e d
     return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
   | none =>

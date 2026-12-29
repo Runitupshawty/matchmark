@@ -1,13 +1,13 @@
 # Calls
 
-What the answers mean for a function that calls others ([milestone 5](../roadmap.md#5-everyday-use)). The
-definitions are in [`Matchmark/Trusted/Calls.lean`](../../Matchmark/Trusted/Calls.lean), next to [the
+What the answers mean for a function that calls others ([milestone 5](../roadmap.md#5-everyday-use)). The definitions
+are in [`Matchmark/Trusted/Calls.lean`](../../Matchmark/Trusted/Calls.lean), next to [the
 statement](../../Matchmark/Trusted/Claim.lean) for code without calls. [Claim
 files](../claim-file.md#claims-with-calls) hold such claims. The search finds and proves differences, as
-[below](#how-the-search-finds-a-difference) says, and [proves that there are none](#how-a-proof-goes) for code
-without branches. The judge decides a proof made elsewhere too: it writes the claim as Lean source next to the
-statement, and a [certificate](../certificate.md) with such a claim goes through `matchmark recheck` like any other. The
-judge builds `Calls.lean` only for a claim with calls.
+[below](#how-the-search-finds-a-difference) says, and [proves that there are none](#how-a-proof-goes). The judge
+decides a proof made elsewhere too: it writes the claim as Lean source next to the statement, and a
+[certificate](../certificate.md) with such a claim goes through `matchmark recheck` like any other. The judge builds
+`Calls.lean` only for a claim with calls.
 
 The two versions of the code are called the left and the right side.
 
@@ -167,7 +167,9 @@ with that answer, `equivalent` for the first one, and `unknown` for the last one
 [`call-too-many`](../../examples/call-too-many/) and [`read-before-call`](../../examples/read-before-call/), which are
 `different`, and [`calls-optimization-levels`](../../examples/calls-optimization-levels/),
 [`call-as-a-jump`](../../examples/call-as-a-jump/) and [`calls-with-memory`](../../examples/calls-with-memory/), which
-are `equivalent`.
+are `equivalent`. [`calls-in-a-loop`](../../examples/calls-in-a-loop/) asks a function up to ten times until it answers
+something else than 0, and in [`calls-in-a-loop-wrong`](../../examples/calls-in-a-loop-wrong/) one side asks only nine
+times.
 
 | Left | Right | Answer |
 |---|---|---|
@@ -227,7 +229,6 @@ Two sides that call the same functions in another order always differ.
 [`Matchmark/Prove/CallEquivalent.lean`](../../Matchmark/Prove/CallEquivalent.lean) turns the whole claim into one
 problem for the SAT solver, in the way of [other proofs](../how-it-works.md#proofs-from-a-sat-solver): each 32-bit
 number is a row, and the solver has to find a contradiction in the clauses and in "one of these pairs of rows differs".
-Code without branches makes the same number of calls for each input, so one trial run tells how far to go.
 
 - **Rows at the start.** A register that both sides have in common (`args`, `mayRead`, `gp`, `tp`) is one row for both.
   Every other register, the stack pointer and the return address among them, is one row for each side. So the solver
@@ -252,14 +253,23 @@ Code without branches makes the same number of calls for each input, so one tria
   change is one new row for each side. The other registers keep their rows, and so do the bytes at and above the stack
   pointer that are not in a `write`, `fill` or `scratch` part. Both sides have the bytes of the parts in common,
   except for `scratch` parts. All other bytes are forgotten.
+- **At a branch.** If the rows do not say where a branch goes, the proof follows both ways, one after the other, each to
+  the end of both sides. So a loop is followed round by round. A way has a guard: a literal that is true in the runs
+  that take it. A goal on a way only has to hold if the guard is true. For a way that no run takes, the solver shows
+  that the guard is false, and the proof does not follow it.
 - **At the end.** The goals are the results, the bytes of the parts of the compared function that are not `scratch`, and
   for each side that the registers that it has to leave, the stack pointer and the return address are what they were at
   the start.
 
-`walk` in [`Sat/CallWalk.lean`](../../Matchmark/Prove/Sat/CallWalk.lean) does all this, and `walk_same` says once and
+`walk` in [`Sat/CallWalk.lean`](../../Matchmark/Prove/Sat/CallWalk.lean) does all this, and `walk_shows` says once and
 for all that it is right. A proof for a claim applies `equivalent_of_calls` from
 [`Sat/CallProblem.lean`](../../Matchmark/Prove/Sat/CallProblem.lean): the kernel follows the code itself, and the
-certificate brings an input that meets the conditions, the number of calls, and the steps of the solver.
+certificate brings an input that meets the conditions, how far to follow the code, which ways no run takes, and the steps
+of the solver.
+
+Trial runs tell which ways to follow: those that one of them takes. If the solver finds an input that takes another
+way, trial runs with this input join the others, and the search begins again. A proof follows at most 1000 calls on a
+way and 2000 ways, and a way passes the same branch at most 128 times.
 
 If the solver finds values for which a pair of rows differs, the search runs both sides with these values as
 registers, memory and answers. A difference that counts is the answer `different`. Otherwise the answer is `unknown`,
@@ -268,7 +278,8 @@ If a side cannot be followed, the reason names the instruction.
 
 These get no proof:
 
-- code with branches or loops,
+- a loop whose rounds nothing limits, because their number depends on the input or on what a called function answers.
+  The reason names the branch in the loop,
 - a load or store at an address that comes from memory of the caller or from a called function,
 - a call of a function whose description does not name all memory that the compared function gets, other than `scratch`
   parts and parts at `sp`. The definitions leave open whether this memory is in the stack of only one side, where a call

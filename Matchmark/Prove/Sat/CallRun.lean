@@ -8,8 +8,8 @@ import Matchmark.Prove.Sat.Paths
 /-!
 # From one call to the next
 
-`run` follows the straight code of one side with rows for its numbers, up to the next call of a function that is only
-named, or to its end.
+`run` follows one side with rows for its numbers, up to the next call of a function that is only named, to its end, or to
+a branch that the rows do not decide.
 -/
 
 set_option autoImplicit false
@@ -113,7 +113,10 @@ def Where.comeBack (named : List (Word × Function)) (s : Paths) (ra : Nat) : Li
   | latest :: rest => (s.constant ra).bind fun v =>
     if v &&& 0xfffffffe#32 = latest then some (.goTo named latest rest) else none
 
-/-- One instruction at this address, and where the run is then. -/
+/-- A place with these registers, for what `Paths` says about branches -/
+def Half.place (h : Half) : Place := ⟨0, 0, ⟨h.row 0, 0, true⟩, h.row⟩
+
+/-- One instruction at this address, and where the run is then. A branch has to go the same way in every run. -/
 def Two.next (f : Function) (code : List Piece) (named : List (Word × Function)) (t : Two) (pc : Word)
     (back : List Word) : Option (Where × Two) :=
   (fetch code pc).bind fun i =>
@@ -125,6 +128,8 @@ def Two.next (f : Function) (code : List Piece) (named : List (Word × Function)
         some (.goTo named (pc + offset) (after :: back),
           { t with own := { t.own with row := setRow t.own.row 1#5 z }, rows })
     | none, some (.jump offset) => some (.goTo named (pc + offset) back, t)
+    | none, some (.branch c a b offset) => (t.rows.decided t.own.place c a b).map fun taken =>
+        (.goTo named (bif taken then pc + offset else after) back, t)
     | none, some .ret => ready (t.own.row 1) fun ra => (Where.comeBack named t.rows ra back).map (·, t)
     | none, some i => (t.exec f i).map (.goTo named after back, ·)
     | none, none => none
@@ -135,13 +140,18 @@ def readyWord {α : Type} (pc : Word) (go : Word → α) : α := ready pc.toNat 
 theorem readyWord_eq {α : Type} (pc : Word) (go : Word → α) : readyWord pc go = go pc := by
   rw [readyWord, Sat.ready_eq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
 
-/-- Follows one side up to the next call or to the end, for at most so many instructions. -/
+/--
+Follows one side for at most so many instructions, up to the next call, to the end, or to an instruction that `next` does
+not follow.
+-/
 def Two.run (f : Function) (code : List Piece) (named : List (Word × Function)) :
     Nat → Where → Two → Option (Where × Two)
   | 0, _, _ => none
   | n + 1, .at pc back, t =>
     readyWord pc fun pc => t.rows.ready fun rows =>
-      (Two.next f code named { t with rows } pc back).bind fun (w, t) => run f code named n w t
+      match Two.next f code named { t with rows } pc back with
+      | some (w, t) => run f code named n w t
+      | none => some (.at pc back, { t with rows })
   | _, w, t => some (w, t)
 
 /-! ## What is true of a run -/
@@ -557,6 +567,15 @@ theorem Where.comeBack_stands {side : Side} {ra : Nat} {v : Word} {back : List W
       exact goTo_stands side latest rest
     · cases hw
 
+/-- What `Paths` asks of a place is true of this one: no run is there. -/
+theorem Half.Holds.place {r : Regs} {val : Nat → BitVec 8} (holds : h.Holds vs r val) (m : Mem) :
+    h.place.Holds vs anywhere false ⟨r, m⟩ := by
+  refine ⟨fun no => (nomatch no), ⟨by simp [Half.place], fun rows hr => ?_⟩, holds_rows holds.reg fun _ _ _ no => (nomatch no)⟩
+  have := holds.reg 0#5 rows hr
+  simp only [Half.place, Lit.eval]
+  rw [show rows (h.row 0) = 0#32 from this]
+  rfl
+
 theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} (memory : side.memory = f.regions s₀.regs)
     (ready : f.Ready S s₀.regs) (right : f.Ready T t₀.regs) (holds : t.Holds f S T s₀ t₀ vs now wait)
     (run : t.next f side.code side.named pc back = some (w, t')) :
@@ -595,7 +614,14 @@ theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} 
         rw [memory, step]
         exact ⟨vs', now', le, holds', Where.goTo_stands side ..⟩
       cases instr with
-      | branch => cases run
+      | branch c a b offset =>
+        obtain ⟨taken, decided, same⟩ := Option.map_eq_some_iff.1 run
+        cases same
+        have := Paths.decided_holds holds.rows (holds.own.holds.place now.mem) decided
+        refine ⟨vs, now, List.prefix_rfl, holds, ?_⟩
+        dsimp only
+        rw [← this]
+        cases taken <;> exact Where.goTo_stands side ..
       | jump offset => cases run; exact ⟨vs, now, List.prefix_rfl, holds, Where.goTo_stands side ..⟩
       | ret =>
         dsimp only at run ⊢
@@ -605,11 +631,22 @@ theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} 
         exact ⟨vs, now, List.prefix_rfl, holds, Where.comeBack_stands holds.rows (holds.own.holds.reg 1#5) come⟩
       | reg | imm | lui | load | store => exact plain run
 
-/-- A followed run stops where the real one does. -/
+/-- From the first point the run gets to the second one. -/
+inductive Arrives (side : Side) : Point → Point → Prop
+  | here {p : Point} : Arrives side p p
+  | next {pc : Word} {back : List Word} {s : RV32.State} {p : Point} (rest : Arrives side (side.next pc back s) p) :
+      Arrives side (.at pc back s) p
+
+theorem Arrives.stops {side : Side} {p x y : Point} (gets : Arrives side p x) (stops : side.Stops x y) : side.Stops p y := by
+  induction gets with
+  | here => exact stops
+  | next _ ih => exact .next (ih stops)
+
+/-- A followed run gets to where the real one does. -/
 theorem Two.run_holds {side : Side} {w w' : Where} {p : Point} (memory : side.memory = f.regions s₀.regs)
     (ready : f.Ready S s₀.regs) (right : f.Ready T t₀.regs) {n : Nat} (holds : t.Holds f S T s₀ t₀ vs now wait) (stands : w.Stands vs now p)
     (run : t.run f side.code side.named n w = some (w', t')) :
-    ∃ vs' now' x, vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now' wait ∧ w'.Stands vs' now' x ∧ side.Stops p x := by
+    ∃ vs' now' x, vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now' wait ∧ w'.Stands vs' now' x ∧ Arrives side p x := by
   induction n generalizing t vs now w p with
   | zero => cases run
   | succ n ih =>
@@ -617,12 +654,14 @@ theorem Two.run_holds {side : Side} {w w' : Where} {p : Point} (memory : side.me
     | «at» =>
       unfold Two.run at run
       rw [readyWord_eq, Paths.ready_eq] at run
-      obtain ⟨⟨w1, t1⟩, step, rest⟩ := Option.bind_eq_some_iff.1 run
-      obtain ⟨vs1, now1, le1, holds1, stands1⟩ := next_holds memory ready right holds step
-      obtain ⟨vs', now', x, le, holds', stands', stops⟩ := ih holds1 stands1 rest
-      exact ⟨vs', now', x, le1.trans le, holds', stands', .next stops⟩
-    | call => cases run; exact ⟨vs, now, _, List.prefix_rfl, holds, .call, .call⟩
-    | exit hz => cases run; exact ⟨vs, now, _, List.prefix_rfl, holds, .exit hz, .exit⟩
+      split at run
+      · rename_i w1 t1 step
+        obtain ⟨vs1, now1, le1, holds1, stands1⟩ := next_holds memory ready right holds step
+        obtain ⟨vs', now', x, le, holds', stands', gets⟩ := ih holds1 stands1 run
+        exact ⟨vs', now', x, le1.trans le, holds', stands', .next gets⟩
+      · cases run; exact ⟨vs, now, _, List.prefix_rfl, holds, .at, .here⟩
+    | call => cases run; exact ⟨vs, now, _, List.prefix_rfl, holds, .call, .here⟩
+    | exit hz => cases run; exact ⟨vs, now, _, List.prefix_rfl, holds, .exit hz, .here⟩
 
 /-- The rows of a followed run can always be filled. -/
 theorem Two.run_filled {code : List Piece} {named : List (Word × Function)} {w w' : Where} {n : Nat}
@@ -634,10 +673,13 @@ theorem Two.run_filled {code : List Piece} {named : List (Word × Function)} {w 
     | «at» pc back =>
       unfold Two.run at run
       rw [readyWord_eq, Paths.ready_eq] at run
-      obtain ⟨⟨w1, t1⟩, step, rest⟩ := Option.bind_eq_some_iff.1 run
+      split at run
+      rotate_left
+      · cases run; exact ⟨vs, List.prefix_rfl, filled⟩
+      rename_i w1 t1 step
       suffices h : ∃ vs1, vs <+: vs1 ∧ t1.Filled vs1 from by
         obtain ⟨vs1, le1, filled1⟩ := h
-        obtain ⟨vs', le, filled'⟩ := ih filled1 rest
+        obtain ⟨vs', le, filled'⟩ := ih filled1 run
         exact ⟨vs', le1.trans le, filled'⟩
       obtain ⟨i, -, step⟩ := Option.bind_eq_some_iff.1 step
       dsimp only at step
@@ -664,7 +706,10 @@ theorem Two.run_filled {code : List Piece} {named : List (Word × Function)} {w 
             cases same
             exact exec_filled filled did
           cases instr with
-          | branch => cases step
+          | branch c a b offset =>
+            obtain ⟨taken, _, same⟩ := Option.map_eq_some_iff.1 step
+            cases same
+            exact ⟨vs, List.prefix_rfl, filled⟩
           | jump offset => cases step; exact ⟨vs, List.prefix_rfl, filled⟩
           | ret =>
             dsimp only at step

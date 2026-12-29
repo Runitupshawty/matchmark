@@ -5,7 +5,7 @@ order: 72
 status: open
 needs: prove-calls
 size: small
-touches: Matchmark/Prove/Sat/CallDemand.lean, Matchmark/Prove/Sat/CallWalk.lean, Tests/CallEquivalent.lean
+touches: Matchmark/Prove/Sat/CallDemand.lean, Matchmark/Prove/Sat/CallEvent.lean, Matchmark/Prove/CallLook.lean, Tests/CallEquivalent.lean
 check: tools/check.sh
 ---
 

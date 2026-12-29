@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.CallEquivalent
 import Tests.CallDifferent
+import Tests.CallLoopPairs
 import Tests.CallMemoryPairs
 
 /-!
@@ -13,7 +14,7 @@ only looks alike gets none.
 
 namespace Tests.CallEquivalent
 
-open Matchmark Matchmark.Prove Tests.Calls Tests.CallDifferent Tests.CallMemoryPairs
+open Matchmark Matchmark.Prove Tests.Calls Tests.CallDifferent Tests.CallLoopPairs Tests.CallMemoryPairs
 
 /-- `return g(2 * x) + 1;` on the left and `return g(2 * x) + 2;` on the right -/
 def twiceAndMore : Calls.Claim := { twice with
@@ -158,8 +159,8 @@ def table : List (String × Calls.Claim × Expected) := [
   ("two calls with a number that is needed after both", several, .proof),
   ("the same with another number after the second call", severalMixed, .difference),
   ("ten calls", tenCalls, .proof),
-  ("g(); h(); and h(); g();", otherOrder, .reason "At call 1 the left side calls g and the right side h"),
-  ("g(); and nothing", leftOut, .reason "After 0 calls one side"),
+  ("g(); h(); and h(); g();", otherOrder, .difference),
+  ("g(); and nothing", leftOut, .difference),
   ("the code of g with one instruction and with two", withSameCode, .proof),
   ("g adds 1 and g adds 2", withCode, .difference),
   ("a0 = 7 for g(7)", seven (.eq 10#5 7#32), .proof),
@@ -192,7 +193,7 @@ def table : List (String × Calls.Claim × Expected) := [
   ("other numbers in a register that is no result", otherScratchRegister, .reason "At the end the proof does not show"),
   ("a number that the called function perhaps reads", perhapsRead,
     .reason "At call 1, of g, the proof does not show that a1"),
-  ("one answer of g with a branch", constantOfTwo, .reason "cover no branches"),
+  ("one answer of g with a branch", constantOfTwo, .difference),
   ("another number in the memory for an argument of the compared function", scratchByte, .proof),
   ("an address in the stack that is returned", addressReturned, .reason "At the end the proof does not show that a0"),
   ("g(&x)", localVariable, .proof),
@@ -229,16 +230,32 @@ def table : List (String × Calls.Claim × Expected) := [
   ("*p = 1; *q = 2; and *p, where p is not q", perhapsOnePlace notOne, .proof),
   ("two stores in the other order, where p is perhaps q", otherStoreOrder [], .reason "4 bytes from a0"),
   ("two stores in the other order, where p is not q", otherStoreOrder notOne, .proof),
-  ("ten calls of g(&x)", tenLocal, .proof)]
+  ("ten calls of g(&x)", tenLocal, .proof),
+  ("a call for x below 0", behindCondition, .proof),
+  ("a call for x below 0 and one for x up to 0", otherCondition, .difference),
+  ("a loop with ten calls", tenRounds, .proof),
+  ("a loop with ten calls, with -O1 and with -Os", tenRoundsSmall, .proof),
+  ("a loop with ten calls and one with eleven", elevenRounds, .difference),
+  ("another argument in the last round of a loop", lastArgument, .difference),
+  ("a loop until g answers 0, at most ten times", untilZero, .proof),
+  ("the same, at most ten times and at most nine", untilZeroSooner, .difference),
+  ("a loop until g answers 0, however long", endless,
+    .reason "passes the branch at 0x00001034 on the left side more than"),
+  ("a loop with x calls", countedBy [], .reason "nothing limits the rounds"),
+  ("a loop with x calls for x below 11", countedBy [.below 10#5 11#32], .proof),
+  ("a loop with x calls and one that ends after ten, for x below 11", countedToTen [.below 10#5 11#32], .proof),
+  ("a loop with x calls and one that ends after ten, for x below 12", countedToTen [.below 10#5 12#32], .difference),
+  ("a call for each of five bits", forEachBit, .proof),
+  ("a call for each of five bits and of four", forFourBits, .difference),
+  ("other code after one answer of many", oneAnswer, .difference),
+  ("g(&x) in a loop that ends when x is below 0", localInLoop, .proof),
+  ("the same, and one that ends when x is up to 0", localInLoopSooner, .difference)]
 
 /-- Whether the search ends as expected, up to the solver's answer. Lean does not check the proof here. -/
 def meets (w : Workshop) (c : Calls.Claim) (expected : Expected) : IO (Bool × String) := do
-  let answer ← match CallEquivalent.question c with
-    | .error reason => pure (.failed reason)
-    | .ok q => match ← Sat.solve w.dir (w.programs / "cadical") q.problem 60 q.width with
-      | .contradiction _ => pure (.proved "")
-      | .input rows => pure (CallEquivalent.refuted c q rows)
-      | .failed reason => pure (.failed reason)
+  let answer ← match ← CallEquivalent.ask w c 60 with
+    | .error outcome => pure outcome
+    | .ok _ => pure (.proved "")
   return match answer, expected with
     | .proved _, e => (e matches .proof, "a proof")
     | .different _, e => (e matches .difference, "a difference")
@@ -257,8 +274,8 @@ def questions : List (String × Calls.Claim × Bool) := [
   ("a stack pointer that is no multiple of 16 at the call", unaligned, false),
   ("a called function that gets memory", otherVariable, true),
   ("a compared function that gets memory", scratchByte, true),
-  ("a branch", constantOfTwo, false),
-  ("a call on one side only", leftOut, false)]
+  ("a branch", constantOfTwo, true),
+  ("a call on one side only", leftOut, true)]
 
 def suite : Suite where
   name := "prove code with calls"
@@ -266,7 +283,7 @@ def suite : Suite where
     let w ← Workshop.setUpCalls dir twice
     let asked := questions.map fun (label, c, expected) =>
       check s!"{label}: there should be {if expected then "a" else "no"} question for the solver" <|
-        (Matchmark.Prove.Sat.callProblem c CallDifferent.steps 2).isSome == expected
+        (Matchmark.Prove.Sat.callProblem c CallDifferent.steps 8 []).isSome == expected
     let answers ← table.mapM fun (label, c, expected) => do
       let (met, answer) ← meets w c expected
       let wanted := match expected with

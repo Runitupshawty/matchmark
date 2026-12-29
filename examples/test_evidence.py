@@ -381,7 +381,12 @@ class RiscVEvidenceTest(unittest.TestCase):
                 # the first answer in t1, which the second call may change
                 ('calls-optimization-levels', {'00050493': '00050313', '00048513': '00030513'}, False),
                 ('calls-optimization-levels', {'01412483': '01812483'}, False),  # s1 is not what it was
-                ('calls-optimization-levels', {'00a40533': '00a00533'}, False)]:  # another result
+                ('calls-optimization-levels', {'00a40533': '00a00533'}, False),  # another result
+                ('calls-in-a-loop', {}, True),
+                ('calls-in-a-loop', {'00a00913': '00900913'}, False),  # at most nine rounds
+                ('calls-in-a-loop', {'00a00913': '00b00913'}, False),  # at most eleven
+                ('calls-in-a-loop', {'00051663': '00050663'}, False),  # goes on after another answer than 0
+                ('calls-in-a-loop', {'00051663': '00055663'}, False)]:  # and only after a negative one
             with self.subTest(name=name, changes=changes):
                 claim = json.loads((evidence.ROOT / name / 'claim.json').read_text())
                 for side in ('left', 'right') if name == 'call-as-a-jump' else ('right',):
