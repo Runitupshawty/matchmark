@@ -153,6 +153,31 @@ structure Table where
   count : Nat
   deriving DecidableEq, Repr
 
+/-! ## Numbers that the claim gives -/
+
+/-- The number that the claim gives for the byte at what the register holds at the start, plus this constant. -/
+def givenByte (c : Claim) (reg : Reg) (offset : Word) : Option (BitVec 8) :=
+  c.known.findSome? fun k =>
+    let first := Cell.of c.assume k.reg k.offset false
+    if first.reg = reg then k.bytes[(offset - first.offset).toNat]? else none
+
+/-- The number in `n` bytes from this address on, if the claim gives all of them. The lowest byte comes first. -/
+def givenFrom (c : Claim) (reg : Reg) (offset : Word) : Nat → Option Word
+  | 0 => some 0#32
+  | n + 1 => (givenByte c reg offset).bind fun byte =>
+    (givenFrom c reg (offset + 1#32) n).map fun (rest : Word) => rest <<< 8 ||| byte.setWidth 32
+
+/-- What the cell holds at the start, if the claim gives numbers for all of its bytes. -/
+def Cell.given (cell : Cell) (c : Claim) : Option Word := givenFrom c cell.reg cell.offset cell.size
+
+/-- The rows of those cells that the claim gives numbers for, with these numbers. The first cell is in row `z`. -/
+def givenRows (c : Claim) : (z : Nat) → List Cell → List (Nat × Word)
+  | _, [] => []
+  | z, cell :: rest =>
+    match cell.given c with
+    | some value => (z, value) :: givenRows c (z + 1) rest
+    | none => givenRows c (z + 1) rest
+
 /-- All cells of a proof. -/
 structure Layout where
   /-- the number of registers and cells -/
@@ -457,6 +482,56 @@ structure Slot.Holds (slot : Slot) (parts : List Region) (r : Regs) (cells : Lis
 structure Layout.Holds (l : Layout) (parts : List Region) (r : Regs) (cells : List (Word × Nat)) : Prop where
   width : l.width = 32 + cells.length
   slots : ∀ slot ∈ l.slots, slot.Holds parts r cells
+
+/-- A byte that the claim gives holds its number in every input that counts. -/
+theorem givenByte_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {reg : Reg} {offset : Word}
+    {byte : BitVec 8} (h : givenByte c reg offset = some byte) : s.mem (read s.regs reg + offset) = byte := by
+  obtain ⟨k, hk, found⟩ := List.exists_of_findSome?_eq_some h
+  simp only at found
+  split at found
+  · rename_i same
+    have first := Cell.of_address allows.meets k.reg k.offset false
+    rw [Cell.address, same] at first
+    have member : (byte, (offset - (Cell.of c.assume k.reg k.offset false).offset).toNat) ∈ k.bytes.zipIdx :=
+      List.mem_zipIdx_iff_getElem?.2 found
+    have := allows.2 k hk _ member
+    simp only at this
+    have back (a b : Word) : a + (b - a) = b := by rw [BitVec.add_comm, BitVec.sub_add_cancel]
+    rwa [← first, BitVec.ofNat_toNat, BitVec.setWidth_eq, BitVec.add_assoc, back] at this
+  · cases found
+
+theorem givenFrom_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {reg : Reg} {n : Nat} :
+    ∀ {offset : Word} {value : Word}, givenFrom c reg offset n = some value →
+      readMem s.mem (read s.regs reg + offset) n = value := by
+  induction n with
+  | zero => intro _ _ h; cases h; rfl
+  | succ n ih =>
+    intro offset value h
+    obtain ⟨byte, hb, h⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨rest, hr, rfl⟩ := Option.map_eq_some_iff.1 h
+    rw [readMem, givenByte_holds allows hb, BitVec.add_assoc, ih hr]
+
+/-- A cell that the claim gives numbers for holds them in every input that counts. -/
+theorem Cell.given_holds {c : Claim} {s : RV32.State} (allows : c.Allows s) {cell : Cell} {value : Word}
+    (h : cell.given c = some value) : readMem s.mem (cell.address s.regs) cell.size = value :=
+  givenFrom_holds allows h
+
+theorem givenRows_mem {c : Claim} {first z : Nat} {value : Word} {cells : List Cell}
+    (h : (z, value) ∈ givenRows c first cells) : ∃ j cell, cells[j]? = some cell ∧ cell.given c = some value ∧
+      z = first + j := by
+  induction cells generalizing first with
+  | nil => cases h
+  | cons cell rest ih =>
+    unfold givenRows at h
+    split at h
+    · rename_i found
+      rcases List.mem_cons.1 h with same | h
+      · cases same
+        exact ⟨0, cell, rfl, found, rfl⟩
+      · obtain ⟨j, other, hj, given, rfl⟩ := ih h
+        exact ⟨j + 1, other, hj, given, Nat.add_right_comm ..⟩
+    · obtain ⟨j, other, hj, given, rfl⟩ := ih h
+      exact ⟨j + 1, other, hj, given, Nat.add_right_comm ..⟩
 
 theorem Layout.Holds.find {l : Layout} {parts : List Region} {cells : List (Word × Nat)} {base : Nat} {plus : Word}
     {slot : Slot} (h : l.Holds parts r cells) (found : l.find base plus = some slot) :
