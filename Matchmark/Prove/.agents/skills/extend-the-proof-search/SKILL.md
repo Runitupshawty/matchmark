@@ -19,6 +19,8 @@ Read [Proofs from a SAT solver](../../../../../docs/how-it-works.md#proofs-from-
 | Another path | `Paths.along` in [Paths.lean](../../../Sat/Paths.lean) | `Paths.along_fits` | [Paths.lean](../../../../../Tests/Paths.lean) |
 | What code may do with a cell of memory | `layout` in [Memory.lean](../../../Sat/Memory.lean) | `layout_holds` | [Cells.lean](../../../../../Tests/Cells.lean) |
 | Loop plan and list of cells | [Plan.lean](../../../Sat/Plan.lean) | no proof there | [Plan.lean](../../../../../Tests/Plan.lean) |
+| Order in which places are followed | `turns` in [Turns.lean](../../../Sat/Turns.lean) | no proof there | [Turns.lean](../../../../../Tests/Turns.lean) |
+| Places that do not become one | `Trace.apart` in [Apart.lean](../../../Sat/Apart.lean) | no proof there | [Apart.lean](../../../../../Tests/Apart.lean) |
 | Solver question | [Solve.lean](../../../Sat/Solve.lean) | no proof there | [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 | Proof term | `load_steps` in [Load.lean](../../../Sat/Load.lean) | check its generated term | [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 

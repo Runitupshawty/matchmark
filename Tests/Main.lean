@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Tests.Apart
 import Tests.ArmDifferent
 import Tests.ArmEquivalent
 import Tests.ArmClaim
@@ -9,6 +10,7 @@ import Tests.ArmModelCheck
 import Tests.ArmDecode
 import Tests.ArmStep
 import Tests.Builds
+import Tests.Calls
 import Tests.Cells
 import Tests.Choice
 import Tests.ClaimFile
@@ -18,11 +20,13 @@ import Tests.Decode
 import Tests.Different
 import Tests.Elf
 import Tests.Equivalent
+import Tests.Fast
 import Tests.Input
 import Tests.Judge
 import Tests.Kept
 import Tests.Load
 import Tests.Memory
+import Tests.MemoryDifferent
 import Tests.ModelCheck
 import Tests.NoVerdict
 import Tests.Paths
@@ -32,6 +36,7 @@ import Tests.Project
 import Tests.Runner
 import Tests.Show
 import Tests.Step
+import Tests.Turns
 
 namespace Tests
 
@@ -50,11 +55,13 @@ def suites : List Suite := [
   Different.suite,
   Elf.suite,
   Equivalent.suite,
+  Fast.suite,
   Input.suite,
   Judge.suite,
   Kept.suite,
   Load.suite,
   Memory.suite,
+  MemoryDifferent.suite,
   ModelCheck.suite,
   NoVerdict.suite,
   Paths.suite,
@@ -63,10 +70,11 @@ def suites : List Suite := [
   Project.suite,
   Runner.suite,
   Show.suite,
-  Step.suite]
+  Step.suite,
+  Turns.suite, Apart.suite]
 
 def runAll (selected : List Suite) : IO UInt32 := do
-  let running ← selected.mapM fun s => return (s, ← IO.asTask s.run .dedicated)
+  let running ← selected.mapM fun s => return (s, ← IO.asTask (s.run ()) .dedicated)
   let mut failed := 0
   for (s, task) in running do
     let result := match task.get with

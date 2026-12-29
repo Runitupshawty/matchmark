@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "description": "Rotation by at most 32.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m."
+}

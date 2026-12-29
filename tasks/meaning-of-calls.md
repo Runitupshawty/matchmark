@@ -2,7 +2,7 @@
 title: Define call events in Lean for code that calls other functions
 milestone: 5
 order: 55
-status: open
+status: done
 needs: memory-in-claims
 size: medium
 touches: docs/design/calls.md, docs/design/README.md, docs/roadmap.md, tasks

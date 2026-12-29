@@ -62,7 +62,8 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     let said ← IO.mkRef ([] : List String)
     let result ← (Builds.answer old new path (fun _ => pure ("unknown", []))
       (fun line => said.modify (· ++ [line]))).toBaseIO
-    return ((match result with | .error _ => true | .ok _ => false) && (← said.get).isEmpty)
+    let named := match result with | .error e => e.toString.startsWith s!"{path}: " | .ok _ => false
+    return (named && (← said.get).isEmpty)
   let fullError ← tryFolder full
   let contents ← IO.FS.readFile (full / "keep")
   let file := dir / "file"
@@ -78,6 +79,10 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     let failed ← tryFolder blocked
     let _ ← IO.Process.output { cmd := "chmod", args := #["755", blocked.toString] }
     return failed && (← blocked.readDir).isEmpty : IO Bool)
+  let badFile ← (Builds.answer old file (dir / "bad-input") (fun _ => pure ("unknown", []))
+    (fun _ => pure ())).toBaseIO
+  let badNamed := match badFile with | .error e => e.toString.startsWith s!"{file}: " | .ok _ => false
+  let badMade ← (dir / "bad-input").pathExists
   let raceDir := dir / "race"
   let race ← (Builds.answer old new raceDir (fun _ => do
     IO.FS.writeFile (raceDir / "parse.json") "keep"
@@ -103,13 +108,14 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
       ["same code                   add_table", "data is the same"]),
     check "nonempty folder refused before output" (fullError && contents == "unchanged"),
     check "file refused before output" (fileError && fileContents == "unchanged"),
+    check "an unreadable program is named and no folder is made" (badNamed && !badMade),
     check "a new file is never overwritten" (raceRefused && raceContents == "keep"),
     check "unwritable folder refused before output" permissions,
     check "claim failure continues without a file" (noClaimCode == 2 && noClaimFiles.size == 1 &&
       noClaimLines.any (·.startsWith "changed, no claim           parse:" ) &&
       noClaimLines.any (·.startsWith "changed, no claim           sum:"))]
 
-def suite : Suite := ⟨"builds", do
+def suite : Suite := ⟨"builds", fun _ => do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
   let newBytes ← IO.FS.readBinFile "Tests/data/elf-builds-new.elf"
   let tableBytes ← IO.FS.readBinFile "Tests/data/elf-table.elf"

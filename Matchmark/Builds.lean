@@ -266,8 +266,8 @@ def Comparison.text (c : Comparison) : String := Id.run do
     | .error reason => "data not compared: " ++ reason
   return String.intercalate "\n" ((lines ++ [dataLine] ++ c.outside).map printable) ++ "\n"
 
-/-- Reads two files and returns their comparison text and exit code. -/
-def list (old new : System.FilePath) : IO (String × UInt32) := do
+/-- Compares two files; an error about a file that cannot be read names it. -/
+private def load (old new : System.FilePath) : IO Comparison := do
   let read (path : System.FilePath) := do
     let bytes ← IO.FS.readBinFile path
     let file ← IO.ofExcept <| (Elf.File.read bytes).mapError fun e => IO.userError s!"{path}: {e}"
@@ -277,7 +277,11 @@ def list (old new : System.FilePath) : IO (String × UInt32) := do
   let fs ← IO.ofExcept <| functions a b |>.mapError IO.userError
   let ds ← IO.ofExcept <| data a b |>.mapError IO.userError
   let rest ← IO.ofExcept <| outside a b |>.mapError IO.userError
-  let c : Comparison := ⟨fs, ds, rest⟩
+  return ⟨fs, ds, rest⟩
+
+/-- Reads two files and returns their comparison text and exit code. -/
+def list (old new : System.FilePath) : IO (String × UInt32) := do
+  let c ← load old new
   return (c.text, c.code)
 
 /-- Creates a file only if it does not exist. -/
@@ -289,9 +293,7 @@ private def writeNew (path : System.FilePath) (contents : String) : IO Unit := d
 /-- Writes claims and reports each answer in function order. -/
 def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String × List String))
     (say : String → IO Unit) : IO UInt32 := do
-  let oldBytes ← IO.FS.readBinFile old
-  let newBytes ← IO.FS.readBinFile new
-  let c ← IO.ofExcept <| (compare oldBytes newBytes).mapError IO.userError
+  let c ← load old new
   try
     Certificate.checkFree dir
     IO.FS.createDirAll dir

@@ -34,6 +34,9 @@ def recorded : List Nat → Option (Nat × Instr)
   | [w, 20, n, m] => some (w, .cmp (.ofNat 15 n) (.ofNat 15 m))
   | [w, 21, n, m] => some (w, .cmn (.ofNat 3 n) (.ofNat 3 m))
   | [w, 22, n, m] => some (w, .tst (.ofNat 3 n) (.ofNat 3 m))
+  | [w, 23, d, m] => some (w, .lsls (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 24, d, m] => some (w, .asrs (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 25, d, m] => some (w, .rors (.ofNat 3 d) (.ofNat 3 m))
   | _ => none
 
 /-- Objdump accepts reserved BX encodings and CMP T2 with two low registers. -/
@@ -43,12 +46,12 @@ def reserved (w : Nat) : Bool :=
 
 def suite : Suite where
   name := "Arm decode against objdump"
-  run := do
+  run _ := do
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []
-    if lines.size != 17256 then
-      failures := [s!"record has {lines.size} lines, expected 17256"]
+    if lines.size != 17448 then
+      failures := [s!"record has {lines.size} lines, expected 17448"]
     for line in lines do
       match (line.splitOn " ").mapM String.toNat? >>= recorded with
       | none => failures := s!"unreadable line {line}" :: failures

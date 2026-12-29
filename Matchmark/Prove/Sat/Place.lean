@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove.Memory
 import Matchmark.Prove.Sat.Choice
 import Matchmark.Prove.Sat.Step
 
@@ -28,6 +29,8 @@ open RV32
 structure Place where
   /-- the next instruction -/
   index : Nat
+  /-- when this place goes on: that of all open places with the smallest number is the next one -/
+  turn : Nat := index
   /-- a literal that is true if the run got here -/
   guard : Lit
   /-- the rows that hold the registers and the cells of memory, if the run got here -/
@@ -41,10 +44,12 @@ inductive Fact where
   | both (a b out : Lit)
   /-- row `w` holds what row `x` holds if `c` is true, and otherwise what row `y` holds -/
   | choice (c : Lit) (x y w : Nat)
+  /-- row `z` holds byte `k` of row `x` -/
+  | byte (x k z : Nat)
 
 /-- Where things stand when code is followed along all its ways. -/
 structure Paths where
-  /-- the open places, the one with the smallest index first, and no two with the same index -/
+  /-- the open places in the order of their turns, and no two with the same index and the same turn -/
   places : List Place
   /-- the number of rows so far -/
   next : Nat
@@ -52,7 +57,10 @@ structure Paths where
   known : List Known
   results : Index Result
   sums : Index Summed
-  /-- by the sum of the rows that they depend on, and those about two guards also by the row of `out` -/
+  /--
+  by the sum of the rows that they depend on, those about two guards also by the row of `out`, and those about
+  bytes by `x + k`
+  -/
   facts : Index Fact
 
 /-- A literal that is true if two rows hold the same. -/
@@ -180,6 +188,7 @@ def Fact.Holds (vs : List Word) : Fact → Prop
   | .both a b out => ∃ v w, Settles vs a v ∧ Settles vs b w ∧ Settles vs out (v && w)
   | .choice c x y w => ∃ chosen a b, Settles vs c chosen ∧ Puts vs x a ∧ Puts vs y b ∧
       Puts vs w (if chosen then a else b)
+  | .byte x k z => ∃ v, Puts vs x v ∧ Puts vs z (byteOf v k)
 
 theorem Fact.Holds.mono {vs vs' : List Word} {d : Fact} (h : d.Holds vs) (le : vs <+: vs') :
     d.Holds vs' := by
@@ -193,24 +202,28 @@ theorem Fact.Holds.mono {vs vs' : List Word} {d : Fact} (h : d.Holds vs) (le : v
   | choice =>
     obtain ⟨chosen, a, b, h1, h2, h3, h4⟩ := h
     exact ⟨chosen, a, b, h1.mono le, h2.mono le, h3.mono le, h4.mono le⟩
+  | byte =>
+    obtain ⟨v, h1, h2⟩ := h
+    exact ⟨v, h1.mono le, h2.mono le⟩
 
 /-- What the rows of a place are about, for one input. -/
 structure Course where
-  /-- the addresses of the cells -/
-  cells : List Word
+  /-- the address of each cell, and how many bytes it has -/
+  cells : List (Word × Nat)
   /-- the run gets to the instruction with this index, in this state -/
   Here : Nat → RV32.State → Prop
 
-/-- What is in place `i`: a register, or behind the 32 registers four bytes of memory. -/
-def held (cells : List Word) (now : RV32.State) (i : Nat) : Word :=
-  if i < 32 then read now.regs (.ofNat 5 i) else readMem now.mem (cells.getD (i - 32) 0#32) 4
+/-- What is in place `i`: a register, or behind the 32 registers the bytes of a cell. -/
+def held (cells : List (Word × Nat)) (now : RV32.State) (i : Nat) : Word :=
+  if i < 32 then read now.regs (.ofNat 5 i) else
+    readMem now.mem (cells.getD (i - 32) (0#32, 0)).1 (cells.getD (i - 32) (0#32, 0)).2
 
-theorem held_reg (cells : List Word) (now : RV32.State) (i : Reg) :
+theorem held_reg (cells : List (Word × Nat)) (now : RV32.State) (i : Reg) :
     held cells now i.toNat = read now.regs i := by
   simp [held, i.isLt]
 
-theorem held_cell {cells : List Word} (now : RV32.State) {i : Nat} {address : Word}
-    (h : cells[i]? = some address) : held cells now (32 + i) = readMem now.mem address 4 := by
+theorem held_cell {cells : List (Word × Nat)} (now : RV32.State) {i : Nat} {address : Word} {n : Nat}
+    (h : cells[i]? = some (address, n)) : held cells now (32 + i) = readMem now.mem address n := by
   rw [held, ite_eq_right (by omega)]
   simp [List.getD, h]
 
@@ -229,15 +242,15 @@ theorem Place.Holds.reg {p : Place} {vs : List Word} {course : Course} {here : B
   held_reg course.cells now i ▸ h.row i.toNat (Nat.lt_add_right _ i.isLt)
 
 theorem Place.Holds.cell {p : Place} {vs : List Word} {course : Course} {here : Bool} {now : RV32.State}
-    (h : p.Holds vs course here now) {i : Nat} {address : Word} (hi : course.cells[i]? = some address) :
-    Puts vs (p.row (32 + i)) (readMem now.mem address 4) := by
+    (h : p.Holds vs course here now) {i : Nat} {address : Word} {n : Nat}
+    (hi : course.cells[i]? = some (address, n)) : Puts vs (p.row (32 + i)) (readMem now.mem address n) := by
   have := (List.getElem?_eq_some_iff.1 hi).1
   exact held_cell now hi ▸ h.row (32 + i) (by omega)
 
 /-- What `Place.Holds` says about the rows, for the registers and for the cells. -/
-theorem holds_rows {vs : List Word} {cells : List Word} {now : RV32.State} {row : Nat → Nat}
+theorem holds_rows {vs : List Word} {cells : List (Word × Nat)} {now : RV32.State} {row : Nat → Nat}
     (regs : ∀ i : Reg, Puts vs (row i.toNat) (read now.regs i))
-    (cell : ∀ i address, cells[i]? = some address → Puts vs (row (32 + i)) (readMem now.mem address 4)) :
+    (cell : ∀ i address n, cells[i]? = some (address, n) → Puts vs (row (32 + i)) (readMem now.mem address n)) :
     ∀ i < 32 + cells.length, Puts vs (row i) (held cells now i) := by
   intro i hi
   by_cases h : i < 32
@@ -245,8 +258,8 @@ theorem holds_rows {vs : List Word} {cells : List Word} {now : RV32.State} {row 
     rw [← held_reg cells now] at hr
     simpa only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h] using hr
   · obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt h)
-    have hj : cells[j]? = some cells[j] := List.getElem?_eq_getElem (by omega)
-    exact held_cell now hj ▸ cell j _ hj
+    have hj : cells[j]? = some (cells[j].1, cells[j].2) := List.getElem?_eq_getElem (by omega)
+    exact held_cell now hj ▸ cell j _ _ hj
 
 theorem Place.Holds.mono {p : Place} {vs vs' : List Word} {course : Course} {here : Bool}
     {now : RV32.State} (h : p.Holds vs course here now) (le : vs <+: vs') : p.Holds vs' course here now :=
@@ -276,6 +289,28 @@ theorem Paths.Open.mono {s s' : Paths} {vs vs' : List Word} {course : Course}
 
 variable {s : Paths} {vs : List Word} {course : Course}
 
+/-- Rows are added that hold `more`, with all that is true of these numbers. -/
+theorem Paths.Sound.more (sound : s.Sound vs course) {more : List Word} {fs : List Family} {ks : List Known}
+    {sums : Index Summed} {facts : Index Fact}
+    (families : ∀ rows, Starts (vs ++ more) rows → ∀ f ∈ fs, f.Holds rows)
+    (known : ∀ rows, Starts (vs ++ more) rows → ∀ k ∈ ks, k.Holds rows)
+    (totals : ∀ rows, Starts (vs ++ more) rows → ∀ o ∈ sums, o.Holds rows)
+    (new : ∀ d ∈ facts, d.Holds (vs ++ more) ∨ d ∈ s.facts) :
+    Paths.Sound { s with
+      next := s.next + more.length
+      families := fs ++ s.families
+      known := ks ++ s.known
+      sums
+      facts } (vs ++ more) course := by
+  have le : vs <+: vs ++ more := List.prefix_append ..
+  refine ⟨by simp [sound.next], fun rows hr f hf => ?_, fun rows hr k hk => ?_,
+    fun rows hr => sound.results rows (hr.of_prefix le), totals, fun d hd => ?_, fun p hp => ?_⟩
+  · exact (List.mem_append.1 hf).elim (families rows hr f) (sound.families rows (hr.of_prefix le) f)
+  · exact (List.mem_append.1 hk).elim (known rows hr k) (sound.known rows (hr.of_prefix le) k)
+  · exact (new d hd).elim id fun hd => (sound.facts d hd).mono le
+  · obtain ⟨here, now, h⟩ := sound.places p hp
+    exact ⟨here, now, h.mono le⟩
+
 /-- Rows are added that hold `more`, with clauses and facts that are true of these numbers. -/
 theorem Paths.Sound.add (sound : s.Sound vs course) {more : List Word} {fs : List Family}
     {facts : Index Fact} (families : ∀ rows, Starts (vs ++ more) rows → ∀ f ∈ fs, f.Holds rows)
@@ -283,15 +318,9 @@ theorem Paths.Sound.add (sound : s.Sound vs course) {more : List Word} {fs : Lis
     Paths.Sound { s with
       next := s.next + more.length
       families := fs ++ s.families
-      facts } (vs ++ more) course := by
-  have le : vs <+: vs ++ more := List.prefix_append ..
-  refine ⟨by simp [sound.next], fun rows hr f hf => ?_, fun rows hr => sound.known rows (hr.of_prefix le),
-    fun rows hr => sound.results rows (hr.of_prefix le),
-    fun rows hr => sound.sums rows (hr.of_prefix le), fun d hd => ?_, fun p hp => ?_⟩
-  · exact (List.mem_append.1 hf).elim (families rows hr f) (sound.families rows (hr.of_prefix le) f)
-  · exact (new d hd).elim id fun hd => (sound.facts d hd).mono le
-  · obtain ⟨here, now, h⟩ := sound.places p hp
-    exact ⟨here, now, h.mono le⟩
+      facts } (vs ++ more) course :=
+  sound.more (ks := []) families (fun _ _ _ h => nomatch h)
+    (fun rows hr => sound.sums rows (hr.of_prefix (List.prefix_append ..))) new
 
 theorem Paths.equal_holds {x y : Nat} {v w : Word} (sound : s.Sound vs course) (hx : Puts vs x v)
     (hy : Puts vs y w) :

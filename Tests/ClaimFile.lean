@@ -201,7 +201,7 @@ def fromPipe (dir : System.FilePath) : IO Result := do
 
 def suite : Suite where
   name := "claim files"
-  run := IO.FS.withTempDir fun dir => do
+  run _ := IO.FS.withTempDir fun dir => do
     IO.FS.writeBinFile (dir / "ret.bin") (.mk #[0x67, 0x80, 0x00, 0x00])
     IO.FS.writeBinFile (dir / "empty.bin") .empty
     IO.FS.writeBinFile (dir / "odd.bin") (.mk #[0x67, 0x80, 0x00])

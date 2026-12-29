@@ -49,7 +49,8 @@ def cases : List (String × Word × Option Instr) := [
 
 def suite : Suite where
   name := "decode"
-  run := return .all <| cases.map fun (name, w, expected) =>
-    check s!"{name}: got {repr (decode w)}" (decode w = expected)
+  run _ := do
+    return .all <| cases.map fun (name, w, expected) =>
+      check s!"{name}: got {repr (decode w)}" (decode w = expected)
 
 end Tests.Decode

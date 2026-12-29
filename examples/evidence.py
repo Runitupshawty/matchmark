@@ -14,7 +14,8 @@ from exhaustive import CASES, branch_offset, destination, jump_offset, layout, v
 
 ROOT = Path(__file__).resolve().parent
 MASK = (1 << 32) - 1
-NAMES = {'sp': 2, 'a0': 10, 'a1': 11}
+NAMES = {name: register for register, name in enumerate(
+    'zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6'.split())}
 MEMORY = 32  # the memory's place behind the registers
 
 
@@ -258,6 +259,20 @@ def arm_execute(words, initial, flags):
             v = regs[d] & ~regs[n]
         elif w & 0xffc0 == 0x43c0:
             v = ~regs[n]
+        elif w & 0xffc0 in (0x4080, 0x4100, 0x41c0):
+            x, amount = regs[d], regs[n] & num(255)
+            kind = w & 0xffc0
+            if kind == 0x4080:
+                v = x << amount
+                carry = z3.Extract(31, 31, x << (amount - num(1))) == 1
+                carry = z3.If(z3.ULE(amount, num(32)), carry, z3.BoolVal(False))
+            elif kind == 0x4100:
+                v = x >> amount
+                carry = z3.Extract(0, 0, x >> (amount - num(1))) == 1
+            else:
+                v = z3.RotateRight(x, amount)
+                carry = z3.Extract(31, 31, v) == 1
+            f[2] = z3.If(amount == num(0), f[2], carry)
         elif w & 0xffc0 == 0x40c0:
             x = regs[d]
             amount = regs[n] & num(255)
@@ -375,7 +390,7 @@ def main():
                 solver.pop()
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
-                      'a1-a7': set(range(11, 18))}
+                      'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18))}
             ignored = set()
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)
@@ -409,8 +424,13 @@ def main():
                     read = sorted({number(address + i) for condition, address, size, store in uses
                                    if not store and z3.is_true(model.eval(condition, model_completion=True))
                                    for i in range(size)} | ({number(byte)} if not differences else set()))
-                    held = [(place, number(regs[MEMORY][num(place)])) for place in read]
-                    bytes_held = ''.join(f', 0x{value:02x} in the byte at 0x{place:08x}' for place, value in held if value)
+                    rows = []  # neighbours together
+                    for place in read:
+                        if not rows or place != rows[-1][0] + len(rows[-1][1]):
+                            rows.append((place, []))
+                        rows[-1][1].append(number(regs[MEMORY][num(place)]))
+                    bytes_held = ''.join(f', {bytes(row).hex(" ")} in memory from 0x{place:08x} on'
+                                         for place, row in rows if any(row))
                 else:
                     bytes_held = ''
                 if differences:

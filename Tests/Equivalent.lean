@@ -16,6 +16,7 @@ open Matchmark Matchmark.Prove Samples
 example : (Sat.opFamilies .sll 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .srl 0 1 2).isSome = true := by decide
 example : (Sat.opFamilies .sra 0 1 2).isSome = true := by decide
+example : ([.sll, .srl, .sra] : List RV32.Op).all (Sat.immFamilies · 0 1 2 7#32 |>.isSome) = true := by decide
 
 -- A cached calculation changes only the destination row and the reserved row count.
 def cached : Sat.State :=
@@ -416,7 +417,7 @@ there are inputs for which the code needs more than that.
 def everyLimit (label : String) (c : Claim) (needed : Nat) : IO Result := IO.FS.withTempDir fun dir => do
   let w ← Workshop.setUp dir c
   let results ← (List.range 41).mapM fun limit => do
-    let settled ← match Sat.problem c [] [limit, 100] [100] with
+    let settled ← match Sat.problem c [] { steps := [limit, 100] } { steps := [100] } with
       -- not even one way through the code has got to a `ret`
       | none => pure false
       | some p => pure ((← Sat.solve dir (w.programs / "cadical") p 60) matches .contradiction _)
@@ -425,15 +426,16 @@ def everyLimit (label : String) (c : Claim) (needed : Nat) : IO Result := IO.FS.
 
 /-- How many clauses the solver gets for a claim. -/
 def clauses (c : Claim) : Option Nat :=
-  (Sat.problem c [] [c.left.length] [c.right.length]).map (·.cnf.clauses.size)
+  (Sat.problem c [] { steps := [c.left.length] } { steps := [c.right.length] }).map (·.cnf.clauses.size)
 
 def suite : Suite where
   name := "search for equivalence proofs"
-  run := do
+  run _ := do
     let search (c : Claim) (seconds := 120) : IO Equivalent.Outcome := IO.FS.withTempDir fun dir => do
       Equivalent.prove (← Workshop.setUp dir c) seconds
     let describe : Equivalent.Outcome → String
       | .proved _ => "proved"
+      | .different input => s!"different: {repr input}"
       | .refuted input _ => s!"refuted: {repr input}"
       | .failed reason => s!"failed: {reason}"
     let group (cases : List (String × Claim)) (good : Claim → Equivalent.Outcome → Bool) :
@@ -443,7 +445,8 @@ def suite : Suite where
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
       [do
-        let some problem := Sat.problem swapped [] [swapped.left.length] [swapped.right.length]
+        let some problem := Sat.problem swapped [] { steps := [swapped.left.length] }
+            { steps := [swapped.right.length] }
           | return check "solver input has a problem" false
         let cnf := problem.cnf
         let some i := cnf.bits.findIdx? (· < 1024)
@@ -454,7 +457,7 @@ def suite : Suite where
       group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
       group (refuted ++ mixedRefuted) (fun c outcome => match outcome with
-        | .refuted input _ => (Different.simplify c input).isSome
+        | .different input => shows c input.state searchStepLimit none
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help
       group [("a return address that is not a multiple of four", misaligned)]
@@ -486,7 +489,7 @@ def suite : Suite where
       -- if one clause is empty, there is nothing left for the solver
       (("three rounds", threeRounds) :: nothingNew).map (fun (label, c) =>
         return check s!"{label}: the solver has something to do" <|
-          (Sat.problem c [] [1000] [1000]).any (·.cnf.clauses.any (·.isEmpty))) ++
+          (Sat.problem c [] { steps := [1000] } { steps := [1000] }).any (·.cnf.clauses.any (·.isEmpty))) ++
       -- the numbers from before there were branches, which must not make other claims harder
       [("swapped", swapped, 437), ("absolute", absolute, 1577), ("larger", larger, 1965)].map
         fun (label, c, most) => do

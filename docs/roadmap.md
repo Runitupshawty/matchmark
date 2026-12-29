@@ -69,11 +69,10 @@ outside of what the claim names gets no verdict.
 - [x] Branches and jumps
 - [x] Loops with a known largest number of rounds, up to 4,096 steps
 - [x] Parts of memory in the model and in claim files
-- [x] Proofs about loads and stores of whole words at a register's first value plus a constant
+- [x] Proofs about loads and stores at a register's first value plus a constant
 - [x] Stores to several buffers that the claim keeps apart
-- [ ] Proofs about [bytes and halfwords](../tasks/bytes-in-memory.md) and
-  [calculated addresses](../tasks/calculated-addresses.md)
-- [ ] Loads and stores in the [search for differences](../tasks/try-inputs-with-memory.md)
+- [ ] Proofs about [calculated addresses](../tasks/calculated-addresses.md)
+- [x] Loads and stores in the [search for differences](how-it-works.md#differences-in-memory)
 - [ ] Loops without a known limit
 
 **Done when** these pairs get a verdict, each with a certificate:
@@ -92,8 +91,7 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
   that ends with `bx lr`
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
-- [ ] The other instructions that calculate: shifts by a register except `lsrs`, sums with a carry, bytes, high
-  registers and multiplication
+- [ ] The other instructions that calculate: sums with a carry, bytes, high registers and multiplication
 - [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
 - [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 
@@ -113,7 +111,10 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Take [Armv6-M functions](../tasks/arm-functions-from-elf.md) out of compiled programs
 - [x] Find differences in code that multiplies or divides
 - [ ] Prove that such code [does the same](../tasks/prove-products.md)
-- [ ] Functions that call others. A call is an [event](design/README.md#events)
+- [ ] Functions that call others. [A call is an event](design/calls.md): in
+  [claim files](../tasks/calls-in-claim-files.md), with [differences](../tasks/find-call-differences.md),
+  [proofs](../tasks/prove-calls.md), and [claims from compiled programs](../tasks/calls-from-elf.md)
+- [ ] Code whose [global variables moved](../tasks/moved-variables.md) to other addresses
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),

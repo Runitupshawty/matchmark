@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0xffffffd8 (all other registers zero), 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 01 in memory from 0xffffffd8 on; x10 is 0x0a0a0a0a on the left and 0x09090909 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "One side adds up ten words of memory, the other one leaves out the last."
+}

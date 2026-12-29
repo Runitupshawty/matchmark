@@ -13,7 +13,7 @@ check: tools/check.sh
 
 Code with table lookups should get `equivalent` when both sides do the same. In `table[x & 15]` the address
 depends on the input. It can be that of any
-[cell](../docs/design/beyond-straight-line.md#smaller-and-calculated-addresses) (four bytes) of the table, but
+[cell](../docs/design/beyond-straight-line.md#calculated-addresses) of the table, but
 no other one. Cover loads and stores at such addresses in parts of a known size.
 
 ## Done when

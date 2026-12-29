@@ -43,7 +43,7 @@ example (e : Exit) (s : State) : ¬ Returns [0x2000#16] e 0 s := by
 
 def suite : Suite where
   name := "Arm instruction steps"
-  run := do
+  run _ := do
     let f := flags true false true true
     let tests := [
       calculation "add zero and zero" 0x1840#16 0#32 0#32 f 0#32 (flags false true false false),
@@ -67,6 +67,87 @@ def suite : Suite where
       calculation "shift 33" 0x40c8#16 0x80000001#32 33#32 f 0#32 (flags false true false true),
       calculation "shift 255" 0x40c8#16 0x80000001#32 255#32 f 0#32 (flags false true false true),
       calculation "shift 256" 0x40c8#16 0x80000001#32 256#32 f 0x80000001#32 (flags true false true true),
+      calculation "lsls register 0 80000001 carry true" 0x4088#16
+        0x80000001#32 0#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "lsls register 0 80000001 carry false" 0x4088#16
+        0x80000001#32 0#32 (flags false false false true) 0x80000001#32
+        (flags true false false true),
+      calculation "lsls register 1 80000001 carry true" 0x4088#16
+        0x80000001#32 1#32 (flags false false true true) 0x00000002#32
+        (flags false false true true),
+      calculation "lsls register 31 80000001 carry true" 0x4088#16
+        0x80000001#32 31#32 (flags false false true true) 0x80000000#32
+        (flags true false false true),
+      calculation "lsls register 32 80000001 carry true" 0x4088#16
+        0x80000001#32 32#32 (flags false false true true) 0x00000000#32
+        (flags false true true true),
+      calculation "lsls register 33 80000001 carry true" 0x4088#16
+        0x80000001#32 33#32 (flags false false true true) 0x00000000#32
+        (flags false true false true),
+      calculation "lsls register 255 80000001 carry true" 0x4088#16
+        0x80000001#32 255#32 (flags false false true true) 0x00000000#32
+        (flags false true false true),
+      calculation "lsls register 256 80000001 carry true" 0x4088#16
+        0x80000001#32 256#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "asrs register 0 80000001 carry true" 0x4108#16
+        0x80000001#32 0#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "asrs register 0 80000001 carry false" 0x4108#16
+        0x80000001#32 0#32 (flags false false false true) 0x80000001#32
+        (flags true false false true),
+      calculation "asrs register 1 80000001 carry true" 0x4108#16
+        0x80000001#32 1#32 (flags false false true true) 0xc0000000#32
+        (flags true false true true),
+      calculation "asrs register 31 80000001 carry true" 0x4108#16
+        0x80000001#32 31#32 (flags false false true true) 0xffffffff#32
+        (flags true false false true),
+      calculation "asrs register 32 80000001 carry true" 0x4108#16
+        0x80000001#32 32#32 (flags false false true true) 0xffffffff#32
+        (flags true false true true),
+      calculation "asrs register 32 7fffffff carry true" 0x4108#16
+        0x7fffffff#32 32#32 (flags false false true true) 0x00000000#32
+        (flags false true false true),
+      calculation "asrs register 33 80000001 carry true" 0x4108#16
+        0x80000001#32 33#32 (flags false false true true) 0xffffffff#32
+        (flags true false true true),
+      calculation "asrs register 33 7fffffff carry true" 0x4108#16
+        0x7fffffff#32 33#32 (flags false false true true) 0x00000000#32
+        (flags false true false true),
+      calculation "asrs register 255 80000001 carry true" 0x4108#16
+        0x80000001#32 255#32 (flags false false true true) 0xffffffff#32
+        (flags true false true true),
+      calculation "asrs register 256 80000001 carry true" 0x4108#16
+        0x80000001#32 256#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "rors register 0 80000001 carry true" 0x41c8#16
+        0x80000001#32 0#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "rors register 0 80000001 carry false" 0x41c8#16
+        0x80000001#32 0#32 (flags false false false true) 0x80000001#32
+        (flags true false false true),
+      calculation "rors register 1 80000001 carry true" 0x41c8#16
+        0x80000001#32 1#32 (flags false false true true) 0xc0000000#32
+        (flags true false true true),
+      calculation "rors register 31 80000001 carry true" 0x41c8#16
+        0x80000001#32 31#32 (flags false false true true) 0x00000003#32
+        (flags false false false true),
+      calculation "rors register 32 80000001 carry true" 0x41c8#16
+        0x80000001#32 32#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "rors register 33 80000001 carry true" 0x41c8#16
+        0x80000001#32 33#32 (flags false false true true) 0xc0000000#32
+        (flags true false true true),
+      calculation "rors register 255 80000001 carry true" 0x41c8#16
+        0x80000001#32 255#32 (flags false false true true) 0x00000003#32
+        (flags false false false true),
+      calculation "rors register 256 80000001 carry true" 0x41c8#16
+        0x80000001#32 256#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
+      calculation "rors register 64 80000001 carry true" 0x41c8#16
+        0x80000001#32 64#32 (flags false false true true) 0x80000001#32
+        (flags true false true true),
       calculation "lsls zero carry set" 0x0008#16 0#32 0x80000001#32 f 0x80000001#32 (flags true false true true),
       calculation "lsls zero carry clear" 0x0008#16 0#32 1#32 (flags false false false false) 1#32
         (flags false false false false),

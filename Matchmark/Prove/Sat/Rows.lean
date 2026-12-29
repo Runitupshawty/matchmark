@@ -192,6 +192,15 @@ theorem value_holds {rows : Nat → BitVec 32} {row : Nat} {v : BitVec 32} (h : 
     simpa [value] using hb.2
   · exact id
 
+/-- A row in which only the bits of `most` can be one. -/
+def within (row : Nat) (most : BitVec 32) : Known := { row, zeros := ~~~most }
+
+theorem within_holds {rows : Nat → BitVec 32} {row : Nat} {most : BitVec 32}
+    (h : ∀ i, (rows row).getLsbD i = true → most.getLsbD i = true) : (within row most).Holds rows := by
+  refine fun i => ⟨fun zero => Bool.eq_false_iff.2 fun one => ?_, fun one => absurd one (by simp [within])⟩
+  rw [within, BitVec.getLsbD_not, h i one] at zero
+  exact absurd (Bool.and_eq_true_iff.1 zero).2 Bool.false_ne_true
+
 /-- A row whose value is a multiple of `n`. If `n` is a power of two, the lowest bits are zero. -/
 def multiple (row n : Nat) : Known :=
   { row, zeros := if n.isPowerOfTwo then .ofNat 32 (n - 1) else 0#32 }

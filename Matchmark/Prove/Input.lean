@@ -17,12 +17,27 @@ namespace Matchmark.Prove
 
 open RV32
 
-/-- What some registers hold when the code is entered. All others hold zero. -/
-abbrev Input := List (Reg × Word)
+/-- What some registers and bytes of memory hold when the code is entered. All others hold zero. -/
+structure Input where
+  registers : List (Reg × Word) := []
+  /-- addresses, and the byte at each of them -/
+  bytes : List (Word × BitVec 8) := []
+  deriving DecidableEq, Repr
 
 /-- The registers for an input. -/
 def Input.regs (input : Input) : Regs :=
-  fun i => (input.lookup i).getD 0#32
+  fun i => (input.registers.lookup i).getD 0#32
+
+/-- Memory for an input. -/
+def Input.mem (input : Input) : Mem :=
+  fun address => (input.bytes.lookup address).getD 0#8
+
+/-- Registers and memory for an input. -/
+def Input.state (input : Input) : State := ⟨input.regs, input.mem⟩
+
+/-- These bytes in the order of their addresses. If an address comes twice, its first byte counts. -/
+def sortedBytes (bytes : List (Word × BitVec 8)) : List (Word × BitVec 8) :=
+  ((bytes.mergeSort (·.1.toNat ≤ ·.1.toNat)).splitBy (·.1 == ·.1)).filterMap (·.head?)
 
 /-- What the value of a register has to be below. -/
 def limitOf (conditions : List Cond) (reg : Reg) : Nat :=
@@ -69,7 +84,7 @@ private def settle (conditions : List Cond) : (count : Nat) → (waiting : List 
       for value in places conditions input.regs waiting reg do
         if (← get) = 0 then return none
         modify (· - 1)
-        let input : Input := (reg, value) :: input.filter (·.1 ≠ reg)
+        let input := { input with registers := (reg, value) :: input.registers.filter (·.1 ≠ reg) }
         if conditions.all fun c => waiting.any (mentions · c) || decide (c.Holds input.regs) then
           if let some found ← settle conditions count waiting input then return some found
     return none
@@ -99,9 +114,9 @@ to equal, or else zero, which is a multiple of every number and below everything
 two parts at different registers, which have to be `apart`, can need other values.
 -/
 def Input.meeting (conditions : List Cond) : Except String Input :=
-  let input : Input := conditions.filterMap fun
+  let input : Input := { registers := conditions.filterMap fun
     | .eq reg value => some (reg, value)
-    | .below .. | .multipleOf .. | .apart .. => none
+    | .below .. | .multipleOf .. | .apart .. => none }
   -- whether this condition says the same about every input in which each register has the value it has to equal
   let settled : Cond → Bool
     | .apart a b => a.reg = b.reg || (a.reg ∈ fixed conditions && b.reg ∈ fixed conditions)
@@ -111,18 +126,9 @@ def Input.meeting (conditions : List Cond) : Except String Input :=
     | some input => .ok input
     | none => .error "the search found no input that meets the conditions"
 
-/-- Why no proof covers this load or store, if that does not depend on the address. -/
-def memoryObstacle (c : Claim) (i : Instr) : Option String :=
-  let less (what : String) := some s!"{what}, and proofs cover only whole words"
-  match i with
-  | .load .. | .store .. =>
-    if c.memory.isEmpty then some "uses memory, and the claim names none"
-    else match i with
-      | .load .byte .. | .load .byteUnsigned .. => less "loads a byte"
-      | .load .half .. | .load .halfUnsigned .. => less "loads a halfword"
-      | .store .byte .. => less "stores a byte"
-      | .store .half .. => less "stores a halfword"
-      | _ => none
+/-- Why the code cannot go on at this instruction, whatever registers and memory hold. -/
+def memoryObstacle (c : Claim) : Instr → Option String
+  | .load .. | .store .. => if c.memory.isEmpty then some "uses memory, and the claim names none" else none
   | _ => none
 
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/

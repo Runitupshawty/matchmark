@@ -86,8 +86,7 @@ def numbers (s : Paths) (start : Array Word) (whole : List Nat) : Except String 
 
 /-- Nothing but the first rows, whose numbers are given. -/
 def fresh (rows : Nat) : Paths :=
-  { places := [], next := rows, families := [], known := [], results := .empty, sums := .empty,
-    facts := .empty }
+  { places := [], next := rows, families := [], known := [], results := .empty, sums := .empty, facts := .empty }
 
 /-- The clauses leave one number for each row, and `holds` is true of these numbers. -/
 private def right (s : Paths) (start : Array Word) (holds : (Nat → Word) → Bool) : Bool :=
@@ -150,7 +149,7 @@ private def either (n : Nat) : Bool :=
 
 def suite : Suite where
   name := "Place clauses"
-  run := return Result.all <| (List.range 256).flatMap fun n =>
+  run _ := return Result.all <| (List.range 256).flatMap fun n =>
     [check s!"equality {n}" (equality n), check s!"both {n}" (both n), check s!"choice {n}" (choice n),
       check s!"either {n}" (either n)]
 

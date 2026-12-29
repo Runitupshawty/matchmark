@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim, and no load or store that the claim does not allow; reproduce with examples/evidence.py.",
+  "description": "Characters between quotes in five bytes, where a backslash takes the next one along: GCC's `-O2` code goes on by one byte or by two, and its `-O1` code by one."
+}

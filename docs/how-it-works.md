@@ -25,7 +25,8 @@ The *judge* is the part that has a proposed proof checked. If the same claim got
       numbers, powers of two, the numbers in the code and their neighbours, then random ones. If the
       results differ for one, that input is made as simple as possible, and Lean proves that it shows
       a difference. For branches and jumps, it follows the actual path with a step limit; inputs on
-      which either side does not return within the limit cannot show a difference.
+      which either side does not return within the limit cannot show a difference. If the claim names
+      parts of memory, it also tries [what these hold](#differences-in-memory).
    2. For RISC-V, it otherwise looks for a proof that both do the same (`Prove/Equivalent.lean`), and
       [unrolls loops](#loops) for that. It asks a *SAT solver*, a program that searches for a solution to a
       large puzzle of true and false. The puzzle is made so that a solution is an input that shows a
@@ -55,6 +56,8 @@ The search files divide the work this way:
 |---|---|
 | `Prove/Search.lean` | Tries and simplifies inputs for either processor |
 | `Prove/Different.lean` | Runs and proves RISC-V differences |
+| `Prove/MemoryDifferent.lean` | Finds inputs that show a difference in RISC-V code with memory |
+| `Prove/Fast.lean` | Runs RISC-V code in much less time than the processor model. It needs no proof |
 | `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
 | `Prove/Equivalent.lean` | Looks for a proof that two pieces of RISC-V code do the same |
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
@@ -82,8 +85,8 @@ def Claim.Different (c : Claim) : Prop :=
 starts at instruction 0, follows covered steps and gets to a `ret`. Code that runs past its end or reaches an
 unsupported instruction does not return in this sense. `Agree` compares the return address, selected
 registers, and all memory bytes except those covered only by scratch parts. Both sides start with the same
-memory. [Below](#memory) it says which loads and stores the searches follow. The judge can check a proof about
-any of them.
+memory. [Below](#memory) it says which loads and stores a proof of `Equivalent` can have. The judge can check a
+proof about any of them.
 
 `a.Aligned` says that the code returned to a multiple of four. All RISC-V processors can do that, and
 those without compressed instructions can jump to no other address. So a difference that Matchmark
@@ -109,10 +112,13 @@ Some numbers are the same in every run: those in the instructions, `x0`, and a r
 condition says the value. The search calculates with them right away. So `lui` and `addi` that put one
 number together take no clauses, and copying a register or adding zero only says that two registers are
 in the same row. If a condition says that a register is a multiple of 4, its lowest two bits are known to be
-zero, and the same goes for every other power of two. An operation on the same row twice can also simplify
-without knowing its value: XOR, subtraction, comparisons and remainders give zero; AND and OR keep the row. A
-branch comparing a row with itself has one way. A branch that compares two known numbers also has one way and
-not two.
+zero, and the same goes for every other power of two. The bits that a shift or a known mask clears are known
+to be zero too. An operation on the same row twice can also simplify without knowing its value: XOR,
+subtraction, comparisons and remainders give zero; AND and OR keep the row. A branch comparing a row with
+itself has one way. A branch that compares two known numbers also has one way and not two.
+
+A shift by a constant takes one row: each bit of the result is a bit of the other number, or it is known. A
+shift by a register takes a row for each of the five bits of the amount.
 
 Of each sum the search remembers which rows it adds up, how many times each of them, and a constant. This is
 its *total*. A row that is a sum itself does not appear there, only the rows that it adds up. So the same sum
@@ -138,8 +144,8 @@ if it can calculate the result right away from numbers that are the same in ever
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register
 that is in different rows on them gets a new row, which holds the number of the way that the run took. The
-search always goes on at the first instruction in the code that a way has got to, so both ways of an `if`
-have met before the code behind it is looked at. In the end they have all met behind the last instruction.
+search goes on at the first instruction in the code that a way has got to, so both ways of an `if` have met
+before the code behind it is looked at. In the end they have all met behind the last instruction.
 A way that has not is part of the clause about the results: they differ somewhere, or the run is still on
 this way.
 
@@ -149,6 +155,14 @@ A loop goes back to an earlier instruction. So its start gets its turn again and
 unrolled round by round. If the number of rounds is the same for every input, the search calculates with the
 counter, follows the branch at the end of the loop one way only, and gets out of the loop by itself. The same
 goes for a loop that moves a pointer until it is equal to an end address, if both have the same start.
+
+A loop can go back to its start from several places, for example with a `continue`. Then its start gets its turn
+after all other instructions of the loop, so that all ways have met there before the next round begins. If one
+of them were a round ahead, the counter would depend on the way, and the search would no longer know it.
+
+In a loop over a string in which a backslash takes the next character along, some rounds go on by one byte and
+others by two. Ways that meet there with different pointers stay apart, and the one with the smaller pointer goes on
+first. So the search knows each address, and ways that have come equally far still become one.
 
 If the number depends on the input, there is always a way that stays in the loop, and the code behind the
 loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
@@ -188,6 +202,11 @@ into the cell, and a load puts the row of the cell into the register. So loads a
 register that is saved on the stack and restored is back in the row that it had, and two stores to different
 cells may come in either order.
 
+Where the code on one side loads or stores one or two bytes, each byte is a cell of its own. A load of several
+bytes then needs a row for the number that they are together, and a store needs a row for each byte of the
+number. Clauses say which bits are the same. The search uses these rows again for the same bytes, so a word that
+is stored and loaded is back in its row here too.
+
 The address of a cell is what a register holds at the start, plus a constant. The search remembers this of
 every sum, so it knows the cell of each load and store, also in a loop that moves a pointer through an
 array. It goes through both sides to collect the cells before it asks the solver. The constants and the
@@ -195,24 +214,37 @@ claim answer three questions about each cell:
 
 - Are all its bytes in a part of memory that the claim names? For a store, this has to be a part that the code
   may write to.
-- Is its address a multiple of four? This takes a condition of the claim about the register.
-- Can a store change another cell? It cannot change one with the same register and another constant, because
-  both constants are multiples of four. It cannot change one with another register if the claim keeps two
-  parts `apart` and each of the two cells is in one of them.
+- Is its address a multiple of four, if the code loads or stores a word there? For a halfword it has to be a
+  multiple of two. This takes a condition of the claim about the register.
+- Can a store change another cell? It cannot change one with the same register, because their constants are far
+  enough from each other. It cannot change one with another register if the claim keeps two parts `apart` and
+  each of the two cells is in one of them.
 
 At the end the cells are compared like registers. A cell does not count if all its bytes are in `scratch` parts
 and in no others. With a stack and a buffer in one claim, this takes the condition that the two are `apart`.
 
 If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
-missing. The same goes for what the search does not follow:
+missing. The same goes for an address that depends on the input in another way, as in a table lookup. The search
+for a proof does not follow such a load or store ([planned](../tasks/calculated-addresses.md)).
 
-- loads and stores of one or two bytes ([planned](../tasks/bytes-in-memory.md)),
-- an address that depends on the input in another way, as in a table lookup
-  ([planned](../tasks/calculated-addresses.md)),
-- a loop whose number of rounds depends on what is in memory ([planned](../tasks/try-inputs-with-memory.md)).
+### Differences in memory
 
-The search for a difference uses only inputs for which the code gets to no load or store
-([planned](../tasks/try-inputs-with-memory.md)).
+An input also says what is in memory: some bytes, and zero everywhere else. The search for a difference follows
+loads and stores of every size, at every address that the claim allows. It learns from runs which bytes count:
+
+1. It puts the parts of memory that the claim names far from each other, runs both sides and notes each load and
+   store. The bytes at these places are now values that it can change, like registers.
+2. It tries zeros, small numbers, the numbers in the code and what the code calculates in its first steps, in
+   registers and in these bytes, then random numbers.
+3. It also moves a register so that a load or store through it falls on one through another register. This finds
+   what is only wrong if two parts overlap. All inputs meet the conditions of the claim, so an `apart` condition
+   rules these out.
+
+An input that shows a difference is made as simple as possible: few registers and bytes that are not zero, and
+small numbers. Then it is run again on the processor model, and Lean proves that it shows the difference.
+Two of the [examples](../examples/README.md): the input for [`sum-nine-of-ten`](../examples/sum-nine-of-ten/) has a
+one in the word that one side leaves out, and the input for
+[`stores-in-other-order`](../examples/stores-in-other-order/) has the same address in both registers.
 
 ### Arm code
 
@@ -222,7 +254,8 @@ the clauses, the reuse of earlier results and the comparison at the end. A theor
 calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
 `r0` to `lr`, one for each flag, and some for numbers on the way.
 
-Comparisons calculate flags without writing an Arm register.
+Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
+bits of the amount and calculate the carry flag from the last bit shifted out.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
@@ -262,10 +295,13 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
+| `Bytes.lean` | The row of a number that is loaded as several bytes, and the rows of the bytes of a number that is stored |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
+| `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
+| `Apart.lean` | Finds out which ways through a loop have to stay apart so that each address is known. It needs no proof |
 | `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |

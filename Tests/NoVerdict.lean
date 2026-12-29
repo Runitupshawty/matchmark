@@ -254,7 +254,7 @@ def cases : List Case := [
 def suite : Suite where
   name := "claims without a verdict"
   -- the proofs are checked when this file is compiled, and the searches must not find one
-  run := Samples.sideBySide <| cases.map fun c => do
+  run _ := Samples.sideBySide <| cases.map fun c => do
     let trials ← Different.find c.claim 300
     let outcome ← IO.FS.withTempDir fun dir => do
       Equivalent.prove (← Workshop.setUp dir c.claim) 60
