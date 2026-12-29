@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim with a1 below 12, and no load or store that the claim does not allow; reproduce with examples/evidence.py. For larger counts both loops add the same words in the same order: both read a0 and add to it until it reaches a0 + 4*a1, which does not wrap because a1 is below 0x40000000. The right side adds the word at a0 + 4 in the same round and moves by 8, and it does not step over the end because a1 is even.",
+  "description": "Sum words one in a round against two in a round, for any even number of words."
+}

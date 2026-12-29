@@ -9,22 +9,26 @@ import Matchmark.Prove.Workshop
 /-!
 # Two loops in step
 
-A proof for two loops that run as many rounds as a register says, and that go round together: after each round of
-the left loop, the right loop has done one round too. The proof rests on a *connecting statement* about the state of
-both sides at the start of their loops, with `k` rounds done. `Returns.together` in `Matchmark/Prove/Loops.lean`
-takes it from round to round.
+A proof for two loops that go round together: in one *step* the left loop goes `c1` rounds and the right loop `c2`,
+and a register says how many steps there are. The proof rests on a *connecting statement* about the state of both
+sides at the start of their loops, with `k` steps done. `Returns.together` in `Matchmark/Prove/Loops.lean`
+takes it from step to step.
 
 `Matchmark/Prove/Rounds.lean` proves the same lemmas with the SAT solver, from the same statement, for loops with
-branches inside. `Loop.of` finds those. The search here has three parts:
+branches inside, and for loops that a check in front of them can skip. `Loop.of` finds those, and `loops` says where the
+sides meet. The search here has three parts:
 
 1. `Shape.of` finds the start of each loop from the code. Only one form is covered: code without branches up to the
    loop, one loop with one way back to its start and one way out, no branch inside the loop other than the one that
    leaves it, and code without branches from there to a `ret`.
 2. `Statement.find` runs both sides on a few dozen inputs and writes down the registers each time a side is at the
-   start of its loop. It keeps what holds in all runs: that the number of rounds is the value of a register at the
-   start, registers that are a sum of registers at the start plus a constant times `k`, and registers that are equal
-   on both sides. Then it starts both loops from states in which the statement holds, with any values in the other
-   registers, and drops each part that is false after one round, until what is left is kept by every round.
+   start of its loop. The rounds of both sides say how many go in a step. It keeps what holds in all runs: that the
+   number of steps is the value of a register at the start, or that value divided by a power of two, registers that
+   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. If
+   registers are left over on both sides, it compares them with the sum of the first `k` words that a loop reads and
+   with that of the last `k`. Then it starts both loops from states in which the statement holds, with any values in
+   the other registers, and drops each part that is false after one step, until what is left is kept by every step.
+   Two registers that lose the same value this way may still be equal, which is tried next.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
    `start`, `round` and `finish` lemmas, and the verdict. Each lemma follows the instructions one by one with the
    step lemmas of `Loops.lean`, and closes every goal with `simp` and `bv_omega`.
@@ -116,15 +120,22 @@ def Shape.of (code : List Encoded) : Except String Shape := do
 
 /-- A loop with any forward branches in it and around it: what the connecting statement needs to know. -/
 structure Loop where
-  /-- the instruction that every round starts at -/
+  /-- the instruction that every round starts at, which is where the sides meet -/
   head : Nat
   /-- the instructions on the ways from the first one to the start of the loop -/
   before : List Nat
   /-- the instructions on the ways from the start of the loop back to it -/
   round : List Nat
+  /-- the only instruction from which a round goes back to its start, if there is only one -/
+  back : Option Nat := none
+  /-- whether the code can return without getting to the loop -/
+  skipped : Bool := false
+  /-- if the sides first meet with one step done: the rounds that are done when this side first gets to `head` -/
+  behind : Option Nat := none
   deriving Repr
 
-def Shape.loop (s : Shape) : Loop := ⟨s.head, s.before.map (·.1), s.round.map (·.1)⟩
+def Shape.loop (s : Shape) : Loop :=
+  { head := s.head, before := s.before.map (·.1), round := s.round.map (·.1) }
 
 /-- The instructions that can come right after instruction `i`. -/
 private def nexts (code : List Encoded) (instrs : Array Instr) (i : Nat) : List Nat :=
@@ -146,29 +157,50 @@ private def reached (next : Nat → List Nat) (size : Nat) (stop : Option Nat) (
     todo := todo.flatMap next
   return seen
 
+/-- A loop whose rounds start at instruction `head`. Every way round has to go through that instruction. -/
+private def Loop.at (code : List Encoded) (instrs : Array Instr) (head : Nat) : Except String Loop := do
+  let next := nexts code instrs
+  let reached := reached next instrs.size
+  if (reached none [0]).any fun i => i != head && (reached (some head) (next i)).contains i then
+    throw "it has more than one loop"
+  let toHead (i : Nat) := (reached none [i]).contains head
+  let before := reached (some head) [0]
+  let round := head :: (reached (some head) (next head)).filter toHead
+  return {
+    head, round
+    before := before.filter toHead
+    back := match round.filter fun i => (next i).contains head with | [i] => some i | _ => none
+    skipped := before.any fun i => (instrs[i]? : Option Instr) == some .ret }
+
 /--
 Finds the only loop in a piece of code, or says why there is none. The loop starts at its first instruction that the
-code gets to, which may be the test at its end. Every way round has to go through that instruction.
+code gets to, which may be the test at its end.
 -/
 def Loop.of (code : List Encoded) : Except String Loop := do
   let instrs ← decoded code
   let next := nexts code instrs
-  let reached := reached next instrs.size
-  let all := reached none [0]
-  let some head := all.find? fun i => (reached none (next i)).contains i | throw "it has no loop"
-  if all.any fun i => i != head && (reached (some head) (next i)).contains i then
-    throw "it has more than one loop"
-  let toHead (i : Nat) := (reached none [i]).contains head
-  return {
-    head
-    before := (reached (some head) [0]).filter toHead
-    round := head :: (reached (some head) (next head)).filter toHead }
+  let all := reached next instrs.size none [0]
+  let some head := all.find? fun i => (reached next instrs.size none (next i)).contains i | throw "it has no loop"
+  Loop.at code instrs head
+
+/--
+The same loop, for sides that first meet with one step done. A side that gets to its loop on every way does so before
+its first round. One that may return before that meets the other at the end of its rounds: as a compiler writes a loop,
+the check in front of it leads into the first round, and the test is at the end.
+-/
+def Loop.afterStep (code : List Encoded) (loop : Loop) : Except String Loop := do
+  let some back := loop.back | throw "the loop behind a check goes back to its start from more than one place"
+  if !loop.skipped then return { loop with behind := some 0 }
+  return { ← Loop.at code (← decoded code) back with back, behind := some 1 }
 
 /-- The loops of both sides, or why they are not covered. -/
 def loops (c : Claim) : Except String (Loop × Loop) := do
-  let left ← (Loop.of c.left).mapError (s!"the left code is not covered: " ++ ·)
-  let right ← (Loop.of c.right).mapError (s!"the right code is not covered: " ++ ·)
-  return (left, right)
+  let side (name : String) (code : List Encoded) (find : List Encoded → Except String Loop) :=
+    (find code).mapError (s!"the {name} code is not covered: " ++ ·)
+  let left ← side "left" c.left Loop.of
+  let right ← side "right" c.right Loop.of
+  if !left.skipped && !right.skipped then return (left, right)
+  return (← side "left" c.left (Loop.afterStep · left), ← side "right" c.right (Loop.afterStep · right))
 
 /-! ## The statement -/
 
@@ -197,9 +229,9 @@ private def table (r : Regs) : Array Word := Array.ofFn fun (i : Fin 32) => r (B
 
 /--
 An input for test run number `n` that meets the conditions of the claim, if this one does. Registers get random
-values, rounded down to a multiple where a condition asks for one. A register that has to be below a number gets a
-value below 13 if `short`, so that loops whose rounds it counts end soon. Memory holds random bytes, except where the
-claim gives numbers.
+values, rounded down to a multiple where a condition asks for one. A register that has to be below a number gets one of
+the 13 lowest values that the conditions allow if `short`, so that loops whose rounds it counts end soon. Memory holds
+random bytes, except where the claim gives numbers.
 -/
 def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
   let random (i : Nat) := mix (UInt64.ofNat (1000003 * n + i))
@@ -209,7 +241,7 @@ def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
     for cond in c.assume do
       match cond with
       | .below r limit => if r = reg then
-          v := .ofNat 32 (v.toNat % (if short then min limit.toNat 13 else limit.toNat))
+          v := .ofNat 32 (v.toNat % (if short then min limit.toNat (13 * multipleOf c.assume r) else limit.toNat))
       | _ => pure ()
     v := inRange c.assume reg v
     for cond in c.assume do
@@ -241,17 +273,19 @@ def visits (code : List Encoded) (parts : List Region) (head : Nat) (s : State) 
     | none => return none
   return none
 
-/-- Runs one round from the start of the loop, if it comes back there. -/
-def roundFrom (code : List Encoded) (parts : List Region) (head : Nat) (s : State) (limit : Nat) : Option State :=
-  Id.run do
-  let mut index := head
+/-- Runs code from an instruction until it has come to `head` this many times, if it does. -/
+def runTo (code : List Encoded) (parts : List Region) (head times : Nat) (first : Nat) (s : State) (limit : Nat) :
+    Option State := Id.run do
+  let mut index := first
   let mut s := s
+  let mut left := times
   for _ in [:limit] do
+    if left = 0 then return some s
     match step code parts index s with
     | some (.at i s') =>
       let values := table s'.regs
       s := ⟨ofArray values, s'.mem⟩
-      if i = head then return some s
+      if i = head then left := left - 1
       index := i
     | _ => return none
   return none
@@ -268,9 +302,10 @@ private def bases (reg : Reg) : List (List (Word × Reg)) :=
     allRegs.flatMap fun y => (allRegs.filter (· ≠ y)).flatMap fun z => factors.map fun m => [(1#32, y), (m, z)]
 
 /--
-A value for a register that fits all runs. Each run is the input and the register's value at each start of the loop.
+A value for a register that fits all runs. Each run is the input and the register's value at each start of the loop,
+where `first` steps are done the first time.
 -/
-def linearFor (reg : Reg) (runs : List (Regs × List Word)) : Option Linear := do
+def linearFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word)) : Option Linear := do
   let some (_, a :: b :: _) := runs.find? (·.2.length ≥ 2) | none
   let perRound := b - a
   let fits := runs.all fun (_, values) =>
@@ -280,43 +315,208 @@ def linearFor (reg : Reg) (runs : List (Regs × List Word)) : Option Linear := d
   let (s0, v0) ← starts.head?
   bases reg |>.findSome? fun terms =>
     let v : Linear := { terms, perRound }
-    let v := { v with constant := v0 - v.eval s0 0#32 }
-    if starts.all fun (s, start) => v.eval s 0#32 == start then some v else none
+    let v := { v with constant := v0 - v.eval s0 fun _ => 0#32 }
+    if starts.all fun (s, start) => v.eval s (fun _ => 0#32) == start then
+      some { v with constant := v.constant - perRound * .ofNat 32 first }
+    else none
+
+/--
+The addresses that instruction `at'` loads from in a run from the first instruction, in order, if the code returns.
+-/
+def addresses (code : List Encoded) (parts : List Region) (at' : Nat) (s : State) (limit : Nat) :
+    Option (List Word) := Id.run do
+  let some (.load _ _ rs1 offset) := code[at']?.bind Encoded.decode | return none
+  let mut index := 0
+  let mut s := s
+  let mut seen : Array Word := #[]
+  for _ in [:limit] do
+    if index = at' then seen := seen.push (read s.regs rs1 + offset)
+    match step code parts index s with
+    | some (.at i s') =>
+      index := i
+      let values := table s'.regs
+      s := ⟨ofArray values, s'.mem⟩
+    | some (.exit _) => return some seen.toList
+    | none => return none
+  return none
+
+/--
+The address of the first word, if each run goes through words one after another. Each run is the input and the
+addresses, from the first word to the last or from the last to the first.
+-/
+def firstWord (runs : List (Regs × List Word)) : Option Linear := do
+  let up (runs : List (Regs × List Word)) := (linearFor 0#5 0 runs).filter (·.perRound = 4#32)
+  let v ← up runs <|> up (runs.map fun (s, addresses) => (s, addresses.reverse))
+  return { v with perRound := 0#32 }
+
+/--
+A value with a sum of words in it that fits all runs. Each run is the input, the register's value at each start of a
+step, where `first` steps are done the first time, and the sums of the first words, from that of none on.
+-/
+def sumFor (reg : Reg) (first : Nat) (runs : List (Regs × List Word × Array Word)) : Option Linear :=
+  [(1#32, 0#32), (0#32, 1#32), (0xffffffff#32, 0#32), (0#32, 0xffffffff#32)].findSome? fun (forward, backward) =>
+    let rest := runs.map fun (s, values, sums) =>
+      let steps := sums.size - 1
+      (s, (values.zipIdx first).map fun (v, k) =>
+        v - forward * sums[k]! - backward * (sums[steps]! - sums[steps - k]!))
+    (linearFor reg first rest).map ({ · with forward, backward })
 
 /-- How many test runs the statement is taken from, and how many states it is tried on. -/
 def runCount : Nat := 32
 
-/-- Drops the facts that one round does not keep, starting from states in which the statement holds. -/
-def Statement.prune (st : Statement) (c : Claim) (left right : Loop) : Except String Statement := do
+/--
+A state that a statement is tried on: the start of the code, and for a step also the number of steps done with the
+sums of words there, and the registers of both sides at the start of their loops. Without those, the trial is about the
+way up to the loops. The sums can be any numbers: a trial does not add up the words before the step.
+-/
+structure Trial where
+  start : State
+  inside : Option (Now × Regs × Regs)
+
+/--
+The registers of a side in a trial, with those that a fact names changed so that the statement holds: a register on
+the right that is the same as one on the left gets the value from there.
+-/
+def Statement.fit (st : Statement) (s : Regs) (now : Now) (l r : Regs) (right : Bool) (i : Reg) : Word :=
+  if i ∉ (if right then st.rightWritten else st.leftWritten) then read s i else
+  match st.facts.find? fun
+    | .linear side reg _ => side == right && reg == i
+    | .same a b => if right then b == i else a == i with
+  | some (.linear _ _ v) => v.eval s now
+  | some (.same a _) => read l a
+  | none => read (if right then r else l) i
+
+/-- The numbers that the facts use after one more step. -/
+def Statement.next (st : Statement) (s : State) (now : Now) : Now :=
+  let k := now .done + 1#32
+  let word (i : Word) : Word := match st.words with
+    | some first => readMem s.mem ((first.eval s.regs fun _ => 0#32) + 4#32 * i) 4
+    | none => 0#32
+  let steps : Word := .ofNat 32 ((read s.regs st.rounds).toNat / 2 ^ st.shift)
+  fun c => match c with
+    | .done => k
+    | .forward => now .forward + word (now .done)
+    | .backward => now .backward + word (steps - k)
+
+/--
+How many more times each side comes to the start of its loop after the first time until one step is done, if the sides
+first meet there.
+-/
+def Statement.ahead (st : Statement) (left right : Loop) : Option (Nat × Nat) := do
+  return (st.leftRounds - (← left.behind), st.rightRounds - (← right.behind))
+
+/-- The facts that are false at the end of a trial. -/
+def Statement.broken (st : Statement) (c : Claim) (left right : Loop) (t : Trial) : Except String (List Fact) := do
+  let s := t.start
+  let parts := c.parts s.regs
+  let run (code : List Encoded) (loop : Loop) (times first : Nat) (regs : Regs) :=
+    runTo code parts loop.head times first ⟨ofArray (table regs), s.mem⟩ (4096 * (times + 1))
+  let (l, r, now) : State × State × Now ← match t.inside with
+    | none =>
+      let ahead := st.ahead left right
+      let (onLeft, onRight) := ahead.getD (0, 0)
+      let way (code : List Encoded) (loop : Loop) (more : Nat) :=
+        run code loop (more + if loop.head = 0 then 0 else 1) 0 s.regs
+      let (some l, some r) := (way c.left left onLeft, way c.right right onRight)
+        | throw "a run does not get to the start of both loops"
+      let none : Now := fun _ => 0#32
+      pure (l, r, if ahead.isSome then st.next s none else none)
+    | some (now, l, r) =>
+      let (some l', some r') := (run c.left left st.leftRounds left.head (st.fit s.regs now l r false),
+          run c.right right st.rightRounds right.head (st.fit s.regs now l r true))
+        | throw "a round from a state in which the statement holds does not get back to the start of both loops"
+      pure (l', r', st.next s now)
+  return st.facts.filter fun f => !f.Holds s.regs now l.regs r.regs
+
+/-- Steps from any place in the loops, with random values in the registers. -/
+def randomTrials (st : Statement) (c : Claim) : List Trial :=
+  (List.range runCount).filterMap fun n => do
+    let s ← sample c (n + 5000) false
+    let total := (read s.regs st.rounds).toNat / 2 ^ st.shift
+    if total = 0 then none
+    let k : Word := .ofNat 32 ((mix (UInt64.ofNat (n + 7000))).toNat % total)
+    let noise (side : Nat) (i : Reg) : Word := .ofNat 32 (mix (UInt64.ofNat (n * 97 + side * 31 + i.toNat))).toNat
+    let sum (i : Nat) : Word :=
+      if st.words.isSome then .ofNat 32 (mix (UInt64.ofNat (n * 89 + i + 9000))).toNat else 0#32
+    let now : Now := fun | .done => k | .forward => sum 0 | .backward => sum 1
+    return ⟨s, some (now, noise 0, noise 1)⟩
+
+/--
+For registers whose values are dropped on both sides: they may still be equal, if the values were. A count of words
+that no test run comes across is 0 in all runs, and only the same on both sides otherwise.
+-/
+def pairsOf (dropped : List Fact) : List Fact := Id.run do
+  let values (right : Bool) := dropped.filterMap fun
+    | .linear side reg v => if side == right then some (reg, v) else none
+    | .same .. => none
+  let mut free := values true
+  let mut pairs := []
+  for (a, v) in values false do
+    let candidates := free.filter (·.2 == v)
+    if let some (b, _) := candidates.find? (·.1 == a) <|> candidates.head? then
+      pairs := pairs ++ [.same a b]
+      free := free.filter (·.1 != b)
+  return pairs
+
+/--
+Drops the facts that one of the trials breaks, until what is left holds in all of them. Two values that are dropped
+leave at most one fact, so the statement gets smaller each time.
+-/
+def Statement.prune (st : Statement) (c : Claim) (left right : Loop) (trials : List Trial) :
+    Except String Statement := do
   let mut st := st
   for _ in [:st.facts.length + 1] do
-    let mut broken : List Fact := []
-    for n in [:runCount] do
-      let some s := sample c (n + 5000) false | continue
-      let total := (read s.regs st.rounds).toNat
-      if total = 0 then continue
-      let k : Word := .ofNat 32 ((mix (UInt64.ofNat (n + 7000))).toNat % total)
-      -- the registers the statement does not fix hold random values
-      let noise (side : Nat) (i : Reg) : Word := .ofNat 32 (mix (UInt64.ofNat (n * 97 + side * 31 + i.toNat))).toNat
-      let shared (i : Reg) : Word := noise 2 i
-      let pick (right : Bool) (written : List Reg) (i : Reg) : Word :=
-        if i ∉ written then read s.regs i else
-        match st.facts.find? fun
-          | .linear r reg _ => r == right && reg == i
-          | .same a b => if right then b == i else a == i with
-        | some (.linear _ _ v) => v.eval s.regs k
-        | some (.same a _) => shared a
-        | none => noise (if right then 1 else 0) i
-      let l : State := ⟨ofArray (table (pick false st.leftWritten)), s.mem⟩
-      let r : State := ⟨ofArray (table (pick true st.rightWritten)), s.mem⟩
-      let r := if st.sameMemory then { r with mem := l.mem } else r
-      let parts := c.parts s.regs
-      let (some l', some r') := (roundFrom c.left parts left.head l 4096, roundFrom c.right parts right.head r 4096)
-        | throw "a round from a state in which the statement holds does not get back to the start of both loops"
-      broken := broken ++ st.facts.filter fun f => !f.Holds s.regs (k + 1#32) l'.regs r'.regs
-    if broken.isEmpty then return st
-    st := { st with facts := st.facts.filter (· ∉ broken) }
-  return st
+    let mut kept := st
+    for t in trials do
+      let broken ← kept.broken c left right t
+      kept := { kept with facts := kept.facts.filter (· ∉ broken) }
+    kept := { kept with facts := kept.facts ++ pairsOf (st.facts.filter (· ∉ kept.facts)) }
+    if kept.facts.length = st.facts.length then break
+    st := kept
+  let sums := st.facts.any fun | .linear _ _ v => v.sums | .same .. => false
+  return if sums then st else { st with words := none }
+
+/-- How many rounds a side goes in a step at most. -/
+def mostRounds : Nat := 16
+
+/-- How many rounds each side goes in a step, from how many it went in each run. -/
+def ratio (counts : List (Nat × Nat)) : Except String (Nat × Nat) := do
+  let some (a, b) := counts.find? fun (a, b) => a + b ≥ 2 | throw "no test run went round twice"
+  let (left, right) := (a / a.gcd b, b / a.gcd b)
+  let apart (a b : Nat) := s!"the loops are not in step: in a test run they went {a} and {b} rounds"
+  if left = 0 || right = 0 || max left right > mostRounds then throw (apart a b)
+  if let some (a, b) := counts.find? fun (a, b) => right * a ≠ left * b then throw (apart a b)
+  return (left, right)
+
+/-- One of `n` elements, beginning with the first. -/
+private def every {α : Type} (n : Nat) (l : List α) : List α :=
+  l.zipIdx.filterMap fun (x, i) => if i % n = 0 then some x else none
+
+/--
+Looks for sums of words in the registers `left` and `right`, about which nothing else is known. The words are those that
+a load in one of the loops goes through, one in each round. The result has their first address and a fact for each
+register that is such a sum, if there is one on both sides. `runs` has the states at the start of each step, where
+`before` steps are done the first time.
+-/
+def sumFacts (c : Claim) (loops : Loop × Loop) (before : Nat) (left right : List Reg)
+    (runs : List (State × List State × List State)) : Option (Linear × List Fact) :=
+  if left.isEmpty || right.isEmpty then none else
+  let loads (code : List Encoded) (loop : Loop) := loop.round.filterMap fun i =>
+    match code[i]?.bind Encoded.decode with
+    | some (.load .word ..) => some (code, i)
+    | _ => none
+  (loads c.left loops.1 ++ loads c.right loops.2).findSome? fun (code, i) => do
+    let first ← firstWord (← runs.mapM fun (s, l, _) => do
+      let words ← addresses code (c.parts s.regs) i s 4096
+      if words.length + 1 = l.length + before then some (s.regs, words) else none)
+    let runs := runs.map fun (s, l, r) =>
+      let address := first.eval s.regs fun _ => 0#32
+      (s.regs, l, r, (Array.range (l.length + before)).map (wordsSum s.mem address))
+    let facts (right : Bool) (regs : List Reg) : List Fact := regs.filterMap fun reg =>
+      (sumFor reg before (runs.map fun (s, l, r, sums) => (s, (if right then r else l).map (read ·.regs reg), sums))).map
+        (.linear right reg)
+    let (onLeft, onRight) := (facts false left, facts true right)
+    if onLeft.isEmpty || onRight.isEmpty then none else some (first, onLeft ++ onRight)
 
 /-- Takes the connecting statement from test runs of both sides. -/
 def Statement.find (c : Claim) (left right : Loop) : Except String Statement := do
@@ -327,17 +527,30 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
     let r ← visits c.right parts right.head s 4096
     return (s, l, r)
   if runs.length < runCount / 2 then throw "too few test runs met the conditions and returned"
-  unless runs.all fun (_, l, r) => l.length = r.length do
-    throw "in a test run the two loops went round a different number of times"
-  let some rounds := allRegs.find? fun reg => runs.all fun (s, l, _) => (read s.regs reg).toNat + 1 = l.length
-    | throw "the number of rounds is not the value of a register at the start"
+  -- the steps that are done when both sides first meet
+  let first := if left.behind.isSome then 1 else 0
+  if first = 0 && runs.any fun (_, l, r) => l.isEmpty || r.isEmpty then
+    throw "a test run did not get to the start of both loops"
+  let rounds (loop : Loop) (states : List State) := states.length + loop.behind.getD 0 - 1
+  let (leftRounds, rightRounds) ← ratio (runs.map fun (_, l, r) => (rounds left l, rounds right r))
+  -- the states at the start of each step
+  let steps (loop : Loop) (rounds : Nat) (states : List State) :=
+    every rounds (states.drop (first * (rounds - loop.behind.getD 0)))
+  let runs := runs.map fun (s, l, r) => (s, steps left leftRounds l, steps right rightRounds r)
   unless runs.any fun (_, l, _) => l.length ≥ 3 do throw "no test run went round twice"
   let leftWritten := writtenOn c.left (left.before ++ left.round)
   let rightWritten := writtenOn c.right (right.before ++ right.round)
+  let counted (shift : Nat) (rounds : Reg) : Option Statement :=
+    let st : Statement := { rounds, facts := [], sameMemory := stores c.left || stores c.right, leftWritten,
+                            rightWritten, shift, leftRounds, rightRounds }
+    let counts := runs.all fun (s, l, _) => (read s.regs rounds).toNat = 2 ^ shift * (l.length + first - 1)
+    if st.whole c.assume && counts then some st else none
+  let some st := (List.range 32).findSome? fun shift => allRegs.findSome? (counted shift)
+    | throw "the number of rounds does not come from a register at the start"
   let series (right : Bool) (reg : Reg) : List (Regs × List Word) :=
     runs.map fun (s, l, r) => (s.regs, (if right then r else l).map (read ·.regs reg))
   let linear (right : Bool) (written : List Reg) : List Fact :=
-    written.filterMap fun reg => (linearFor reg (series right reg)).map (.linear right reg)
+    written.filterMap fun reg => (linearFor reg first (series right reg)).map (.linear right reg)
   let onLeft := linear false leftWritten
   let onRight := linear true rightWritten
   let fixed (facts : List Fact) (reg : Reg) := facts.any fun | .linear _ x _ => x == reg | _ => false
@@ -350,9 +563,14 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
     if let some b := candidates.find? fun b => runs.all fun (_, l, r) =>
         (l.zip r).all fun (x, y) => read x.regs a == read y.regs b then
       same := same ++ [.same a b]
-  let st : Statement := { rounds, facts := onLeft ++ onRight ++ same, sameMemory := stores c.left || stores c.right,
-                          leftWritten, rightWritten }
-  st.prune c left right
+  let st := { st with facts := onLeft ++ onRight ++ same }
+  let st := if leftRounds ≠ 1 || rightRounds ≠ 1 then st else
+    let free (right : Bool) := (if right then otherRight else otherLeft).filter fun reg =>
+      !same.any fun | .same a b => (if right then b else a) == reg | _ => false
+    match sumFacts c (left, right) first (free false) (free true) runs with
+    | some (first, sums) => { st with facts := st.facts ++ sums, words := some first }
+    | none => st
+  st.prune c left right (randomTrials st c)
 
 /-! ## The proof as Lean source -/
 
@@ -402,21 +620,28 @@ def condSource : Cond → String
 private def frame (side : String) (written : List Reg) : String :=
   "(∀ x : Reg, " ++ String.join (written.map fun r => s!"x ≠ {reg r} → ") ++ s!"read {side}.regs x = read s.regs x)"
 
-/-- The steps along a path as a term of `Reaches`, or of `Returns` if the path ends with `ret`. -/
-private def chain (code : List Encoded) (side : String) (path : Path) : String :=
-  let one (i : Nat) (way : Way) : String :=
+/-- The goal of instruction `i` in round number `round` of a step. -/
+private def goalName (side : String) (i round : Nat) : String :=
+  if round = 0 then s!"{side}{i}" else s!"{side}{i}_{round}"
+
+/--
+The steps along a path, gone this many times, as a term of `Reaches`, or of `Returns` if the path ends with `ret`.
+-/
+private def chain (code : List Encoded) (side : String) (path : Path) (times : Nat := 1) : String :=
+  let one (round i : Nat) (way : Way) : String :=
     let name := s!"{side}{i}"
+    let goal := goalName side i round
     match code[i]?.bind Encoded.decode, way with
     | some .ret, _ => s!".ret (step_ret {name})"
-    | some (.branch ..), .taken => s!".step (step_taken {name} ?{name} (by rfl))"
-    | some (.branch ..), _ => s!".step (step_not_taken {name} ?{name})"
+    | some (.branch ..), .taken => s!".step (step_taken {name} ?{goal} (by rfl))"
+    | some (.branch ..), _ => s!".step (step_not_taken {name} ?{goal})"
     | some (.jump _), _ => s!".step (step_jump {name} (by rfl))"
-    | some (.load ..), _ => s!".step (step_load {name} ?{name})"
-    | some (.store ..), _ => s!".step (step_store {name} ?{name})"
+    | some (.load ..), _ => s!".step (step_load {name} ?{goal})"
+    | some (.store ..), _ => s!".step (step_store {name} ?{goal})"
     | some (.reg ..), _ => s!".step (step_reg {name})"
     | some (.lui ..), _ => s!".step (step_lui {name})"
     | _, _ => s!".step (step_imm {name})"
-  let steps := path.map fun (i, way) => one i way
+  let steps := (List.range times).flatMap fun round => path.map fun (i, way) => one round i way
   let ends := path.getLast?.any fun (i, _) => code[i]?.bind Encoded.decode == some .ret
   let steps := if ends then steps else steps ++ [".refl"]
   -- four steps to a line
@@ -424,9 +649,9 @@ private def chain (code : List Encoded) (side : String) (path : Path) : String :
   " <|\n      ".intercalate lines
 
 /-- The goals of a path that need a proof: branches, loads and stores. -/
-private def goals (code : List Encoded) (side : String) (path : Path) : List String :=
-  path.filterMap fun (i, _) => match code[i]?.bind Encoded.decode with
-    | some (.branch ..) | some (.load ..) | some (.store ..) => some s!"{side}{i}"
+private def goals (code : List Encoded) (side : String) (path : Path) (times : Nat := 1) : List String :=
+  (List.range times).flatMap fun round => path.filterMap fun (i, _) => match code[i]?.bind Encoded.decode with
+    | some (.branch ..) | some (.load ..) | some (.store ..) => some (goalName side i round)
     | _ => none
 
 /-- The proof as Lean source, and for each fact the lines (counted in `lemmas` from 0) whose goals need it. -/
@@ -468,9 +693,12 @@ def Statement.draft (st : Statement) (c : Claim) (start : Input) (left right : S
       s!"theorem {side}{i} : claim.{name}[{i}]?.bind Encoded.decode = some {instrSource x} := by rfl"
   out := out ++ (decodeFacts c.left "l" "left" left).toArray ++ (decodeFacts c.right "r" "right" right).toArray
   out := out.push ""
-  out := out.push "/-- What holds at the start of both loops when `n` rounds are left: `k` rounds are done. -/"
+  let steps := s!"(read s.regs {reg st.rounds}).toNat" ++ if st.shift = 0 then "" else s!" / {2 ^ st.shift}"
+  out := out.push s!"/-- What holds at the start of both loops when `n` steps are left: `k` steps are done, each {st.leftRounds} of"
+  out := out.push s!"the left loop's rounds and {st.rightRounds} of the right one's. -/"
   out := out.push "def Holds (s : State) (n : Nat) (l r : State) : Prop :="
-  out := out.push s!"  ∃ k : Word, k.toNat + n = (read s.regs {reg st.rounds}).toNat ∧"
+  let count := if st.shift = 0 then "k.toNat + n" else s!"{2 ^ st.shift} * (k.toNat + n)"
+  out := out.push s!"  ∃ k : Word, {count} = (read s.regs {reg st.rounds}).toNat ∧"
   for (_, text) in mem do out := out.push s!"    {text} ∧"
   for f in st.facts do out := out.push s!"    {f.source} ∧"
   out := out.push s!"    {frame "l" st.leftWritten} ∧"
@@ -495,7 +723,7 @@ def Statement.draft (st : Statement) (c : Claim) (start : Input) (left right : S
   -- start
   out := out.push s!"theorem start (s : State){hyps} :"
   out := out.push s!"    ∃ l r, {reaches "left" 0 left.head "s" "l"} ∧"
-  out := out.push s!"      {reaches "right" 0 right.head "s" "r"} ∧ Holds s (read s.regs {reg st.rounds}).toNat l r := by"
+  out := out.push s!"      {reaches "right" 0 right.head "s" "r"} ∧ Holds s ({steps}) l r := by"
   out := out.push "  refine ⟨_, _,"
   out := out.push s!"    {chain c.left "l" left.before},"
   out := out.push s!"    {chain c.right "r" right.before},"
@@ -509,9 +737,9 @@ def Statement.draft (st : Statement) (c : Claim) (start : Input) (left right : S
   out := out.push s!"      {reaches "right" right.head right.head "r" "r'"} ∧ Holds s n l' r' := by"
   out := out.push s!"  obtain {pattern} := h"
   out := out.push "  refine ⟨_, _,"
-  out := out.push s!"    {chain c.left "l" left.round},"
-  out := out.push s!"    {chain c.right "r" right.round}, ?_⟩"
-  out := out ++ (cases (goals c.left "l" left.round ++ goals c.right "r" right.round)).toArray
+  out := out.push s!"    {chain c.left "l" left.round st.leftRounds},"
+  out := out.push s!"    {chain c.right "r" right.round st.rightRounds}, ?_⟩"
+  out := out ++ (cases (goals c.left "l" left.round st.leftRounds ++ goals c.right "r" right.round st.rightRounds)).toArray
   out := out.push s!"  refine ⟨k + 1{String.join ((List.range partCount).map fun _ => ", ?_")}⟩"
   (out, lines) := bullets out lines "  "
   out := out.push ""
@@ -522,7 +750,9 @@ def Statement.draft (st : Statement) (c : Claim) (start : Input) (left right : S
   out := out.push s!"    ∃ a b, Returns claim.left (claim.parts s.regs) a {left.head} l ∧"
   out := out.push s!"      Returns claim.right (claim.parts s.regs) b {right.head} r ∧ claim.Agree s.regs a b := by"
   out := out.push s!"  obtain {pattern} := h"
-  out := out.push s!"  have done : k = read s.regs {reg st.rounds} := by bv_omega"
+  let done := if st.shift = 0 then s!"k = read s.regs {reg st.rounds}"
+    else s!"read s.regs {reg st.rounds} = {2 ^ st.shift}#32 * k"
+  out := out.push s!"  have done : {done} := by bv_omega"
   out := out.push "  refine ⟨_, _,"
   out := out.push s!"    {chain c.left "l" left.finish},"
   out := out.push s!"    {chain c.right "r" right.finish}, ?_, ?_, ?_⟩"
@@ -584,6 +814,8 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let mut st ← match Statement.find c left.loop right.loop with
     | .ok st => pure st
     | .error reason => return .failed s!"Loops in step: {reason}."
+  if st.words.isSome then
+    return .failed "Loops in step: the sums on the way are not equal, and only the SAT solver connects those."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let mut last := ""
   for _ in [:4] do

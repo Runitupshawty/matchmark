@@ -95,8 +95,10 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [largest-byte](largest-byte/) | RV32I | equivalent | equivalent | The largest of five bytes: GCC's `-O1` code goes back to the start of the loop from two places, and its `-O2` code from one. |
 | [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
+| [loops-behind-a-check](loops-behind-a-check/) | RV32I | equivalent | equivalent | A sum of any number of words from C, at `-O1` and `-O2`, where no words skip the loop. |
 | [loops-in-step](loops-in-step/) | RV32I | equivalent | equivalent | Sum words with a counter against a moving pointer, for any number of words. |
 | [loops-in-step-sub](loops-in-step-sub/) | RV32I | different | different | Sum words against subtracting them, with loops that can run for any number of words. |
+| [loops-two-to-one](loops-two-to-one/) | RV32I | equivalent | equivalent | Sum words one in a round against two in a round, for any even number of words. |
 | [magic-number](magic-number/) | RV32I | equivalent | equivalent | The mark at the start of an ELF file, compared byte by byte and as one word. |
 | [magic-number-reversed](magic-number-reversed/) | RV32I | different | different | The same mark as one word with its bytes in the wrong order: different for two of 2^32 headers. |
 | [max-unsigned](max-unsigned/) | RV32I | equivalent | equivalent | Unsigned maximum using masks. |
@@ -125,6 +127,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [stores-in-other-order](stores-in-other-order/) | RV32I | different | different | Two stores in the other order, to addresses that may be the same. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |
 | [sum-forward-and-backward](sum-forward-and-backward/) | RV32I | equivalent | equivalent | The sum of ten words in memory, from the first to the last and from the last to the first. |
+| [sum-forward-backward](sum-forward-backward/) | RV32I | equivalent | equivalent | The sum of any number of words, from the first to the last and from the last to the first. |
 | [sum-nine-of-ten](sum-nine-of-ten/) | RV32I | different | different | One side adds up ten words of memory, the other one leaves out the last. |
 | [sum-ten-words](sum-ten-words/) | RV32I | equivalent | equivalent | The sum of ten words in memory, by index and by pointer. |
 | [table-given-numbers](table-given-numbers/) | RV32I | different | different | A table of four words that holds 0, 1, 2 and 4 against the index itself: the last word is one too large. |

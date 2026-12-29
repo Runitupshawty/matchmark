@@ -330,10 +330,10 @@ them:
 
 For each, a test changes one instruction in the code of the claim and shows that the same proof is refused.
 
-The search writes proofs of the first kind itself, in [`InStep.lean`](../../Matchmark/Prove/InStep.lean) and
-[`Rounds.lean`](../../Matchmark/Prove/Rounds.lean), for loops that go round one to one, with one start each and no
-loop inside. [How it works](../how-it-works.md#loops-in-step)
-says which code that covers and how the connecting statement is found.
+The search writes proofs of both kinds itself, for loops with one start each and no loop inside:
+[`InStep.lean`](../../Matchmark/Prove/InStep.lean) those of the first kind, and
+[`Rounds.lean`](../../Matchmark/Prove/Rounds.lean) both. [How it works](../how-it-works.md#loops-in-step) says which
+code that covers and how the connecting statement is found.
 
 ### What a proof consists of
 
@@ -364,7 +364,7 @@ one place to another, with branches. That is what the search proves with the
 
 ### Clauses for a round
 
-The solver gets each of the three lemmas as a problem of the kind it already solves, with a different start and
+The solver gets each of the lemmas 3 to 5 as a problem of the kind it already solves, with a different start and
 end. [`Sat/Round.lean`](../../Matchmark/Prove/Sat/Round.lean) has the three problems, and its theorem
 `equivalent_of_rounds` turns the three contradictions into the verdict:
 
@@ -389,9 +389,25 @@ the size; a run where it is false is one that does not come back.
 A store in a round is not covered: the loads behind it would read what it wrote, and the statement would have to say
 that the memory of both sides is the same after it ([planned](../../tasks/stores-in-rounds.md)).
 
-In the design, a function such as `wordsSum` is a row too. The solver never learns what it means. It gets one row for
-`wordsSum k`, one for `wordsSum (k + 1)`, and the clauses of an addition that join them with the word at `a0 + 4 * k`.
-That is `wordsSum_succ`, and the Lean proof uses it there.
+A sum of words is a row too, and the solver never learns what it means. A statement can name two: the sum of the first
+`k` words and that of the last `k`. The solver gets a row for each at `k` and at `k + 1`, and the clauses of an addition
+that join them with the word at `a0 + 4 * k` for the first, and with the word at `a0 + 4 * (length - (k + 1))` for the
+second. That is `wordsSum_succ`, and the Lean proof uses it there. These two words are loads like those of the code, so
+the clauses above say that a load at the same address reads the same word. At the start both sums are 0. At the finish
+both are the sum of all words, so they are one row.
+
+A loop behind a check has no place that every run gets to with no step done. The theorem
+`equivalent_of_rounds_behind_check` takes the verdict apart by the number of steps instead, and has two problems in place
+of the start:
+
+- **No step.** The clauses say that the register with the number of steps is 0. Each side is followed from the first
+  instruction to its `ret`, and the solver refutes "a place is open elsewhere, or the results differ". An instruction on
+  every way round the loop counts as elsewhere, so the search does not follow the loop.
+- **The first step.** The clauses say that the register is not 0. Each side is followed from the first instruction to
+  where the sides meet, and on from there as often as one step takes. The solver refutes "a place is open elsewhere, or
+  the statement with `k = 1` is false here".
+
+The round and the finish stay the same, because the statement does not say how the sides got to where they meet.
 
 The number of rounds left, `n`, is not a row. The statement names it only as "`k` + `n` is the length", so a round
 is a problem about `k` and `k + 1`.
@@ -419,18 +435,20 @@ left when none are.
 The search runs both sides on test inputs, as it does now, and records the registers each time a side is at the start
 of a loop. It then proposes:
 
-- *Which rounds belong together.* For a register on each side, `c1 * left - c2 * right = k`, with `c1` and `c2` from
-  1, 2, 4, 8 and 16, one of them 1, and `k` from the runs. In the in-step pair this matches the counter with the
-  pointer: `4 * counter - pointer = -a0` in every run.
+- *Which rounds belong together.* If one side goes `c1` rounds for each `c2` of the other in every run, with `c1` and
+  `c2` as small as they can be and 16 at most, then a step is `c1` rounds on the left and `c2` on the right. The
+  statement is about the starts of steps. The number of steps has to be the value of a register at the start, or that
+  value divided by a power of two if the claim says that it is a multiple of it.
 - *What is true there.* Every equation that all runs agree on: registers equal across the two sides, a register
   that is its value at the start plus a constant times the counter, a limit, and memory equal to what it was.
-- *A function.* When no sum is equal across the sides, each side's sum is compared with `wordsSum` and with the total
-  less `wordsSum`, at the counter.
+- *A function.* When registers are left over on both sides, they are compared with the sum of the first `k` words and
+  with that of the last `k`, which is the total less a `wordsSum`. The words are those that a load in one of the loops
+  goes through.
 
-For rounds that go one to one, `InStep.lean` proposes the equations, starts both loops from states in which the
-statement holds, and drops each part that one round breaks; Lean drops any part it cannot prove as well.
+`InStep.lean` proposes the equations, starts both loops from states in which the statement holds, and drops each part
+that one step breaks; Lean drops any part it cannot prove as well.
 
-The solver checks the round with the statement. If it finds an input that breaks it, the parts that this input
+The solver checks a step with the statement. If it finds an input that breaks it, the parts that this input
 refutes are dropped, the input is kept, and the next statement is tried on the kept inputs first, as in
 [Counter](https://shubhanigupta.github.io/pubs/oopsla20.pdf). Lean checks the result. A wrong guess only costs
 time.

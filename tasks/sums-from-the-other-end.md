@@ -2,7 +2,7 @@
 title: Prove a sum taken forward against one taken backward
 milestone: 3
 order: 144
-status: open
+status: done
 needs: loops-in-step-from-the-search
 size: medium
 touches: Matchmark/Prove/Loops.lean, Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, examples

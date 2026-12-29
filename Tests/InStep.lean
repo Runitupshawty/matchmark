@@ -35,13 +35,19 @@ def judged (dir : FilePath) (c : Claim) (d : Draft) : IO String := do
   | .ok file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
 
 /-- The pairs in `Tests/data/loops-in-step`, with the answer of `compare`: loops in step that are equal, and loops that
-look alike and are not. The ones that are not must never get `equivalent`. -/
+look alike and are not. The ones that are not must never get `equivalent`. For `unknown`, a part of the reason. -/
 def pairs : List (String × String) := [
   ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
   ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
   ("given-numbers", "equivalent"), ("absolute-sum", "equivalent"), ("test-at-the-end", "equivalent"),
+  ("two-by-four", "equivalent"), ("copy-two", "equivalent"), ("absolute-two", "equivalent"),
+  ("rare-word", "equivalent"), ("pointers-apart", "equivalent"), ("taken-away", "equivalent"),
+  ("check-and-test-first", "equivalent"), ("check-backward", "equivalent"), ("check-two", "equivalent"),
+  ("check-counts-sevens", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
-  ("only-zero", "different"), ("absolute-wrong-way", "different")]
+  ("only-zero", "different"), ("absolute-wrong-way", "different"), ("odd-length", "different"),
+  ("second-word-twice", "different"), ("rare-word-counts", "different"), ("check-returns-one", "different"),
+  ("check-first-left-out", "different"), ("check-left-out", "the loops are not in step")]
 
 /-- The claim of a pair. -/
 def pairClaim (name : String) : IO Claim := do
@@ -75,7 +81,8 @@ def pairsSuite : Suite where
       let got ← answer (dir / name) c
       let ok := match expected with
         | "equivalent" => got.startsWith "accepted: [Lean default, "
-        | _ => got.startsWith "different, accepted: [Lean default, "
+        | "different" => got.startsWith "different, accepted: [Lean default, "
+        | reason => got.startsWith "unknown: " && got.contains reason
       return check s!"{name}: {got}" ok
     Samples.sideBySide <| pairs.map fun (name, expected) => one name expected
 
