@@ -90,7 +90,14 @@ def Paths.both (s : Paths) (a b : Lit) : Lit × Paths :=
       families := bitBothFamilies a b ⟨s.next, 0, true⟩ ++ s.families
       facts := (s.facts.add fact (a.row + b.row)).add fact s.next })
 
-/-- A row that holds what row `x` holds if `c` is true, and otherwise what row `y` holds. -/
+/-- The number in row `x`, if it is the same in every run. -/
+def Paths.constant (s : Paths) (x : Nat) : Option Word := (Total.ofRow s.sums x).bind Total.number
+
+/--
+A row that holds what row `x` holds if `c` is true, and otherwise what row `y` holds. If both hold numbers that
+are the same in every run, as the cells of a table with given numbers do, the bits in which these are the same
+are known, and only the others get clauses.
+-/
 def Paths.choose (s : Paths) (c : Lit) (x y : Nat) : Nat × Paths :=
   if x = y then (x, s) else
     let found := (s.facts.get (c.row + (x + y))).findSome? fun
@@ -100,10 +107,19 @@ def Paths.choose (s : Paths) (c : Lit) (x y : Nat) : Nat × Paths :=
     match found with
     | some w => (w, s)
     | none =>
-      (s.next, { s with
-        next := s.next + 1
-        families := choiceFamilies c x y s.next ++ s.families
-        facts := s.facts.add (.choice c x y s.next) (c.row + (x + y)) })
+      let facts := s.facts.add (.choice c x y s.next) (c.row + (x + y))
+      match s.constant x, s.constant y with
+      | some a, some b =>
+        (s.next, { s with
+          next := s.next + 1
+          families := numberChoiceFamilies c a b s.next ++ s.families
+          known := choiceKnown a b s.next :: s.known
+          facts })
+      | _, _ =>
+        (s.next, { s with
+          next := s.next + 1
+          families := choiceFamilies c x y s.next ++ s.families
+          facts })
 
 /-- For each of these places a row that holds it: the one from `a` if `c` is true, otherwise from `b`. -/
 def Paths.chooseAll (s : Paths) (c : Lit) (a b : Nat → Nat) : List Nat → List Nat × Paths
@@ -435,13 +451,30 @@ theorem Paths.choose_holds {c : Lit} {x y : Nat} {chosen : Bool} {v w : Word} (s
     have hz : Puts (vs ++ more) s.next (if chosen then v else w) := fun rows hr => by
       rw [sound.next]
       exact hr.behind (j := 0) (by simp [more])
-    refine ⟨_, le, sound.add (more := more) (fun rows hr => ?_) ?_, rfl, hz⟩
-    · refine choiceFamilies_hold hc.bit ?_
-      rw [hz rows hr, (hc.mono le).eval rows hr, hx.mono le rows hr, hy.mono le rows hr]
-    · intro d hd
+    have new : ∀ d ∈ s.facts.add (.choice c x y s.next) (c.row + (x + y)),
+        d.Holds (vs ++ more) ∨ d ∈ s.facts := by
+      intro d hd
       refine (Index.mem_add hd).imp_left ?_
       rintro rfl
       exact ⟨chosen, v, w, hc.mono le, hx.mono le, hy.mono le, hz⟩
+    split
+    · rename_i a b ha hb
+      have number {z : Nat} {u n : Word} (hu : Puts vs z u) (hn : s.constant z = some n) : u = n := by
+        obtain ⟨t, ht, hn⟩ := Option.bind_eq_some_iff.1 hn
+        have hr := starts_getD vs
+        rw [← hu _ hr, Total.ofRow_holds (sound.sums _ hr) ht, Total.number_holds hn]
+      cases number hx ha
+      cases number hy hb
+      refine ⟨_, le, sound.more (more := more) (ks := [choiceKnown v w s.next]) (fun rows hr => ?_)
+        (fun rows hr => ?_) (fun rows hr => sound.sums rows (hr.of_prefix le)) new, rfl, hz⟩
+      · refine numberChoiceFamilies_hold hc.bit ?_
+        rw [hz rows hr, (hc.mono le).eval rows hr]
+      · intro k hk
+        rw [List.mem_singleton.1 hk]
+        exact choiceKnown_holds (hz rows hr)
+    · refine ⟨_, le, sound.add (more := more) (fun rows hr => ?_) new, rfl, hz⟩
+      refine choiceFamilies_hold hc.bit ?_
+      rw [hz rows hr, (hc.mono le).eval rows hr, hx.mono le rows hr, hy.mono le rows hr]
 
 theorem Paths.chooseAll_holds {c : Lit} {a b : Nat → Nat} {regs : List Nat} {chosen : Bool}
     {va vb : Nat → Word} (sound : s.Sound vs course) (hc : Settles vs c chosen)

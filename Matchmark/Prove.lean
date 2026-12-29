@@ -47,8 +47,9 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
       s!"that breaks it: {Show.input claim input}."
   | none =>
     if !claim.known.isEmpty then
-      "A proof leaves out the numbers that the claim gives for memory, and the search for one ended with an " ++
-        s!"input for which the results may differ if memory holds other numbers: " ++
+      "A proof uses the numbers that the claim gives for memory only where it gives all bytes that one load " ++
+        "reads, and the search for one ended with an input for which the results may differ if memory holds " ++
+        s!"other numbers: " ++
         s!"{Show.input { claim with known := [] } input}. With " ++
         "the given numbers, a run shows no difference."
     else if cells.isEmpty then
