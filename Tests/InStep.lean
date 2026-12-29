@@ -40,8 +40,11 @@ def pairs : List (String × String) := [
   ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
   ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
   ("given-numbers", "equivalent"), ("absolute-sum", "equivalent"), ("test-at-the-end", "equivalent"),
+  ("two-by-four", "equivalent"), ("copy-two", "equivalent"), ("absolute-two", "equivalent"),
+  ("rare-word", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
-  ("only-zero", "different"), ("absolute-wrong-way", "different")]
+  ("only-zero", "different"), ("absolute-wrong-way", "different"), ("odd-length", "different"),
+  ("second-word-twice", "different"), ("rare-word-counts", "different")]
 
 /-- The claim of a pair. -/
 def pairClaim (name : String) : IO Claim := do

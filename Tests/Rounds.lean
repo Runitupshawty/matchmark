@@ -42,7 +42,8 @@ def found (dir : FilePath) (c : Claim) : IO String := do
   | .ok st => judged dir c st left.head right.head
 
 /-- Pairs with loads and without stores, which the solver proves from the statement found. -/
-def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfwords", "double-sum", "given-numbers"]
+def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfwords", "double-sum", "given-numbers",
+  "two-by-four"]
 
 /-- The proofs the judge has to accept: a name, and what the judge says. -/
 def proofs (dir : FilePath) : List (String × IO String) :=
@@ -63,7 +64,18 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
   let loads ← Tests.InStep.pairClaim "other-registers"
   let (left, right) ← IO.ofExcept (loops loads)
   let st ← IO.ofExcept (Statement.find loads left right)
+  let steps ← Tests.InStep.pairClaim "two-by-four"
+  let (one, more) ← IO.ofExcept (loops steps)
+  let two ← IO.ofExcept (Statement.find steps one more)
+  let inSteps (name why : String) (c : Claim) (st : Statement) :=
+    (name, why, judged (dir / name) c st one.head more.head)
   return [
+    inSteps "a length that may be odd" (mayFail "round")
+      { steps with assume := steps.assume.filter fun | .multipleOf r _ => r ≠ 11#5 | _ => true } two,
+    inSteps "steps of one word and four" (mayFail "round") steps { two with leftRounds := 1 },
+    inSteps "steps of four words and eight" (mayFail "round") steps { two with leftRounds := 4, rightRounds := 2 },
+    inSteps "steps of two words" (mayFail "round") steps { two with shift := 1 },
+    inSteps "steps of eight words, which the claim does not say" (mayFail "finish") steps { two with shift := 3 },
     from' "the counter starts at 1" (mayFail "start") c
       { given with facts := .linear false 6#5 { constant := 1#32, perRound := 1#32 } :: given.facts.drop 1 },
     from' "the counter goes up by 2" (mayFail "round") c
@@ -83,6 +95,61 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
       judged (dir / "outside") { loads with memory := loads.memory.map fun part => { part with size := 4 } } st
         left.head right.head)]
 
+/--
+In `rare-word`, `a6` is 0 on the left until the loop comes across the word `0x12345000`. All test runs agree that it
+stays 0. The solver names that word, and the statement without `a6` is proved.
+-/
+def dropped (dir : FilePath) : IO (List Result) := do
+  let c ← Tests.InStep.pairClaim "rare-word"
+  let (left, right) ← IO.ofExcept (loops c)
+  let st ← IO.ofExcept (Statement.find c left right)
+  let some start := MemoryDifferent.allowed c | throw <| IO.userError "no input counts"
+  let (proof, tried) ← Rounds.refine (← Workshop.setUp (dir / "rare") c) st left right start 300
+  let says ← match proof with
+    | .error e => pure s!"no proof: {e}"
+    | .ok file => pure (Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file))
+  let zero : Fact := .linear false 16#5 {}
+  -- a step from a state with this word, as the solver names it
+  let word : State := ⟨fun i => if i = 10#5 then 0x1000#32 else if i = 11#5 then 2#32 else 0#32,
+    fun a => if a = 0x1001#32 then 0x50#8 else if a = 0x1002#32 then 0x34#8 else if a = 0x1003#32 then 0x12#8 else 0#8⟩
+  let trial : Trial := ⟨word, some (0#32, word.regs, word.regs)⟩
+  let kept := (st.prune c left right [trial]).toOption.map (·.facts)
+  return [
+    check s!"the proof without a part that is false for one word: {says}" (says.startsWith "accepted: [Lean default, "),
+    check "test runs agree that a6 stays 0" (st.facts.contains zero),
+    check s!"the solver's input drops only that: {repr (tried.map (·.facts))}"
+      (tried.map (·.facts) == [st.facts, st.facts.filter (· ≠ zero)]),
+    check s!"a step that comes across the word drops it: {repr kept}" (kept == some (st.facts.filter (· ≠ zero)))]
+
+/-- How many rounds go in a step, and what the number of steps needs in the conditions. -/
+def steps : IO (List Result) := do
+  let c ← Tests.InStep.pairClaim "two-by-four"
+  let found (c : Claim) := do
+    let (left, right) ← loops c
+    let st ← Statement.find c left right
+    return (st.leftRounds, st.rightRounds, st.shift)
+  let says (counts : List (Nat × Nat)) := match ratio counts with
+    | .ok (a, b) => s!"{a} to {b}"
+    | .error e => e
+  let odd : Claim := { c with assume := c.assume.filter fun | .multipleOf r _ => r ≠ 11#5 | _ => true }
+  let st : Statement := { registersOnly with rounds := 11#5 }
+  return [
+    check "two words against four" (found c |>.toOption |> (· == some (2, 1, 2))),
+    check "four words against two" (found { c with left := c.right, right := c.left } |>.toOption |> (· == some (1, 2, 2))),
+    check "no statement without the condition on the length" (found odd |>.toOption |> (·.isNone)),
+    check "two to one" (says [(0, 0), (4, 2), (2, 1)] == "2 to 1"),
+    check "two to three" (says [(4, 6), (2, 3)] == "2 to 3"),
+    check "one run apart" (says [(4, 2), (2, 2)] == "the loops are not in step: in a test run they went 2 and 2 rounds"),
+    check "too many rounds" (says [(17, 1)] == "the loops are not in step: in a test run they went 17 and 1 rounds"),
+    check "no rounds on one side" (says [(4, 0)] == "the loops are not in step: in a test run they went 4 and 0 rounds"),
+    check "no rounds" (says [(0, 0)] == "no test run went round twice"),
+    check "a multiple of 4 counts steps of 4" ({ st with shift := 2 }.whole [.multipleOf 11#5 4]),
+    check "a multiple of 4 counts steps of 2" ({ st with shift := 1 }.whole [.multipleOf 11#5 4]),
+    check "a multiple of 4 does not count steps of 8" (!{ st with shift := 3 }.whole [.multipleOf 11#5 4]),
+    check "another register" (!{ st with shift := 1 }.whole [.multipleOf 10#5 4]),
+    check "a shift by 32" (!{ st with shift := 32 }.whole [.multipleOf 11#5 (2 ^ 32)]),
+    check "steps of one round need no condition" (st.whole [])]
+
 def suite : Suite where
   name := "rounds from the solver"
   run _ := IO.FS.withTempDir fun dir => do
@@ -94,6 +161,6 @@ def suite : Suite where
     let refused ← (← refused dir).mapM fun (name, why, says) => do
       let got ← says
       return check s!"{name}: {got}" (got == s!"no proof: {why}")
-    return .all (accepted ++ refused)
+    return .all (accepted ++ refused ++ (← dropped dir) ++ (← steps))
 
 end Tests.Rounds
