@@ -485,6 +485,7 @@ def arm_evidence(claim, expected, seconds=120):
 KEPT = {2, 3, 4, 8, 9, *range(18, 28)}  # sp, gp, tp, s0-s11
 STACK = (0x7000, 0x8000)  # the stack: from this address up to the one before the second
 START_SP, RETURN = 0x7f00, 0x100
+USES = ('read', 'write', 'fill', 'scratch')  # what a function may do with a part of memory
 GROUPS = {'t0-t6': [5, 6, 7, 28, 29, 30, 31], 'a0-a7': list(range(10, 18)), 'a1-a7': list(range(11, 18))}
 
 
@@ -496,8 +497,16 @@ def signed(value, bits):
     return value - (1 << bits) if value >> (bits - 1) & 1 else value
 
 
+def place_of(part):
+    """How far the part begins behind its register."""
+    return int(part.get('offset', '0'), 0)
+
+
 def run_side(claim, side, inputs, answers):
-    """The calls of one side as (name, values of the arguments), and the registers and memory at its end."""
+    """
+    The calls of one side as (name, values of the arguments, bytes that the function reads, memory outside of the
+    stack), and the registers and memory at its end.
+    """
     words = {}
     for piece in claim[side]:
         for i, word in enumerate(piece['code']):
@@ -518,17 +527,25 @@ def run_side(claim, side, inputs, answers):
             sp = regs[2]
             assert sp % 16 == 0 and STACK[0] + g.get('stack', 0) <= sp <= STACK[1], 'a call that does not count'
             outside = sorted((a, v) for a, v in memory.items() if not STACK[0] <= a < STACK[1] and v)
+            parts = [([(regs[NAMES[part['at']]] + place_of(part) + i) & MASK for i in range(part['bytes'])],
+                      part['access']) for part in g.get('memory', [])]
             events.append((g['name'], tuple(regs[r] for r in registers(g['arguments'] + g.get('mayRead', []))),
-                           outside))
+                           [[memory.get(a, 0) for a in part] for part, access in parts if access != 'fill'], outside))
             answer, back = answers[len(events) - 1], regs[1]
             for r in range(1, 32):
                 if r in registers(g['results']) or r not in KEPT:
                     regs[r] = answer
             for part in claim['function'].get('memory', []):  # memory outside of the stack gets the same bytes
-                at = (inputs.get(NAMES[part['at']], 0) + int(part.get('offset', '0'), 0)) & MASK
+                if part['at'] == 'sp':
+                    continue
+                at = (inputs.get(NAMES[part['at']], 0) + place_of(part)) & MASK
                 assert not STACK[0] <= at < STACK[1]
                 for i in range(part['bytes']):
                     memory[at + i] = answer >> (8 * (i % 4)) & 255
+            for part, access in parts:  # and so do the parts in the stack to which the function writes
+                for i, a in enumerate(part):
+                    if STACK[0] <= a < STACK[1] and access in ('write', 'fill'):
+                        memory[a] = answer >> (8 * (i % 4)) & 255
             pc, regs[0] = back, 0
             continue
         w = words[pc]
@@ -586,7 +603,9 @@ def first_difference(claim, left, right):
             return f'at call {k + 1} the left side {name(one)} and the right side {name(other)}'
         if one[1] != other[1]:
             return f'at call {k + 1} of {one[0]} the arguments are {one[1]} on the left and {other[1]} on the right'
-        if one[2] != other[2]:  # the function could tell the sides apart, so what follows perhaps does not count
+        if one[2] != other[2]:
+            return f'at call {k + 1} of {one[0]} the memory that it reads differs'
+        if one[3] != other[3]:  # the function could tell the sides apart, so what follows perhaps does not count
             return None
     counted = sorted(set(registers(claim['function']['results'])) | KEPT)
     for r in counted:
@@ -595,47 +614,91 @@ def first_difference(claim, left, right):
     outside = lambda memory: {a: v for a, v in memory.items() if not STACK[0] <= a < STACK[1]}
     if outside(left_memory) != outside(right_memory):
         return 'at the end memory outside of the stack differs'
+    for part in claim['function'].get('memory', []):
+        if part['at'] == 'sp' and part['access'] in ('write', 'fill'):
+            for a in range(START_SP + place_of(part), START_SP + place_of(part) + part['bytes']):
+                if left_memory.get(a, 0) != right_memory.get(a, 0):
+                    return f'at the end the byte at 0x{a:08x} differs'
     return None
+
+
+def places(part):
+    """The bytes of a part that the compared function gets, as (register, distance from its first value)."""
+    return [(NAMES[part['at']], place_of(part) + i) for i in range(part['bytes'])]
 
 
 def symbolic_side(claim, side, initial, answers):
     """
-    Like `run_side`, for all inputs at once: the calls as (function, registers), and the registers at the end.
-    Only for code without branches that uses no memory but its stack frame.
+    Like `run_side`, for all inputs at once: the calls as (function, registers, where its parts are, memory), and the
+    registers and memory at the end. Only for code without branches. A byte of memory is named by a register and how far
+    it is behind the register's first value.
     """
+    function = claim['function']
     words = {int(piece['at'], 0) + 4 * i: int(word, 16) for piece in claim[side] for i, word in enumerate(piece['code'])}
     named = {int(g[side], 0): g for g in claim['calls']}
-    regs, top = initial[:], initial[2]
-    frame = {}  # the byte at each distance below `sp` at the start
-
-    def below(value):
-        distance = z3.simplify(top - value)
-        assert z3.is_bv_value(distance), 'an address that is not in the stack frame'
-        return distance.as_long()
+    regs, stack = initial[:], function.get('stack', 0)
+    uses = {}  # what the function may do with each byte that its caller gives it
+    for part in function.get('memory', []):
+        for place in places(part):
+            uses.setdefault(place, set()).add(part['access'])
 
     def unknown(bits):
         return z3.FreshConst(z3.BitVecSort(bits), side)  # nothing says that the other side has the same
 
+    memory = {place: unknown(8) if access == {'fill'} else z3.BitVec('byte %d behind x%d' % place[::-1], 8)
+              for place, access in uses.items()}
+
+    def find(value):
+        for base in {2, *(base for base, _ in uses)}:
+            distance = z3.simplify(value - initial[base])
+            if z3.is_bv_value(distance):
+                return base, signed(distance.as_long(), 32)
+        raise AssertionError('an address that is not in the memory of the function')
+
+    def allowed(place, write, below=0):
+        """Whether the byte is in the stack frame, at or above the stack pointer, or in a part from the caller."""
+        frame = place[0] == 2 and below <= place[1] < 0
+        return frame or bool(uses.get(place, set()) & ({'write', 'fill', 'scratch'} if write else {*USES}))
+
     events = []
-    pc = num(int(claim['function'][side], 0))
+    pc = num(int(function[side], 0))
     for _ in range(10000):
         pc = z3.simplify(pc)
         if not z3.is_bv_value(pc):
             assert z3.eq(pc, z3.simplify(initial[1])), 'a jump to an address that is not known'
-            return events, regs
+            return events, regs, memory
         at = pc.as_long()
         if at in named:
             g = named[at]
-            depth = below(regs[2])
-            assert not g.get('memory') and g.get('returns', True), 'a function that the evidence does not cover'
-            assert depth % 16 == 0 and depth + g.get('stack', 0) <= claim['function'].get('stack', 0)
-            events.append((g, regs[:]))
+            base, depth = find(regs[2])
+            assert base == 2 and depth % 16 == 0 and g.get('stack', 0) - stack <= depth <= 0, 'too little stack'
+            assert g.get('returns', True), 'a function that the evidence does not cover'
+            parts = []
+            for part in g.get('memory', []):
+                base, first = find(regs[NAMES[part['at']]] + num(place_of(part)))
+                parts.append([(base, first + i) for i in range(part['bytes'])])
+                assert all(allowed(place, part['access'] != 'read', depth) for place in parts[-1]), 'memory of others'
+            everything = [place for part in parts for place in part]
+            assert len(everything) == len(set(everything)), 'parts that share a byte'
+            for place in everything:
+                memory.setdefault(place, unknown(8))
+            events.append((g, regs[:], parts, dict(memory)))
             if len(events) > len(answers):
-                answers.append([z3.FreshConst(z3.BitVecSort(32), 'answer') for _ in range(32)])
+                answers.append(([z3.FreshConst(z3.BitVecSort(32), 'answer') for _ in range(32)],
+                                [[z3.FreshConst(z3.BitVecSort(8), 'answer') for _ in part] for part in parts]))
             results, pc = registers(g['results']), regs[1]
-            regs = [num(0)] + [answers[len(events) - 1][r] if r in results else regs[r] if r in KEPT else unknown(32)
+            numbers, contents = answers[len(events) - 1]
+            regs = [num(0)] + [numbers[r] if r in results else regs[r] if r in KEPT else unknown(32)
                                for r in range(1, 32)]
-            frame = {place: byte for place, byte in frame.items() if place <= depth}
+            # The bytes below the stack pointer are gone, and a byte that is perhaps outside of the stack can change.
+            memory = {place: byte if place[0] == 2 else unknown(8)
+                      for place, byte in memory.items() if place[0] != 2 or place[1] >= depth}
+            for part, there, content in zip(g.get('memory', []), parts, contents):
+                for place, byte in zip(there, content):
+                    if part['access'] == 'scratch':
+                        memory[place] = unknown(8)
+                    elif part['access'] != 'read' or place[0] != 2:
+                        memory[place] = byte
             continue
         w = words[at]
         opcode, rd, f3, rs1, rs2 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31
@@ -648,14 +711,19 @@ def symbolic_side(claim, side, initial, answers):
             assert f3 == 0 and w >> 20 == 0
             value, pc = pc, regs[rs1]  # `ra` at the start is even
         elif opcode in (0x03, 0x23):
-            size, offset = 1 << (f3 & 3), w >> 25 << 5 | rd if opcode == 0x23 else w >> 20
-            place = below(regs[rs1] + num(signed(offset, 12)))
-            assert place % size == 0 and size <= place <= claim['function'].get('stack', 0)
+            size, behind = 1 << (f3 & 3), w >> 25 << 5 | rd if opcode == 0x23 else w >> 20
+            base, first = find(regs[rs1] + num(signed(behind, 12)))
+            whole = size == 1 or base == 2 or any(
+                NAMES.get(c.get('register')) == base and c.get('multipleOf', 1) % size == 0
+                for c in function.get('assume', []))
+            assert first % size == 0 and whole, 'an address that is perhaps no multiple of the size'
+            there = [(base, first + i) for i in range(size)]
+            assert all(allowed(place, opcode == 0x23, -stack) for place in there), 'memory of others'
             if opcode == 0x23:
-                for i in range(size):
-                    frame[place - i] = z3.Extract(8 * i + 7, 8 * i, regs[rs2])
+                for i, place in enumerate(there):
+                    memory[place] = z3.Extract(8 * i + 7, 8 * i, regs[rs2])
                 continue
-            value = z3.Concat(*[frame.setdefault(place - i, unknown(8)) for i in reversed(range(size))], z3.BitVecVal(0, 1))
+            value = z3.Concat(*[memory.setdefault(place, unknown(8)) for place in reversed(there)], z3.BitVecVal(0, 1))
             value = z3.Extract(8 * size, 1, value)
             if size < 4:
                 value = (z3.ZeroExt if f3 & 4 else z3.SignExt)(32 - 8 * size, value)
@@ -668,25 +736,45 @@ def symbolic_side(claim, side, initial, answers):
 
 def same_calls(claim, seconds):
     """Whether Z3 finds no way in which the two sides differ, whatever the called functions answer."""
-    function = claim['function']
-    assert not function.get('memory'), 'memory that the evidence does not cover'
-    shared = set(registers(function['arguments'])) | {3, 4}
+    function, given = claim['function'], claim['function'].get('memory', [])
+    shared = set(registers(function['arguments'] + function.get('mayRead', []))) | {3, 4}
+    assert all(part['at'] == 'sp' or NAMES[part['at']] in shared for part in given), 'memory at two addresses'
+    assert sum(part['bytes'] for part in given) <= 4096, 'more memory than the evidence covers'
+    for i, one in enumerate(given):  # a byte has only one name if no two parts with a store share it
+        for other in given[:i]:
+            assert one['at'] == other['at'] or one['access'] == other['access'] == 'read' or any(
+                set(c.get('apart', [])) == {one['name'], other['name']} for c in function.get('assume', [])), \
+                'parts that perhaps share a byte'
     sides = [[num(0)] + [z3.BitVec(f'x{r}' if r in shared else f'x{r}-{side}', 32) for r in range(1, 32)]
              for side in ('left', 'right')]
     answers = []
-    (left_events, left), (right_events, right) = [
+    (left_events, left, left_memory), (right_events, right, right_memory) = [
         symbolic_side(claim, side, initial, answers) for side, initial in zip(('left', 'right'), sides)]
-    assert [g['name'] for g, _ in left_events] == [g['name'] for g, _ in right_events]
+    assert [g['name'] for g, *_ in left_events] == [g['name'] for g, *_ in right_events]
     wrong = []
-    for (g, one), (_, other) in zip(left_events, right_events):
+
+    def compare(places, others, memory, other):
+        wrong.extend(memory[place] != other[place_there] for place, place_there in zip(places, others))
+
+    for (g, one, parts, memory), (_, other, others, memory_there) in zip(left_events, right_events):
         wrong += [one[r] != other[r] for r in {*registers(g['arguments'] + g.get('mayRead', [])), 3, 4}]
-        wrong += [z3.Not(meets(condition, regs)) for condition in g.get('assume', []) for regs in (one, other)]
+        wrong += [z3.Not(meets(condition, regs, g.get('memory', [])))
+                  for condition in g.get('assume', []) for regs in (one, other)]
+        for part, there, there_too in zip(g.get('memory', []), parts, others):
+            frames = all(base == 2 and distance < 0 for base, distance in there + there_too)
+            assert frames or there == there_too, 'a part at two places'
+            if part['access'] != 'fill':
+                compare(there, there_too, memory, memory_there)
+        outside = [place for place in memory if place[0] != 2]
+        compare(outside, outside, memory, memory_there)
     results = set(registers(function['results']))
     wrong += [left[r] != right[r] for r in results]
     wrong += [end[r] != initial[r] for end, initial in zip((left, right), sides) for r in KEPT - results]
+    counted = [place for part in given if part['access'] != 'scratch' for place in places(part)]
+    compare(counted, counted, left_memory, right_memory)
     solver = z3.Solver()
     solver.set(timeout=seconds * 1000)
-    solver.add(*[meets(condition, regs) for condition in function.get('assume', []) for regs in sides], z3.Or(*wrong))
+    solver.add(*[meets(condition, regs, given) for condition in function.get('assume', []) for regs in sides], z3.Or(*wrong))
     result = solver.check()
     assert result != z3.unknown, solver.reason_unknown()
     return result == z3.unsat
@@ -695,7 +783,7 @@ def same_calls(claim, seconds):
 def calls_evidence(claim, expected, seconds):
     numbers = [0, 1, 2, 0x80000000, 0xffffffff]
     arguments = registers(claim['function']['arguments'] + claim['function'].get('mayRead', []))
-    arguments += [NAMES[part['at']] for part in claim['function'].get('memory', [])]
+    arguments += [NAMES[part['at']] for part in claim['function'].get('memory', []) if part['at'] != 'sp']
     for value in numbers:
         inputs = {r: value for r in arguments}
         for answer in numbers:
@@ -711,9 +799,12 @@ def calls_evidence(claim, expected, seconds):
                         f'of memory that the compared function gets: {found}. Reproduce with examples/evidence.py.')
     assert same_calls(claim, seconds), 'no difference found for a claim with calls, and Z3 does not say that there is none'
     assert expected['truth'] == 'equivalent'
-    return (f'Z3 {z3.get_version_string()} found no difference for any registers at the start and any answers of the '
-            'called functions: the calls and their arguments, the results, and the registers that a function must leave '
-            'as they were. Each side has its own numbers in every register that a called function may change. '
+    memory = any(g.get('memory') for g in [claim['function'], *claim['calls']])
+    return (f'Z3 {z3.get_version_string()} found no difference for any registers {"and memory " if memory else ""}at the '
+            'start and any answers of the called functions: the calls and their arguments, '
+            f'{"the memory that each function gets, " if memory else ""}the results, and the registers that a function '
+            'must leave as they were. Each side has its own numbers in every register that a called function may change'
+            f'{" and in all memory that no description says to be the same" if memory else ""}. '
             'Reproduce with examples/evidence.py.')
 
 

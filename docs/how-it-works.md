@@ -388,9 +388,11 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Lookup.lean` | Loads and stores in a table: the choice between its numbers, and whether the address is that of one of them |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and so can a result that is 0 or 1. Two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
-| `Half.lean` | Code with calls: the rows of one side, its registers and the bytes of its stack frame |
-| `CallRun.lean` | Code with calls: what an instruction does to the rows of one side, up to the next call or the end |
+| `Half.lean` | Code with calls: the rows of one side, for its registers and the bytes of memory that are known |
+| `Keys.lean` | Code with calls: names for the bytes of memory, which of them the code may use, and which ranges share no byte |
+| `CallRun.lean` | Code with calls: what an instruction does to the rows of one side and to the bytes that both sides have in common, up to the next call or the end |
 | `CallDemand.lean` | Code with calls: the conditions of a called function as pairs of rows |
+| `CallMemory.lean` | Code with calls: where the memory of a called function is, what has to be the same in it, and what is known after the call |
 | `CallWalk.lean` | Code with calls: both sides from call to call, and the rows that a call makes new |
 | `CallProblem.lean` | What `Check.lean` does, for a claim with calls |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |

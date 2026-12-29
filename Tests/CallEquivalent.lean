@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.CallEquivalent
 import Tests.CallDifferent
+import Tests.CallMemoryPairs
 
 /-!
 Checks the search for proofs that two pieces of code with calls do the same: which pairs get one, and that a pair that
@@ -12,7 +13,7 @@ only looks alike gets none.
 
 namespace Tests.CallEquivalent
 
-open Matchmark Matchmark.Prove Tests.Calls Tests.CallDifferent
+open Matchmark Matchmark.Prove Tests.Calls Tests.CallDifferent Tests.CallMemoryPairs
 
 /-- `return g(2 * x) + 1;` on the left and `return g(2 * x) + 2;` on the right -/
 def twiceAndMore : Calls.Claim := { twice with
@@ -137,6 +138,9 @@ inductive Expected
   /-- no proof, and a reason with these words -/
   | reason (part : String)
 
+/-- `p` and `q` do not point to one number. -/
+def notOne : List Cond := [.apart ⟨10#5, 0#32, 4, .write⟩ ⟨11#5, 0#32, 4, .write⟩]
+
 /-- Pairs and what the search finds for them -/
 def table : List (String × Calls.Claim × Expected) := [
   ("return g(2 * x) + 1 with a shift and with an addition", twice, .proof),
@@ -182,16 +186,50 @@ def table : List (String × Calls.Claim × Expected) := [
     .reason "`sp` on the right side is not known to be a multiple of 16 with 32 bytes"),
   ("47 bytes of stack where the left side and g take 48", withStack 47,
     .reason "`sp` on the left side is not known to be a multiple of 16 with 32 bytes"),
-  ("int x = 5; g(&x); and int x = 7; g(&x);", otherVariable,
-    .reason "does not cover the memory that the function gets"),
-  ("g(…, 5); and g(…, 7); on the stack", otherArgument, .reason "does not cover the memory that the function gets"),
-  ("a load before and after g(&x)", movedLoad, .reason "does not cover the memory that the function gets"),
+  ("int x = 5; g(&x); and int x = 7; g(&x);", otherVariable, .difference),
+  ("g(…, 5); and g(…, 7); on the stack", otherArgument, .difference),
+  ("a load before and after g(&x)", movedLoad, .difference),
   ("other numbers in a register that is no result", otherScratchRegister, .reason "At the end the proof does not show"),
   ("a number that the called function perhaps reads", perhapsRead,
     .reason "At call 1, of g, the proof does not show that a1"),
   ("one answer of g with a branch", constantOfTwo, .reason "cover no branches"),
-  ("memory of the compared function", scratchByte, .reason "memory that the compared function gets"),
-  ("an address in the stack that is returned", addressReturned, .reason "At the end the proof does not show that a0")]
+  ("another number in the memory for an argument of the compared function", scratchByte, .proof),
+  ("an address in the stack that is returned", addressReturned, .reason "At the end the proof does not show that a0"),
+  ("g(&x)", localVariable, .proof),
+  ("g(&x) without optimization on the right", localUnoptimized, .proof),
+  ("g(&x) with another number in x", localOther, .difference),
+  ("a load of x after g(&x) and before it", localMoved, .difference),
+  ("x after g(&x), which only reads it", localKnown .read, .proof),
+  ("x after g(&x), which writes to it", localKnown .write, .difference),
+  ("x after g(&x), which leaves something in it", localKnown .scratch, .difference),
+  ("a number in x and none for g(&x), which fills it", localUnset .fill, .proof),
+  ("a number in x and none for g(&x), which reads it", localUnset .write, .reason "the 4 bytes from a0"),
+  ("g(&x, &x) and g(&x, &y)", localTwice, .reason "share a byte"),
+  ("a ninth argument", ninthArgument, .proof),
+  ("another ninth argument", ninthOther, .difference),
+  ("the ninth argument of the compared function", ownNinth, .proof),
+  ("another calculation with it", ownNinthOther, .difference),
+  ("what is left in the place of a ninth argument", scratchLater, .reason "At the end the proof does not show that a0"),
+  ("memory of the caller", callerMemory .write .write, .proof),
+  ("memory of the caller that the called function reads", callerMemory .write .read, .proof),
+  ("memory of the caller that the compared function may not write to", callerMemory .read .read,
+    .reason "not in memory that f gets for this"),
+  ("memory of the caller, without optimization on the right", callerUnoptimized, .proof),
+  ("a load of it after the call and before it", callerLoadMoved, .difference),
+  ("another number in it at the end", callerOther, .difference),
+  ("a load of it after a call that does not get it, and before", callerUnseen [],
+    .reason "both sides have the same in the 4 bytes from a0"),
+  ("a load of it after a call that only reads it at this place, and before", callerUnseen [⟨10#5, 0#32, 4, .read⟩],
+    .difference),
+  ("a load of it after a call that writes to it, and before", callerUnseen [⟨10#5, 0#32, 4, .write⟩], .difference),
+  ("a load of it after a call that writes to it", callerLater [⟨10#5, 0#32, 4, .write⟩], .proof),
+  ("a load of it after a call that does not get it", callerLater [],
+    .reason "both sides have the same in the 4 bytes from a0"),
+  ("*p = 1; *q = 2; and *p, where p is perhaps q", perhapsOnePlace [], .reason "4 bytes from a0"),
+  ("*p = 1; *q = 2; and *p, where p is not q", perhapsOnePlace notOne, .proof),
+  ("two stores in the other order, where p is perhaps q", otherStoreOrder [], .reason "4 bytes from a0"),
+  ("two stores in the other order, where p is not q", otherStoreOrder notOne, .proof),
+  ("ten calls of g(&x)", tenLocal, .proof)]
 
 /-- Whether the search ends as expected, up to the solver's answer. Lean does not check the proof here. -/
 def meets (w : Workshop) (c : Calls.Claim) (expected : Expected) : IO (Bool × String) := do
@@ -217,8 +255,8 @@ def questions : List (String × Calls.Claim × Bool) := [
   ("47 bytes of stack where the left side and g take 48", withStack 47, false),
   ("a called function that needs more stack than there is", deepCall, false),
   ("a stack pointer that is no multiple of 16 at the call", unaligned, false),
-  ("a called function that gets memory", otherVariable, false),
-  ("a compared function that gets memory", scratchByte, false),
+  ("a called function that gets memory", otherVariable, true),
+  ("a compared function that gets memory", scratchByte, true),
   ("a branch", constantOfTwo, false),
   ("a call on one side only", leftOut, false)]
 

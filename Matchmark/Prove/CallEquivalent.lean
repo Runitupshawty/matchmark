@@ -62,11 +62,42 @@ structure Need where
   /-- at which call or whether at the end, and what is not shown there -/
   text : String
 
-/-- What `walk` asks of the solver, in words, and the rows of the answers -/
+/-- What a call can change, as far as the proof knows it -/
+structure Reached where
+  /-- the rows of the registers on the left after the call -/
+  registers : List (Reg × Nat)
+  /-- where the parts are that the function gets -/
+  parts : List Spot
+
+/-- A byte of memory that both sides know as the same number -/
+structure Seen where
+  /-- how many calls were before -/
+  calls : Nat
+  /-- whether the key is the one of the right side -/
+  right : Bool
+  key : Nat
+  row : Nat
+
+/-- What `walk` asks of the solver, in words, and the rows of the input and the answers -/
 structure Look where
   needs : List Need := []
-  /-- the rows of the registers on the left after each call -/
-  answers : List (List (Reg × Nat)) := []
+  answers : List Reached := []
+  bytes : List Seen := []
+
+/-- The bytes at a key, in words. The register is the one at the start. -/
+private def bytesText (k n : Nat) : String :=
+  s!"the {Show.part ⟨.ofNat 5 (k / 2 ^ 32), .ofNat 32 k, n, .read⟩} at the start"
+
+/-- Why the proof does not follow a load or a store. -/
+private def accessText (f : Calls.Function) (t : Two) (reg : Reg) (offset : Word) (size : Nat) (store : Bool) : String :=
+  match t.own.key f t.rows reg offset with
+  | none => "its address is not known to be a register at the start plus a constant."
+  | some k =>
+    let use := if store then "store to" else "load"
+    if size ≠ 1 && !wholeKey f k size then
+      s!"it uses {bytesText k size}, and this address is not known to be a multiple of {size}."
+    else s!"it would {use} {bytesText k size}. These are not in the {f.stack} bytes below `sp` at the start, and not " ++
+      s!"in memory that {Show.named f} gets for this."
 
 /-- Follows one side like `Two.run`. If that is not possible, it says why. -/
 private def follow (f : Calls.Function) (code : List Piece) (named : List (Word × Calls.Function)) (side : String) :
@@ -81,9 +112,8 @@ private def follow (f : Calls.Function) (code : List Piece) (named : List (Word 
       | none => throw s!"{place} the claim has no code there."
       | some none => throw s!"{place} the processor model does not cover it."
       | some (some (.branch ..)) => throw s!"{place} proofs about code with calls cover no branches."
-      | some (some (.load ..)) | some (some (.store ..)) =>
-        throw <| s!"{place} its address is not known to be `sp` at the start plus a constant, " ++
-          s!"a multiple of its size and in the {f.stack} bytes below that `sp`."
+      | some (some (.load op _ reg offset)) => throw s!"{place} {accessText f t reg offset op.size false}"
+      | some (some (.store op reg _ offset)) => throw s!"{place} {accessText f t reg offset op.size true}"
       | some (some .ret) => throw s!"{place} it is not known to return to the instruction behind the latest call."
       | some (some _) => throw s!"{place} the proof has no clauses for this calculation."
   | _, w, t => return (w, t)
@@ -100,21 +130,65 @@ private def demands (place : String) (g : Calls.Function) (t : Two) : Except Str
       rows := next
   return (needs.toList, { t with rows })
 
+/-- The memory that has to hold the same, as needs. This does what `Two.needs` does. -/
+private def sameMemory (place : String) (f : Calls.Function) (t : Two) (ranges : List (Tie × String)) :
+    Except String (List Need) := do
+  let mut needs : Array Need := #[]
+  for (tie, name) in ranges do
+    let text := s!"{place} the proof does not show that both sides have the same in {name}."
+    let some goals := t.agree f [tie] | throw text
+    needs := needs ++ (goals.map fun rows => ⟨rows, text⟩).toArray
+  -- bytes that are perhaps outside of the stacks, where every function can read them
+  for (k, _) in t.own.cells ++ t.other.cells do
+    unless k / 2 ^ 32 = 2 do
+      let text := s!"{place} the proof does not show that both sides have the same in {bytesText k 1}."
+      let some z := t.own.cell k | throw text
+      let some z' := t.other.cell k | throw text
+      needs := needs.push ⟨(z, z'), text⟩
+  return needs.toList
+
+/-- Where the parts are that a called function gets, and what has to hold the same in them. -/
+private def partsAt (place : String) (f g : Calls.Function) (t : Two) (d d' : Nat) :
+    Except String (List Spot × List Need) := do
+  let name (p : Calls.Memory) := s!"the {Show.part ⟨p.reg, p.offset, p.size, .read⟩}"
+  let mut spots : Array (Spot × Calls.Memory) := #[]
+  for p in g.memory do
+    let some x := t.spot f d d' p
+      | throw <| s!"{place} the proof does not show that {name p} are in the stack frame on both sides, or in the same " ++
+          s!"memory that {Show.named f} gets."
+    for (y, q) in spots do
+      unless x.fits f y && y.fits f x do
+        throw s!"{place} the proof does not show whether {name q} and {name p} share a byte."
+    spots := spots.push (x, p)
+  let read := spots.toList.filter (·.1.use ≠ .fill)
+  let needs ← sameMemory place f t (read.map fun (x, p) => (x.toTie, name p))
+  return (spots.toList.map (·.1), needs)
+
+/-- The bytes that got a row while the other side ran. Only a byte that is the same on both sides gets one then. -/
+private def seen (calls : Nat) (right : Bool) (before after : Half) : List Seen :=
+  (after.cells.take (after.cells.length - before.cells.length)).filterMap fun (key, z) =>
+    z.map fun row => { calls, right, key, row }
+
 /-- Follows both sides like `walk`. If that is not possible, it says why. -/
 private def look (c : Calls.Claim) (events : Nat) : Except String Look := do
   let name (i : Reg) := ClaimFile.regName i
   let namedLeft := c.calls.map fun f => (f.left, f)
   let namedRight := c.calls.map fun f => (f.right, f)
   let f := c.function
-  if let part :: _ := f.memory then
-    throw s!"Proofs do not cover memory that the compared function gets, such as the part at {name part.reg}."
+  for p in f.memory do
+    unless p.reg = 2#5 || shared f p.reg.toNat do
+      throw <| s!"{Show.named f} gets memory at {name p.reg}, and nothing says that {name p.reg} is the same on both " ++
+        "sides at the start: it is not in `arguments` or `mayRead`."
   let mut found : Look := {}
   let mut p : Where := .at f.left []
   let mut q : Where := .at f.right []
   let mut t := begin f
   for k in [1:events + 1] do
     let (p', t') ← follow f c.left namedLeft "left" CallDifferent.steps p t
-    let (q', t') ← follow f c.right namedRight "right" CallDifferent.steps q t'.swap
+    found := { found with bytes := seen (k - 1) true t.other t'.other ++ found.bytes }
+    t := t'.swap
+    let (q', t') ← follow f c.right namedRight "right" CallDifferent.steps q t
+    found := { found with bytes := seen (k - 1) false t.other t'.other ++ found.bytes }
     t := t'.swap
     let same (place : String) (i : Reg) : Need :=
       ⟨(t.own.row i.toNat, t.other.row i.toNat), s!"{place} the proof does not show that {name i} is the same."⟩
@@ -125,21 +199,24 @@ private def look (c : Calls.Claim) (events : Nat) : Except String Look := do
           s!"At the end the proof does not show that the {side} side returns to its caller."⟩ ::
           (kept.filter fun i => !isIn i f.results).map fun i => ⟨(h.row i.toNat, startRow f h.shift i.toNat),
             s!"At the end the proof does not show that {name i} on the {side} side is what it was at the start."⟩
+      let memory ← sameMemory "At the end" f t ((finals f).map fun tie => (tie, bytesText tie.own tie.size))
       return { found with
-        needs := found.needs ++ back "left" t.own z ++ back "right" t.other z' ++ f.results.map (same "At the end") }
+        needs := found.needs ++ memory ++ back "left" t.own z ++ back "right" t.other z' ++ f.results.map (same "At the end") }
     | .call g left, .call g' right =>
       let place := s!"At call {k}, of {Show.named g},"
       unless g = g' do throw s!"At call {k} the left side calls {Show.named g} and the right side {Show.named g'}."
-      unless g.memory.isEmpty do throw s!"{place} the proof does not cover the memory that the function gets."
       let (needs, t') ← demands place g t
       t := t'
       for (side, half) in [("left", t.own), ("right", t.other)] do
         unless (half.depth f t.rows).any fun d => d + g.stack ≤ f.stack do
           throw <| s!"{place} `sp` on the {side} side is not known to be a multiple of 16 with {g.stack} bytes " ++
             s!"for the function in the {f.stack} bytes below `sp` at the start."
-      found := { found with needs := found.needs ++ needs ++ (g.args ++ g.mayRead ++ [3#5, 4#5]).map (same place) }
+      let depth (h : Half) := (h.depth f t.rows).getD 0
+      let (parts, memory) ← partsAt place f g t (depth t.own) (depth t.other)
+      found := { found with
+        needs := found.needs ++ needs ++ (g.args ++ g.mayRead ++ [3#5, 4#5]).map (same place) ++ memory }
       unless g.returns do return found
-      let some after := t.call f g | throw s!"{place} the proof does not cover the call."
+      let some (_, after) := t.call f g | throw s!"{place} the proof does not cover the call."
       let some p' := Where.comeBack namedLeft t.rows (t.own.row 1) left
         | throw s!"{place} the function is not known to return behind the call on the left side."
       let some q' := Where.comeBack namedRight t.rows (t.other.row 1) right
@@ -147,18 +224,35 @@ private def look (c : Calls.Claim) (events : Nat) : Except String Look := do
       p := p'
       q := q'
       t := after
-      found := { found with answers := found.answers ++ [changeable.map fun i => (i, after.own.row i.toNat)] }
+      found := { found with answers := found.answers ++ [⟨changeable.map fun i => (i, after.own.row i.toNat), parts⟩] }
     | _, _ => throw s!"After {k - 1} calls one side calls a function and the other side returns."
   throw s!"The proof does not follow more than {events} calls."
 
 /-- An example with the values of the solver, on the stack and with the return address of `start` -/
-private def exampleOf (c : Calls.Claim) (start : Example) (found : Look) (rows : Array Word) : Example :=
+private def exampleOf (c : Calls.Claim) (start : Example) (found : Look) (rows : Array Word) : Example := Id.run do
   let value (z : Nat) := rows.getD z 0#32
-  { start with
-    registers := (start.registers.filter fun (i, _) => i = 1#5 ∨ i = 2#5) ++
-      (List.range 29).map fun i => (.ofNat 5 (i + 3), value (startRow c.function 0 (i + 3)))
-    bytes := []
-    replies := found.answers.map fun regs => { registers := regs.map fun (i, z) => (i, value z) } }
+  let registers := (start.registers.filter fun (i, _) => i = 1#5 ∨ i = 2#5) ++
+    (List.range 29).map fun i => (.ofNat 5 (i + 3), value (startRow c.function 0 (i + 3)))
+  let mut bytes : List (Word × BitVec 8) := []
+  let mut replies : Array CallRuns.Reply := (found.answers.map fun reached =>
+    { registers := reached.registers.map fun (i, z) => (i, value z) : CallRuns.Reply }).toArray
+  for b in found.bytes do
+    let address := (registers.lookup (.ofNat 5 (b.key / 2 ^ 32))).getD 0#32 + .ofNat 32 b.key
+    let number := (value b.row).setWidth 8
+    -- the latest call that wrote to the byte, and where it is in the part
+    let place (x : Spot) : Option Nat :=
+      let first := if b.right then x.other else x.own
+      if x.use ≠ .read ∧ x.use ≠ .scratch ∧ first / 2 ^ 32 = b.key / 2 ^ 32 ∧ keyFrom first b.key < x.size then
+        some (keyFrom first b.key)
+      else none
+    let writes := (found.answers.take b.calls).zipIdx.reverse.findSome? fun (reached, k) =>
+      reached.parts.zipIdx.findSome? fun (x, j) => (place x).map fun n => (k, j, n)
+    match writes with
+    | none => bytes := (address, number) :: bytes
+    | some (k, j, n) => replies := replies.modify k fun r =>
+        if start.stack.Has address then { r with parts := ((j, n), number) :: r.parts }
+        else { r with bytes := (address, number) :: r.bytes }
+  return { start with registers, bytes, replies := replies.toList }
 
 /-- What the solver is asked about a claim, and what a proof needs besides its answer -/
 structure Question where
@@ -195,7 +289,8 @@ def refuted (c : Calls.Claim) (q : Question) (rows : List Word) : Outcome :=
 
 /-- One more than the largest row in the needs and answers -/
 def Question.width (q : Question) : Nat :=
-  let rows := q.look.needs.flatMap (fun need => [need.rows.1, need.rows.2]) ++ q.look.answers.flatMap (·.map (·.2))
+  let rows := q.look.needs.flatMap (fun need => [need.rows.1, need.rows.2]) ++
+    q.look.answers.flatMap (·.registers.map (·.2)) ++ q.look.bytes.map (·.row)
   rows.foldl max 64 + 1
 
 /-- Looks for a proof for about this long at most. -/

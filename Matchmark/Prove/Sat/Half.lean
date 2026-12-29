@@ -36,7 +36,7 @@ structure Half where
   shift : Nat
   /-- the row of each register -/
   row : Rows
-  /-- keys and the row of the byte. With `none`, only what is said of all memory outside of the stacks is known. -/
+  /-- keys and the row of the byte. With `none`, a store has perhaps changed the byte, and nothing is known about it. -/
   cells : List (Nat × Option Nat)
 
 /-- The row of this byte, if there is one. -/

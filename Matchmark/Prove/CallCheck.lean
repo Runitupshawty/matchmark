@@ -120,14 +120,14 @@ def regionBytes (c : Calls.Claim) (s₀ : State) : List Word := (c.function.regi
 /-! ## The code of a side changes only the memory that it may use -/
 
 theorem stores_inside {parts : List Region} {address : Word} {n : Nat} (small : n ≤ 4)
-    (ok : allowed parts address n true = true) {a : Word} (out : ∀ g ∈ parts, ¬ g.Has a 1) :
+    (ok : allowed parts address n true = true) {a : Word} (out : ∀ g ∈ parts, g.writable = true → ¬ g.Has a 1) :
     ∀ k < n, a ≠ address + .ofNat 32 k := by
   intro k hk same
   obtain ⟨-, any⟩ := Bool.and_eq_true_iff.1 ok
   obtain ⟨g, hg, has⟩ := List.any_eq_true.1 any
-  obtain ⟨has, -⟩ := Bool.and_eq_true_iff.1 has
+  obtain ⟨has, writes⟩ := Bool.and_eq_true_iff.1 has
   have has : (address - g.base).toNat + n ≤ g.size := of_decide_eq_true has
-  refine out g hg ?_
+  refine out g hg (by simpa using writes) ?_
   subst same
   show (address + BitVec.ofNat 32 k - g.base).toNat + 1 ≤ g.size
   have k32 : (BitVec.ofNat 32 k).toNat = k := by rw [BitVec.toNat_ofNat]; omega
@@ -152,7 +152,7 @@ theorem _root_.Matchmark.Calls.Side.comeBack_state (side : Side) (ra : Word) (ba
     · exact .inl rfl
 
 theorem _root_.Matchmark.Calls.Side.next_mem (side : Side) (pc : Word) (back : List Word) (s : State) {a : Word}
-    (out : ∀ g ∈ side.memory, ¬ g.Has a 1) :
+    (out : ∀ g ∈ side.memory, g.writable = true → ¬ g.Has a 1) :
     side.next pc back s = .stuck ∨ (side.next pc back s).state.mem a = s.mem a := by
   unfold Side.next
   cases fetch side.code pc with
@@ -198,7 +198,7 @@ theorem _root_.Matchmark.Calls.Side.next_mem (side : Side) (pc : Word) (back : L
 
 /-- Between two calls, the code of a side changes no byte outside of the memory that it may use. -/
 theorem _root_.Matchmark.Calls.Side.Stops.mem {side : Side} {p x : Point} (h : side.Stops p x) {a : Word}
-    (out : ∀ g ∈ side.memory, ¬ g.Has a 1) : x.state.mem a = p.state.mem a := by
+    (out : ∀ g ∈ side.memory, g.writable = true → ¬ g.Has a 1) : x.state.mem a = p.state.mem a := by
   induction h with
   | call => rfl
   | exit => rfl
@@ -445,7 +445,7 @@ theorem check_sound {n : Nat} (answers : List Answer) :
     have left : (c.leftSide s₀.regs).Stops p (.call f back s) := Side.stops_of_follow rfl hx
     have right : (c.rightSide s₀.regs).Stops q (.call f back' t) := Side.stops_of_follow rfl hy
     have agreeHere : Agree c S s₀ s.mem t.mem := fun a notS notR =>
-      (left.mem (untouched notR)).trans ((agree a notS notR).trans (right.mem (untouched notR)).symm)
+      (left.mem fun g hg _ => untouched notR g hg).trans ((agree a notS notR).trans (right.mem fun g hg _ => untouched notR g hg).symm)
     obtain ⟨alike, answers, registers, leftovers⟩ := later.answers agreeHere
     refine .later left right alike later.2.1 answers registers leftovers (ih ?_ rest)
     rcases Side.comeBack_state (c.leftSide s₀.regs) (read s.regs 1#5) back (answer.after f S s) with e | e
