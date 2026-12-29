@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "description": "Two 64-bit numbers added into `r1:r0`, in either order of the inputs.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m."
+}
