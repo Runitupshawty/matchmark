@@ -103,11 +103,14 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [sign](sign/) | RV32I | equivalent | equivalent | Sign as -1, 0 or 1. |
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
+| [store-then-load](store-then-load/) | RV32I | equivalent | equivalent | A C function that stores to one of 16 words and loads one, and a version that loads first. |
 | [stores-in-other-order](stores-in-other-order/) | RV32I | different | different | Two stores in the other order, to addresses that may be the same. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |
 | [sum-forward-and-backward](sum-forward-and-backward/) | RV32I | equivalent | equivalent | The sum of ten words in memory, from the first to the last and from the last to the first. |
 | [sum-nine-of-ten](sum-nine-of-ten/) | RV32I | different | different | One side adds up ten words of memory, the other one leaves out the last. |
 | [sum-ten-words](sum-ten-words/) | RV32I | equivalent | equivalent | The sum of ten words in memory, by index and by pointer. |
+| [table-lookup](table-lookup/) | RV32I | equivalent | equivalent | One of 16 words in a table, with its address calculated in two ways. |
+| [table-wrong-element](table-wrong-element/) | RV32I | different | different | One side reads the element of a table of 16 words behind the one that the other side reads. |
 | [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |
 | [unsupported-load](unsupported-load/) | RV32I | equivalent | unknown | Identical loads, with no memory region in the claim. |
 | [unsupported-multiply](unsupported-multiply/) | RV32I | equivalent | unknown | Identical multiplication instructions, for a processor that does not have them. |

@@ -2,8 +2,9 @@
 
 What the answers mean for a function that calls others ([milestone 5](../roadmap.md#5-everyday-use)). The
 definitions are in [`Matchmark/Trusted/Calls.lean`](../../Matchmark/Trusted/Calls.lean), next to [the
-statement](../../Matchmark/Trusted/Claim.lean) for code without calls. Claim files, the search and the judge
-do not use them: a function with a call gets `unknown`.
+statement](../../Matchmark/Trusted/Claim.lean) for code without calls. [Claim
+files](../claim-file.md#claims-with-calls) hold such claims. The search and the judge do not use the definitions: a
+claim with calls gets `unknown`.
 
 The two versions of the code are called the left and the right side.
 
@@ -118,7 +119,7 @@ Only calls that meet the conditions at a call, and returns to a multiple of four
 that count are those in `results` and those that a function has to leave as they were. The bytes that count are
 those outside of the stack and in the named parts, except for those that only `scratch` parts have. A claim
 names at most one function at each address of a side. The definitions do not check this: a run takes the first
-name, and another name at the same address is never called.
+name, and another name at the same address is never called. The reader of claim files refuses such a file.
 
 The answers of the named functions are a part of what is shown, as in "if `g` returns 5". Both sides get the
 same from each call, also in registers and bytes that do not count.
@@ -170,8 +171,8 @@ the answer does not say when. The answer also does not check `returns` of the co
 
 ## How a claim names a function
 
-Claim files do not hold calls. The form for them gives each side its pieces of code with their addresses, and
-the compared function and each function that is only named an entry of the same kind:
+A [claim file of format 3](../claim-file.md#claims-with-calls) gives each side its pieces of code with their
+addresses, and the compared function and each function that is only named an entry of the same kind:
 
 ```json
 {

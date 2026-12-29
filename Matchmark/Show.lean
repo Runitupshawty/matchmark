@@ -74,13 +74,15 @@ def part (p : Part) : String :=
     let suffix := if offset == 0 then "" else if offset < 0 then s!" - {-offset}" else s!" + {offset}"
     s!"{amount} from {ClaimFile.regName p.reg}{suffix}"
 
+def condition : Cond → String
+  | .eq reg value => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
+  | .below reg value => s!"{ClaimFile.regName reg} below 0x{value.toHex} (unsigned)"
+  | .multipleOf reg n => s!"{ClaimFile.regName reg} a multiple of {n}"
+  | .apart a b => s!"no byte in both the {part a} and the {part b}"
+
 /-- Which inputs count. -/
 def inputs (c : Claim) : String :=
-  let conds := c.assume.map fun
-    | .eq reg value => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
-    | .below reg value => s!"{ClaimFile.regName reg} below 0x{value.toHex} (unsigned)"
-    | .multipleOf reg n => s!"{ClaimFile.regName reg} a multiple of {n}"
-    | .apart a b => s!"no byte in both the {part a} and the {part b}"
+  let conds := c.assume.map condition
   if conds.isEmpty then "every input" else "every input with " ++ " and ".intercalate conds
 
 /-- What has to be the same at the end. -/
@@ -237,8 +239,97 @@ def markdownDifference (input : String) (places : List (String × String × Stri
   s!"With {input}:\n\n" ++ table ["Place", "Left code", "Right code"]
     (places.map fun (place, left, right) => [place, s!"`{left}`", s!"`{right}`"])
 
+/--
+Names come from the files. A character that could start a new line, move the cursor or reorder the text
+is written as `?`, so that a name cannot pose as a line of the output.
+-/
+def printable (line : String) : String :=
+  line.map fun c =>
+    let n := c.val
+    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
+    else c
+
+/-- A name from a claim file. It cannot start a line of its own or move the cursor. -/
+def named (f : Calls.Function) : String := printable f.name
+
+def use : Calls.Use → String
+  | .read => "read"
+  | .write => "read and written"
+  | .fill => "written in full, not read"
+  | .scratch => "read, what is left there does not count"
+
+/-- A part of memory that a called function gets, with the registers as they are at the call. -/
+def given (p : Calls.Memory) : String :=
+  s!"{part ⟨p.reg, p.offset, p.size, .read⟩} ({use p.use})"
+
+/-- What a call of the function gives to it. -/
+def gets (f : Calls.Function) : String :=
+  let list (items : List String) := if items.isEmpty then "none" else ", ".intercalate items
+  let may := if f.mayRead.isEmpty then "" else s!"; may read: {registers f.mayRead}"
+  s!"registers: {list (if f.args.isEmpty then [] else [registers f.args])}{may}; memory: {list (f.memory.map given)}"
+
+/-- The whole description of a function. -/
+def description (f : Calls.Function) : String :=
+  let list (items : List String) := if items.isEmpty then "none" else ", ".intercalate items
+  let regs (r : List Reg) := if r.isEmpty then "none" else registers r
+  "\n".intercalate <| [
+    s!"{named f}: left at 0x{f.left.toHex}, right at 0x{f.right.toHex}",
+    s!"  reads: {regs f.args}",
+    s!"  may read: {regs f.mayRead}",
+    s!"  returns something in: {regs f.results}",
+    s!"  memory: {list (f.memory.map given)}",
+    s!"  at each call: {list (f.assume.map condition)}",
+    s!"  stack: {f.stack} bytes below the stack pointer"] ++
+    if f.returns then [] else ["  never returns"]
+
+/--
+What the instruction at `pc` does to other functions: `call` is how far it jumps if it is a call. A jump, a
+branch or the next instruction can also arrive at a function that is only named, and that is a call of it.
+-/
+def atCall (calls : List (Word × Calls.Function)) (code : List Calls.Piece) (pc : Word) (i : Encoded) : String :=
+  let to (address : Word) := (calls.find? (·.1 == address)).map fun (_, f) => s!"{named f} ({gets f})"
+  let next := pc + .ofNat 32 i.size
+  let follows := (to next).elim "" fun g => s!"  then calls {g}"
+  match Calls.callOffset i with
+  | some offset =>
+    let target := pc + offset
+    match to target with
+    | some g => s!"  calls {g}"
+    | none =>
+      if (Calls.fetch code target).isSome then s!"  calls the code at 0x{target.toHex}"
+      else s!"  calls 0x{target.toHex}, where the claim has no code and no function"
+  | none =>
+    match i.decode with
+    | some (.jump offset) => (to (pc + offset)).elim "" fun g => s!"  calls {g}"
+    | some (.branch _ _ _ offset) => (to (pc + offset)).elim "" (fun g => s!"  if taken, calls {g}") ++ follows
+    | some .ret => ""
+    | _ => follows
+
+/-- The pieces of code of one side, each instruction with its address. -/
+def pieces (calls : List (Word × Calls.Function)) (code : List Calls.Piece) : List String :=
+  code.flatMap fun p =>
+    let lines := p.code.foldl (init := (p.start, [])) fun (pc, lines) i =>
+      let raw := if i.size = 2 then i.toHex ++ "    " else i.toHex
+      let text := match Calls.callOffset i with
+        | some offset => s!"jal ra, {offset.toInt}"
+        | none => word i
+      (pc + .ofNat 32 i.size, s!"  0x{pc.toHex}  {raw}  {text}{atCall calls code pc i}" :: lines)
+    lines.2.reverse
+
+/-- A claim with calls: the functions, then both sides of the code. -/
+def withCalls (c : Calls.Claim) : String :=
+  "\n".intercalate <|
+    [s!"Compared function: {description c.function}"] ++
+    c.calls.map (fun f => s!"Named function: {description f}") ++
+    ["Left:"] ++ pieces (c.calls.map fun f => (f.left, f)) c.left ++
+    ["Right:"] ++ pieces (c.calls.map fun f => (f.right, f)) c.right
+
 /-- A claim as its file gives it, and why it gets no verdict if that is already clear. -/
 def loaded (l : ClaimFile.Loaded) : String :=
   claimAny l.claim ++ l.refused.elim "" fun reason => s!"No verdict: {reason}\n"
+
+def asked : ClaimFile.Asked → String
+  | .plain l => loaded l
+  | .calls c refused => s!"{withCalls c}\n" ++ refused.elim "" fun reason => s!"No verdict: {reason}\n"
 
 end Matchmark.Show
