@@ -276,7 +276,7 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
   let about (claim reason : String) : Answer :=
     let answer := Answer.without "unknown" 2 reason
     { answer with markdown := answer.markdown ++ [claim] }
-  -- no proof is about calls, so a claim with calls gets neither a search nor a kept proof
+  -- the search finds no proofs about calls, so a claim with calls gets neither a search nor a kept proof
   let ⟨claimAny, refused⟩ ← match asked with
     | .plain loaded => pure loaded
     | .calls claim refused =>
