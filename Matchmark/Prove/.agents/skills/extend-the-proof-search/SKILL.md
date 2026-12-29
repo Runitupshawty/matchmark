@@ -25,6 +25,7 @@ Read [Proofs from a SAT solver](../../../../../docs/how-it-works.md#proofs-from-
 | Places that do not become one | `Trace.hints` in [Apart.lean](../../../Sat/Apart.lean) | no proof there | [Apart.lean](../../../../../Tests/Apart.lean) |
 | Solver question | [Solve.lean](../../../Sat/Solve.lean) | no proof there | [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 | Code with calls | `Two.next`, `Two.call` and `walk` in [CallRun.lean](../../../Sat/CallRun.lean) and [CallWalk.lean](../../../Sat/CallWalk.lean); the reasons in `look` in [CallEquivalent.lean](../../../CallEquivalent.lean) | `Two.next_holds`, `Two.call_holds`, `walk_same` | [CallEquivalent.lean](../../../../../Tests/CallEquivalent.lean) |
+| Memory at a call | `Two.spot`, `Two.needs` and `Two.after` in [CallMemory.lean](../../../Sat/CallMemory.lean) | `Two.spots_holds`, `Two.needs_holds`, `Parts.after_holds` | [CallEquivalent.lean](../../../../../Tests/CallEquivalent.lean) |
 | Proof term | `load_steps` in [Load.lean](../../../Sat/Load.lean) | check its generated term | [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 
 ## 2. Ask the solver first

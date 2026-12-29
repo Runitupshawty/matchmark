@@ -223,9 +223,9 @@ Two parts that share a byte and give it different numbers leave no input that co
 Format 3 asks about a function that calls others, on RISC-V. [What the answers mean](design/calls.md) is defined for
 such a claim, and `matchmark show` prints how the file is understood. `matchmark compare` answers `different` when its
 search finds and proves a difference, with what the named functions answer, and `equivalent` when it proves that there
-is none. Such proofs [cover code without branches](design/calls.md#how-a-proof-goes) in which no function gets memory;
-for other code the answer without a difference is `unknown`, with the reason. A certificate can hold such a claim with a
-proof made elsewhere, and `matchmark recheck` has the judge decide it as for any other claim.
+is none. Such proofs [cover code without branches](design/calls.md#how-a-proof-goes); for other code the answer without a
+difference is `unknown`, with the reason. A certificate can hold such a claim with a proof made elsewhere, and
+`matchmark recheck` has the judge decide it as for any other claim.
 
 ```json
 {

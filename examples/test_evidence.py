@@ -396,6 +396,62 @@ class RiscVEvidenceTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'a jump to an address that is not known'):
             evidence.same_calls(claim, 60)
 
+    def test_calls_with_memory(self):
+        """The example with memory at a call, and changes of the code and of the descriptions."""
+        text = (evidence.ROOT / 'calls-with-memory' / 'claim.json').read_text()
+        self.assertTrue(evidence.same_calls(json.loads(text), 60))
+        for label, side, changes in [('another number in the variable', 'right', {'00159593': '00259593'}),
+                                     ('the variable from before the call', 'right', {'00c12503': '00058513'}),
+                                     ('another word of the caller', 'right', {'00042783': '00442783'}),
+                                     ('a store to another word', 'left', {'00e7a023': '00e7a223'})]:
+            with self.subTest(label=label):
+                claim = json.loads(text)
+                [piece] = claim[side]
+                piece['code'] = [changes.get(word, word) for word in piece['code']]
+                self.assertNotEqual(claim, json.loads(text))
+                self.assertFalse(evidence.same_calls(claim, 60))
+        for label, part, change, same in [
+                ('a variable that limit only reads', 0, {'access': 'read'}, True),
+                ('a variable that limit fills', 0, {'access': 'fill'}, True),
+                ('a variable in which limit leaves something', 0, {'access': 'scratch'}, False),
+                ('account behind limit, which writes to it', 1, {'access': 'write'}, True),
+                ('a word of account that limit does not get', 1, {'bytes': 4}, False)]:
+            with self.subTest(label=label):
+                claim = json.loads(text)
+                claim['calls'][0]['memory'][part].update(change)
+                self.assertEqual(evidence.same_calls(claim, 60), same)
+        for change, reason in [({'stack': 64}, 'too little stack'), ({'assume': []}, 'no multiple of the size'),
+                               ({'memory': []}, 'not in the memory'), ({'arguments': ['a1']}, 'at two addresses')]:
+            with self.subTest(reason=reason):
+                claim = json.loads(text)
+                claim['function'].update(change)
+                with self.assertRaisesRegex(AssertionError, reason):
+                    evidence.same_calls(claim, 60)
+        claim = json.loads(text)
+        claim['function']['memory'][0]['access'] = 'read'
+        with self.assertRaisesRegex(AssertionError, 'memory of others'):
+            evidence.same_calls(claim, 60)
+        claim = json.loads(text)
+        claim['function']['memory'].append({'name': 'other', 'at': 'a1', 'bytes': 4, 'access': 'write'})
+        with self.assertRaisesRegex(AssertionError, 'perhaps share a byte'):
+            evidence.same_calls(claim, 60)
+
+    def test_runs_with_memory(self):
+        """Where two runs with the same answers differ, for parts of memory in the stack."""
+        claim = json.loads((evidence.ROOT / 'calls-with-memory' / 'claim.json').read_text())
+        inputs = {10: 0x200, 11: 3}
+        find = lambda claim: evidence.first_difference(
+            claim, *[evidence.run_side(claim, side, inputs, [5]) for side in ('left', 'right')])
+        self.assertIsNone(find(claim))
+        [piece] = claim['right']
+        code = piece['code']
+        piece['code'] = [{'00159593': '00259593'}.get(word, word) for word in code]  # another number in the variable
+        self.assertEqual(find(claim), 'at call 1 of limit the memory that it reads differs')
+        claim['calls'][0]['memory'][0]['access'] = 'fill'  # now limit does not see it, and writes its own there
+        self.assertIsNone(find(claim))
+        piece['code'] = [{'00c12503': '00700513'}.get(word, word) for word in code]  # a number that limit did not write
+        self.assertIn('at the end x10', find(claim))
+
     def test_unknown_example_names(self):
         for script in ('evidence.py', 'exhaustive.py'):
             result = subprocess.run([sys.executable, str(Path(__file__).with_name(script)), 'not-an-example'],

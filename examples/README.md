@@ -60,6 +60,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [call-as-a-jump](call-as-a-jump/) | RV32I | equivalent | equivalent | A call and a return, against a jump to the called function, which returns to the caller itself. |
 | [call-too-many](call-too-many/) | RV32I | different | different | A call too many: one call of `g` and its answer doubled, against two calls added. |
 | [calls-optimization-levels](calls-optimization-levels/) | RV32I | equivalent | equivalent | Three calls compiled with `-O0` and with `-O2`: numbers in the stack frame, or in `s0` and `s1`. |
+| [calls-with-memory](calls-with-memory/) | RV32I | equivalent | equivalent | A call that gets the address of a variable in the stack frame and memory from the caller, compiled with `-O0` and with `-O2`. |
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
 | [clear-nine-of-ten](clear-nine-of-ten/) | RV32I | different | different | One side sets ten words of memory to zero, the other one only nine. |
 | [clear-ten-words](clear-ten-words/) | RV32I | equivalent | equivalent | Ten words of memory set to zero from the first to the last, and from the last to the first. |
