@@ -2,7 +2,7 @@
 title: Design Armv6-M branches, loops and memory
 milestone: 4
 order: 190
-status: open
+status: done
 needs: prove-memory
 size: medium
 touches: docs/design/cortex-m.md, docs/roadmap.md, tasks
