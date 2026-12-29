@@ -73,6 +73,7 @@ outside of what the claim names gets no verdict.
 - [x] Stores to several buffers that the claim keeps apart
 - [x] Proofs about addresses that depend on the input, as in a [table lookup](how-it-works.md#tables)
 - [x] Loads and stores in the [search for differences](how-it-works.md#differences-in-memory)
+- [x] Claims that give the [numbers in a part of memory](claim-file.md#given-numbers), such as a table
 - [ ] Loops without a known limit
 
 **Done when** these pairs get a verdict, each with a certificate:
@@ -119,6 +120,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
+- [ ] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree

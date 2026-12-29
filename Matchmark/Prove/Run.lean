@@ -434,7 +434,21 @@ theorem mem_of_storedBy {code : List Encoded} {parts : List Region} {e : Exit} {
     e.mem address = s.mem address :=
   (mem_of_storedFrom ((Sat.ready_eq ..).symm.trans h) other).trans (by rw [now_start])
 
-instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
+instance (c : Claim) (r : Regs) : Decidable (c.Meets r) := by
+  unfold Claim.Meets
+  infer_instance
+
+/--
+Whether the bytes hold their numbers, as one `Bool`. The kernel goes through a list of thousands of bytes with it
+without going one level deeper for each byte, as it would through one `Decidable` for each.
+-/
+def knownHold (k : Known) (s : State) : Bool :=
+  k.bytes.zipIdx.all fun x => s.mem (read s.regs k.reg + k.offset + BitVec.ofNat 32 x.2) == x.1
+
+instance (k : Known) (s : State) : Decidable (k.Holds s) :=
+  decidable_of_iff (knownHold k s = true) (by simp [knownHold, Known.Holds, List.all_eq_true])
+
+instance (c : Claim) (s : State) : Decidable (c.Allows s) := by
   unfold Claim.Allows
   infer_instance
 
@@ -482,7 +496,7 @@ The place says where they differ.
 -/
 def shows (c : Claim) (s : State) (n : Nat) (place : Option Word) : Bool :=
   match runFor c.left (c.parts s.regs) n 0 s, runFor c.right (c.parts s.regs) n 0 s with
-  | some a, some b => c.Allows s.regs ∧ a.Aligned ∧ b.Aligned ∧ Differ c s.regs a b place
+  | some a, some b => c.Allows s ∧ a.Aligned ∧ b.Aligned ∧ Differ c s.regs a b place
   | _, _ => false
 
 theorem different_of_shows {c : Claim} {s : State} {n : Nat} {place : Option Word}

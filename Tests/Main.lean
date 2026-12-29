@@ -26,6 +26,7 @@ import Tests.Input
 import Tests.Judge
 import Tests.JudgeCalls
 import Tests.Kept
+import Tests.Known
 import Tests.Little
 import Tests.Load
 import Tests.Loops
@@ -66,6 +67,7 @@ def suites : List Suite := [
   Judge.suite,
   JudgeCalls.suite,
   Kept.suite,
+  Known.suite,
   Little.suite,
   Load.suite,
   Loops.suite,

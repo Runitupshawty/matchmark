@@ -70,17 +70,18 @@ This is what a verdict means, from [`Trusted/Claim.lean`](../Matchmark/Trusted/C
 
 ```lean
 structure Claim.Equivalent (c : Claim) : Prop where
-  someInput : ∃ r, c.Allows r
-  sameResult : ∀ s, c.Allows s.regs →
+  someInput : ∃ s, c.Allows s
+  sameResult : ∀ s, c.Allows s →
     ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧
       Returns c.right (c.parts s.regs) b 0 s ∧ c.Agree s.regs a b
 
 def Claim.Different (c : Claim) : Prop :=
-  ∃ s a b, c.Allows s.regs ∧ Returns c.left (c.parts s.regs) a 0 s ∧
+  ∃ s a b, c.Allows s ∧ Returns c.left (c.parts s.regs) a 0 s ∧
     Returns c.right (c.parts s.regs) b 0 s ∧ a.Aligned ∧ b.Aligned ∧ ¬ c.Agree s.regs a b
 ```
 
-`s` holds the registers and memory when the code is entered, and `Allows` checks the register conditions.
+`s` holds the registers and memory when the code is entered. `Allows` checks the register conditions and the
+numbers that the claim gives for bytes of memory.
 `c.parts s.regs` fixes the allowed memory parts from those starting registers. `Returns` says that a side
 starts at instruction 0, follows covered steps and gets to a `ret`. Code that runs past its end or reaches an
 unsupported instruction does not return in this sense. `Agree` compares the return address, selected
@@ -249,7 +250,8 @@ can be 16, there is no proof, and the reason names an input for which the code l
 - Stores make long proofs. A store to a table of 64 words and a load from it take about a minute and a half, and with
   128 words about four minutes. With 256 words the checkers do not finish in the five minutes that they have, and the
   answer is `unknown`. A load alone from 256 words takes 16 seconds.
-- A claim cannot say what is in a table, so the proof is for all numbers that could be there.
+- A proof is for all numbers that could be in the table. If the claim gives them, the proof leaves them out. A pair
+  that is the same only because of these numbers gets `unknown`, and the reason says that the proof leaves them out.
 
 Two examples are [`table-lookup`](../examples/table-lookup/) and [`store-then-load`](../examples/store-then-load/).
 
@@ -265,6 +267,10 @@ loads and stores of every size, at every address that the claim allows. It learn
 3. It also moves a register so that a load or store through it falls on one through another register. This finds
    what is only wrong if two parts overlap. All inputs meet the conditions of the claim, so an `apart` condition
    rules these out.
+
+Bytes with numbers that the claim gives hold them in every input that is tried, also after a part is moved and
+after the input is made simpler. If two parts with given numbers share a byte and give it two different numbers, no
+input counts, and the answer is `unknown` with that reason. Parts that give a shared byte the same number are fine.
 
 An input that shows a difference is made as simple as possible: few registers and bytes that are not zero, and
 small numbers. Then it is run again on the processor model, and Lean proves that it shows the difference.
