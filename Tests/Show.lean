@@ -212,6 +212,9 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 32, d, m] => some (w, s!"rev r{d}, r{m}")
   | [w, 33, d, m] => some (w, s!"rev16 r{d}, r{m}")
   | [w, 34, d, m] => some (w, s!"revsh r{d}, r{m}")
+  | [w, 35, d, m] => some (w, s!"mov {ClaimFile.armRegName (.ofNat 15 d)}, {ClaimFile.armRegName (.ofNat 15 m)}")
+  | [w, 36, d, m] => some (w, s!"add {ClaimFile.armRegName (.ofNat 15 d)}, {ClaimFile.armRegName (.ofNat 15 m)}")
+  | [w, 37] => some (w, "nop")
   | _ => none
 
 def suite : Suite where
