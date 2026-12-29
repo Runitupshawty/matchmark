@@ -307,7 +307,10 @@ def withCalls (dir same : FilePath) : IO Result := do
   let shown ← respond ["show", path "calls.json"]
   let rechecked ← respond ["recheck", path "calls-certificate", "--claim", path "calls.json"]
   let copy := dir / "calls-in-certificate"
-  tamper (dir / "calls-certificate") copy "claim.json" fun _ => some calls
+  let callsClaim ← match ← ClaimFile.loadAny (dir / "calls.json") with
+    | ⟨.calls c, none⟩ => pure c
+    | _ => throw <| IO.userError "calls.json is not read as a claim with calls"
+  tamper (dir / "calls-certificate") copy "claim.json" fun _ => some (ClaimFile.renderAny (.calls callsClaim))
   let inCertificate ← respond ["recheck", copy.toString]
   let built ← respond ["builds", path "calls.json", path "calls.json"]
   let claimed ← respond ["claim", path "calls.json", path "calls.json", "--function", "f"]
@@ -324,8 +327,10 @@ def withCalls (dir same : FilePath) : IO Result := do
     expect "a multiplication is named as well" multiplies "unknown" 2
       (reason ++ "\nrv32i processors do not have instruction 1 of the right code at 0x00001000, 02b50533"),
     check s!"show: {shown.1}" (shown.2 == 0 && shown.1.startsWith "Compared function: f: "),
-    expect "a certificate is not for a claim with calls" rechecked "error" 3 "calls.json: the claim has calls",
-    expect "a certificate cannot hold a claim with calls" inCertificate "rejected" 2 "claim.json: the claim has calls",
+    expect "a certificate without calls is not for a claim with calls" rechecked "rejected" 2
+      "The certificate is not for the claim in ",
+    expect "a proof without calls does not prove a claim with calls" inCertificate "rejected" 2
+      "The proof is no good: it does not prove this claim: ",
     check s!"builds does not take it: {built.1}" (built.2 == 3 && built.1.startsWith "error\n"),
     check s!"claim does not take it: {claimed.1}" (claimed.2 == 3 && claimed.1.startsWith "error\n")]
 
