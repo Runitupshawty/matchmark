@@ -311,9 +311,9 @@ exclusive or with a number that is zero if the bit is zero. For 256 words that i
 - A table has at most 256 numbers. Behind that the answer is `unknown`.
 - A load or store has one table: one part of memory, the same in every run. All numbers of the table have the size
   that the instruction loads or stores, one behind the other from the first in the part whose address fits.
-- Stores make long proofs. A store to a table of 64 words and a load from it take about a minute and a half, and with
-  128 words about four minutes. With 256 words the checkers do not finish in the five minutes that they have, and the
-  answer is `unknown`. A load alone from 256 words takes 16 seconds.
+- Stores make long proofs. A store to a table of 64 words and a load from it take about a minute, with 128 words two
+  minutes and 7 GB of memory, and with 256 words five minutes and 19 GB, which is close to the time that the checkers
+  have. A load alone from 256 words takes 22 seconds.
 - If the claim gives the numbers of a table, each of its cells starts as its number. A choice between two numbers
   takes clauses only for the bits in which they differ, two for each, and the other bits are known. So a table of
   squares is `equivalent` to code that calculates them, and with one wrong square the answer is `different` and
