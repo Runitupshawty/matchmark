@@ -24,4 +24,5 @@ numbers. Under `addMemory` the same key is an error.
 
 ## Notes
 
-`Rules.apply` in `Matchmark/Builds.lean` renders the claim from the parts without `known`.
+`Fields.apply` and `Fields.applyWithCalls` in `Matchmark/Builds.lean` make the claim from the parts without `known`.
+A claim about functions with calls has no `holds`.
