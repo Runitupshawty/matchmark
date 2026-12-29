@@ -273,7 +273,8 @@ private def rulesWithCalls : IO Result := IO.FS.withTempDir fun dir => do
   let old : System.FilePath := "Tests/data/elf-calls-old.elf"
   let new : System.FilePath := "Tests/data/elf-calls-new.elf"
   -- the claims that a run with these rules writes, and the lines about functions without one
-  let run (tag : String) (rules : Option String) : IO (List (String × Except String Calls.Claim) × List String) := do
+  let run (tag : String) (rules : Option String) (old : System.FilePath := old) :
+      IO (List (String × Except String Calls.Claim) × List String) := do
     let file := dir / s!"{tag}.rules.json"
     if let some text := rules then IO.FS.writeFile file text
     let lines ← IO.mkRef #[]
@@ -296,8 +297,8 @@ private def rulesWithCalls : IO Result := IO.FS.withTempDir fun dir => do
     s!"{f.name}({regs f.args}|{regs f.mayRead}) -> {regs f.results}, {f.stack}, {parts}, {conds}"
   let all (claims : List (String × Except String Calls.Claim)) := claims.map fun (name, claim) =>
     match claim with | .ok c => said c.function | .error e => s!"{name}: {e}"
-  let is (label rules : String) (want : List String) (without : List String := []) : IO Result := do
-    let (claims, lines) ← run label (some rules)
+  let is (label rules : String) (want : List String) (without : List String := []) (old := old) : IO Result := do
+    let (claims, lines) ← run label (some rules) old
     -- `nowhere` never gets a claim
     let lines := lines.filter (!·.contains "nowhere")
     return check s!"calls and rules, {label}: {all claims} {lines}" (all claims == want && lines == without)
@@ -310,7 +311,16 @@ private def rulesWithCalls : IO Result := IO.FS.withTempDir fun dir => do
     claim.toOption.map fun (c : Calls.Claim) => c.calls.map said
   let b := "{\"name\": \"b\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"write\"}"
   let c := "{\"name\": \"c\", \"at\": \"a1\", \"bytes\": 8, \"offset\": -8, \"access\": \"read\"}"
+  -- the first instruction of `tail` becomes `lw a0, 0(sp)`, an argument on the stack
+  let stack := dir / "stack.elf"
+  let bytes ← IO.FS.readBinFile old
+  IO.FS.writeBinFile stack <| [0x03, 0x25, 0x01, 0x00].zipIdx.foldl (fun b (x, i) => b.set! (0x11b8 + i) x) bytes
+  let others := ["helped(a0|) -> a0, 48, [], []", "uneven(a0 a1|) -> a0, 32, [], []"]
   return .all [
+    ← is "an argument on the stack stays" "{\"all\": {}}"
+      (others.insertIdx 1 "tail(a0|) -> a0, 16, [sp0:4:scratch], []") (old := stack),
+    ← is "memory in place of an argument on the stack" s!"\{\"functions\": \{\"tail\": \{\"memory\": [{c}]}}}"
+      (others.insertIdx 1 "tail(a0|) -> a0, 16, [a1-8:8:read], []") (old := stack),
     check "empty rules change no claim with calls" (all plain == all empty && called plain == called empty &&
       code plain == code empty),
     check "rules keep the code of a claim with calls" (code plain == code changed),
@@ -432,6 +442,8 @@ def suite : Suite := ⟨"builds", fun _ => do
   let sorted (states : List (String × Builds.State)) := states.mergeSort (·.1 ≤ ·.1)
   -- in a file and itself, the calls to `ext` are the same, but no line is about its code; `nowhere` calls into `g`
   let ownCalls := ((compare callsOld callsOld).toOption.getD []).filter (·.2 != .same)
+  -- the last jump of `rare.cold` goes back to `rare`, here to the instruction behind the right one
+  let otherPlace := (compare callsOld (callsOld.set! 0x100e 0x40)).toOption.bind (·.lookup "rare.cold")
   let identical := match compare oldBytes oldBytes with
     | .ok xs => xs.all fun (_, state) => state != .changed && state != .onlyOld && state != .onlyNew
     | .error _ => false
@@ -586,6 +598,7 @@ def suite : Suite := ⟨"builds", fun _ => do
     check s!"calls to code without a line: {repr ownCalls}" (ownCalls == [
       ("no_code", .uncovered "instruction 4, 6ed030ef, leads out of the function"),
       ("outside_call", .uncovered "instruction 1, 6110306f, leads out of the function")]),
+    check s!"a jump to another place in the same function: {repr otherPlace}" (otherPlace == some .changed),
     check "identical files have no changed or missing functions" identical,
     check "stripped program is rejected" (match compare stripped stripped with
       | .error e => e == "no function symbols; the program may be stripped"

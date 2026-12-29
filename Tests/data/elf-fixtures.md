@@ -486,6 +486,7 @@ rare.cold:
   call g
   j rare_back
 .size rare.cold,.-rare.cold
+```
 
 `elf-rules-old.elf` and `elf-rules-new.elf` are linked with
 `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,main` from these sources. `kept`, `wrong` and
