@@ -127,6 +127,13 @@ def decides (c : Branch) (s t : Nat) : Option Bool :=
     some (c.eval (.ofNat 32 s) (.ofNat 32 t))
   else none
 
+/--
+Two sums, with these totals, are equal if and only if this row holds this number. There is an answer if the first sum
+is the second one, a constant and one more row: `a + n` and `a + 3` are equal if and only if `n` is 3.
+-/
+def meet (s t : Nat) : Option (Nat × Word) :=
+  ready (more s 4294967295 t) fun rest => (alone 12 rest).map fun x => (x, -.ofNat 32 rest)
+
 /-- The table, where row `z` holds one more sum. It is found by its row and by its total. -/
 def learn (sums : Index Summed) (z t : Nat) : Index Summed := (sums.add ⟨z, t⟩ z).add ⟨z, t⟩ (key t)
 
@@ -343,6 +350,16 @@ theorem find_holds (h : ∀ s ∈ sums, s.Holds rows) {t z : Nat} (hz : find sum
         rw [← Nat.mod_add_div t 18446744073709551616, Nat.eq_of_beq_eq_true ht.1]
         exact ofNat_place 0 _
       rw [alone_holds hz, zero, BitVec.add_zero]
+
+theorem meet_holds {s t x : Nat} {v : Word} (h : meet s t = some (x, v)) :
+    rows x = value rows s - value rows t + v := by
+  rw [meet, ready_eq] at h
+  obtain ⟨y, hy, h⟩ := Option.map_eq_some_iff.1 h
+  cases h
+  have sum := alone_holds (rows := rows) hy
+  rw [value_more _ (by decide), show BitVec.ofNat 32 4294967295 = -1#32 from rfl, BitVec.neg_mul, BitVec.one_mul,
+    ← BitVec.sub_eq_add_neg] at sum
+  rw [sum, ← BitVec.sub_eq_add_neg, BitVec.add_sub_cancel]
 
 theorem decides_holds {c : Branch} {s t : Nat} {taken : Bool} (h : decides c s t = some taken) :
     taken = c.eval (value rows s) (value rows t) := by

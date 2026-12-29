@@ -35,6 +35,7 @@ import Tests.Load
 import Tests.Loops
 import Tests.Memory
 import Tests.MemoryDifferent
+import Tests.Mixes
 import Tests.ModelCheck
 import Tests.NoVerdict
 import Tests.Paths
@@ -82,6 +83,7 @@ def suites : List Suite := [
   InStep.pairsSuite,
   Memory.suite,
   MemoryDifferent.suite,
+  Mixes.suite,
   ModelCheck.suite,
   NoVerdict.suite,
   Paths.suite,

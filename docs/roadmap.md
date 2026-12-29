@@ -81,8 +81,7 @@ outside of what the claim names gets no verdict.
 - [x] an absolute value with a branch and one without,
 - [x] the same C function [with a stack frame](../examples/c-without-optimization/README.md), compiled at two
   optimization levels,
-- [ ] a checksum (CRC-32) bit by bit and with a table: [`unknown`](../examples/crc32-table/README.md) with a table of
-  256 words, until [lookups in large tables are cheaper](../tasks/large-table-lookups.md),
+- [x] a checksum (CRC-32) [bit by bit and with a table](../examples/crc32-table/README.md) of 256 words,
 - [ ] a copy loop byte by byte and word by word, for every length,
 - [x] 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch (all 16 do).
 

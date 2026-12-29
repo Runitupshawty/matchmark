@@ -33,12 +33,12 @@ def jumpsBack : List Word := [0x00058663#32, 0xfff58593#32, 0xff9ff06f#32]
 
 /--
 `li t0, 800; 1: andi t1, a0, 1; beqz t1, 2f`, then twenty times `addi a1, a1, 1`, and
-`2: srli a0, a0, 1; addi t0, t0, -1; bnez t0, 1b`. With `a0 = 0` a run takes 4002 steps, but the places go
+`2: add a0, a0, a2; addi t0, t0, -1; bnez t0, 1b`. With `a0 = a2 = 0` a run takes 4002 steps, but the places go
 through the twenty instructions in every round.
 -/
 def manyWays : List Word :=
   [0x32000293#32, 0x00157313#32, 0x04030a63#32] ++ .replicate 20 0x00158593#32 ++
-    [0x00155513#32, 0xfff28293#32, 0xfa0290e3#32]
+    [0x00c50533#32, 0xfff28293#32, 0xfa0290e3#32]
 
 /-- `bltu a0, a1, 1f; ecall; 1:`. The model does not cover `ecall`. -/
 def unknown : List Word := [0x00b56463#32, 0x00000073#32]

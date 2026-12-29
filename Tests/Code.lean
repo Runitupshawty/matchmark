@@ -62,6 +62,7 @@ def addi (rd rs1 : Reg) (value : Int) : Word := withRegs (0x13#32 ||| BitVec.ofI
 def add (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 0 rd rs1 rs2
 def sub (rd rs1 rs2 : Reg) : Word := withRegs 0x40000033#32 0 rd rs1 rs2
 def or' (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 6 rd rs1 rs2
+def xor' (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 4 rd rs1 rs2
 def and' (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 7 rd rs1 rs2
 def andi (rd rs1 : Reg) (value : Int) : Word := withRegs (0x13#32 ||| BitVec.ofInt 32 value <<< 20) 7 rd rs1 0
 def slt (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 2 rd rs1 rs2

@@ -75,7 +75,9 @@ private def one (op : Op) (a b : Word) : List Result :=
   let second := special.all fun y => op.eval a y == y
   let test (what : String) (i : Instr) (sure : List Nat) (ka kb : Bool) :=
     let same := if kb && first then some 1 else if ka && second then some 2 else none
-    let found := wrong i a b result sure same (ka && kb)
+    -- no bit of a number is left under a mask of 0
+    let nothing := op == .and && (ka && a == 0#32 || kb && b == 0#32)
+    let found := wrong i a b result sure same (ka && kb || nothing)
     check s!"{repr op} of {a.toNat} and {b.toNat}, {what}: {found.getD ""}" found.isNone
   [test "none known" (.reg op 3#5 1#5 2#5) [] false false,
     test "the first known" (.reg op 3#5 1#5 2#5) [1] true false,

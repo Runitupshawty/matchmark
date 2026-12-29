@@ -2,7 +2,7 @@
 title: Make proofs about lookups in tables of 256 words smaller
 milestone: 3
 order: 133
-status: open
+status: done
 needs: prove-known-memory
 size: medium
 touches: Matchmark/Prove/Sat, Tests/Tables.lean, docs/how-it-works.md, examples/crc32-table, docs/roadmap.md

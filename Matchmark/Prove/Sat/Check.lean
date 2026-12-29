@@ -114,11 +114,16 @@ def knowingAll (s : State) : List (Nat × Word) → State
   | [] => s
   | (z, value) :: rest => knowingAll (s.knowing z value) rest
 
+/-- These rows have numbers below 256. -/
+def smallRows : List Nat → Index Result
+  | [] => .empty
+  | z :: rest => (smallRows rest).add (.byte z) z
+
 /-- The rows of the registers and cells, before the conditions. -/
 abbrev rowsOf (width : Nat) (bytes : List Nat) : State :=
   { row := .of (List.range width), next := width, families := []
     known := .value 0 0#32 :: bytes.map (.within · 255#32)
-    results := .empty, sums := Total.learn .empty 0 0 }
+    results := smallRows bytes, sums := Total.learn .empty 0 0 }
 
 /--
 The start: the first `width` rows are the 32 registers and the cells of memory, each in the row with its own
@@ -215,7 +220,7 @@ def counts (c : Claim) (cells : List Cell) (i : Nat) : Bool :=
 def problem (c : Claim) (cells : List Cell) (left right : Plan) : Option Problem :=
   let layout := layout c cells
   let bytes := byteRows 32 cells
-  let s := start layout.width c.assume bytes (givenRows c 32 cells)
+  let s := start layout.width c.assume bytes (givenRows (givenBytes c) 32 cells)
   match side c.left layout left s (ownBytes bytes .empty) with
   | none => none
   | some a =>
@@ -375,6 +380,16 @@ theorem start_row {width : Nat} {assume : List Cond} {bytes : List Nat} {given :
   rw [start, knowingAll_row, conditions_row, rowsOf, Rows.of_apply]
   simp [List.getD, hi]
 
+theorem smallRows_holds {rows : Nat → Word} {bytes : List Nat} (h : ∀ z ∈ bytes, rows z &&& 255#32 = rows z) :
+    ∀ d ∈ smallRows bytes, d.Holds rows := by
+  induction bytes with
+  | nil => simp [smallRows]
+  | cons z rest ih =>
+    intro d hd
+    rcases Index.mem_add hd with rfl | hd
+    · exact h z (.head _)
+    · exact ih (fun z hz => h z (.tail _ hz)) d hd
+
 /--
 The numbers in the rows at the start: what each place holds, first of all the registers, and what the conditions
 need.
@@ -396,7 +411,7 @@ theorem start_rows {width : Nat} {assume : List Cond} {bytes : List Nat} {given 
       (places i.toNat (Nat.lt_of_lt_of_le i.isLt hw) rows hrows).trans (regs i)
     have zero : rows 0 = Total.value rows 0 := (row 0#5).trans Total.value_zero.symm
     have inner := conditions_fits (s := rowsOf width bytes) (assume := assume) (r := r) (rows := rows)
-      ⟨fun i => ?_, by simp, ?_, by simp, Total.learn_holds (sums := .empty) (by simp) zero⟩ hr fun j hj => ?_
+      ⟨fun i => ?_, by simp, ?_, smallRows_holds fun z hz => ?_, Total.learn_holds (sums := .empty) (by simp) zero⟩ hr fun j hj => ?_
     · rw [start, knowingAll_next]
       exact ⟨inner.1.knowingAll fun g hg => (places g.1 (known g hg).1 rows hrows).trans (known g hg).2, inner.2⟩
     · have := Nat.lt_of_lt_of_le i.isLt hw
@@ -409,6 +424,8 @@ theorem start_rows {width : Nat} {assume : List Cond} {bytes : List Nat} {given 
         refine Known.within_holds fun i hi => ?_
         rw [places z short rows hrows, ← own] at hi
         exact (Bool.and_eq_true_iff.1 ((BitVec.getLsbD_and ..).symm.trans hi)).2
+    · obtain ⟨short, own⟩ := small z hz
+      rw [places z short rows hrows, ← own]; simp [byteOf, BitVec.and_assoc]
     · simpa using hrows.behind hj
   refine ⟨first, ?_, places, fun rows hrows => (began rows hrows).1⟩
   rw [(began _ (starts_getD first)).2]
@@ -633,16 +650,16 @@ theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : RV32.Stat
     have own := byteOf_read s.mem (cell.address s.regs) (n := 1) (k := 0) (by decide) (by decide)
     rw [BitVec.add_zero, ← read_one] at own
     exact ⟨width ▸ Nat.add_lt_add_left (List.getElem?_eq_some_iff.1 here).1 32, held_cell s here ▸ own⟩
-  have given : ∀ g ∈ givenRows c 32 cells, g.1 < (layout c cells).width ∧ held addresses s g.1 = g.2 := by
+  have given : ∀ g ∈ givenRows (givenBytes c) 32 cells, g.1 < (layout c cells).width ∧ held addresses s g.1 = g.2 := by
     intro ⟨z, value⟩ hg
-    obtain ⟨j, cell, hj, found, rfl⟩ := givenRows_mem hg
+    obtain ⟨j, cell, number, hj, found, rfl, rfl⟩ := givenRows_mem hg
     have here : addresses[j]? = some (cell.address s.regs, cell.size) := by simp [addresses, hj, Cell.span]
     exact ⟨width ▸ Nat.add_lt_add_left (List.getElem?_eq_some_iff.1 here).1 32,
       (held_cell s here).trans (Cell.given_holds allows found)⟩
   obtain ⟨first, next, places, began⟩ := start_rows (holds := held addresses s) hr
     (width ▸ Nat.le_add_right ..) (held_reg addresses s) small given
   have row (i : Nat) (hi : i < 32 + addresses.length) :
-      Puts first ((start (layout c cells).width c.assume (byteRows 32 cells) (givenRows c 32 cells)).row i)
+      Puts first ((start (layout c cells).width c.assume (byteRows 32 cells) (givenRows (givenBytes c) 32 cells)).row i)
         (held addresses s i) := by
     rw [start_row (width ▸ hi)]
     exact places i (width ▸ hi)

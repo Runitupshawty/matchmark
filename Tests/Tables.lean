@@ -227,6 +227,11 @@ private def proved : List (String × Claim) := [
     (andi a4 a1 1 :: slli a4 a4 2 :: add a4 a4 a2 :: lw a4 0 a4 :: element ++ [add a0 a0 a4])
     (element ++ [andi a4 a1 1, slli a4 a4 2, add a4 a4 a2, lw a4 0 a4, add a0 a4 a0]) [a4, a5]
     [fourAt a0, fourAt a2, .below a1 4]),
+  -- one side compares pointers, and the other one the index
+  ("the sum of up to three bytes", { lookups 3 4
+    [add a1 a1 a0, addi a5 zero 0, beq a0 a1 20, lbu t0 0 a0, addi a0 a0 1, add a5 a5 t0, bne a0 a1 (-12), addi a0 a5 0]
+    [addi a5 zero 0, beq a1 zero 28, addi t1 zero 0, add t0 t1 a0, lbu t0 0 t0, add a5 a5 t0, addi t1 t1 1,
+      branch 6 t1 a1 (-16), addi a0 a5 0] 1 with }),
   -- the index is in memory, and so is the table behind it
   ("an index in memory", inMemory [⟨a0, 0, 20, .read⟩]
     [lw a1 0 a0, andi a1 a1 3, slli a1 a1 2, add a1 a1 a0, lw a0 4 a1]
@@ -284,6 +289,18 @@ private def bitsInLoop : List Word :=
 
 private def bitCounts : List Nat := (List.range 16).map fun n => (Nat.toDigits 2 n).count '1'
 
+/-- What `bits` rounds of CRC-32 make of the numbers from 0 on. Each bit of the index changes the same bits. -/
+private def crcTable (bits count : Nat) : List Nat := (List.range count).map fun i =>
+  (List.range bits).foldl (fun n _ => n / 2 ^^^ (if n % 2 = 1 then 0xedb88320 else 0)) i
+
+/-- The rounds, on the number in `a1`. The result is in `a0`. -/
+private def crcRounds (bits : Nat) : List Word :=
+  [lui a4 0xedb88000, addi a4 a4 0x320, addi a0 a1 0] ++ (List.replicate bits
+    [andi a5 a0 1, sub a5 zero a5, and' a5 a5 a4, srli a0 a0 1, xor' a0 a0 a5]).flatten
+
+/-- Four rounds: `table[a1 & 15] ^ a1 >> 4` -/
+private def crcByTable : List Word := [srli a2 a1 4] ++ lookUp 15 ++ [xor' a0 a0 a2]
+
 /-- `table[1] = a2`, then what is in `table[1]` -/
 private def storeFixed : List Word := [sw a2 4 a0, lw a0 4 a0]
 
@@ -302,6 +319,14 @@ private def givenProved : List (String × Claim) := [
     given [10, 20, 30, 40] (storeChosen) (storeAndKeep false) .write),
   ("the set bits of a byte, from two lookups and in a loop", given bitCounts bitsByTable bitsInLoop),
   ("the squares of 0 to 15", given squares (lookUp 15) square),
+  ("four rounds of a CRC, and a lookup in a table of 16 words", given (crcTable 4 16) crcByTable (crcRounds 4)),
+  -- a condition says that the index is in the table, and nothing in the code does
+  ("the same for an index below 12, with a table of 12 words",
+    let c := given (crcTable 4 12) element (crcRounds 4)
+    { c with assume := .below a1 12 :: c.assume }),
+  ("a store to a table for a CRC",
+    given (crcTable 3 8) ([andi a1 a1 7, slli a1 a1 2, add a1 a1 a0, sw a2 0 a1, lw a0 0 a1])
+      [andi a1 a1 7, slli a1 a1 2, add a1 a1 a0, addi a0 a2 0, sw a0 0 a1] .write),
   ("three times an index from a table of four words",
     given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1]),
   ("the second byte of a word, lowest byte first", given [0x05040302] [lbu a0 1 a0] [addi a0 zero 0x03]),
@@ -321,6 +346,11 @@ private def givenRefuted : List (String × Claim × Nat × Nat) := [
     given [10, 20, 30, 40] storeFixed [sw a2 4 a0, addi a0 zero 20] .write, 0, 0),
   ("nor does a load behind a store to an address that depends on the input",
     given [10, 20, 30, 40] (storeChosen true) (storeAndKeep true) .write, 3, 1),
+  ("four rounds of a CRC, with one wrong number", given ((crcTable 4 16).set 9 0x76dc4191) crcByTable (crcRounds 4),
+    15, 9),
+  ("a store to a table for a CRC, and a load of a number that it perhaps replaces",
+    given (crcTable 3 8) [andi a1 a1 7, slli a1 a1 2, add a1 a1 a0, sw a2 0 a1, lw a0 20 a0]
+      [andi a1 a1 7, slli a1 a1 2, add a1 a1 a0, lw a4 20 a0, sw a2 0 a1, addi a0 a4 0] .write, 7, 5),
   ("the squares with one wrong number", given wrongSquares (lookUp 15) square, 15, 11)]
 
 def suite : Suite where
@@ -360,7 +390,9 @@ def suite : Suite where
         group givenTooLittle (fun c outcome => match outcome with
           | .different input => differs c input
           | _ => false) ++
-        group [("an index that can leave the table", given squares (lookUp 31) square)] (fun _ outcome =>
+        group [("an index that can leave the table", given squares (lookUp 31) square),
+            ("an index that can leave a table for a CRC", given (crcTable 4 16) (lookUp 31) (lookUp 31)),
+            ("an index that can leave a table of ten words", given (crcTable 4 10) (lookUp 15) (lookUp 15))] (fun _ outcome =>
           match outcome with
           | .failed reason => reason.contains "names no part of memory"
           | _ => false) ++

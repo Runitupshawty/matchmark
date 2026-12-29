@@ -2,15 +2,16 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.Access
+import Matchmark.Prove.Sat.Linear
 
 /-!
 # Loads and stores whose address depends on the input
 
 `table[i]` is in one of the cells of the table, and the solver has to find out in which. A row holds how far the
 address is behind the first cell. Its bits choose: the highest one between the two halves of the table, the next one
-between the two halves of that, and so on. So a load of one of `n` numbers makes `n - 1` choices. A store makes one
-for each number, between the stored one and the old one.
+between the two halves of that, and so on. So a load of one of `n` numbers makes `n - 1` choices. If the numbers are
+given and each bit changes them by the same exclusive or (`Linear`), it makes four instructions for each bit instead.
+A store makes a choice for each number, between the stored one and the old one.
 
 A literal says whether the address is that of a number in the table at all. If it is not, the place goes to
 `nowhere`, as at a way out of the code. So there is a proof only if the solver shows that this cannot happen.
@@ -58,6 +59,21 @@ def Paths.select (s : Paths) (row : Rows) (d bit : Nat) : (depth : Nat) → List
       let (y, s) := s.select row d bit depth (all.take (2 ^ depth))
       ready x fun x => ready y fun y => s.choose ⟨d, bit + depth, true⟩ x y
 
+/-- The numbers in these cells, if each is in one cell and the same in every run. -/
+def Paths.given (s : Paths) (row : Rows) : List (List Slot) → Option (List Nat)
+  | [] => some []
+  | [slot] :: rest => ((Total.ofRow s.sums (row slot.number)).bind Total.number).bind fun v =>
+    (s.given row rest).map (v.toNat :: ·)
+  | _ => none
+
+/-- As `Paths.select`, but without choices if each bit changes the numbers by the same exclusive or. -/
+def Paths.pick (s : Paths) (row : Rows) (d bit depth : Nat) (all : List (List Slot)) : Nat × Paths :=
+  -- for a few numbers the choices are as short
+  match bif Nat.ble 4 depth then (s.given row all).bind fun numbers => (basis depth numbers).bind fun (first, more) =>
+      s.linear row d bit first more else none with
+  | some found => found
+  | none => s.select row d bit depth all
+
 /-- For each of these cells a row with its part of the number in row `x`. -/
 def Paths.pieces (s : Paths) (x : Nat) : List Slot → List Nat × Paths
   | slot :: slots => bif slot.cell.word then ([x], s) else s.bytes x 0 (slots.length + 1)
@@ -79,16 +95,30 @@ def Paths.fill (s : Paths) (x d bit : Nat) : (depth : Nat) → (on : Lit) → Li
       let (row, s) := s.fill x d bit depth down (all.take (2 ^ depth)) row
       s.fill x d bit depth up high row
 
-/--
-Two rows: how far the address `rs1 + offset` is behind the start of the table, and whether that is less than `size`.
-The three instructions need a register for that, and nothing else of what they do is kept.
--/
+/-- A register that is not `rs1`, for the instructions that work out an address. Nothing else of it is kept. -/
+def scratch (rs1 : Reg) : Reg := if rs1 = 31#5 then 30#5 else 31#5
+
+/-- Works out how far the address `rs1 + offset` is behind the start of the table, in the `scratch` register. -/
+def Paths.behind (s : Paths) (row : Rows) (t : Table) (rs1 : Reg) (offset : Word) : Option State :=
+  let o := scratch rs1
+  (Sat.step (s.state (setRow row o t.reg.toNat)) (.reg .sub o rs1 o)).bind fun u =>
+  Sat.step u (.imm .add o o (offset - t.first))
+
+/-- Two rows: how far the address `rs1 + offset` is behind the start of the table, and whether that is below `size`. -/
 def Paths.distance (s : Paths) (row : Rows) (t : Table) (rs1 : Reg) (offset : Word) (size : Nat) :
     Option (Nat × Nat × Paths) :=
-  let o : Reg := if rs1 = 31#5 then 30#5 else 31#5
-  (Sat.step (s.state (setRow row o t.reg.toNat)) (.reg .sub o rs1 o)).bind fun u =>
-  (Sat.step u (.imm .add o o (offset - t.first))).bind fun u =>
+  let o := scratch rs1
+  (s.behind row t rs1 offset).bind fun u =>
   (Sat.step u (.imm .sltu o o (.ofNat 32 size))).map fun v => (u.row o.toNat, v.row o.toNat, s.having v)
+
+/--
+Whether the mix of the number in row `d` shows that it is below `count * n`, and a multiple of `n`. For that, it has to
+be zero in all bits but those of the largest power of two in `count * n`, and in those below `n`.
+-/
+def State.inside (s : State) (d count n : Nat) : Bool :=
+  match s.mixOf d (Total.ofRow s.sums d) with
+  | some t => ready t fun t => t.beq (Mix.masked t (2 ^ (count * n).log2 - n))
+  | none => false
 
 /-- A literal that is true if `on` is and the lowest bits of row `d` are zero, as many as this. -/
 def Paths.zeros (s : Paths) (d : Nat) (on : Lit) : Nat → Lit × Paths
@@ -102,25 +132,31 @@ def depthOf (count : Nat) : Nat := count.log2 + 1
 
 /--
 What a load or store of `n` bytes needs: the cells of the table, the row that says how far the address is behind its
-start, and a literal that is true if a number of the table is there.
+start, and a literal that is true if a number of the table is there. There is no literal if that is so in every run.
 -/
 def Paths.within (s : Paths) (layout : Layout) (row : Rows) (t : Table) (rs1 : Reg) (offset : Word) (n : Nat)
-    (store : Bool) : Option (List (List Slot) × Nat × Lit × Paths) :=
+    (store : Bool) : Option (List (List Slot) × Nat × Option Lit × Paths) :=
   bif Nat.ble (n.log2 + depthOf t.count) 32 && Nat.ble 1 t.count then
     (layout.elements t.reg.toNat n store t.count t.first).bind fun all =>
-    (s.distance row t rs1 offset (t.count * n)).map fun (d, less, s) =>
-      ready d fun d => ready less fun less =>
-        let (hit, s) := s.zeros d ⟨less, 0, true⟩ n.log2
-        (all, d, hit, s)
+    (s.behind row t rs1 offset).bind fun u =>
+      ready (u.row (scratch rs1).toNat) fun d =>
+        bif u.inside d t.count n then some (all, d, none, s.having u)
+        else (s.distance row t rs1 offset (t.count * n)).map fun (d, less, s) =>
+          ready d fun d => ready less fun less =>
+            let (hit, s) := s.zeros d ⟨less, 0, true⟩ n.log2
+            (all, d, some hit, s)
   else none
 
-/-- The rows behind a load or store in its table, and a literal that is true if a number of the table is there. -/
-def Paths.lookup (s : Paths) (layout : Layout) (p : Place) (i : Instr) : Option (Lit × Rows × Paths) :=
+/--
+The rows behind a load or store in its table, and a literal that is true if a number of the table is there. There is no
+literal if that is so in every run.
+-/
+def Paths.lookup (s : Paths) (layout : Layout) (p : Place) (i : Instr) : Option (Option Lit × Rows × Paths) :=
   (layout.tables.find? fun t => t.index.beq p.index).bind fun t =>
     match i with
     | .load op rd rs1 offset =>
       (s.within layout p.row t rs1 offset op.size false).bind fun (all, d, hit, s) =>
-        let (z, s) := s.select p.row d op.size.log2 (depthOf t.count) all
+        let (z, s) := s.pick p.row d op.size.log2 (depthOf t.count) all
         ready z fun z => (s.loaded p.row op rd z).map fun (row, s) => (hit, row, s)
     | .store op rs1 rs2 offset =>
       (s.within layout p.row t rs1 offset op.size true).map fun (all, d, hit, s) =>
@@ -341,6 +377,63 @@ theorem Paths.select_holds {row : Rows} {mem : Mem} {d bit depth n : Nat} {all :
           rw [List.length_take]
           exact Nat.lt_min.2 ⟨Nat.mod_lt _ (Nat.two_pow_pos _), less⟩
 
+theorem placeAt_chosen (v : Word) (bit depth : Nat) :
+    placeAt (fun k => v.getLsbD (bit + k)) depth = chosen v bit depth := by
+  induction depth with
+  | zero => rw [chosen, Nat.pow_zero, Nat.mod_one, placeAt]
+  | succ depth ih => rw [chosen_succ, placeAt, ih]
+
+theorem Paths.given_holds {row : Rows} {mem : Mem} {n : Nat} {all : List (List Slot)} {numbers : List Nat}
+    {a : Nat → Word} {store : Bool} (sound : s.Sound vs course) (hn : n ≤ 4)
+    (cell : ∀ i b m, course.cells[i]? = some (b, m) → Puts vs (row (32 + i)) (readMem mem b m))
+    (elements : Elements all parts r course.cells a n store) (h : s.given row all = some numbers) {j : Nat}
+    (hj : j < all.length) : numbers[j]? = some (readMem mem (a j) n).toNat := by
+  induction all generalizing numbers j a with
+  | nil => cases hj
+  | cons slots rest ih =>
+    unfold Paths.given at h
+    split at h
+    · rename_i none
+      cases none
+    · rename_i slot rest' split
+      cases split
+      obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨numbers', hs, rfl⟩ := Option.map_eq_some_iff.1 h
+      cases j with
+      | zero =>
+        obtain ⟨vs', le, sound', -, hz⟩ := content_holds sound hn cell (elements 0 _ rfl)
+        obtain ⟨t, ht, hv⟩ := Option.bind_eq_some_iff.1 hv
+        have hr := starts_getD vs'
+        have same : readMem mem (a 0) n = v := (hz _ hr).symm.trans
+          ((Total.ofRow_holds (sound.sums _ (hr.of_prefix le)) ht).trans (Total.number_holds hv))
+        rw [same]
+        rfl
+      | succ j =>
+        exact ih (a := fun j => a (j + 1)) (fun j slots hj => elements (j + 1) slots hj) hs (Nat.lt_of_succ_lt_succ hj)
+    · cases h
+
+theorem Paths.pick_holds {row : Rows} {mem : Mem} {d bit depth n : Nat} {all : List (List Slot)} {a : Nat → Word}
+    {v : Word} {store : Bool} {now : Regs} (sound : s.Sound vs course) (hn : n ≤ 4) (hb : bit + depth ≤ 32)
+    (regs : ∀ i : Reg, Puts vs (row i.toNat) (read now i))
+    (cell : ∀ i b m, course.cells[i]? = some (b, m) → Puts vs (row (32 + i)) (readMem mem b m))
+    (hd : Puts vs d v) (some : all ≠ []) (elements : Elements all parts r course.cells a n store) :
+    ∃ vs' w, vs <+: vs' ∧ (s.pick row d bit depth all).2.Sound vs' course ∧
+      (s.pick row d bit depth all).2.places = s.places ∧ Puts vs' (s.pick row d bit depth all).1 w ∧
+      (chosen v bit depth < all.length → w = readMem mem (a (chosen v bit depth)) n) := by
+  unfold Paths.pick
+  split
+  · rename_i found h
+    cases large : Nat.ble 4 depth <;> rw [large] at h
+    · cases h
+    · obtain ⟨numbers, hg, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨first, more⟩, hb', h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨vs', le, sound', same, hz⟩ := linear_holds sound regs hd hb (basis_inside hb') h
+      refine ⟨vs', _, le, sound', same, hz, fun less => ?_⟩
+      have entry := given_holds sound hn cell elements hg less
+      rw [← placeAt_chosen] at entry
+      rw [← basis_holds hb' _ entry, placeAt_chosen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+  · exact select_holds sound hn hb cell hd some elements
+
 /-! ### Stores -/
 
 theorem Element.covers {slots : List Slot} {a : Word} {n : Nat} (h : Element slots parts r cells a n true) :
@@ -518,6 +611,78 @@ theorem Paths.zeros_holds {d bits : Nat} {on : Lit} {value : Bool} {v : Word} (s
     rw [split, ← Bool.and_assoc]
     exact h2
 
+theorem scratch_ne (rs1 : Reg) : scratch rs1 ≠ 0#5 ∧ rs1 ≠ scratch rs1 := by
+  unfold scratch
+  split
+  · rename_i same
+    subst same
+    decide
+  · rename_i other
+    exact ⟨by decide, other⟩
+
+theorem Paths.behind_holds {row : Rows} {t : Table} {rs1 : Reg} {offset : Word} {u : State}
+    (sound : s.Sound vs course) (regs : ∀ i : Reg, Puts vs (row i.toNat) (read r i))
+    (first : Puts vs t.reg.toNat (read start.regs t.reg)) (h : s.behind row t rs1 offset = some u) :
+    ∃ vs' r', vs <+: vs' ∧ (s.having u).Sound vs' course ∧ (∀ rows, Starts vs' rows → u.Fits rows r') ∧
+      read r' (scratch rs1) = read r rs1 + offset - (read start.regs t.reg + t.first) := by
+  unfold Paths.behind at h
+  have ⟨some', other⟩ := scratch_ne rs1
+  generalize scratch rs1 = o at *
+  obtain ⟨u1, h1, h2⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨sound1, fits1⟩ := having_holds sound (r := write r o (read start.regs t.reg))
+    (fun i rows hr => setRow_fits (fun i => regs i rows hr) (first rows hr) i) h1
+  obtain ⟨sound2, fits2⟩ := having_holds (s := s.having u1) sound1 (row := u1.row)
+    (fun i rows hr => (fits1 rows hr).row i) h2
+  refine ⟨_, _, (List.prefix_append ..).trans (List.prefix_append ..), sound2, fits2, ?_⟩
+  have here (r : Regs) (v : Word) : read (write r o v) o = v := by
+    simp only [RV32.read, RV32.write, some', ite_false, ite_true]
+  have there (r : Regs) (v : Word) : read (write r o v) rs1 = read r rs1 := by
+    simp only [RV32.read, RV32.write, other, ite_false]
+  simp only [exec, here, there, Op.eval]
+  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.neg_add,
+    BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_assoc]
+  ac_rfl
+
+/-- If all bits of a number are among those of `2 ^ k - n`, it is below `2 ^ k`, and a multiple of `n`. -/
+theorem inside_holds {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {d count n : Nat}
+    (hn : n ∈ [1, 2, 4]) (pos : 1 ≤ count) (few : n.log2 + depthOf count ≤ 32) (h : s.inside d count n = true) :
+    (rows d).toNat < count * n ∧ (rows d).toNat % 2 ^ n.log2 = 0 := by
+  unfold State.inside at h
+  split at h
+  · rename_i t ht
+    rw [Sat.ready_eq] at h
+    have mix := fits.mixOf (fun u hu => Total.ofRow_holds fits.sums hu) ht
+    have same := Nat.eq_of_beq_eq_true h
+    have power : 2 ^ n.log2 = n := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
+      rcases hn with rfl | rfl | rfl <;> decide
+    have npos : 0 < n := power ▸ Nat.two_pow_pos _
+    have some' : count * n ≠ 0 := Nat.ne_of_gt (Nat.mul_pos pos npos)
+    have most : 2 ^ (count * n).log2 ≤ count * n := Nat.log2_self_le some'
+    have least : n.log2 ≤ (count * n).log2 :=
+      (Nat.le_log2 some').2 (power.symm ▸ Nat.le_mul_of_pos_left n pos)
+    have fit : 2 ^ (count * n).log2 - n < 2 ^ 32 := by
+      have : count * n < 2 ^ depthOf count * 2 ^ n.log2 := by
+        rw [power]
+        exact Nat.mul_lt_mul_of_pos_right Nat.lt_log2_self npos
+      rw [← Nat.pow_add, Nat.add_comm] at this
+      have := Nat.lt_of_lt_of_le this (Nat.pow_le_pow_right (by decide) few)
+      omega
+    have both := mix.masked (.ofNat 32 (2 ^ (count * n).log2 - n))
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt fit, ← same] at both
+    have value : (rows d).toNat = (rows d).toNat &&& (2 ^ (count * n).log2 - n) := by
+      have := congrArg BitVec.toNat (mix.unique both)
+      rwa [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt fit] at this
+    rw [value]
+    constructor
+    · have : (rows d).toNat &&& (2 ^ (count * n).log2 - n) ≤ 2 ^ (count * n).log2 - n := Nat.and_le_right
+      have := Nat.two_pow_pos (count * n).log2
+      omega
+    · have zero : (2 ^ (count * n).log2 - n) % 2 ^ n.log2 = 0 :=
+        Nat.mod_eq_zero_of_dvd (Nat.dvd_sub (Nat.pow_dvd_pow 2 least) (power.symm ▸ Nat.dvd_refl n))
+      rw [Nat.and_mod_two_pow, zero, Nat.and_zero]
+  · cases h
+
 theorem Paths.distance_holds {row : Rows} {t : Table} {rs1 : Reg} {offset : Word} {size d less : Nat} {s' : Paths}
     (sound : s.Sound vs course) (regs : ∀ i : Reg, Puts vs (row i.toNat) (read r i))
     (first : Puts vs t.reg.toNat (read start.regs t.reg))
@@ -527,57 +692,46 @@ theorem Paths.distance_holds {row : Rows} {t : Table} {rs1 : Reg} {offset : Word
       Settles vs' ⟨less, 0, true⟩
         ((read r rs1 + offset - (read start.regs t.reg + t.first)).ult (.ofNat 32 size)) := by
   unfold Paths.distance at h
-  have ho : ∃ o : Reg, (if rs1 = 31#5 then 30#5 else 31#5) = o ∧ o ≠ 0#5 ∧ rs1 ≠ o := by
-    refine ⟨_, rfl, ?_⟩
-    split
-    · rename_i same
-      subst same
-      decide
-    · rename_i other
-      exact ⟨by decide, other⟩
-  obtain ⟨o, ho, some', other⟩ := ho
-  simp only [ho] at h
-  obtain ⟨u1, h1, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨u2, h2, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨u3, h3, h⟩ := Option.map_eq_some_iff.1 h
+  obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨v, hv, h⟩ := Option.map_eq_some_iff.1 h
   cases h
-  obtain ⟨sound1, fits1⟩ := having_holds sound (r := write r o (read start.regs t.reg))
-    (fun i rows hr => setRow_fits (fun i => regs i rows hr) (first rows hr) i) h1
-  obtain ⟨sound2, fits2⟩ := having_holds (s := s.having u1) sound1 (row := u1.row)
-    (fun i rows hr => (fits1 rows hr).row i) h2
-  obtain ⟨sound3, fits3⟩ := having_holds (s := s.having u2) sound2 (row := u2.row)
-    (fun i rows hr => (fits2 rows hr).row i) h3
-  have here (r : Regs) (v : Word) : read (write r o v) o = v := by
-    simp only [RV32.read, RV32.write, some', ite_false, ite_true]
-  have there (r : Regs) (v : Word) : read (write r o v) rs1 = read r rs1 := by
-    simp only [RV32.read, RV32.write, other, ite_false]
-  have value : read r rs1 - read start.regs t.reg + (offset - t.first) =
-      read r rs1 + offset - (read start.regs t.reg + t.first) := by
-    rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.neg_add,
-      BitVec.sub_eq_add_neg, BitVec.add_assoc, BitVec.add_assoc]
-    ac_rfl
-  have two : read (exec (exec (write r o (read start.regs t.reg)) (.reg .sub o rs1 o))
-      (.imm .add o o (offset - t.first))) o = read r rs1 + offset - (read start.regs t.reg + t.first) := by
-    simp only [exec, here, there, Op.eval, value]
-  have three : read (exec (exec (exec (write r o (read start.regs t.reg)) (.reg .sub o rs1 o))
-      (.imm .add o o (offset - t.first))) (.imm .sltu o o (.ofNat 32 size))) o =
+  obtain ⟨vs1, r1, le1, sound1, fits1, two⟩ := behind_holds sound regs first hu
+  obtain ⟨sound2, fits2⟩ := having_holds (s := s.having u) sound1 (row := u.row)
+    (fun i rows hr => (fits1 rows hr).row i) hv
+  have ⟨some', _⟩ := scratch_ne rs1
+  generalize scratch rs1 = o at *
+  have three : read (exec r1 (.imm .sltu o o (.ofNat 32 size))) o =
       bif (read r rs1 + offset - (read start.regs t.reg + t.first)).ult (.ofNat 32 size) then 1#32 else 0#32 := by
-    show read (write _ o (Op.eval .sltu (read _ o) _)) o = _
+    have here (v : Word) : read (write r1 o v) o = v := by
+      simp only [RV32.read, RV32.write, some', ite_false, ite_true]
+    show read (write _ o (Op.eval .sltu (read r1 o) _)) o = _
     rw [here, two, Op.eval]
     cases (read r rs1 + offset - (read start.regs t.reg + t.first)).ult (.ofNat 32 size) <;> rfl
   have bit (b : Bool) : ((bif b then 1#32 else 0#32).getLsbD 0 == true) = b := by cases b <;> decide
-  have hd := fun rows hr => ((fits2 rows hr).row o).trans two
-  refine ⟨_, ((List.prefix_append ..).trans (List.prefix_append ..)).trans (List.prefix_append ..), sound3, rfl,
-    Puts.mono hd (List.prefix_append ..), Nat.zero_lt_succ _, fun rows hr => ?_⟩
-  rw [Lit.eval, (fits3 rows hr).row o, three]
+  have hd : Puts vs1 (u.row o.toNat) _ := fun rows hr => ((fits1 rows hr).row o).trans two
+  refine ⟨_, le1.trans (List.prefix_append ..), sound2, rfl, hd.mono (List.prefix_append ..), Nat.zero_lt_succ _,
+    fun rows hr => ?_⟩
+  rw [Lit.eval, (fits2 rows hr).row o, three]
   exact bit _
 
+/-- What the literal of a load or store says. Without one, a number of the table is there. -/
+def Hits (vs : List Word) (hit : Option Lit) (value : Bool) : Prop :=
+  match hit with
+  | some l => Settles vs l value
+  | none => value = true
+
+theorem Hits.mono {vs vs' : List Word} {hit : Option Lit} {value : Bool} (h : Hits vs hit value) (le : vs <+: vs') :
+    Hits vs' hit value := by
+  cases hit with
+  | some => exact Settles.mono h le
+  | none => exact h
+
 theorem Paths.within_holds {row : Rows} {t : Table} {rs1 : Reg} {offset : Word} {n d : Nat} {store : Bool}
-    {all : List (List Slot)} {hit : Lit} {s' : Paths} (sound : s.Sound vs course) (hn : n ∈ [1, 2, 4])
+    {all : List (List Slot)} {hit : Option Lit} {s' : Paths} (sound : s.Sound vs course) (hn : n ∈ [1, 2, 4])
     (began : Began layout parts cells start vs) (regs : ∀ i : Reg, Puts vs (row i.toNat) (read r i))
     (h : s.within layout row t rs1 offset n store = some (all, d, hit, s')) :
     ∃ vs' v value a, vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' d v ∧
-      Settles vs' hit value ∧ all ≠ [] ∧ n.log2 + depthOf t.count ≤ 32 ∧
+      Hits vs' hit value ∧ all ≠ [] ∧ n.log2 + depthOf t.count ≤ 32 ∧
       Elements all parts start.regs cells a n store ∧
       (value = true → chosen v n.log2 (depthOf t.count) < all.length ∧
         a (chosen v n.log2 (depthOf t.count)) = read r rs1 + offset) := by
@@ -590,46 +744,62 @@ theorem Paths.within_holds {row : Rows} {t : Table} {rs1 : Reg} {offset : Word} 
     have few := Nat.le_of_ble_eq_true few
     have pos := Nat.le_of_ble_eq_true pos
     obtain ⟨all', found, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨⟨d', less, s1⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
-    simp only [Sat.ready_eq] at h
-    cases h
     obtain ⟨length, elements⟩ := began.layout.elements hn found
-    obtain ⟨vs1, le1, sound1, same1, hd, hless⟩ := distance_holds sound regs (began.row t.reg) hs
-    obtain ⟨vs2, le2, sound2, same2, hit⟩ :=
-      zeros_holds sound1 hless hd (Nat.le_trans (Nat.le_add_right ..) few)
-    refine ⟨vs2, _, _, _, le1.trans le2, sound2, same2.trans same1, hd.mono le2, hit,
-      fun e => ?_, few, elements, fun yes => ?_⟩
-    · rw [e] at length
+    have some' : all' ≠ [] := fun e => by
+      rw [e] at length
       exact absurd pos (Nat.not_le.2 (Nat.lt_succ_of_le (Nat.le_of_eq length.symm)))
-    have ⟨inside, whole⟩ := Bool.and_eq_true_iff.1 yes
-    have whole := of_decide_eq_true whole
     have power : 2 ^ n.log2 = n := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
       rcases hn with rfl | rfl | rfl <;> decide
-    generalize hv : read r rs1 + offset - (read start.regs t.reg + t.first) = v at *
-    have inside : v.toNat < t.count * n := by
+    -- a number below the end of the table that is a multiple of `n` is where one of its numbers starts
+    have reach {v : Word} (hv : read r rs1 + offset - (read start.regs t.reg + t.first) = v)
+        (inside : v.toNat < t.count * n) (whole : v.toNat % 2 ^ n.log2 = 0) :
+        chosen v n.log2 (depthOf t.count) < all'.length ∧
+          read start.regs t.reg + t.first + .ofNat 32 (chosen v n.log2 (depthOf t.count) * n) = read r rs1 + offset := by
+      rw [power] at whole
+      have npos : 0 < n := power ▸ Nat.two_pow_pos _
+      have less : v.toNat / n < t.count := (Nat.div_lt_iff_lt_mul npos).2 inside
+      have number : chosen v n.log2 (depthOf t.count) = v.toNat / n := by
+        rw [chosen, power, depthOf, Nat.mod_eq_of_lt (Nat.lt_trans less Nat.lt_log2_self)]
+      rw [number]
+      refine ⟨length ▸ less, ?_⟩
+      rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero whole), BitVec.ofNat_toNat, BitVec.setWidth_eq, ← hv,
+        BitVec.add_comm, BitVec.sub_add_cancel]
+    obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.1 h
+    rw [Sat.ready_eq] at h
+    cases known : u.inside (u.row (scratch rs1).toNat) t.count n with
+    | true =>
+      rw [known, Bool.cond_true] at h
+      cases h
+      obtain ⟨vs1, r1, le1, sound1, fits1, two⟩ := behind_holds sound regs (began.row t.reg) hu
+      have hd : Puts vs1 (u.row (scratch rs1).toNat) _ := fun rows hr => ((fits1 rows hr).row _).trans two
+      have ⟨inside, whole⟩ := inside_holds (fits1 _ (starts_getD vs1)) hn pos few known
+      rw [hd _ (starts_getD vs1)] at inside whole
+      exact ⟨vs1, _, true, _, le1, sound1, rfl, hd, rfl, some', few, elements, fun _ => reach rfl inside whole⟩
+    | false =>
+      rw [known, Bool.cond_false] at h
+      obtain ⟨⟨d', less, s1⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
+      simp only [Sat.ready_eq] at h
+      cases h
+      obtain ⟨vs1, le1, sound1, same1, hd, hless⟩ := distance_holds sound regs (began.row t.reg) hs
+      obtain ⟨vs2, le2, sound2, same2, hit⟩ :=
+        zeros_holds sound1 hless hd (Nat.le_trans (Nat.le_add_right ..) few)
+      refine ⟨vs2, _, _, _, le1.trans le2, sound2, same2.trans same1, hd.mono le2, hit, some', few, elements,
+        fun yes => ?_⟩
+      have ⟨inside, whole⟩ := Bool.and_eq_true_iff.1 yes
+      refine reach rfl ?_ (of_decide_eq_true whole)
       rw [BitVec.ult, decide_eq_true_iff, BitVec.toNat_ofNat] at inside
       exact Nat.lt_of_lt_of_le inside (Nat.mod_le ..)
-    rw [power] at whole
-    have npos : 0 < n := power ▸ Nat.two_pow_pos _
-    have less : v.toNat / n < t.count := (Nat.div_lt_iff_lt_mul npos).2 inside
-    have number : chosen v n.log2 (depthOf t.count) = v.toNat / n := by
-      rw [chosen, power, depthOf, Nat.mod_eq_of_lt (Nat.lt_trans less Nat.lt_log2_self)]
-    rw [number]
-    refine ⟨length ▸ less, ?_⟩
-    show read start.regs t.reg + t.first + .ofNat 32 (v.toNat / n * n) = _
-    rw [Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero whole), BitVec.ofNat_toNat, BitVec.setWidth_eq, ← hv,
-      BitVec.add_comm, BitVec.sub_add_cancel]
 
 /--
 What a run does at a load or store that has a table, if a number of the table is there, and the rows with its numbers
 behind it.
 -/
-theorem Paths.lookup_holds {i : Instr} {hit : Lit} {row : Rows} {s' : Paths} {code : List Encoded}
+theorem Paths.lookup_holds {i : Instr} {hit : Option Lit} {row : Rows} {s' : Paths} {code : List Encoded}
     (sound : s.Sound vs course) (began : Began layout parts course.cells start vs)
     (hp : p.Holds vs course here now) (hd : code[p.index]?.bind Encoded.decode = some i)
     (h : s.lookup layout p i = some (hit, row, s')) :
-    ∃ vs' now' value, vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Settles vs' hit value ∧
+    ∃ vs' now' value, vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Hits vs' hit value ∧
       (∀ i < 32 + course.cells.length, Puts vs' (row i) (held course.cells now' i)) ∧
       (value = true → RV32.step code parts p.index now = some (.at (p.index + 1) now') ∧
         ∀ address, (∀ cell ∈ course.cells, cell.2 ≤ (address - cell.1).toNat) →
@@ -641,8 +811,8 @@ theorem Paths.lookup_holds {i : Instr} {hit : Lit} {row : Rows} {s' : Paths} {co
     have hn : op.size ∈ [1, 2, 4] := by cases op <;> decide
     obtain ⟨vs1, v, value, a, le1, sound1, same1, hdist, hhit, some, few, elements, yes⟩ :=
       within_holds sound hn began hp.reg hw
-    obtain ⟨vs2, w, le2, sound2, same2, hz, hv⟩ := select_holds (row := p.row) (mem := now.mem) sound1
-      (by cases op <;> decide) few (fun i b m hi => (hp.cell hi).mono le1) hdist some elements
+    obtain ⟨vs2, w, le2, sound2, same2, hz, hv⟩ := pick_holds (row := p.row) (mem := now.mem) sound1
+      (by cases op <;> decide) few (fun i => (hp.reg i).mono le1) (fun i b m hi => (hp.cell hi).mono le1) hdist some elements
     simp only [Sat.ready_eq] at h
     obtain ⟨⟨row', s2⟩, hl, h⟩ := Option.map_eq_some_iff.1 h
     cases h
