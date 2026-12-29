@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x01cf7e68, x11=0x0000000b (all other registers zero), 7a 00 00 00 in memory from 0x01cf7e94 on; x10 is 0x0000007a on the left and 0x00000079 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "A table of the squares of 0 to 15 with 122 in place of 121, against the calculated square."
+}

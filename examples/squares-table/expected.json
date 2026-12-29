@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim, and no load or store that the claim does not allow; reproduce with examples/evidence.py.",
+  "description": "A table of the squares of 0 to 15 against the square calculated with shifts and adds."
+}
