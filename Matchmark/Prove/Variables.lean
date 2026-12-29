@@ -12,6 +12,8 @@ import Matchmark.Prove.Calls
 * `SameAddress.near`: the address of the same byte on both sides is also `Near`.
 * `Claim.apart_of_bounds`, `Claim.Apart.shape`: when variables lie apart, and that the bytes of a function without
   parts then have one partner each.
+* `Claim.Apart.shape_of_parts`: the same for parts that begin at the same address on both sides and lie in no
+  variable.
 * `SameMemory.read` and `SameMemory.write`: a word of a variable is the same on both sides, and stays so when both
   sides write the same number to it.
 -/
@@ -82,7 +84,8 @@ theorem Claim.apart_of_bounds {c : Claim} {S T : Calls.Stack}
     (h : ∀ x ∈ c.variables, x.left.toNat + x.size ≤ 2 ^ 32 ∧ x.right.toNat + x.size ≤ 2 ^ 32 ∧
       (x.left.toNat + x.size ≤ S.low ∨ S.high ≤ x.left.toNat) ∧
       (x.right.toNat + x.size ≤ T.low ∨ T.high ≤ x.right.toNat) ∧
-      ∀ y ∈ c.variables, y ≠ x → (x.left.toNat + x.size ≤ y.left.toNat ∨ y.left.toNat + y.size ≤ x.left.toNat) ∧
+      ∀ y ∈ c.variables, y ≠ x →
+        (x.left.toNat + x.size ≤ y.left.toNat ∨ y.left.toNat + y.size ≤ x.left.toNat) ∧
         (x.right.toNat + x.size ≤ y.right.toNat ∨ y.right.toNat + y.size ≤ x.right.toNat)) : c.Apart S T := by
   intro x hx a
   obtain ⟨fitsLeft, fitsRight, stackLeft, stackRight, others⟩ := h x hx
@@ -116,7 +119,8 @@ theorem Claim.Apart.not_right {c : Claim} {S T : Calls.Stack} (h : c.Apart S T) 
 
 /-- Without parts, a byte has one partner on the other side, if the variables lie apart. -/
 theorem Claim.Apart.shape {c : Claim} {S T : Calls.Stack} {r q : Regs} (h : c.Apart S T) :
-    ∀ a b a' b', Partners c.variables [] S T r q a b → Partners c.variables [] S T r q a' b' → (a = a' ↔ b = b') := by
+    ∀ a b a' b', Partners c.variables [] S T r q a b → Partners c.variables [] S T r q a' b' →
+      (a = a' ↔ b = b') := by
   intro a b a' b' hab hab'
   cases hab with
   | part hp => cases hp
@@ -144,6 +148,44 @@ theorem Claim.Apart.shape {c : Claim} {S T : Calls.Stack} {r q : Regs} (h : c.Ap
       · exact absurd (e ▸ Calls.has_byte (g := y.leftBytes) hk) (out.2.2 y hy).1
       · exact absurd (e ▸ Calls.has_byte (g := y.rightBytes) hk) (out.2.2 y hy).2
     | outside => exact Iff.rfl
+
+/--
+Parts that begin at the same address on both sides and lie in no variable keep the shape, too: each byte has one
+partner on the other side.
+-/
+theorem Claim.Apart.shape_of_parts {c : Claim} {S T : Calls.Stack} {r q : Regs} {memory : List Calls.Memory}
+    (h : c.Apart S T) (parts : ∀ p ∈ memory, (p.region r).base = (p.region q).base ∧
+      ∀ n < p.size, Elsewhere c.variables ((p.region r).base + .ofNat 32 n)) :
+    ∀ a b a' b', Partners c.variables memory S T r q a b → Partners c.variables memory S T r q a' b' →
+      (a = a' ↔ b = b') := by
+  have twin : ∀ a b, Partners c.variables memory S T r q a b →
+      (a = b ∧ Elsewhere c.variables a) ∨ ∃ x ∈ c.variables, ∃ n < x.size, a = x.left + .ofNat 32 n ∧
+        b = x.right + .ofNat 32 n := by
+    intro a b hab
+    cases hab with
+    | @part p hp n hn =>
+      obtain ⟨base, out⟩ := parts p hp
+      exact .inl ⟨by rw [base], out n hn⟩
+    | @«variable» x hx _ n hn => exact .inr ⟨x, hx, n, hn, rfl, rfl⟩
+    | outside out => exact .inl ⟨rfl, out.2.2⟩
+  intro a b a' b' hab hab'
+  rcases twin a b hab with ⟨rfl, out⟩ | ⟨x, hx, n, hn, rfl, rfl⟩ <;>
+    rcases twin a' b' hab' with ⟨rfl, out'⟩ | ⟨y, hy, k, hk, rfl, rfl⟩
+  · exact Iff.rfl
+  · constructor <;> intro e
+    · exact absurd (e ▸ Calls.has_byte (g := y.leftBytes) hk) (out y hy).1
+    · exact absurd (e ▸ Calls.has_byte (g := y.rightBytes) hk) (out y hy).2
+  · constructor <;> intro e
+    · exact absurd (e ▸ Calls.has_byte (g := x.leftBytes) hn) (out' x hx).1
+    · exact absurd (e ▸ Calls.has_byte (g := x.rightBytes) hn) (out' x hx).2
+  · by_cases same : y = x
+    · subst same
+      constructor <;> intro e <;> bv_omega
+    · have left := (h y hy _).1 (Calls.has_byte (g := y.leftBytes) hk)
+      have right := (h y hy _).2 (Calls.has_byte (g := y.rightBytes) hk)
+      constructor <;> intro e
+      · exact absurd (left.2 x hx (e ▸ Calls.has_byte (g := x.leftBytes) hn)) (Ne.symm same)
+      · exact absurd (right.2 x hx (e ▸ Calls.has_byte (g := x.rightBytes) hn)) (Ne.symm same)
 
 /-! ## Memory -/
 

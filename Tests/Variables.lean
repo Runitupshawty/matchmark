@@ -425,4 +425,183 @@ theorem stored_address_differs : stored.Different :=
       rfl rfl (.inr (.inr (.inl ⟨p.left + .ofNat 32 1, p.right + .ofNat 32 1, .variable (by decide) (by decide)
         (by decide), not_inWord (by decide) _, by decide, .inl (by decide), .inl ⟨p, by decide, by decide⟩⟩)))⟩
 
+/-! ## Addresses at the call and at the return -/
+
+/-- `char get(char *p) { return *p; }`: `get` gets an address in `a0` and returns a number in `a0`. -/
+def fRead : Matchmark.Variables.Function :=
+  { f with args := [10#5], results := [10#5], memory := [⟨10#5, 0#32, 1, .read⟩], addressArgs := [10#5] }
+
+/-- `lbu a0, 0(a0); ret` on both sides, with `x` at another address on each side -/
+def readThrough : Matchmark.Variables.Claim :=
+  claim fRead [0x00054503#32, 0x00008067#32] [0x00054503#32, 0x00008067#32] [x]
+
+/-- Wherever `p` points, into `x` or elsewhere, both sides read the same byte. -/
+theorem read_through_moved : readThrough.Equivalent := by
+  have noWords : ∀ y ∈ readThrough.variables, y.words = [] := by decide
+  refine ⟨⟨stack, stack, ⟨start.regs, table []⟩, ⟨start.regs, table []⟩,
+    { left := by decide +kernel, right := by decide +kernel, apart := Claim.apart_of_bounds (by decide),
+      registers := fun i hi => ?_, gp := by simp [Claim.GlobalPointer, readThrough, claim],
+      memory := ⟨fun _ _ _ _ => rfl, fun y hy o ho => by rw [noWords y hy] at ho; cases ho⟩,
+      shape := (Claim.apart_of_bounds (by decide)).shape_of_parts fun p hp => ?_ }⟩,
+    fun S T s t alike => ?_⟩
+  · rcases hi with hi | hi | rfl
+    · obtain rfl := (by decide : ∀ i ∈ fRead.args, i = 10#5) i hi
+      exact sameValue_address (.outside (by unfold Elsewhere; decide))
+    · exact (List.not_mem_nil hi).elim
+    · exact sameValue_number
+  · obtain rfl := (by decide : ∀ p ∈ fRead.memory, p = ⟨10#5, 0#32, 1, .read⟩) p hp
+    refine ⟨rfl, fun n hn => ?_⟩
+    obtain rfl : n = 0 := by simp at hn; omega
+    unfold Elsewhere
+    decide
+  have ok (r : Regs) (side : Calls.Side) (g : Region) (memory : side.memory = [g, ⟨read r 2#5 - 0#32, 0, true⟩,
+      ⟨read r 10#5 + 0#32, 1, false⟩]) : allowed side.memory (read r 10#5 + 0#32) 1 false = true := by
+    rw [memory]
+    have inside : (read r 10#5 + 0#32 - (read r 10#5 + 0#32)).toNat + 1 ≤ 1 := by simp
+    exact Bool.and_eq_true_iff.2 ⟨decide_eq_true (Nat.mod_one _),
+      List.any_eq_true.2 ⟨_, .tail _ (.tail _ (.head _)),
+      Bool.and_eq_true_iff.2 ⟨decide_eq_true inside, rfl⟩⟩⟩
+  have leftRun := (stops_load (pc' := 0x1004#32) (op := .byteUnsigned) (base := 10#5) (rd := 10#5) (offset := 0#32)
+      rfl rfl rfl (fun _ => rfl) (ok s.regs _ _ rfl) <|
+    stops_ret rfl rfl rfl : (readThrough.leftSide s.regs).Stops (.at 0x1000#32 [] s) _)
+  have rightRun := (stops_load (pc' := 0x2004#32) (op := .byteUnsigned) (base := 10#5) (rd := 10#5) (offset := 0#32)
+      rfl rfl rfl (fun _ => rfl) (ok t.regs _ _ rfl) <|
+    stops_ret rfl rfl rfl : (readThrough.rightSide t.regs).Stops (.at 0x2000#32 [] t) _)
+  refine .exit leftRun rightRun rfl rfl ⟨⟨fun i hi _ => ?_, fun _ _ _ _ => rfl⟩,
+    ⟨fun i hi _ => ?_, fun _ _ _ _ => rfl⟩, ?_, fun i hi => ?_, alike.memory⟩
+  · have other := (by decide : ∀ i ∈ kept, i ≠ 10#5) i hi
+    simp [RV32.read, write, other]
+  · have other := (by decide : ∀ i ∈ kept, i ≠ 10#5) i hi
+    simp [RV32.read, write, other]
+  · intro v hv kind
+    simp only [readThrough, claim, List.mem_singleton] at hv
+    subst hv
+    cases kind
+  · obtain rfl := (by decide : ∀ i ∈ fRead.results, i = 10#5) i hi
+    have same : readMem s.mem (RV32.read s.regs 10#5 + 0#32) 1 = readMem t.mem (RV32.read t.regs 10#5 + 0#32) 1 :=
+      read_moved fun k hk => by
+        obtain rfl : k = 0 := by omega
+        exact alike.memory.bytes _ _ (.part (p := ⟨10#5, 0#32, 1, .read⟩) (by decide) (n := 0) (by decide))
+          (not_inWord noWords _)
+    show RV32.read (write s.regs 10#5 (Load.byteUnsigned.extend (readMem s.mem (RV32.read s.regs 10#5 + 0#32) 1)))
+        10#5 = RV32.read (write t.regs 10#5 (Load.byteUnsigned.extend (readMem t.mem (RV32.read t.regs 10#5 + 0#32) 1)))
+        10#5
+    rw [same]
+    simp [RV32.read, write]
+
+/-- `int *get(int i) { return &x; }`: `get` gets a number in `a0` and returns an address in `a0`. -/
+def fGet : Matchmark.Variables.Function := { f with args := [10#5], results := [10#5], addressResults := [10#5] }
+
+theorem number_in_address_out : (address fGet).Equivalent := by
+  refine ⟨⟨stack, stack, _, _, alike_of_zeros (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl
+    (by decide)⟩, fun S T s t alike => ?_⟩
+  have leftRun := (stops_plain (pc' := 0x1004#32) (.lui 10#5 0x9000#32) rfl rfl rfl rfl (fun _ => rfl) <|
+    stops_ret rfl rfl rfl : ((address fGet).leftSide s.regs).Stops (.at 0x1000#32 [] s) _)
+  have rightRun := (stops_plain (pc' := 0x2004#32) (.lui 10#5 0xa000#32) rfl rfl rfl rfl (fun _ => rfl) <|
+    stops_ret rfl rfl rfl : ((address fGet).rightSide t.regs).Stops (.at 0x2000#32 [] t) _)
+  refine .exit leftRun rightRun rfl rfl ⟨⟨fun i hi _ => ?_, fun _ _ _ _ => rfl⟩,
+    ⟨fun i hi _ => ?_, fun _ _ _ _ => rfl⟩, ?_, fun i hi => ?_, alike.memory⟩
+  · have other := (by decide : ∀ i ∈ kept, i ≠ 10#5) i hi
+    simp [exec, RV32.read, write, other]
+  · have other := (by decide : ∀ i ∈ kept, i ≠ 10#5) i hi
+    simp [exec, RV32.read, write, other]
+  · intro v hv kind
+    simp only [address, claim, List.mem_singleton] at hv
+    subst hv
+    cases kind
+  · obtain rfl := (by decide : ∀ i ∈ (address fGet).function.results, i = 10#5) i hi
+    exact sameValue_address (SameAddress.base (x := x) (by decide) (by decide))
+
+/-- `return NULL;` as an address: `li a0, 0; ret` on both sides -/
+def null : Matchmark.Variables.Claim := claim fAddress [0x00000513#32, 0x00008067#32] [0x00000513#32, 0x00008067#32] [x]
+
+/-- Address 0 is in no variable, so it is the same address on both sides, even where a stack begins at 0. -/
+theorem null_returned : null.Equivalent := by
+  refine ⟨⟨stack, stack, _, _, alike_of_zeros (by decide) (Claim.apart_of_bounds (by decide)) rfl (by decide) rfl
+    (by decide)⟩, fun S T s t alike => ?_⟩
+  have leftRun := (stops_plain (pc' := 0x1004#32) (.imm .add 10#5 0#5 0#32) rfl rfl rfl rfl (fun _ => rfl) <|
+    stops_ret rfl rfl rfl : (null.leftSide s.regs).Stops (.at 0x1000#32 [] s) _)
+  have rightRun := (stops_plain (pc' := 0x2004#32) (.imm .add 10#5 0#5 0#32) rfl rfl rfl rfl (fun _ => rfl) <|
+    stops_ret rfl rfl rfl : (null.rightSide t.regs).Stops (.at 0x2000#32 [] t) _)
+  refine .exit leftRun rightRun rfl rfl ⟨⟨fun i hi _ => ?_, fun _ _ _ _ => rfl⟩,
+    ⟨fun i hi _ => ?_, fun _ _ _ _ => rfl⟩, ?_, fun i hi => ?_, alike.memory⟩
+  · have other := (by decide : ∀ i ∈ kept, i ≠ 10#5) i hi
+    simp [exec, RV32.read, write, other]
+  · have other := (by decide : ∀ i ∈ kept, i ≠ 10#5) i hi
+    simp [exec, RV32.read, write, other]
+  · intro v hv kind
+    simp only [null, claim, List.mem_singleton] at hv
+    subst hv
+    cases kind
+  · obtain rfl := (by decide : ∀ i ∈ null.function.results, i = 10#5) i hi
+    have zero (r : Regs) : RV32.read (exec r (.imm .add 10#5 0#5 0#32)) 10#5 = 0#32 := by
+      simp [exec, RV32.read, write]
+      rfl
+    show SameValue _ true (RV32.read (exec s.regs (.imm .add 10#5 0#5 0#32)) 10#5)
+      (RV32.read (exec t.regs (.imm .add 10#5 0#5 0#32)) 10#5)
+    rw [zero, zero]
+    exact sameValue_address (.outside (by unfold Elsewhere; decide))
+
+/-- `f` keeps 16 bytes of stack and returns an address. -/
+def fFrame : Matchmark.Variables.Function := { fAddress with stack := 16 }
+
+/-- The address of a local variable returned as an address: `addi a0, sp, -16; ret` on both sides -/
+def frame : Matchmark.Variables.Claim := claim fFrame [0xff010513#32, 0x00008067#32] [0xff010513#32, 0x00008067#32] [x]
+
+/-- A call with the stack pointer 256 bytes lower than in `start` -/
+def lower : State :=
+  ⟨fun i => if i = 1#5 then 0x100#32 else if i = 2#5 then 0x7e00#32 else 0#32, fun _ => 0#8⟩
+
+/-- The two stacks can be at other places, so an address in the own stack is another number on each side. -/
+theorem frame_not_equivalent : ¬ frame.Equivalent := by
+  intro h
+  have noWords : ∀ y ∈ frame.variables, y.words = [] := by decide
+  have alike : frame.Alike frame.function stack stack ⟨start.regs, table []⟩ ⟨lower.regs, table []⟩ :=
+    { left := by decide, right := by decide, apart := Claim.apart_of_bounds (by decide),
+      registers := fun i hi => by
+        rcases hi with hi | hi | rfl
+        · exact (List.not_mem_nil hi).elim
+        · exact (List.not_mem_nil hi).elim
+        · show RV32.read start.regs 4#5 = RV32.read lower.regs 4#5
+          decide
+      gp := by show RV32.read start.regs 3#5 = RV32.read lower.regs 3#5; decide,
+      memory := ⟨fun _ _ _ _ => rfl, fun y hy o ho => by rw [noWords y hy] at ho; cases ho⟩,
+      shape := (Claim.apart_of_bounds (by decide)).shape }
+  have leftRun := Side.stops_at_exit (side := frame.leftSide start.regs)
+    (p := .at 0x1000#32 [] ⟨start.regs, table []⟩) 2 (target := 0x100#32) (by decide)
+  have rightRun := Side.stops_at_exit (side := frame.rightSide lower.regs)
+    (p := .at 0x2000#32 [] ⟨lower.regs, table []⟩) 2 (target := 0x100#32) (by decide)
+  have apart : ∀ v w, SameAddress frame.variables v w → v = 0x7ef0#32 → w = 0x7df0#32 → False := by
+    intro v w same left right
+    cases same with
+    | @«variable» z hz n hn =>
+      simp only [frame, claim, List.mem_singleton] at hz
+      subst hz
+      simp only [x] at hn left
+      obtain _ | _ | _ | _ | n := n
+      all_goals first | omega | exact absurd left (by decide)
+    | outside => exact absurd (left.symm.trans right) (by decide)
+  cases h.sameResult _ _ _ _ alike with
+  | call left => cases leftRun.unique left
+  | exit left right _ _ answers =>
+    cases leftRun.unique left
+    cases rightRun.unique right
+    exact apart _ _ (SameValue.address (answers.results 10#5 (by decide))) (by decide) (by decide)
+
+/--
+`*q = &x;`: `lui a5, 0x9; sw a5, 0(a0); ret` on the left and `lui a5, 0xa` on the right, where `q` points into a buffer
+of the caller. Each byte of the stored word differs, but the word holds the same place in `x` on each side, and the
+claim has no way to say that a word outside of the variables holds an address. So such a byte is no difference that
+counts for `different`, and the answer is neither.
+-/
+theorem stored_in_buffer (m n : Mem) (q q' : Word) {k : Nat} (hk : k < 4)
+    (outside : ¬ InVariable [x] (q + .ofNat 32 k)) :
+    ¬ (InVariable [x] (q + .ofNat 32 k) ∨ ¬ UnmarkedAddress [x] (writeMem m q 0x9000#32 4)
+      (writeMem n q' 0xa000#32 4) (q + .ofNat 32 k) (q' + .ofNat 32 k)) := by
+  rintro (inside | counts)
+  · exact outside inside
+  · refine counts ⟨k, hk, ?_⟩
+    rw [BitVec.add_sub_cancel, BitVec.add_sub_cancel, Prove.read_write_four, Prove.read_write_four]
+    exact ⟨by decide, .inr ⟨x, by decide, 0, by decide, by decide, by decide⟩⟩
+
 end Tests.Variables

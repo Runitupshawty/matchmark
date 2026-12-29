@@ -302,7 +302,8 @@ inductive Claim.Differ (c : Claim) (S : Calls.Stack) (s₀ t₀ : State) : Calls
           ¬ Near c.variables (readMem a.mem (x.left + .ofNat 32 o) 4) (readMem b.mem (x.right + .ofNat 32 o) 4)) :
       c.Differ S s₀ t₀ p q
   /-- one side calls a function, and the other side calls another one or returns -/
-  | event {p q x y : Calls.Point} (left : (c.leftSide s₀.regs).Stops p x) (right : (c.rightSide t₀.regs).Stops q y)
+  | event {p q x y : Calls.Point} (left : (c.leftSide s₀.regs).Stops p x)
+      (right : (c.rightSide t₀.regs).Stops q y)
       (coveredLeft : x.Covered S) (coveredRight : y.Covered S) (differ : x.called ≠ y.called) : c.Differ S s₀ t₀ p q
   /-- both call the same function, with a difference in something that it reads for certain -/
   | arguments {p q : Calls.Point} {f : Calls.Function} {back back' : List Word} {s t : State}
