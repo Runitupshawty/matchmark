@@ -120,7 +120,8 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
   [claim files](../tasks/variables-in-claim-files.md), for [the judge](../tasks/judge-moved-variables.md), with
   [differences](../tasks/run-moved-variables.md), [proofs](../tasks/prove-moved-variables.md),
   [`auipc`](../tasks/auipc-addresses.md), [addresses in parts of memory](../tasks/addresses-in-parts.md),
-  [claims from compiled programs](../tasks/variables-from-elf.md) and in [`matchmark builds`](../tasks/builds-moved-variables.md)
+  [claims from compiled programs](../tasks/variables-from-elf.md) and in
+  [`matchmark builds`](../tasks/builds-moved-variables.md)
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
