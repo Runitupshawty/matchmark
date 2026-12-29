@@ -69,6 +69,7 @@ def suites : List Suite := [
   Load.suite,
   Loops.suite,
   InStep.suite,
+  InStep.pairsSuite,
   Memory.suite,
   MemoryDifferent.suite,
   ModelCheck.suite,

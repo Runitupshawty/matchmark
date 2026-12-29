@@ -516,13 +516,13 @@ def Statement.draft (st : Statement) (c : Claim) (left right : Shape) : Written 
   let haves := conds.map fun (cond, i) =>
     s!"    have c{i} : {condSource cond} := allows ({Challenge.cond cond}) (by simp [claim])\n"
   let proof :=
-    s!"  refine ⟨⟨{regs}, by simp [Claim.Allows, claim, Cond.Holds, RV32.read]⟩, ?_⟩\n" ++
+    s!"  refine ⟨⟨{regs}, by decide +kernel⟩, ?_⟩\n" ++
     "  · intro s allows\n" ++ String.join haves ++
     s!"    obtain ⟨l, r, toLeft, toRight, holds⟩ := start s{condArgs}\n" ++
     "    obtain ⟨a, b, ha, hb, agree⟩ :=\n" ++
     s!"      Returns.together (Holds s) (claim.Agree s.regs) (round s{condArgs}) (finish s{condArgs}) _ l r holds\n" ++
     "    exact ⟨a, b, Returns.of_reaches toLeft ha, Returns.of_reaches toRight hb, agree⟩"
-  return { draft := { verdict := .equivalent, imports := ["Matchmark.Prove.Loops"],
+  return { draft := { verdict := .equivalent, imports := ["Matchmark.Prove.Loops", "Matchmark.Prove.Run"],
                       lemmas := "\n".intercalate out.toList ++ "\n", proof }
            lines }
 

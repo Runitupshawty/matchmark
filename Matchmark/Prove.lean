@@ -92,7 +92,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
     match ← InStep.prove workshop ((← left) / 1000) with
     | .proved exported => return .equivalent exported
     | .failed why => reason := s!"{reason}\n{why}"
-    | .notCovered _ => pure ()
+    | .notCovered why => reason := s!"{reason}\nLoops in step: {why}."
   return .none s!"{Different.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /-- The same for Arm code. -/

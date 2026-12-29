@@ -2,7 +2,9 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove
 import Matchmark.Prove.InStep
+import Matchmark.Trusted.ClaimFile
 import Matchmark.Trusted.Judge
 import Tests.Judge
 import Tests.Loops
@@ -31,6 +33,50 @@ def judged (dir : FilePath) (c : Claim) (d : Draft) : IO String := do
   match ← (← Workshop.setUp dir c).try d 300 with
   | .error e => return s!"no proof: {e}"
   | .ok file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
+
+/-- The pairs in `Tests/data/loops-in-step`, with the answer of `compare`: loops in step that are equal, and loops that
+look alike and are not. The ones that are not must never get `equivalent`. -/
+def pairs : List (String × String) := [
+  ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
+  ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
+  ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
+  ("only-zero", "different")]
+
+/-- The claim of a pair. -/
+def pairClaim (name : String) : IO Claim := do
+  match (← ClaimFile.loadAny s!"Tests/data/loops-in-step/{name}/claim.json").claim with
+  | .rv32 c => return c
+  | _ => throw <| IO.userError s!"{name} is not a RISC-V claim"
+
+/-- What `compare` answers for a pair, in one word, and the proof's verdict if there is one. -/
+def answer (dir : FilePath) (c : Claim) : IO String := do
+  match ← Matchmark.Prove.proposeRv c dir 120 with
+  | .equivalent file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
+  | .different _ file =>
+    return "different, " ++ Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .different file)
+  | .none reason => return s!"unknown: {reason}"
+  | _ => return "other"
+
+/-- The pairs: equal ones get a proof that the judge accepts, the others never do. -/
+def pairsSuite : Suite where
+  name := "loops in step, pairs"
+  run _ := IO.FS.withTempDir fun dir => do
+    let one (name expected : String) : IO Result := do
+      let c ← pairClaim name
+      if (← IO.getEnv "MATCHMARK_SHOW").isSome then
+        if let .ok (left, right) := shapes c then
+          if let .ok st := Statement.find c left right then
+            let d := (st.draft c left right).draft
+            IO.eprintln s!"{name}: {repr st}\n{d.lemmas}\n{d.proof}"
+      let got ← answer (dir / name) c
+      let ok := match expected with
+        | "equivalent" => got.startsWith "accepted: [Lean default, "
+        | _ => got.startsWith "different, accepted: [Lean default, "
+      return check s!"{name}: {got}" ok
+    -- side by side, as the groups run
+    let tasks ← pairs.mapM fun (name, expected) => IO.asTask (one name expected) .dedicated
+    let results ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
+    return .all results
 
 def suite : Suite where
   name := "loops in step"
