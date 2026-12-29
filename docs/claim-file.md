@@ -380,6 +380,39 @@ data is the same
 and `t0` to `t6` to differ and name no memory. A load or store gives `unknown` until the user adds the
 memory it uses to its claim. Inspect and edit each saved claim before using it for another comparison.
 
+### Rules for the claims
+
+`--rules FILE`, together with `--claims`, sets `mayDiffer`, `assume` and `memory` of the claims. The file is
+a JSON object with `all`, for every function, and `functions`, for single functions by name. Both are optional.
+
+```json
+{
+  "all": {"mayDiffer": ["a1-a7", "t0-t6"]},
+  "functions": {
+    "parse": {
+      "assume": [{"register": "a0", "multipleOf": 4}],
+      "memory": [{"name": "input", "at": "a0", "bytes": 4, "access": "read"}]
+    }
+  }
+}
+```
+
+The three fields mean what they mean in a claim file, as [above](#the-keys) and under [memory](#memory), with
+the conditions of format 2. A field of a function replaces the whole field of `all`, so `[]` removes it. A
+field that the function does not have comes from `all`. A field that neither has is as `matchmark claim` writes
+it: `mayDiffer` is `a1-a7` and `t0-t6`, and there are no conditions and no memory.
+
+A claim has the code and the processor that it would have without rules. The fields that rules give are written
+out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
+under the names `part1`, `part2` and so on. The format is `2` if the rules use memory or its conditions.
+
+Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
+is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim
+file would not take, a name that neither program has, or a file that is missing or is not JSON. `all` has to be
+valid by itself, and the rules of a function together with the fields that it takes from `all`. So an `apart`
+condition of `all` needs its two parts in the `memory` of `all`, and in that of every function that has its own
+`memory` and takes the conditions of `all`.
+
 `--json` and `--markdown` write the whole result when it is complete, with or without `--claims`. They say
 what the text says, and the exit code is the same. The two cannot be used together.
 
