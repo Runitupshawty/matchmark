@@ -121,8 +121,12 @@ private def wrongInOrder (code : List Word) : Option String :=
 /-- Loops are followed to their end, although only the counter or the address says how many rounds there are. -/
 private def rounds : Result :=
   let followed (memory : List Part) (code : List Word) (input : Input) (steps : Nat) : Result :=
-    let found := (Sat.plans (inMemory memory code [] [a0, a1, a2, a3, a4, a5, t0]) [input]).toOption.map (·.left.steps)
-    check s!"{code.length} instructions, {found} steps" (found == some [steps])
+    let plans (left right : List Word) :=
+      (Sat.plans (inMemory memory left right [a0, a1, a2, a3, a4, a5, t0]) [input]).toOption
+    let left := (plans code []).map (·.left.steps)
+    let right := (plans [] code).map (·.right.steps)
+    check s!"{code.length} instructions, {left} steps on the left side, {right} on the right one"
+      (left == some [steps] && right == some [steps])
   .all <|
     -- five steps before the loop, six in each round, and the `ret`
     followed [⟨a0, 0, 5, .read⟩] largest {} 30 ::
