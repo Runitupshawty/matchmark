@@ -118,6 +118,22 @@ Inputs: every input with r0 = 0x00000007 and sp below 0x20001000 (unsigned) and 
 Compared: the return address and all registers except r2, r3, r12, lr; flags must match
 "
 
+/-- Loads, and the words behind the return: one of them is no instruction. -/
+def armLoads : Armv6M.Claim :=
+  ⟨[0x4800, 0x4770, 0x5678, 0xffff], [0x4801, 0x4770, 0x5678, 0x1234], [], [], false, true⟩
+
+def armLoadsText : String :=
+"Left:
+  4800  ldr r0, [pc, #0]  (loads 0xffff5678)
+  4770  bx lr
+  5678  (a number, not run)
+  ffff  (a number, not run)
+Right:
+  4801  ldr r0, [pc, #4]  (loads nothing: the word is not in the listed code)
+  4770  bx lr
+  5678  (a number, not run)
+  1234  (a number, not run)"
+
 def armPlain : String :=
 "Left:
 Right:
@@ -242,6 +258,14 @@ def suite : Suite where
     check "Arm add with sp" (Show.armWord 0x44e8#16 == "add r8, sp"),
     check "Arm add of two low registers" (Show.armWord 0x4408#16 == "add r0, r1"),
     check "Arm nop" (Show.armWord 0xbf00#16 == "nop"),
+    check "Arm load" (Show.armWord 0x4dff#16 == "ldr r5, [pc, #1020]"),
+    check s!"Arm loads and numbers:\n{Show.armCode armLoads}" (Show.armCode armLoads == armLoadsText),
+    check "Arm loads without align" <|
+      ((Show.armCode { armLoads with align := false }).splitOn "\n")[1]? ==
+        some ("  4800  ldr r0, [pc, #0]  " ++
+          "(loads nothing: the claim does not say that the code starts at a multiple of four)"),
+    check "Arm scope with align" ((Show.armScope armLoads).contains "Both pieces of code start at a multiple of four."),
+    check "Arm scope without align" (!(Show.armScope { armLoads with align := false }).contains "multiple of four"),
     check "no warning about even lr if the code writes lr" <|
       !(Show.armScope ⟨[0x46e6#16, 0x4770#16], [0x4770#16], [], [], false, false⟩).contains "even lr",
     check "an Arm claim" (Show.claimAny (.armv6m armSample) == armText),

@@ -24,6 +24,20 @@ def flags (left right : List (BitVec 16)) (assume : List Armv6M.Cond := []) (may
 /-- The same claim about the registers alone. -/
 def registers (c : Armv6M.Claim) : Armv6M.Claim := { c with compareFlags := false }
 
+/--
+A claim about code given whole, with its return and the words behind it, that starts at a multiple of four.
+It compares the flags.
+-/
+def whole (left right : List (BitVec 16)) (assume : List Armv6M.Cond := []) (mayDiffer : List Reg := []) :
+    Armv6M.Claim :=
+  ⟨left, right, odd :: assume, mayDiffer, true, true⟩
+
+/-- `ldr r0, [pc, #0]`, `bx lr` and the word 0x12345678 -/
+def loaded : List (BitVec 16) := [0x4800, ret, 0x5678, 0x1234]
+
+/-- `movs r0, #0x12`, then three times `lsls r0, r0, #8` and `adds` of the next byte: 0x12345678 built -/
+def built : List (BitVec 16) := [0x2012, 0x0200, 0x3034, 0x0200, 0x3056, 0x0200, 0x3078, ret]
+
 /-- `ands r0, r1` twice and once -/
 def andsTwice : Armv6M.Claim := registers (flags [0x4008, 0x4008] [0x4008])
 
@@ -173,7 +187,18 @@ def proved : List (String × Armv6M.Claim) := [
   -- `add sp, r1` with r1 zero, if `sp` is a multiple of four
   ("sp aligned by the conditions", flags [0x448d] [] [.eq 1 0, .bit 13 0 false, .bit 13 1 false]),
   -- `mov r1, r0` and `movs r1, r0`, without the flags
-  ("mov of low registers", registers (flags [0x4601] [0x0001]))] ++
+  ("mov of low registers", registers (flags [0x4601] [0x0001])),
+  ("a loaded word and the same number built", registers (whole loaded built)),
+  -- the word 0x12344770 in both, after a `nop` the `bx lr` that is its lower half is also run
+  ("a word that is also run as an instruction", whole [0xbf00, 0x4800, ret, 0x1234] [0x4800, ret, ret, 0x1234]),
+  -- `ldr r1, [pc, #4]` and `ldr r1, [pc, #0]`
+  ("the last word of the list", whole [0x4901, ret, 0, 0, 0x5678, 0x1234] [0x4900, ret, 0x5678, 0x1234]),
+  -- `movs r0, #0xf0; lsls r1, r0, #8; orrs r0, r1; lsls r1, r0, #16; orrs r0, r1`
+  ("0xf0f0f0f0 loaded and built",
+    registers (whole [0x4800, ret, 0xf0f0, 0xf0f0] [0x20f0, 0x0201, 0x4308, 0x0401, 0x4308, ret] [] [1])),
+  -- `movs r0, #0` sets N to zero and Z to one, the load keeps them
+  ("a load of zero and movs, when the flags are as movs sets them",
+    whole [0x4800, ret, 0, 0] [0x2000, ret] [.flag .n false, .flag .z true])] ++
   oneFlag.map fun (flag, c) => (s!"all but the flag {flag}", registers c)
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
@@ -252,7 +277,16 @@ def refuted : List (String × Armv6M.Claim) := [
   ("add r8, r9 is not add r9, r8", registers (flags [0x44c8] [0x44c1])),
   ("add r0, r1 is not mov r0, r1", registers (flags [0x4408] [0x4608])),
   ("mov is not movs, with the flags", flags [0x4601] [0x0001]),
-  ("lr saved but not put back", flags [0x46f0, 0x4686, 0x4471] [0x4401] [] [8])] ++
+  ("lr saved but not put back", flags [0x46f0, 0x4686, 0x4471] [0x4401] [] [8]),
+  ("loads of different words", whole loaded [0x4800, ret, 0x5679, 0x1234]),
+  ("a word that differs in its upper half", whole loaded [0x4800, ret, 0x5678, 0x1235]),
+  ("the halves of a word exchanged", whole loaded [0x4800, ret, 0x1234, 0x5678]),
+  -- after a `nop` the load reads 0x56784770
+  ("the same code two bytes later", whole loaded [0xbf00, 0x4800, ret, 0x5678, 0x1234]),
+  -- `ldr r1, [pc, #0]`
+  ("a load into another register", whole loaded [0x4900, ret, 0x5678, 0x1234]),
+  ("a load keeps the flags and movs does not", whole [0x4800, ret, 0, 0] [0x2000, ret]),
+  ("a loaded word and the same number built, with the flags", whole loaded built)] ++
   oneFlag.map fun (flag, c) => (s!"only the flag {flag}", c)
 
 def suite : Suite where
@@ -291,7 +325,10 @@ def suite : Suite where
           ("conditions that nothing meets", { andsTwice with assume := [odd, .eq 0 1, .bit 0 0 false] }),
           ("a flag that is both", { andsTwice with assume := [odd, .flag .z true, .flag .z false] }),
           ("no return", { andsTwice with right := [0x4008] }),
-          ("an unknown instruction", { andsTwice with right := [0x4008, 0xffff, ret] })]
+          ("an unknown instruction", { andsTwice with right := [0x4008, 0xffff, ret] }),
+          ("a load in a claim without align", { whole loaded loaded with align := false }),
+          ("a word partly behind the list", whole loaded [0x4800, ret, 0x5678]),
+          ("a word wholly behind the list", whole loaded [0x4801, ret, 0x5678, 0x1234])]
         (fun _ outcome => outcome matches .failed _) ++
       -- both sides get the same rows, so that one clause is empty and nothing is left for the solver
       [("`adds` swapped", swapped), ("the same shift", flags [0x40c8] [0x40c8])].map fun (label, c) =>
