@@ -6,8 +6,9 @@ Pairs of small programs for which the right answer is known. **Truth** is that a
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
-that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
-from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
+that have only one (needs a C compiler). For code with calls, `evidence.py` runs both sides with a few inputs and
+answers of the called functions until they differ. `python3 tools/examples.py rebuild` builds the machine code
+from the sources again (needs riscv64-elf-gcc, -ld and -objcopy, and arm-none-eabi-as and -objcopy).
 
 RV32I is 32-bit RISC-V without extensions. RV32IC also has the 16-bit instructions (the C extension), and RV32IM the
 ones that multiply and divide (the M extension). Armv6-M is the instruction set of the Cortex-M0 and M0+.
@@ -55,6 +56,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [c-optimization-levels](c-optimization-levels/) | RV32I | equivalent | equivalent | Counting one bits in C at two optimization levels. |
 | [c-versus-assembly](c-versus-assembly/) | RV32I | equivalent | equivalent | Hand-written assembly against compiled C. |
 | [c-without-optimization](c-without-optimization/) | RV32I | equivalent | equivalent | The same C function with its variables on the stack, and optimized. |
+| [call-too-many](call-too-many/) | RV32I | different | different | A call too many: one call of `g` and its answer doubled, against two calls added. |
 | [clear-low-bit](clear-low-bit/) | RV32I | equivalent | equivalent | Clear the lowest set bit. |
 | [clear-nine-of-ten](clear-nine-of-ten/) | RV32I | different | different | One side sets ten words of memory to zero, the other one only nine. |
 | [clear-ten-words](clear-ten-words/) | RV32I | equivalent | equivalent | Ten words of memory set to zero from the first to the last, and from the last to the first. |
@@ -98,6 +100,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [off-by-one](off-by-one/) | RV32I | different | different | One added versus two. |
 | [or-commutes](or-commutes/) | RV32I | equivalent | equivalent | OR with swapped operands. |
 | [overflow-average](overflow-average/) | RV32I | different | different | Naive average loses a carry. |
+| [read-before-call](read-before-call/) | RV32I | different | different | A word in memory read before a call that can change it, instead of after the call. |
 | [register-clobber](register-clobber/) | RV32I | different | different | The second version also overwrites saved register s0. |
 | [reverse-four-words](reverse-four-words/) | RV32I | equivalent | equivalent | A C function that copies four words in reverse order, with its variables on the stack, and optimized. |
 | [round-power-two](round-power-two/) | RV32I | equivalent | equivalent | Round up to a power of two with wraparound. |
@@ -107,6 +110,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [sign](sign/) | RV32I | equivalent | equivalent | Sign as -1, 0 or 1. |
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
+| [squares-table](squares-table/) | RV32I | equivalent | equivalent | A table of the squares of 0 to 15 against the square calculated with shifts and adds. |
+| [squares-table-wrong](squares-table-wrong/) | RV32I | different | different | A table of the squares of 0 to 15 with 122 in place of 121, against the calculated square. |
 | [store-then-load](store-then-load/) | RV32I | equivalent | equivalent | A C function that stores to one of 16 words and loads one, and a version that loads first. |
 | [stores-in-other-order](stores-in-other-order/) | RV32I | different | different | Two stores in the other order, to addresses that may be the same. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |

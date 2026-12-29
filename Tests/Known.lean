@@ -46,9 +46,10 @@ private def judged (c : Claim) (seconds : Nat := 120) :
     IO (Except String (Verdict × Option Input × System.FilePath)) := IO.FS.withTempDir fun dir => do
   let proposal ← proposeRv c dir seconds
   let (verdict, input, exported) ← match proposal with
-    | .equivalent exported => pure (Verdict.equivalent, none, exported)
+    | .equivalent exported _ => pure (Verdict.equivalent, none, exported)
     | .different input exported => pure (.different, some input, exported)
     | .armDifferent .. => return .error "a proof about Arm code"
+    | .callsDifferent .. => return .error "a proof about calls"
     | .none reason => return .error reason
   -- the folder goes away, so the proof is kept elsewhere
   let kept ← IO.FS.createTempFile
@@ -89,11 +90,8 @@ def suite : Suite where
         counts wrong input && !(Cli.differences wrong input).isEmpty &&
           (Show.input wrong input).contains "the given numbers in their parts"
       | _ => false
-    -- the same only because of the numbers: a proof leaves them out
-    let onlyBecause ← judged right 30
-    let onlyBecauseRight := match onlyBecause with
-      | .error reason => reason.contains "A proof leaves out the numbers that the claim gives for memory"
-      | .ok _ => false
+    -- the same only because of the numbers: a proof uses them
+    let onlyBecause ← judged right
     -- the same whatever the numbers
     let always ← judged (reordered [0, 1, 2, 4])
     -- the trial inputs hold the numbers
@@ -111,8 +109,8 @@ def suite : Suite where
     return .all <| refusals ++ [
       check s!"a difference because of one number is found and proved: {repr difference}" differenceRight,
       check s!"four given numbers are refused if the proof is lost: {refusals.length}" (refusals.length == 4),
-      check s!"a pair that is the same only because of the numbers gets no verdict: {repr onlyBecause}"
-        onlyBecauseRight,
+      check s!"a pair that is the same only because of the numbers is equivalent: {repr onlyBecause}"
+        (onlyBecause matches .ok (.equivalent, _, _)),
       check s!"a pair that is the same for all numbers is equivalent: {repr always}"
         (always matches .ok (.equivalent, _, _)),
       check s!"the trial inputs hold the given numbers: {tried.length}" (!tried.isEmpty && tried.all (counts right)),

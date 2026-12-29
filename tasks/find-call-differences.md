@@ -2,7 +2,7 @@
 title: Find and prove differences in code with calls
 milestone: 5
 order: 59
-status: open
+status: done
 needs: judge-calls, run-calls
 size: medium
 touches: Matchmark/Prove/CallDifferent.lean, Matchmark/Prove.lean, Tests/CallDifferent.lean, examples

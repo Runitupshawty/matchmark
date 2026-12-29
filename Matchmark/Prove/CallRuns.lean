@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Calls
+import Matchmark.Prove.CallCheck
 import Matchmark.Prove.Fast
 
 /-!
@@ -23,16 +23,10 @@ namespace Matchmark.Prove.CallRuns
 
 open RV32 Calls
 
-/-! ## Answers -/
+/-! ## Answers
 
-/-- What a named function answers at one call. The call decides which of these numbers go where. -/
-structure Answer where
-  /-- the value of each register that the function may change -/
-  register : Reg → Word
-  /-- a byte of memory outside of the stack, by its address, or of the stack, by its distance from the low end -/
-  byte : Word → BitVec 8
-  /-- a byte of a part in the stack that the function writes to, by the number of the part and the place in it -/
-  part : Nat → Nat → BitVec 8
+`Answer`, and what an answer does to the registers and memory, are in `Matchmark/Prove/CallCheck.lean`.
+-/
 
 /-- Mixes the bits of a number (the last step of SplitMix64). -/
 private def mix (x : UInt64) : UInt64 :=
@@ -49,32 +43,6 @@ def madeUp (seed call : Nat) : Answer where
   register i := .ofNat 32 (made [seed, call, 1, i.toNat])
   byte a := .ofNat 8 (made [seed, call, 2, a.toNat])
   part j n := .ofNat 8 (made [seed, call, 3, j, n])
-
-/--
-A register after a call. The protected registers stay, unless the function returns something in them. All others
-get the same number on both sides.
--/
-def Answer.registerAfter (answer : Answer) (f : Function) (before : Regs) (i : Reg) : Word :=
-  if i ∈ f.results ∨ i ∉ kept then answer.register i else before i
-
-/--
-A byte of memory after a call. `regs` are the registers at the call. Memory outside of the stack gets a number
-for its address. The stack of the caller stays, except for parts that the function writes to: those get a number
-for their place in the part, which is the same on both sides wherever the two stacks keep the part. Below the
-stack pointer, and in parts that are only `scratch`, the number goes with the place in the stack, so it is the
-same on both sides at the same address.
--/
-def Answer.byteAfter (answer : Answer) (f : Function) (S : Stack) (regs : Regs) (address : Word)
-    (before : BitVec 8) : BitVec 8 :=
-  let relative := address - .ofNat 32 S.low
-  if ¬ S.Has address then answer.byte address
-  else if S.Free regs address then answer.byte relative
-  else
-    let parts := f.memory.zipIdx.filter fun (p, _) => decide ((p.region regs).Has address 1)
-    if parts.all (·.1.use == .read) then before
-    else match parts.find? (·.1.use != .scratch) with
-      | some (p, j) => answer.part j (address - (p.region regs).base).toNat
-      | none => answer.byte relative
 
 /-! ## Runs -/
 
@@ -364,21 +332,28 @@ private def Context.compare (x : Context) (l r : Run) : Option Difference :=
 /-- How far apart the two stacks of the second trial are -/
 private def apart : Nat := 0x40000000
 
+/-- A difference, and the two runs that show it -/
+structure Shown where
+  difference : Difference
+  left : Run
+  right : Run
+  /-- the stack of the right side, if it is at another place than the stack of the left side -/
+  moved : Option Stack := none
+
 /--
-The first place where trial runs of the two sides differ, or `none` if they show no difference.
+The first place where trial runs of the two sides differ, with the runs, or `none` if they show no difference.
 
 The runs begin as in `Claim.Different`: on one stack, with the same registers and memory. A difference there can
 count. If there is none, the right side runs again on a stack at another place, with its stack pointer and what
 its stack holds moved there, as `Claim.Equivalent` allows. What differs only then comes from an address in a
 stack, and perhaps does not count.
 -/
-def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) :
-    Option Difference :=
+def trial (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) : Option Shown :=
   let S := input.stack
   let values := input.values
   let both := runs c input answers limit
   match Context.compare ⟨c, S, S, values, values⟩ both.left both.right with
-  | some difference => some difference
+  | some difference => some ⟨difference, both.left, both.right, none⟩
   | none =>
     let up := S.high + apart ≤ 2 ^ 32
     let T : Stack := if up then ⟨S.low + apart, S.high + apart⟩ else ⟨S.low - apart, S.high - apart⟩
@@ -388,6 +363,12 @@ def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit 
       { parts := c.function.regions (regsOf moved)
         first := fun place => input.memory (if T.Has place then place - shift else place) }
     let right := run (c.rightSide (regsOf moved)) T answers c.function.right moved memory limit
-    (Context.compare ⟨c, S, T, values, moved⟩ both.left right).map ({ · with counts := false })
+    (Context.compare ⟨c, S, T, values, moved⟩ both.left right).map fun d =>
+      ⟨{ d with counts := false }, both.left, right, some T⟩
+
+/-- The first place where trial runs of the two sides differ, or `none` if they show no difference (`trial`) -/
+def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) :
+    Option Difference :=
+  (trial c input answers limit).map (·.difference)
 
 end Matchmark.Prove.CallRuns

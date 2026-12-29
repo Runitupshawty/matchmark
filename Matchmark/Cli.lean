@@ -251,6 +251,14 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
       (inputText.toList.map (Show.markdownDifference · shown)) ++
       [s!"Proof accepted by: {", ".intercalate checkers}"] }
 
+/-- Adds what `equivalent` says little about. -/
+def Answer.little (a : Answer) (l : Prove.Little) : Answer :=
+  let lines := Show.little l.left l.right l.nothingWritten
+  let reached := if l.left.isEmpty && l.right.isEmpty then [] else
+    [("noTrialRunReached", Json.mkObj [("left", toJson l.left), ("right", toJson l.right)])]
+  let written := if l.nothingWritten then [("nothingComparedIsWritten", toJson true)] else []
+  { a with text := a.text ++ lines, fields := a.fields ++ reached ++ written, markdown := a.markdown ++ lines }
+
 /-- Finds a proposal for a claim, working in an empty folder for about so many seconds. -/
 abbrev Search := Challenge.AnyClaim → FilePath → Nat → IO Proposal
 
@@ -266,9 +274,10 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
     IO (Except String (Certificate × List String × FilePath)) := do
   let (verdict, input, armInput, exported) ← match proposal with
     | .none reason => return .error reason
-    | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
+    | .equivalent exported _ => pure (Verdict.equivalent, none, none, exported)
     | .different input exported => pure (Verdict.different, some input, none, exported)
     | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
+    | .callsDifferent _ exported => pure (Verdict.different, none, none, exported)
   match ← Judge.judgeFor claimAny verdict exported with
   | .rejected reason =>
     return .error s!"The search came up with a proof, but {reason}"
@@ -292,12 +301,9 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
   let about (claim reason : String) : Answer :=
     let answer := Answer.without "unknown" 2 reason
     { answer with markdown := answer.markdown ++ [claim] }
-  -- the search finds no proofs about calls, so a claim with calls gets neither a search nor a kept proof
   let ⟨claimAny, refused⟩ ← match asked with
     | .plain loaded => pure loaded
-    | .calls claim refused =>
-      return about (Show.fenced (Show.withCalls claim)) <|
-        "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
+    | .calls claim refused => pure { claim := .calls claim, refused }
   let unknown (reason : String) :=
     let answer := about (Show.markdownClaim claimAny) reason
     -- an answer with a verdict says what the claim is about; one without does so if the claim names memory
@@ -314,16 +320,25 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
     let kept ← (do
       let some answers := answers | return .error ""
       judged claimAny (← Prove.Kept.find answers claimAny keptDir)).toBaseIO
-    let (c, checkers, exported, isKept) ← match kept with
-      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true)
+    let (c, checkers, exported, isKept, shown, reached) ← match kept with
+      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true, [], none)
       | _ =>
         answers.forM (Prove.Kept.forget · claimAny)
-        match ← judged claimAny (← search claimAny dir seconds) with
+        let proposal ← search claimAny dir seconds
+        match ← judged claimAny proposal with
         | .error reason => return unknown reason
         | .ok (c, checkers, exported) =>
           answers.forM (Prove.Kept.keep · c checkers exported)
-          pure (c, checkers, exported, false)
+          -- what the search says that the inputs and answers of a proof about calls show; the proof says the rest
+          let shown := match proposal with | .callsDifferent shown _ => shown.map Show.printable | _ => []
+          pure (c, checkers, exported, false, shown, proposal.reached)
     let answer := Answer.verdict c checkers
+    let answer ← if c.verdict != .equivalent then pure answer else
+      pure (answer.little (← Prove.little claimAny reached))
+    let answer := { answer with
+      text := shown ++ answer.text
+      fields := (if shown.isEmpty then [] else [("example", toJson shown)]) ++ answer.fields
+      markdown := (if shown.isEmpty then [] else [Show.fenced ("\n".intercalate shown)]) ++ answer.markdown }
     let answer := if !isKept then answer else { answer with
       text := answer.text ++ ["Used a kept proof, which was checked again now. --fresh searches anew."]
       fields := answer.fields ++ [("keptProof", toJson true)]
@@ -362,6 +377,8 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
       if c.verdict == .different && noDifference then
         return rejected s!"The certificate's input does not show a difference{limit}."
       let answer := Answer.verdict c checkers
+      -- no trial runs here, so only the line about what is written
+      let answer := answer.little { nothingWritten := c.verdict == .equivalent && Prove.writesNothing c.claim }
       let code := match c.claim with
         | .rv32 claim => some (Show.code claim) | .armv6m claim => some (Show.armCode claim) | .calls _ => none
       return { answer with text := code.toList ++ answer.text }

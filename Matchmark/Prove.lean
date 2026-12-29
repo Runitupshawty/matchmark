@@ -4,9 +4,11 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Different
 import Matchmark.Prove.ArmDifferent
+import Matchmark.Prove.CallDifferent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
 import Matchmark.Prove.InStep
+import Matchmark.Prove.Little
 
 /-!
 # Looking for a proof
@@ -23,10 +25,13 @@ open System (FilePath)
 
 /-- What the search came up with for a claim. A proof is a file made by `Workshop.try`. -/
 inductive Proposal
-  | equivalent (exported : FilePath)
+  /-- with what trial runs got to, if some were made -/
+  | equivalent (exported : FilePath) (reached : Option Search.Reached := none)
   /-- with an input on which the two pieces of code disagree -/
   | different (input : Input) (exported : FilePath)
   | armDifferent (input : ArmDifferent.Input) (exported : FilePath)
+  /-- for a claim with calls, with lines that say what the inputs and answers of the proof show -/
+  | callsDifferent (shown : List String) (exported : FilePath)
   /-- no proof, and why -/
   | none (reason : String)
 
@@ -47,8 +52,9 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
       s!"that breaks it: {Show.input claim input}."
   | none =>
     if !claim.known.isEmpty then
-      "A proof leaves out the numbers that the claim gives for memory, and the search for one ended with an " ++
-        s!"input for which the results may differ if memory holds other numbers: " ++
+      "A proof uses the numbers that the claim gives for memory only where it gives all bytes that one load " ++
+        "reads, and the search for one ended with an input for which the results may differ if memory holds " ++
+        s!"other numbers: " ++
         s!"{Show.input { claim with known := [] } input}. With " ++
         "the given numbers, a run shows no difference."
     else if cells.isEmpty then
@@ -85,7 +91,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   -- if a side takes too many steps or uses other memory, there cannot be a proof, and the reason names that input
   let inputs := first.lateInput.toList ++ first.outsideInput.toList ++ first.longest
   let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
-    | .proved exported => return .equivalent exported
+    | .proved exported => return .equivalent exported (some first.reached)
     | .different input => return ← different input
     | .refuted input cells => pure (refutedText claim input cells)
     | .failed reason => pure reason
@@ -116,7 +122,7 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   let first ← ArmDifferent.find claim (min 1000 (← left))
   if let some v := first.input then return ← different v
   let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
-    | .proved exported => return .equivalent exported
+    | .proved exported => return .equivalent exported (some first.reached)
     | .refuted v =>
       if let some v := ArmDifferent.simplify claim v then return ← different v
       pure "A SAT solver named an input, but it shows no difference."
@@ -126,10 +132,39 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   return .none <| s!"In {trials.same} trial runs both sides gave the same results. " ++
     s!"There is no proof that they always do.\n{reason}"
 
+/--
+The same for code with calls. The search looks only for a difference: there is no search for proofs that both
+sides do the same.
+-/
+def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+  let deadline := (← IO.monoMsNow) + 1000 * seconds
+  let left : IO Nat := return deadline - (← IO.monoMsNow)
+  let found ← CallDifferent.find claim ((← left) / 2)
+  match found.shown with
+  | some e =>
+    let e := CallDifferent.simplify claim e
+    let workshop ← Workshop.setUpCalls dir claim
+    match ← CallDifferent.prove workshop claim e (max 10 ((← left) / 1000)) with
+    | .ok exported => return .callsDifferent (e.lines claim) exported
+    | .error messages =>
+      return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
+  | none =>
+    let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
+    match found.perhaps with
+    | some (e, d) =>
+      let (e, d) := CallDifferent.simplifyPerhaps claim e d
+      return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
+    | none => return .none (tried ++ "both sides did the same. Matchmark has no proofs that they always do.")
+
+/-- What the trial runs before an `equivalent` got to, if the search made some. -/
+def Proposal.reached : Proposal → Option Search.Reached
+  | .equivalent _ reached => reached
+  | _ => Option.none
+
 def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO Proposal :=
   match claim with
   | .rv32 c => proposeRv c dir seconds
   | .armv6m c => proposeArm c dir seconds
-  | .calls _ => return .none "Matchmark has no search for proofs about calls."
+  | .calls c => proposeCalls c dir seconds
 
 end Matchmark.Prove

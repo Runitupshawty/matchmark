@@ -39,6 +39,43 @@ theorem choiceFamilies_hold {rows : Nat → BitVec 32} {g : Lit} {x y w : Nat}
     cases hv : (rows g.row).getLsbD g.bit <;> cases hs : g.value <;>
     simp_all <;> cases (rows x).getLsbD i <;> cases (rows y).getLsbD i <;> simp_all
 
+/--
+If `g` is true, `w` is the number `a`; otherwise it is `b`. Only the bits in which `a` and `b` differ need
+clauses, two for each. The others are known: see `choiceKnown`.
+-/
+def numberChoiceFamilies (g : Lit) (a b : BitVec 32) (w : Nat) : List Family :=
+  (List.range 32).flatMap fun i => if a.getLsbD i = b.getLsbD i then [] else
+    [{ count := 1, fixed := [g.flip, ⟨w, i, a.getLsbD i⟩] }, { count := 1, fixed := [g, ⟨w, i, b.getLsbD i⟩] }]
+
+theorem numberChoiceFamilies_hold {rows : Nat → BitVec 32} {g : Lit} {a b : BitVec 32} {w : Nat}
+    (hg : g.bit < 32) (h : rows w = if g.eval rows then a else b) :
+    ∀ f ∈ numberChoiceFamilies g a b w, f.Holds rows := by
+  intro f hf
+  simp only [numberChoiceFamilies, List.mem_flatMap, List.mem_range] at hf
+  obtain ⟨i, hi, hf⟩ := hf
+  split at hf
+  · cases hf
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+  intro j hj
+  left
+  obtain ⟨gr, gb, gv⟩ := g
+  rcases hf with rfl | rfl <;>
+    simp only [List.mem_cons, List.not_mem_nil, or_false, exists_eq_or_imp, exists_eq_left, Lit.Holds,
+      Lit.flip, Lit.eval, Nat.add_zero, hg, hi, true_and] at h ⊢ <;>
+    rw [h] <;> by_cases hv : (rows gr).getLsbD gb = gv <;> simp [hv] <;> cases gv <;> simp_all
+
+/-- The bits of a choice between the numbers `a` and `b` that are the same in both. -/
+def choiceKnown (a b : BitVec 32) (w : Nat) : Known := { row := w, zeros := ~~~a &&& ~~~b, ones := a &&& b }
+
+theorem choiceKnown_holds {rows : Nat → BitVec 32} {a b : BitVec 32} {w : Nat} {chosen : Bool}
+    (h : rows w = if chosen then a else b) : (choiceKnown a b w).Holds rows := by
+  intro i
+  have hw : (rows w).getLsbD i = if chosen then a.getLsbD i else b.getLsbD i := by
+    rw [h]; cases chosen <;> rfl
+  simp only [choiceKnown, BitVec.getLsbD_and, BitVec.getLsbD_not, Bool.and_eq_true, hw]
+  constructor <;> intro hb <;> cases chosen <;> cases ha : a.getLsbD i <;> cases hb' : b.getLsbD i <;>
+    simp_all
+
 /-- Clauses for `out = a and b`. All three bits are literals. -/
 def bitBothFamilies (a b out : Lit) : List Family :=
   [{ count := 1, fixed := [out.flip, a] },

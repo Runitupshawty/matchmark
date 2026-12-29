@@ -6,6 +6,7 @@ import Matchmark.Cli
 import Tests.Different
 import Tests.Samples
 import Tests.Judge
+import Tests.CallPairs
 
 /-! Checks the command: what it prints, its exit codes, and certificates. -/
 
@@ -318,18 +319,20 @@ def withCalls (dir same : FilePath) : IO Result := do
   IO.FS.writeFile (dir / "calls.json") calls
   IO.FS.writeFile (dir / "calls-mul.json") (calls.replace "00a58533" "02b50533")
   let searched : Search := fun _ _ _ => throw <| IO.userError "it searched"
-  let reason := "The claim has calls, and Matchmark has no proofs about calls."
+  -- a claim with calls goes to the search, unless the claim is refused before
+  let reason := "The search for calls found nothing."
+  let searchedCalls : Search := fun _ _ _ => return .none reason
   -- a kept proof of the same code, without calls
   let kept := dir / "calls-kept"
   let plain ← respond ["compare", path "swapped.json", "--certificate", path "calls-certificate"]
     (fun _ _ _ => return .equivalent same) (answers := some kept)
   let answers := do return (← kept.readDir).size
   let before ← answers
-  let compared ← respond ["compare", path "calls.json"] searched (answers := some kept)
+  let compared ← respond ["compare", path "calls.json"] searchedCalls (answers := some kept)
   let after ← answers
-  let json ← respond ["compare", path "calls.json", "--json"] searched
-  let markdown ← respond ["compare", path "calls.json", "--markdown"] searched
-  let certified ← respond ["compare", path "calls.json", "--certificate", path "calls-none"] searched
+  let json ← respond ["compare", path "calls.json", "--json"] searchedCalls
+  let markdown ← respond ["compare", path "calls.json", "--markdown"] searchedCalls
+  let certified ← respond ["compare", path "calls.json", "--certificate", path "calls-none"] searchedCalls
   let written ← (dir / "calls-none").pathExists
   let multiplies ← respond ["compare", path "calls-mul.json"] searched
   let shown ← respond ["show", path "calls.json"]
@@ -352,8 +355,8 @@ def withCalls (dir same : FilePath) : IO Result := do
       markdown.1.contains reason && markdown.1.contains "Compared function: f"),
     expect "no certificate is made" certified "unknown" 2 reason,
     check "no certificate folder is made" (!written),
-    expect "a multiplication is named as well" multiplies "unknown" 2
-      (reason ++ "\nrv32i processors do not have instruction 1 of the right code at 0x00001000, 02b50533"),
+    expect "a claim with an instruction that the processor does not have gets no search" multiplies "unknown" 2
+      "rv32i processors do not have instruction 1 of the right code at 0x00001000, 02b50533",
     check s!"show: {shown.1}" (shown.2 == 0 && shown.1.startsWith "Compared function: f: "),
     expect "a certificate without calls is not for a claim with calls" rechecked "rejected" 2
       "The certificate is not for the claim in ",
@@ -763,6 +766,36 @@ def buildFormats (dir : FilePath) : IO Result := do
     agree sameClaimed 0 [("same code", "add_table")],
     ← buildNames dir]
 
+/-- A name of a function with a line break, a carriage return, an escape character and U+202E -/
+def oddName : String := "g\nequivalent\r\x1b[2J\u202e"
+
+/-- Whether no line of an answer starts with the second part of `oddName`, and none of its odd characters is there -/
+def clean (output : String) : Bool :=
+  !((output.splitOn "\n").any (·.startsWith "equivalent")) &&
+    !output.any fun c => c == '\r' || c == '\x1b' || c == '\u202e'
+
+/-- `compare` on a claim with calls whose called function has `oddName` -/
+def oddNames (dir : FilePath) : IO Result := do
+  let c := { Tests.Calls.otherOrder with
+    calls := Tests.Calls.otherOrder.calls.map fun g => if g.name == "g" then { g with name := oddName } else g }
+  let path := dir / "odd-names.json"
+  IO.FS.writeFile path (ClaimFile.renderAny (.calls c))
+  let found ← respond ["compare", path.toString]
+  -- a search that gives a line with the name as it is: `compare` itself must make it printable
+  let posing : Search := fun claim d seconds => do
+    match ← Prove.propose claim d seconds with
+    | .callsDifferent lines exported =>
+      return .callsDifferent (lines ++ [s!"  Call 3, of {oddName}, answers zeros."]) exported
+    | other => return other
+  let text ← respond ["compare", path.toString] posing
+  let markdown ← respond ["compare", path.toString, "--markdown"] posing
+  return .all [
+    expect "a called function with an odd name" found "different" 1 "At call 1 the left side calls g?equivalent",
+    check s!"its name poses as no line of the answer:\n{found.1}" (clean found.1),
+    check s!"a line from the search poses as no line of the answer:\n{text.1}" <|
+      text.2 == 1 && clean text.1 && text.1.contains "Call 3, of g?equivalent",
+    check s!"nor in Markdown:\n{markdown.1}" (markdown.2 == 1 && clean markdown.1)]
+
 def suite : Suite where
   name := "command"
   run _ := IO.FS.withTempDir fun dir => do
@@ -1028,6 +1061,6 @@ def suite : Suite where
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
       buildCommands, buildProofs dir, buildRules dir, addedMemoryRules dir,
       stackFrames dir, buildFormats dir, outputs dir,
-      certificates dir same differs, markdown dir same differs, withCalls dir same] ++ refused
+      certificates dir same differs, markdown dir same differs, withCalls dir same, oddNames dir] ++ refused
 
 end Tests.Cli
