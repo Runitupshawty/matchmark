@@ -34,6 +34,13 @@ inductive Reaches (code : List Encoded) (parts : List Region) : Nat â†’ State â†
       (h : step code parts index s = some (.at index' s')) (rest : Reaches code parts index' s' index'' s'') :
       Reaches code parts index s index'' s''
 
+theorem Reaches.trans {code : List Encoded} {parts : List Region} {index : Nat} {s : State} {index' : Nat}
+    {s' : State} {index'' : Nat} {s'' : State} (h : Reaches code parts index s index' s')
+    (rest : Reaches code parts index' s' index'' s'') : Reaches code parts index s index'' s'' := by
+  induction h with
+  | refl => exact rest
+  | step h _ ih => exact .step h (ih rest)
+
 /-- Steps to a place from which the code returns: it returns from the start too. -/
 theorem Returns.of_reaches {code : List Encoded} {parts : List Region} {e : Exit} {index : Nat} {s : State}
     {index' : Nat} {s' : State} (h : Reaches code parts index s index' s') (rest : Returns code parts e index' s') :

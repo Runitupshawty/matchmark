@@ -204,7 +204,10 @@ through one side together may take four times as many steps.
 
 When a test run does not return within the limit and no input shows a difference, the search tries one more kind of
 proof, for two loops that go round together. A loop that counts up to a limit and one that moves a pointer to an end
-address are such a pair. There are two ways to prove it, from the same statement about both loops:
+address are such a pair. So are a loop that adds up one word in a round and one that adds up two
+([example](../examples/loops-two-to-one/README.md)): two rounds on one side go with one on the other. The proof counts
+in *steps*: in each, a side goes a fixed number of rounds, 16 at most. There are two ways to prove it, from the same
+statement about both loops:
 
 - *With tactics*, in [`InStep.lean`](../Matchmark/Prove/InStep.lean). Each side has code without branches up to its
   loop, one loop with one way back to its start and one way out, and code without branches from there to `ret`.
@@ -216,20 +219,25 @@ The tactics go first, with half the time. Where both ways work, the tactic proof
 as fast. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
 
 The proof rests on a *connecting statement*: what is true each time both sides are at the start of their loops after
-`k` rounds. The search takes it from test runs. It records the registers at both starts in each round, and keeps:
+`k` steps. The search takes it from test runs. It counts the rounds of both sides, which gives the rounds in a step,
+records the registers at the start of each step, and keeps:
 
-- the register whose value at the start is the number of rounds,
+- the register whose value at the start is the number of steps, or that number times a power of two. For a power above
+  1, the claim has to say that the register is a multiple of it,
 - registers that are a sum of at most two registers at the start, each times a small power of two, plus a
   constant and a constant times `k`, on either side,
 - registers that are equal on both sides,
 - memory as at the start on both sides, or the same on both if one of them stores.
 
 Then it starts both loops from states in which the statement holds, with any values in the registers that it does not
-fix, and drops each part that one round breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
+fix, and drops each part that one step breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
 verdict joins them with `Returns.together`. The tactic proof follows the instructions with the step lemmas of
 [`Loops.lean`](../Matchmark/Prove/Loops.lean) and closes each goal with `simp` and `bv_omega`. If Lean refuses a part
 of the statement, the search drops it and tries again. The other proof asks the solver three questions, one for each
-lemma, and Lean checks the three answers. [The design](design/beyond-straight-line.md#loops-without-a-known-limit) says
+lemma, and Lean checks the three answers. Test runs can agree on something that is false, such as that a register stays
+0 which only one rare word in memory changes. The solver then names a state that breaks it. The search goes one step
+from there, drops the parts that are false afterwards, and keeps the state: each later statement has to hold there
+before the solver is asked again. [The design](design/beyond-straight-line.md#loops-without-a-known-limit) says
 more.
 
 ### Using decisions again

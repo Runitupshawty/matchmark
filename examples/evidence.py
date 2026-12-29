@@ -24,6 +24,10 @@ ROUNDS = {
                       'reads a0 + 4*a3 for a3 = 0 to a1 - 1, and the right reads a0 and adds 4 to it until it '
                       'reaches a0 + 4*a1, which does not wrap because a1 is below 0x40000000.'),
     'loops-in-step-sub': ('a1', 12, ''),
+    'loops-two-to-one': ('a1', 12, 'For larger counts both loops add the same words in the same order: both read a0 '
+                         'and add to it until it reaches a0 + 4*a1, which does not wrap because a1 is below '
+                         '0x40000000. The right side adds the word at a0 + 4 in the same round and moves by 8, and it '
+                         'does not step over the end because a1 is even.'),
     'crc32-table': ('a1', 2, 'For every length that the claim allows: exhaustive.py runs the machine words '
                     'natively on all buffers of 0 to 4 bytes, with the buffer and the table at fixed addresses.'),
     'crc32-table-wrong': ('a1', 2, ''),
@@ -906,7 +910,7 @@ def main():
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
                       'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18)),
-                      'a2-a5': set(range(12, 16))}
+                      'a1-a6': set(range(11, 17)), 'a2-a5': set(range(12, 16))}
             ignored = set()
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)

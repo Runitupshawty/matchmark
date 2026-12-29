@@ -419,18 +419,19 @@ left when none are.
 The search runs both sides on test inputs, as it does now, and records the registers each time a side is at the start
 of a loop. It then proposes:
 
-- *Which rounds belong together.* For a register on each side, `c1 * left - c2 * right = k`, with `c1` and `c2` from
-  1, 2, 4, 8 and 16, one of them 1, and `k` from the runs. In the in-step pair this matches the counter with the
-  pointer: `4 * counter - pointer = -a0` in every run.
+- *Which rounds belong together.* If one side goes `c1` rounds for each `c2` of the other in every run, with `c1` and
+  `c2` as small as they can be and 16 at most, then a step is `c1` rounds on the left and `c2` on the right. The
+  statement is about the starts of steps. The number of steps has to be the value of a register at the start, or that
+  value divided by a power of two if the claim says that it is a multiple of it.
 - *What is true there.* Every equation that all runs agree on: registers equal across the two sides, a register
   that is its value at the start plus a constant times the counter, a limit, and memory equal to what it was.
 - *A function.* When no sum is equal across the sides, each side's sum is compared with `wordsSum` and with the total
   less `wordsSum`, at the counter.
 
-For rounds that go one to one, `InStep.lean` proposes the equations, starts both loops from states in which the
-statement holds, and drops each part that one round breaks; Lean drops any part it cannot prove as well.
+`InStep.lean` proposes the equations, starts both loops from states in which the statement holds, and drops each part
+that one step breaks; Lean drops any part it cannot prove as well.
 
-The solver checks the round with the statement. If it finds an input that breaks it, the parts that this input
+The solver checks a step with the statement. If it finds an input that breaks it, the parts that this input
 refutes are dropped, the input is kept, and the next statement is tried on the kept inputs first, as in
 [Counter](https://shubhanigupta.github.io/pubs/oopsla20.pdf). Lean checks the result. A wrong guess only costs
 time.
