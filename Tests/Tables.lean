@@ -262,9 +262,24 @@ private def given (numbers : List Nat) (left right : List Word) : Claim :=
 /-- `table[a1 & mask]`, with words in the table -/
 private def lookUp (mask : Nat) : List Word := [andi a1 a1 mask, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0]
 
+/-- The square of `a1 & 15` without a table: `x << i` is added for each bit `i` of `x` that is set -/
+private def square : List Word :=
+  [andi a1 a1 15, addi a0 zero 0] ++ (List.range 4).flatMap fun i =>
+    [srli t0 a1 i, andi t0 t0 1, sub t0 zero t0, slli t1 a1 i, and' t0 t0 t1, add a0 a0 t0]
+
+private def squares : List Nat := (List.range 16).map (· ^ 2)
+
+/-- The squares with one wrong number, for the index 11 -/
+private def wrongSquares : List Nat := squares.set 11 122
+
 private def givenProved : List (String × Claim) := [
+  ("the squares of 0 to 15", given squares (lookUp 15) square),
   ("three times an index from a table of four words",
     given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1])]
+
+/-- A difference, and the index in `a1` that the input has to have, as far as the code uses it -/
+private def givenRefuted : List (String × Claim × Nat × Nat) := [
+  ("the squares with one wrong number", given wrongSquares (lookUp 15) square, 15, 11)]
 
 def suite : Suite where
   name := "tables"
@@ -299,6 +314,9 @@ def suite : Suite where
         group (proved ++ givenProved) (fun _ outcome => outcome matches .proved _) ++
         group refuted (fun c outcome => match outcome with
           | .different input => differs c input
+          | _ => false) ++
+        givenRefuted.flatMap (fun (label, c, mask, index) => group [(label, c)] fun c outcome => match outcome with
+          | .different input => differs c input && (input.regs a1).toNat % (mask + 1) == index
           | _ => false) ++
         refused.flatMap fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
           | .failed reason => words.all (reason.contains ·)
