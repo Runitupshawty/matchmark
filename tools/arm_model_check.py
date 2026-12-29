@@ -17,6 +17,84 @@ TIMEOUT = 30
 RAM_LOW, RAM_HIGH = 0x20000100, 0x20003f00
 
 
+# Some mistakes show only with the smallest and the largest numbers.
+EXTREMES = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+
+
+def extreme_cases():
+    """Every pair of the extreme numbers in two different registers for each operation on two registers, shifts by
+    the amounts around 32 and 256, and each operation on one register with the extreme numbers."""
+    rng = random.Random(SEED + 3)
+    out = []
+
+    def run(word, values, carry=None):
+        regs = [rng.getrandbits(32) for _ in range(13)] + [rng.randrange(RAM_LOW, RAM_HIGH), rng.getrandbits(32)]
+        for r, value in values.items():
+            regs[r] = value
+        # C is bit 1 of the flags
+        flags = rng.randrange(16) if carry is None else rng.randrange(16) & ~2 | carry << 1
+        out.append((word, flags, regs))
+
+    pairs = [(x, y) for x in EXTREMES for y in EXTREMES]
+    # ADDS and SUBS with three different registers
+    for opcode in [0x1800, 0x1a00]:
+        for x, y in pairs:
+            d, n, m = rng.sample(range(8), 3)
+            run(opcode | m << 6 | n << 3 | d, {n: x, m: y})
+    # ANDS, EORS, TST, CMP, CMN, ORRS, BICS, MVNS, then SXTH, SXTB, UXTH, UXTB, REV, REV16 and REVSH, then MOV and
+    # ADD with two registers below r8
+    for opcode in [0x4000, 0x4040, 0x4200, 0x4280, 0x42c0, 0x4300, 0x4380, 0x43c0,
+                   0xb200, 0xb240, 0xb280, 0xb2c0, 0xba00, 0xba40, 0xbac0, 0x4600, 0x4400]:
+        for x, y in pairs:
+            d, m = rng.sample(range(8), 2)
+            run(opcode | m << 3 | d, {d: x, m: y})
+    # CMP, ADD and MOV with a register from r8 up: the first, the second or both. `sp` has to stay in RAM.
+    any_reg = [r for r in range(15) if r != 13]
+    for opcode in [0x4500, 0x4400, 0x4600]:
+        for i, (x, y) in enumerate(pairs):
+            d = rng.choice(any_reg[8:] if i % 3 != 1 else any_reg[:8])
+            m = rng.choice([r for r in (any_reg[8:] if i % 3 != 0 else any_reg[:8]) if r != d])
+            run(opcode | (d >> 3) << 7 | m << 3 | (d & 7), {d: x, m: y})
+    # ADCS and SBCS read C
+    for opcode in [0x4140, 0x4180]:
+        for x, y in pairs:
+            for carry in (0, 1):
+                d, m = rng.sample(range(8), 2)
+                run(opcode | m << 3 | d, {d: x, m: y}, carry)
+    # LSLS, LSRS, ASRS and RORS by a register: an amount of 0 keeps C
+    for opcode in [0x4080, 0x40c0, 0x4100, 0x41c0]:
+        for x in EXTREMES:
+            for amount in [*EXTREMES, 31, 32, 33, 255, 256]:
+                for carry in (0, 1):
+                    d, m = rng.sample(range(8), 2)
+                    run(opcode | m << 3 | d, {d: x, m: amount}, carry)
+    for x in EXTREMES:
+        # RSBS
+        d, n = rng.sample(range(8), 2)
+        run(0x4240 | n << 3 | d, {n: x})
+        # ADDS and SUBS with a constant of three bits and two different registers
+        for opcode in [0x1c00, 0x1e00]:
+            for imm in (0, 1, 7):
+                d, n = rng.sample(range(8), 2)
+                run(opcode | imm << 6 | n << 3 | d, {n: x})
+        # ADDS, SUBS and CMP with a constant of eight bits
+        for opcode in [0x3000, 0x3800, 0x2800]:
+            for imm in (0, 1, 127, 128, 255):
+                d = rng.randrange(8)
+                run(opcode | d << 8 | imm, {d: x})
+        # LSLS, LSRS and ASRS by a constant: LSLS by 0 keeps C, and 0 stands for 32 in the other two
+        for kind in range(3):
+            for amount in (0, 1, 31):
+                for carry in ((0, 1) if kind == 0 else (None,)):
+                    d, m = rng.sample(range(8), 2)
+                    run(kind << 11 | amount << 6 | m << 3 | d, {m: x}, carry)
+    # MOVS reads no register
+    for imm in (0, 1, 127, 128, 255):
+        d = rng.randrange(8)
+        run(0x2000 | d << 8 | imm, {})
+    return out
+
+
 def cases():
     rng = random.Random(SEED)
     others = random.Random(SEED + 1)
@@ -193,6 +271,7 @@ def cases():
             out.append((word, others.randrange(16), regs))
     for i in range(16):
         out.append((0xbf00, i, [rng.getrandbits(32) for _ in range(8)]))
+    out.extend(extreme_cases())
     return out
 
 

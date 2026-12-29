@@ -7,6 +7,7 @@ import Matchmark.Cli
 import Matchmark.Prove
 import Matchmark.Prove.CallRuns
 import Matchmark.Prove.Calls
+import Matchmark.Prove.Variables
 import Matchmark.Show
 import Matchmark.Trusted.Calls
 import Matchmark.Trusted.Challenge
@@ -15,3 +16,4 @@ import Matchmark.Trusted.ClaimFile
 import Matchmark.Trusted.Judge
 import Matchmark.Trusted.Project
 import Matchmark.Trusted.RV32
+import Matchmark.Trusted.Variables

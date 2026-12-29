@@ -436,11 +436,19 @@ private def Rules.apply (rules : Rules) (name : String) (claim : String) : Excep
   let written ← Json.parse <| ClaimFile.render
     { left := [], right := [], assume := parts.assume, mayDiffer := parts.mayDiffer, memory := parts.memory }
   let mut result ← Json.parse claim
-  let keys := ["format"] ++ (if f.mayDiffer.isSome then ["mayDiffer"] else []) ++
+  let keys := (if f.mayDiffer.isSome then ["mayDiffer"] else []) ++
     (if f.assume.isSome then ["assume"] else []) ++ (if f.memory.isSome then ["memory"] else [])
   for key in keys do
-    -- the renderer leaves out `memory` if there are no parts
-    if let .ok value := written.getObjVal? key then result := result.setObjVal! key value
+    result := match written.getObjVal? key, result with
+      | .ok value, _ => result.setObjVal! key value
+      -- the renderer leaves out `memory` if there are no parts, and the default claim may name a stack frame
+      | .error _, .obj fields => .obj (fields.erase key)
+      | .error _, other => other
+  -- only format 2 has memory, `multipleOf` and `apart`
+  let secondFormat := (result.getObjVal? "memory").isOk ||
+    parts.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false) ||
+    (f.assume.isNone && (result.getObjVal? "assume").isOk)
+  result := result.setObjVal! "format" (toJson (if secondFormat then 2 else 1 : Nat))
   return result.pretty ++ "\n"
 
 /-- Creates a file only if it does not exist. -/
