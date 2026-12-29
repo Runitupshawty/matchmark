@@ -2,7 +2,7 @@
 title: Write build comparisons as JSON and Markdown
 milestone: 5
 order: 88
-status: open
+status: done
 needs: builds-claims
 size: small
 touches: Matchmark/Builds.lean, Matchmark/Cli.lean, Tests/Cli.lean, docs/claim-file.md

@@ -4,10 +4,16 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Elf
 import Matchmark.Certificate
+import Matchmark.Show
 
-/-! Compares functions in ELF files; no verdict rests on this list. -/
+/-!
+Compares functions in ELF files; no verdict rests on this list. A `Report` is what was found, and text,
+JSON and Markdown are all written from it.
+-/
 set_option autoImplicit false
 namespace Matchmark.Builds
+
+open Lean (Json toJson)
 
 /-- What the list says about the functions with one name. -/
 inductive State
@@ -208,18 +214,104 @@ private def printable (line : String) : String :=
     if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
     else c
 
+/-- The category of a function, in the words of every format. -/
+def State.label : State → String
+  | .onlyOld => "only in old"
+  | .onlyNew => "only in new"
+  | .same => "same code"
+  | .uncovered _ => "same words but not covered"
+  | .changed => "changed"
+  | .duplicate => "duplicate"
+  | .unreadable _ => "unreadable"
+
+/-- Why a function is in its category, if there is more to say. -/
+def State.reason : State → Option String
+  | .uncovered reason | .unreadable reason => some reason
+  | _ => none
+
+/-- What was found out about the functions with one name. -/
+structure Row where
+  name : String
+  state : State
+  /-- For a changed function for which claims were asked for: the word of its answer, or `no claim`. -/
+  answer : Option String := none
+  /-- The claim file, if one was written. -/
+  claim : Option String := none
+  /-- What the answer says beyond its word. -/
+  details : List String := []
+
+/-- What the line about a function starts with in text, and the heading it stands under in Markdown. -/
+def Row.label (r : Row) : String := r.answer.elim r.state.label ("changed, " ++ ·)
+
+/-- What a line says after the label: the name and what belongs to it, then the lines below it. -/
+def Row.entry (r : Row) : String × List String :=
+  match r.answer, r.claim with
+  | none, _ => (r.name ++ r.state.reason.elim "" (": " ++ ·), [])
+  | some _, none => (r.name ++ ": " ++ "\n".intercalate r.details, [])
+  | some _, some path => (r.name ++ "  (" ++ path ++ ")", r.details.map ("    " ++ ·))
+
+/-- The lines about one function in text. -/
+def Row.lines (r : Row) : List String :=
+  let (first, below) := r.entry
+  let padding := String.ofList (List.replicate (28 - r.label.length) ' ')
+  printable (r.label ++ padding ++ first) :: below
+
 /-- Formats one function in the listing. -/
 def functionLine (name : String) (state : State) : String :=
-  let (label, detail) := match state with
-    | .onlyOld => ("only in old", "")
-    | .onlyNew => ("only in new", "")
-    | .same => ("same code", "")
-    | .uncovered reason => ("same words but not covered", s!": {reason}")
-    | .changed => ("changed", "")
-    | .duplicate => ("duplicate", "")
-    | .unreadable reason => ("unreadable", s!": {reason}")
-  let padding := String.ofList (List.replicate (28 - label.length) ' ')
-  printable (label ++ padding ++ name ++ detail)
+  "\n".intercalate ({ name, state : Row }).lines
+
+/-- Everything that a comparison of two builds says. -/
+structure Report where
+  rows : List Row
+  data : Except String (List String)
+  /-- One line for each difference outside the functions and the data. -/
+  outside : List String
+  code : UInt32
+
+/-- The lines in text about everything that is not a function. -/
+def Report.rest (r : Report) : List String :=
+  let dataLine := match r.data with
+    | .ok [] => "data is the same"
+    | .ok names => "data differs: " ++ String.intercalate ", " names
+    | .error reason => "data not compared: " ++ reason
+  (dataLine :: r.outside).map printable
+
+/-- Formats a report for a person. -/
+def Report.text (r : Report) : String :=
+  String.intercalate "\n" (r.rows.flatMap Row.lines ++ r.rest) ++ "\n"
+
+/-- Formats a report for a program. Names stand in it as the files give them. -/
+def Report.json (r : Report) : String :=
+  let row (f : Row) := Json.mkObj <|
+    [("name", toJson f.name), ("category", toJson f.state.label)] ++
+    f.state.reason.toList.map (fun reason => ("reason", toJson reason)) ++
+    f.answer.toList.map (fun word => ("answer", toJson word)) ++
+    f.claim.toList.map (fun path => ("claim", toJson path)) ++
+    (if f.details.isEmpty then [] else [("details", toJson f.details)])
+  let data := match r.data with
+    | .ok names => Json.mkObj [("differing", toJson names)]
+    | .error reason => Json.mkObj [("notCompared", toJson reason)]
+  (Json.mkObj [("exitCode", toJson r.code.toNat), ("functions", Json.arr (r.rows.map row).toArray),
+    ("data", data), ("outside", toJson r.outside)]).compress ++ "\n"
+
+/--
+Formats a report as Markdown. Outside the blocks of code stand only words of Matchmark's own and numbers;
+everything that comes from a file, above all the names, stands inside one.
+-/
+def Report.markdown (r : Report) : String :=
+  let labels := (r.rows.map Row.label).eraseDups
+  let under (label : String) := r.rows.filter (·.label == label)
+  let counts := Show.table ["Category", "Functions"] <|
+    labels.map fun label => [label, toString (under label).length]
+  let groups := labels.flatMap fun label =>
+    let lines := (under label).flatMap fun f => f.entry.1 :: f.entry.2
+    [s!"### {label}", Show.fenced ("\n".intercalate (lines.map printable))]
+  "\n\n".intercalate (["## Matchmark: two builds", s!"Exit code: {r.code}", counts] ++ groups ++
+    ["### data and other code", Show.fenced ("\n".intercalate r.rest)]) ++ "\n"
+
+/-- What is left to print. `streamed` says that the text was printed line by line while it was made. -/
+def Report.output (r : Report) (json markdown streamed : Bool) : String :=
+  if json then r.json else if markdown then r.markdown else if streamed then "" else r.text
 
 /-- Gives each function a distinct portable claim filename. -/
 def fileNames (names : List String) : List String := Id.run do
@@ -257,14 +349,13 @@ def exitCode (c : Comparison) (answers : List (String × Answer)) : UInt32 :=
       (state == .changed && answers.any (fun (n, a) => n == name && a == .equivalent))) &&
       (match c.data with | .ok [] => true | _ => false) && c.outside.isEmpty then 0 else 2
 
+/-- The report about a comparison for which no claims were asked for. -/
+def Comparison.report (c : Comparison) : Report :=
+  { rows := c.functions.map fun (name, state) => { name, state }
+    data := c.data, outside := c.outside, code := c.code }
+
 /-- Formats a comparison for a person. -/
-def Comparison.text (c : Comparison) : String := Id.run do
-  let lines := c.functions.map fun (name, state) => functionLine name state
-  let dataLine := match c.data with
-    | .ok [] => "data is the same"
-    | .ok names => "data differs: " ++ String.intercalate ", " names
-    | .error reason => "data not compared: " ++ reason
-  return String.intercalate "\n" ((lines ++ [dataLine] ++ c.outside).map printable) ++ "\n"
+def Comparison.text (c : Comparison) : String := c.report.text
 
 /-- Compares two files; an error about a file that cannot be read names it. -/
 private def load (old new : System.FilePath) : IO Comparison := do
@@ -279,10 +370,9 @@ private def load (old new : System.FilePath) : IO Comparison := do
   let rest ← IO.ofExcept <| outside a b |>.mapError IO.userError
   return ⟨fs, ds, rest⟩
 
-/-- Reads two files and returns their comparison text and exit code. -/
-def list (old new : System.FilePath) : IO (String × UInt32) := do
-  let c ← load old new
-  return (c.text, c.code)
+/-- Reads two files and reports on them without comparing any code. -/
+def list (old new : System.FilePath) : IO Report := do
+  return (← load old new).report
 
 /-- Creates a file only if it does not exist. -/
 private def writeNew (path : System.FilePath) (contents : String) : IO Unit := do
@@ -290,9 +380,9 @@ private def writeNew (path : System.FilePath) (contents : String) : IO Unit := d
   handle.putStr contents
   handle.flush
 
-/-- Writes claims and reports each answer in function order. -/
+/-- Writes claims and reports each answer in function order, saying each line of text as it is known. -/
 def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String × List String))
-    (say : String → IO Unit) : IO UInt32 := do
+    (say : String → IO Unit) : IO Report := do
   let c ← load old new
   try
     Certificate.checkFree dir
@@ -303,16 +393,14 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
   catch e => throw <| IO.userError s!"{dir}: {e}"
   let files := fileNames (c.functions.map Prod.fst)
   let mut answers := []
+  let mut rows := []
   for ((name, state), file) in c.functions.zip files do
-    if state != .changed then
-      say (functionLine name state)
-    else
+    let mut row : Row := { name, state }
+    if state == .changed then
       let claim ← (Elf.claim old new name).toBaseIO
       match claim with
       | .error e =>
-        let label := "changed, no claim"
-        say <| printable <| label ++ String.ofList (List.replicate (28 - label.length) ' ') ++
-          name ++ ": " ++ e.toString
+        row := { row with answer := some "no claim", details := [e.toString] }
         answers := (name, .noClaim) :: answers
       | .ok contents =>
         let path := dir / file
@@ -324,15 +412,16 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
           | "different" => Answer.different
           | "unknown" => Answer.unknown
           | _ => Answer.error
-        let label := "changed, " ++ word
-        say <| printable <| label ++ String.ofList (List.replicate (28 - label.length) ' ') ++
-          name ++ "  (" ++ path.toString ++ ")"
-        if result != .equivalent then
-          for detail in details do
-            for line in detail.splitOn "\n" do say ("    " ++ line)
+        row := { row with
+          answer := some word
+          claim := some path.toString
+          details := if result == .equivalent then [] else details.flatMap (·.splitOn "\n") }
         answers := (name, result) :: answers
-  let rest := (c.text.splitOn "\n").drop c.functions.length
-  for line in rest.dropLast do say line
-  return exitCode c answers
+    for line in row.lines do say line
+    rows := row :: rows
+  let report : Report :=
+    { rows := rows.reverse, data := c.data, outside := c.outside, code := exitCode c answers }
+  for line in report.rest do say line
+  return report
 
 end Matchmark.Builds
