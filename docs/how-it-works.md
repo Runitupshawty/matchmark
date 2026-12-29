@@ -246,6 +246,9 @@ can be 16, there is no proof, and the reason names an input for which the code l
 - A table has at most 256 numbers. Behind that the answer is `unknown`.
 - A load or store has one table: one part of memory, the same in every run. All numbers of the table have the size
   that the instruction loads or stores, one behind the other from the first in the part whose address fits.
+- Stores make long proofs. A store to a table of 64 words and a load from it take about a minute and a half, and with
+  128 words about four minutes. With 256 words the checkers do not finish in the five minutes that they have, and the
+  answer is `unknown`. A load alone from 256 words takes 16 seconds.
 - A claim cannot say what is in a table, so the proof is for all numbers that could be there.
 
 Two examples are [`table-lookup`](../examples/table-lookup/) and [`store-then-load`](../examples/store-then-load/).

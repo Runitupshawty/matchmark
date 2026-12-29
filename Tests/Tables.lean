@@ -140,6 +140,8 @@ private def found : List (String × List Part × List Word × List Table) :=
     ("a fixed address", [⟨zero, 0x1000, 8, .read⟩], [slli a5 a1 2, lui a4 0x1000, add a5 a5 a4, lw a0 0 a5],
       [table 3 2 zero 0x1000]),
     ("a store and a load", four, [slli a5 a1 2, add a5 a5 a0, sw a2 4 a5, lbu a0 8 a5], [table 2 4, table 3 16]),
+    ("a store where two parts have bytes in common", ⟨a0, 0, 32, .read⟩ :: four,
+      [slli a5 a1 2, add a5 a5 a0, sw a2 0 a5], [table 2 4]),
     -- three rounds
     ("a loop", four, [slli a5 a1 2, add a5 a5 a0, addi a4 a5 12, lw a3 0 a5, addi a5 a5 4, bne a5 a4 (-8)],
       [table 3 4]),
@@ -151,6 +153,8 @@ private def found : List (String × List Part × List Word × List Table) :=
 /-- Parts of memory and code for which there is no plan, and what the reason says -/
 private def notFound : List (String × List Part × List Word × String) :=
   let four (access : Access) : Part := ⟨a0, 0, 16, access⟩
+  let otherPart := "whose address is not in the same part of memory in every run. Matchmark cannot prove that such " ++
+    "code does the same."
   [("more numbers than there may be", [⟨a0, 0, tableLimit + 1, .read⟩], [add a5 a1 a0, lbu a0 0 a5],
       "all other registers 0, all memory 0, the left code gets to instruction 2, 0007c503, which chooses between 257 " ++
         "numbers in memory. Matchmark goes through at most 256."),
@@ -167,8 +171,9 @@ private def notFound : List (String × List Part × List Word × String) :=
       "which stores to the four bytes at a0, which the claim only lets the code read."),
     ("two parts, and the address decides which", [⟨zero, 0x1000, 16, .read⟩, ⟨zero, 0x2000, 16, .read⟩],
       [slli a5 a1 12, lui a4 0x1000, add a5 a5 a4, lw a0 0 a5],
-      "whose address is not in the same part of memory in every run. Matchmark cannot prove that such code does the " ++
-        "same.")]
+      otherPart),
+    ("two parts, one right behind the other", [four .read, ⟨a0, 16, 16, .read⟩],
+      [slli a5 a1 4, add a5 a5 a0, lw a0 0 a5], otherPart)]
 
 private def plans (memory : List Part) (code : List Word) : Except String Sat.Plans :=
   Sat.plans (inMemory memory code []) <|
