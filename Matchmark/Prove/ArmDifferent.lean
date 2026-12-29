@@ -50,7 +50,12 @@ def meeting (conditions : List Armv6M.Cond) (even : Bool := false) : Option Valu
   if (!even && !(v[14]!).getLsbD 0) || !conditions.all (fun c => decide (c.Holds s)) then return none
   return some v
 
-private def step (v : Values) (i : Instr) : Values := Id.run do
+/-- What one instruction does in the search: a calculation, or a load of a word that is known from the code. -/
+inductive Op
+  | plain (i : Instr)
+  | load (t : LowReg) (value : Word)
+
+private def calculate (v : Values) (i : Instr) : Values := Id.run do
   let f := flags v
   let get (r : LowReg) := v[r.toNat]!
   match i with
@@ -115,20 +120,31 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .tst n m => return putFlags v (nz f (get n &&& get m))
   | .mov d m => return v.set! d.val (put (state v).regs d v[m.val]! d)
   | .add d m => return v.set! d.val (put (state v).regs d (v[d.val]! + v[m.val]!) d)
-  | .nop | .bxLr => return v
+  | .nop | .ldrPc .. | .bxLr => return v
 
-/-- Decodes the instructions up to the first return. -/
-private def prepare : List (BitVec 16) → Option (List Instr)
-  | [] => none
-  | w :: rest => match decode w with
+private def step (v : Values) : Op → Values
+  | .plain i => calculate v i
+  | .load t w => v.set! t.toNat w
+
+/-- Decodes the instructions from `index` up to the first return. A load becomes the word that it loads. -/
+private def prepareFrom (code : List (BitVec 16)) (aligned : Bool) (index : Nat) : Nat → Option (List Op)
+  | 0 => none
+  | fuel + 1 => match code[index]?.bind decode with
     | none => none
     | some .bxLr => some []
-    | some i => (prepare rest).map (i :: ·)
+    | some (.ldrPc t offset) => do
+      unless aligned do none
+      let w ← literal code index offset
+      return .load t w :: (← prepareFrom code aligned (index + 1) fuel)
+    | some i => (prepareFrom code aligned (index + 1) fuel).map (.plain i :: ·)
+
+private def prepare (code : List (BitVec 16)) (aligned : Bool) : Option (List Op) :=
+  prepareFrom code aligned 0 code.length
 
 /-- Runs decoded calculations over a register and flag array. -/
-def run (code : List Instr) (v : Values) : Values := code.foldl step v
+def run (code : List Op) (v : Values) : Values := code.foldl step v
 
-private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Values) : Search.Question :=
+private def question (c : Armv6M.Claim) (left right : List Op) (_start : Values) : Search.Question :=
   -- a processor holds only multiples of four in `sp`, so other values show nothing
   let outcome (_ : Nat) (v : Values) : Search.Outcome := Id.run do
     if v[13]!.toNat % 4 != 0 || !(List.range 4).all (fun i => v[i + 15]!.toNat < 2) ||
@@ -145,16 +161,18 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     | .below r w => if r.val == i then min n w.toNat else n
     | _ => n
   let high := (left ++ right).flatMap fun
-    | .cmp n m | .mov n m | .add n m => [n.val, m.val].filter (· ≥ 8)
+    | .plain (.cmp n m) | .plain (.mov n m) | .plain (.add n m) => [n.val, m.val].filter (· ≥ 8)
     | _ => []
   -- C counts from the start if an instruction adds it, even when the flags are not compared
   let carry := (left ++ right).any fun
-    | .adcs .. | .sbcs .. => true
+    | .plain (.adcs ..) | .plain (.sbcs ..) => true
     | _ => false
   let sources := (List.range 8 ++ high ++
     if c.compareFlags then [15,16,17,18] else if carry then [17] else []).eraseDups
   let constants := (left ++ right).filterMap fun
-    | .movs _ w | .addsConst _ _ w | .subsConst _ _ w | .cmpConst _ w => some (w.setWidth 32)
+    | .plain (.movs _ w) | .plain (.addsConst _ _ w) | .plain (.subsConst _ _ w) | .plain (.cmpConst _ w) =>
+      some (w.setWidth 32)
+    | .load _ w => some w
     | _ => none
   let limits := c.assume.filterMap fun | .eq _ w | .below _ w => some w | _ => none
   let powers := (List.range 32).map (1#32 <<< ·)
@@ -169,32 +187,43 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
 
 /-- Check one input with the search's decoded runner. -/
 def showsFast (c : Armv6M.Claim) (v : Values) : Bool :=
-  match prepare c.left, prepare c.right with
+  match prepare c.left c.align, prepare c.right c.align with
   | some left, some right => ((question c left right v).outcome 0 v matches .difference)
   | _, _ => false
 
 /-- Search only when both sides return and some starting state can count. -/
 def find (c : Armv6M.Claim) (milliseconds : Nat) : IO (Search.Trials Search.Values) := do
   let some start := meeting c.assume (writesLr c) | return {}
-  let some left := prepare c.left | return {}
-  let some right := prepare c.right | return {}
+  let some left := prepare c.left c.align | return {}
+  let some right := prepare c.right c.align | return {}
   (question c left right start).find start milliseconds
 
 /-- Smaller values that show a difference as well, or `none` if this input does not show one. -/
 def simplify (c : Armv6M.Claim) (v : Values) : Option Values := do
-  (question c (← prepare c.left) (← prepare c.right) v).simplify v
+  (question c (← prepare c.left c.align) (← prepare c.right c.align) v).simplify v
 
 /-- Why this code never returns, as far as the model goes, if that is so. -/
-private def codeObstacle (side : String) (code : List (BitVec 16)) : Option String :=
-  match code.zipIdx.find? fun (w, _) => decode w matches none | some .bxLr with
+private def codeObstacle (side : String) (code : List (BitVec 16)) (aligned : Bool) : Option String :=
+  -- the first instruction that is not covered, or the first return
+  let stops (w : BitVec 16) (index : Nat) : Bool := match decode w with
+    | none | some .bxLr => true
+    | some (.ldrPc _ offset) => !aligned || (literal code index offset).isNone
+    | _ => false
+  match code.zipIdx.find? fun (w, index) => stops w index with
   | none => some s!"the {side} code does not end with `bx lr`"
   | some (w, index) =>
-    if (decode w).isSome then none else
-      some s!"the model does not cover instruction {index + 1} of the {side} code, {w.toHex}"
+    let which := s!"instruction {index + 1} of the {side} code, {w.toHex}"
+    match decode w with
+    | some .bxLr => none
+    | some (.ldrPc ..) =>
+      if aligned then some s!"{which}, loads a word that is not in the listed code"
+      else some <| s!"{which}, loads a word behind the code, and the claim does not say where the code " ++
+        "starts. Add \"align\": 4 to the claim only if both functions really start at a multiple of four."
+    | _ => some s!"the model does not cover {which}"
 
 /-- Why the search cannot return a verdict for this claim. -/
 def obstacle (c : Armv6M.Claim) : Option String :=
-  codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
+  codeObstacle "left" c.left c.align <|> codeObstacle "right" c.right c.align <|>
     if (meeting c.assume (writesLr c)).isSome then none
     else if writesLr c then some "no input meets the conditions"
     else some "no input with an odd `lr` meets the conditions"

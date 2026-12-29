@@ -243,11 +243,11 @@ def suite : Suite where
     check "Arm add of two low registers" (Show.armWord 0x4408#16 == "add r0, r1"),
     check "Arm nop" (Show.armWord 0xbf00#16 == "nop"),
     check "no warning about even lr if the code writes lr" <|
-      !(Show.armScope ⟨[0x46e6#16, 0x4770#16], [0x4770#16], [], [], false⟩).contains "even lr",
+      !(Show.armScope ⟨[0x46e6#16, 0x4770#16], [0x4770#16], [], [], false, false⟩).contains "even lr",
     check "an Arm claim" (Show.claimAny (.armv6m armSample) == armText),
-    check "an Arm claim without conditions" (Show.claimAny (.armv6m ⟨[], [], [], [], false⟩) == armPlain),
+    check "an Arm claim without conditions" (Show.claimAny (.armv6m ⟨[], [], [], [], false, false⟩) == armPlain),
     .all (armOdd.map fun (cond, odd) => check s!"a warning about even lr with {repr cond}"
-      ((Show.armScope ⟨[], [], [cond], [], false⟩).contains "even lr" != odd)),
+      ((Show.armScope ⟨[], [], [cond], [], false, false⟩).contains "even lr" != odd)),
     check "a RISC-V claim among claims of any kind" (Show.claimAny (.rv32 sample) == text),
     check "a claim" (Show.claim sample == text),
     check "a memory claim" (Show.claim memorySample == memoryText),
@@ -257,7 +257,7 @@ def suite : Suite where
     check s!"a claim as Markdown:\n{Show.markdownClaim (.rv32 sample)}"
       (Show.markdownClaim (.rv32 sample) == markdown),
     check s!"an Arm claim as Markdown" <|
-      Show.markdownClaim (.armv6m ⟨[], [0x4770#16], [], [], false⟩) == armMarkdown,
+      Show.markdownClaim (.armv6m ⟨[], [0x4770#16], [], [], false, false⟩) == armMarkdown,
     check "a difference as Markdown" (Show.markdownDifference "all registers 0" [("a0", "0x1", "0x2")] ==
       "With all registers 0:\n\n| Place | Left code | Right code |\n| --- | --- | --- |\n| a0 | `0x1` | `0x2` |"),
     .all (hostile.map fun text => check s!"a block of code holds {repr text}" (contained text)),

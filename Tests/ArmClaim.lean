@@ -31,7 +31,7 @@ private def noCondition : Claim := {
   left := [0x4008#16, 0x4770#16], right := [0x4008#16, 0x4008#16, 0x4770#16]
   assume := [], mayDiffer := [], compareFlags := false }
 
-private theorem noReturn (e : Exit) : ¬ Returns noCondition.left e 0 evenState := by
+private theorem noReturn (e : Exit) : ¬ Returns noCondition.left false e 0 evenState := by
   intro h
   cases h with
   | ret h => simp [noCondition, step, decode] at h

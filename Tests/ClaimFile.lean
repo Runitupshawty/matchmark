@@ -648,7 +648,7 @@ def suite : Suite where
       let bit : Fin 32 := ⟨n % 32, Nat.mod_lt _ (by decide)⟩
       let c : Armv6M.Claim := ⟨[.ofNat 16 (hash n).toNat], [0x4770#16],
         [.eq r (.ofNat 32 (n * 17)), .below r (.ofNat 32 n), .bit r bit (n % 2 == 0),
-          .flag (if n % 2 == 0 then .n else .v) (n % 3 == 0)], [r], n % 2 == 0⟩
+          .flag (if n % 2 == 0 then .n else .v) (n % 3 == 0)], [r], n % 2 == 0, n % 3 == 0⟩
       IO.FS.writeFile armFile (Matchmark.ClaimFile.renderArm c)
       let actual := (← Matchmark.ClaimFile.loadAny armFile).claim
       return check s!"Arm claim {n} round trips" <| match actual with

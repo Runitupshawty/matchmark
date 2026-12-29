@@ -114,7 +114,7 @@ def armSearch (dir : FilePath) : IO Result := do
   tamper certificate changedClaim "claim.json" (swap "2001" "2002")
   let badClaim ← respond ["recheck", changedClaim.toString]
   -- `adds r0, r0, r1` and `adds r0, r1, r0`, with the flags
-  let swapped : Armv6M.Claim := ⟨[0x1840, 0x4770], [0x1808, 0x4770], [.bit 14 0 true], [], true⟩
+  let swapped : Armv6M.Claim := ⟨[0x1840, 0x4770], [0x1808, 0x4770], [.bit 14 0 true], [], true, false⟩
   let same := dir / "arm-search-same.json"
   let sameCertificate := dir / "arm-search-same-certificate"
   IO.FS.writeFile same (ClaimFile.renderAny (.armv6m swapped))
@@ -135,7 +135,7 @@ def armSearch (dir : FilePath) : IO Result := do
   IO.FS.writeFile even (ClaimFile.renderAny (.armv6m { swapped with assume := [] }))
   let unknown ← respond ["compare", even.toString, "--seconds", "5"]
   -- `add r8, r9` against the same sum through r12, and against `add r9, r8`
-  let highSum : Armv6M.Claim := ⟨[0x44c8, 0x4770], [0x46c4, 0x46c8, 0x44e0, 0x4770], [.bit 14 0 true], [12], false⟩
+  let highSum : Armv6M.Claim := ⟨[0x44c8, 0x4770], [0x46c4, 0x46c8, 0x44e0, 0x4770], [.bit 14 0 true], [12], false, false⟩
   let high := dir / "arm-search-high.json"
   IO.FS.writeFile high (ClaimFile.renderAny (.armv6m highSum))
   let highSame ← respond ["compare", high.toString, "--certificate", (dir / "arm-search-high-certificate").toString]

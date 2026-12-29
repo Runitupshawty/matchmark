@@ -20,7 +20,7 @@ def checkExecute (line : List Nat) : Option String := do
   let after := rest.drop 16
   let some _instr := decode (.ofNat 16 w) | some s!"{w}: instruction not covered"
   let s : State := ⟨fun r => .ofNat 32 (before[r.val]?.getD 0), flags f⟩
-  match step [.ofNat 16 w] 0 s with
+  match step [.ofNat 16 w] false 0 s with
   | some (.at 1 result) =>
     if result.flags != flags outFlags then
       some s!"{w}: flags {repr result.flags}, QEMU {repr (flags outFlags)}"
@@ -33,7 +33,7 @@ def checkExecute (line : List Nat) : Option String := do
 def checkReturn : List Nat → Option String
   | [lr, status, target] =>
     let s : State := ⟨fun r => if r.val == 14 then .ofNat 32 lr else 0, flags 0⟩
-    match step [0x4770#16] 0 s with
+    match step [0x4770#16] false 0 s with
     | some (.exit e) => if status == 1 && e.target == .ofNat 32 target then none
                         else some s!"return {lr}: target disagrees with QEMU"
     | none => if status == 2 then none else some s!"return {lr}: fault disagrees with QEMU"

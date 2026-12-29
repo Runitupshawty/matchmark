@@ -18,7 +18,7 @@ def flags (n z c v : Bool) : Flags := ⟨n, z, c, v⟩
 def calculation (label : String) (code : BitVec 16) (a b : Word) (f : Flags)
     (expected : Word) (ef : Flags) : Result :=
   let s := initial a b 1#32 f
-  match step [code] 0 s with
+  match step [code] false 0 s with
   | some (.at 1 t) => check label (t.regs ⟨0, by decide⟩ == expected && t.flags == ef &&
       t.regs ⟨2, by decide⟩ == 0x12345678#32 && t.regs ⟨1, by decide⟩ == b)
   | _ => check label false
@@ -29,19 +29,32 @@ def distinct (f : Flags) : State := ⟨fun r => 0x9e3779b9#32 * BitVec.ofNat 32 
 /-- One instruction changes the registers in `changes` and nothing else, the flags included. -/
 def moved (label : String) (code : BitVec 16) (changes : List (Nat × Word)) : Result :=
   let s := distinct ⟨true, false, true, false⟩
-  match step [code] 0 s with
+  match step [code] false 0 s with
   | some (.at 1 t) => check label (t.flags == s.flags &&
       (List.finRange 15).all fun i => t.regs i == (changes.lookup i.val).getD (s.regs i))
   | _ => check label false
 
+/-- A load at halfword `index` of `code`, which starts at a multiple of four, writes `expected` into register `t`
+and changes nothing else, the flags included. `none` says that it is not covered. -/
+def loads (label : String) (code : List (BitVec 16)) (index : Nat) (t : Nat) (expected : Option Word) : Result :=
+  let s := distinct ⟨true, false, true, false⟩
+  match step code true index s, expected with
+  | some (.at next u), some v => check label (next == index + 1 && u.flags == s.flags &&
+      (List.finRange 15).all fun i => u.regs i == if i.val = t then v else s.regs i)
+  | none, none => check label true
+  | _, _ => check label false
+
+/-- The words behind `bx lr` in the code that the load tests use. -/
+def behind : List (BitVec 16) := [0x4770#16, 0x5678#16, 0x1234#16, 0xcdef#16, 0x89ab#16]
+
 -- Neither a missing instruction nor a calculation without a return can finish a run.
-example (e : Exit) (s : State) : ¬ Returns [] e 0 s := by
+example (e : Exit) (s : State) : ¬ Returns [] false e 0 s := by
   intro h
   cases h with
   | ret h => simp [step] at h
   | step h _ => simp [step] at h
 
-example (e : Exit) (s : State) : ¬ Returns [0x2000#16] e 0 s := by
+example (e : Exit) (s : State) : ¬ Returns [0x2000#16] false e 0 s := by
   intro h
   cases h with
   | ret h => simp [step, decode] at h
@@ -237,11 +250,26 @@ def suite : Suite where
       check "sev is not covered" ((decode 0xbf40#16).isNone),
       check "an unallocated hint is not covered" ((decode 0xbf50#16).isNone),
       check "it is not covered" ((decode 0xbf01#16).isNone),
-      check "odd lr returns with cleared bit and unchanged state" (match step [0x4770#16] 0 (initial 2#32 3#32 0x101#32 f) with
+      check "odd lr returns with cleared bit and unchanged state" (match step [0x4770#16] false 0 (initial 2#32 3#32 0x101#32 f) with
         | some (.exit e) => e.target == 0x100#32 && e.state.flags == f && e.state.regs ⟨0, by decide⟩ == 2#32
         | _ => false),
-      check "even lr does not return" (match step [0x4770#16] 0 (initial 2#32 3#32 0x100#32 f) with | none => true | _ => false),
-      check "unknown instruction is not covered" (match step [0xde00#16] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false),
-      check "past end is not covered" (match step [] 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false)]
+      check "even lr does not return" (match step [0x4770#16] false 0 (initial 2#32 3#32 0x100#32 f) with | none => true | _ => false),
+      check "unknown instruction is not covered" (match step [0xde00#16] false 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false),
+      check "past end is not covered" (match step [] false 0 (initial 0#32 0#32 1#32 f) with | none => true | _ => false),
+      -- `ldr r0, [pc, #0]` at 0 reads halfwords 2 and 3, and so does the same instruction at 1
+      loads "ldr r0, [pc, #0] at a multiple of four" (0x4800#16 :: behind) 0 0 (some 0x12345678#32),
+      loads "ldr r0, [pc, #0] two bytes behind one" ([0xbf00#16, 0x4800#16] ++ behind) 1 0 (some 0x56784770#32),
+      loads "ldr r0, [pc, #0] behind a whole word" ([0xbf00#16, 0xbf00#16, 0x4800#16] ++ behind) 2 0 (some 0x12345678#32),
+      loads "ldr r7, [pc, #4] reads the next word" (0x4f01#16 :: behind) 0 7 (some 0x89abcdef#32),
+      loads "ldr r3, [pc, #4] two bytes behind one" ([0xbf00#16, 0x4b01#16] ++ behind) 1 3 (some 0xcdef1234#32),
+      loads "the last word of the list" (0x4a01#16 :: behind) 0 2 (some 0x89abcdef#32),
+      loads "a word partly behind the list" (0x4a01#16 :: behind.dropLast) 0 2 none,
+      loads "a word wholly behind the list" (0x4a02#16 :: behind) 0 2 none,
+      loads "the largest offset" (0x48ff#16 :: behind) 0 0 none,
+      check "a load needs code that starts at a multiple of four"
+        ((step (0x4800#16 :: behind) false 0 (distinct f)).isNone),
+      check "ldr r5, [pc, #1020] decodes" (decode 0x4dff#16 == some (.ldrPc 5#3 0xff#8)),
+      check "a load of the lowest halfword first" (literal [0x4800#16, 0x4770#16, 0x0001#16, 0x8000#16] 0 0#8 ==
+        some 0x80000001#32)]
     return Result.all tests
 end Tests.ArmStep

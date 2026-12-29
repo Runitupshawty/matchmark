@@ -517,6 +517,8 @@ def load (path : FilePath) : IO Asked := do
   let dir := path.parent.getD "."
   match processor with
   | .str "rv32i" | .str "rv32im" | .str "rv32ic" | .str "rv32imc" =>
+    if (j.getObjVal? "align").isOk then
+      throw <| IO.userError s!"{path}: the key 'align' is only for armv6-m claims"
     let multiplies := processor == .str "rv32im" || processor == .str "rv32imc"
     let compressed := processor == .str "rv32ic" || processor == .str "rv32imc"
     let lacks (place : String) : String :=
@@ -536,7 +538,8 @@ def load (path : FilePath) : IO Asked := do
     return .plain { claim := .rv32 claim, refused }
   | .str "armv6-m" =>
     if format != 1 then throw <| IO.userError s!"{path}: format {format} is not supported for armv6-m"
-    let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags"] j)
+    let fields ← get (object ["format", "processor", "left", "right", "assume", "mayDiffer", "compareFlags",
+      "align"] j)
     let need (key : String) : Except String Json :=
       (fields key).elim (.error s!"the key '{key}' is missing") .ok
     let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
@@ -547,10 +550,15 @@ def load (path : FilePath) : IO Asked := do
     let mayDiffer ← get (optional "mayDiffer" (list (text armRegisters)))
     let compareFlags ← get <| (fields "compareFlags").elim (.ok false) fun x =>
       within "compareFlags" (x.getBool?.mapError fun _ => "true or false is needed")
+    -- `"align": 4` says that both pieces of code start at a multiple of four
+    let align ← get <| (fields "align").elim (.ok false) fun x => within "align" do
+      match x.getNat? with
+      | .ok 4 => pure true
+      | _ => throw "the only value is the number 4, for code that starts at a multiple of four"
     return .plain { claim := .armv6m {
       left := ← get (within "left" (← code halfword halfwords dir left))
       right := ← get (within "right" (← code halfword halfwords dir right))
-      assume, mayDiffer := mayDiffer.flatten, compareFlags } }
+      assume, mayDiffer := mayDiffer.flatten, compareFlags, align } }
   | other => throw <| IO.userError <| s!"{path}: processor {other.compress} is not supported, only \"rv32i\", " ++
     "\"rv32im\", \"rv32ic\", \"rv32imc\" or \"armv6-m\""
 
@@ -582,7 +590,7 @@ def renderArm (c : Armv6M.Claim) : String :=
   s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
   s!"  \"assume\": {list conds},\n" ++
   s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| armRegName ·))},\n" ++
-  s!"  \"compareFlags\": {c.compareFlags}\n" ++
+  s!"  \"compareFlags\": {c.compareFlags}" ++ (if c.align then ",\n  \"align\": 4\n" else "\n") ++
   "}\n"
 
 def renderAny : Challenge.AnyClaim → String

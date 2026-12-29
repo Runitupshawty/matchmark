@@ -19,7 +19,7 @@ def odd : Armv6M.Cond := .bit 14 0 true
 /-- A claim about code that ends with `bx lr`, for inputs with an odd `lr`. It compares the flags. -/
 def flags (left right : List (BitVec 16)) (assume : List Armv6M.Cond := []) (mayDiffer : List Reg := []) :
     Armv6M.Claim :=
-  ⟨left ++ [ret], right ++ [ret], odd :: assume, mayDiffer, true⟩
+  ⟨left ++ [ret], right ++ [ret], odd :: assume, mayDiffer, true, false⟩
 
 /-- The same claim about the registers alone. -/
 def registers (c : Armv6M.Claim) : Armv6M.Claim := { c with compareFlags := false }
@@ -163,7 +163,7 @@ def proved : List (String × Armv6M.Claim) := [
   ("lr saved in a high register, used and put back", flags [0x46f0, 0x4686, 0x4471, 0x46c6] [0x4401] [] [8]),
   -- `mov lr, r0; add r1, r0` in both orders: `lr` may be even at the start, it is odd at the end
   ("a return address that the code sets",
-    ⟨[0x4686, 0x4401, ret], [0x4401, 0x4686, ret], [.bit 0 0 true], [], false⟩),
+    ⟨[0x4686, 0x4401, ret], [0x4401, 0x4686, ret], [.bit 0 0 true], [], false, false⟩),
   -- `add r8, r9` and the same sum through r12
   ("a sum of high registers", registers (flags [0x44c8] [0x46c4, 0x46c8, 0x44e0] [] [12])),
   ("mov r8, r8 is nop", flags [0x46c0] [0xbf00]),
@@ -220,7 +220,7 @@ def refuted : List (String × Armv6M.Claim) := [
   ("subtraction is not commutative", registers (flags [0x1a40] [0x1a08])),
   -- `movs r0, #0` and `movs r0, #1`
   ("another number", registers (flags [0x2000] [0x2001])),
-  ("another number, without a condition on `lr`", ⟨[0x2000, ret], [0x2001, ret], [], [], false⟩),
+  ("another number, without a condition on `lr`", ⟨[0x2000, ret], [0x2001, ret], [], [], false, false⟩),
   ("a number that reaches the limit", registers (shifted [0x40c8] 3 [0x2000] [.below 0 9])),
   ("the carry of 0", lessTheNegative [.bit 1 31 false]),
   ("the overflow of a single number", lessTheNegative [.bit 1 31 true]),

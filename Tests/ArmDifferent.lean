@@ -10,7 +10,7 @@ open Matchmark Matchmark.Prove Armv6M Samples
 
 private def claim (left right : List (BitVec 16)) (compareFlags : Bool := false)
     (mayDiffer : List Reg := []) (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
-  ⟨left ++ [0x4770#16], right ++ [0x4770#16], assume, mayDiffer, compareFlags⟩
+  ⟨left ++ [0x4770#16], right ++ [0x4770#16], assume, mayDiffer, compareFlags, false⟩
 
 private def allRegs : List Reg := List.finRange 15
 private def initial : ArmDifferent.Values := (Array.replicate 19 0#32).set! 14 1
@@ -81,7 +81,7 @@ private def shouldNotFind : List (String × Armv6M.Claim) := [
   ("a difference with carry without a borrow", claim [0x4188] [0x1a40] true [] [.flag .c true]),
   ("the lowest byte in two ways", claim [0xb2c8] [0x20ff, 0x4008]),
   ("impossible condition", claim [0x2000] [0x2001] false [] [.eq 0 1, .eq 0 2]),
-  ("no return", ⟨[0x2000], [0x2001], [], [], false⟩)]
+  ("no return", ⟨[0x2000], [0x2001], [], [], false, false⟩)]
 
 /-- Claims that no search is started for, and why. -/
 private def obstacles : List (Armv6M.Claim × Option String) := [
@@ -89,9 +89,9 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
   (claim [0x2000, 0xf000] [0x2001], some "the model does not cover instruction 2 of the left code, f000"),
   (claim [0x2000] [0xffff], some "the model does not cover instruction 1 of the right code, ffff"),
   -- what comes after the return is never run
-  (⟨[0x2000, 0x4770, 0xf000], [0x2001, 0x4770], [], [], false⟩, none),
-  (⟨[0x2000, 0x4770], [0x2001], [], [], false⟩, some "the right code does not end with `bx lr`"),
-  (⟨[], [], [], [], false⟩, some "the left code does not end with `bx lr`"),
+  (⟨[0x2000, 0x4770, 0xf000], [0x2001, 0x4770], [], [], false, false⟩, none),
+  (⟨[0x2000, 0x4770], [0x2001], [], [], false, false⟩, some "the right code does not end with `bx lr`"),
+  (⟨[], [], [], [], false, false⟩, some "the left code does not end with `bx lr`"),
   (claim [0x2000] [0x2001] (assume := [.eq 14 3]), none),
   (claim [0x2000] [0x2001] (assume := [.eq 14 4]), some "no input with an odd `lr` meets the conditions"),
   (claim [0x2000] [0x2001] (assume := [.flag .c true, .flag .c false]),

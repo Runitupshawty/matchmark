@@ -38,6 +38,8 @@ structure Claim where
   assume : List Cond
   mayDiffer : List Reg
   compareFlags : Bool
+  /-- Both pieces of code start at a multiple of four. -/
+  align : Bool := false
   deriving DecidableEq, Repr
 
 def Claim.Allows (c : Claim) (s : State) : Prop :=
@@ -51,10 +53,10 @@ def Claim.Agree (c : Claim) (a b : Exit) : Prop :=
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ s, c.Allows s
   sameResult : ∀ s, c.Allows s →
-    ∃ a b, Returns c.left a 0 s ∧ Returns c.right b 0 s ∧ c.Agree a b
+    ∃ a b, Returns c.left c.align a 0 s ∧ Returns c.right c.align b 0 s ∧ c.Agree a b
 
 def Claim.Different (c : Claim) : Prop :=
-  ∃ s a b, c.Allows s ∧ Returns c.left a 0 s ∧ Returns c.right b 0 s ∧ ¬ c.Agree a b
+  ∃ s a b, c.Allows s ∧ Returns c.left c.align a 0 s ∧ Returns c.right c.align b 0 s ∧ ¬ c.Agree a b
 
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
   rintro ⟨s, a, b, hs, ha, hb, hn⟩

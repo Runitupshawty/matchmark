@@ -7,7 +7,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 Source: Armv6-M Architecture Reference Manual, DDI 0419E, sections A5.1, A5.2, A6.7 and B1.4:
 https://developer.arm.com/documentation/ddi0419/latest
-Anything outside these encodings is not covered.
+Anything outside these encodings is not covered. The chip stores the lowest byte of a number first.
 -/
 
 set_option autoImplicit false
@@ -65,6 +65,8 @@ inductive Instr
   | nop
   | cmn (rn rm : LowReg)
   | tst (rn rm : LowReg)
+  /-- `ldr Rt, [pc, #4 * offset]`, which loads a word that stands behind the code. -/
+  | ldrPc (rt : LowReg) (offset : BitVec 8)
   | bxLr
   deriving DecidableEq, Repr
 
@@ -143,6 +145,8 @@ def decode (w : BitVec 16) : Option Instr :=
     let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat
     let m := (w.extractLsb' 3 4).toNat
     if h : d < 15 ∧ m < 15 then some (.mov ⟨d, h.1⟩ ⟨m, h.2⟩) else none
+  -- LDR Rt, [PC, #imm8 * 4]: A5.2 and A6.7 LDR (literal), encoding T1.
+  else if w.extractLsb' 11 5 = 0x09#5 then some (.ldrPc (w.extractLsb' 8 3) (w.extractLsb' 0 8))
   -- BX LR: A5.2 and A6.7 BX, encoding T1, restricted to r14.
   else if w = 0x4770#16 then some .bxLr
   -- NOP: A5.2 hint instructions and A6.7 NOP, encoding T1. The other hints are not covered.
@@ -223,7 +227,8 @@ def ByteOp.eval (x : Word) : ByteOp → Word
   | .rev16 => x.extractLsb' 16 8 ++ x.extractLsb' 24 8 ++ x.extractLsb' 0 8 ++ x.extractLsb' 8 8
   | .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).signExtend 32
 
-/-- Execute a decoded calculation, reading every input before writing the destination. -/
+/-- Execute a decoded calculation, reading every input before writing the destination. `step` runs a load and a
+return, which need more than the state. -/
 def exec (s : State) : Instr → State
   | .adds d n m =>
     let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false
@@ -292,8 +297,7 @@ def exec (s : State) : Instr → State
   | .tst n m => ⟨s.regs, nz s.flags (s.regs (low n) &&& s.regs (low m))⟩
   | .mov d m => ⟨put s.regs d (s.regs m), s.flags⟩
   | .add d m => ⟨put s.regs d (s.regs d + s.regs m), s.flags⟩
-  | .nop => s
-  | .bxLr => s
+  | .nop | .ldrPc .. | .bxLr => s
 
 /-- A return records its target and the entire final state. -/
 structure Exit where
@@ -304,25 +308,41 @@ inductive Next
   | at (index : Nat) (state : State)
   | exit (e : Exit)
 
-/-- An even return address would fault, and is outside this model. -/
-def step (code : List (BitVec 16)) (index : Nat) (s : State) : Option Next :=
+/--
+The word that `ldr Rt, [pc, #4 * offset]` at halfword `index` loads, if the code starts at a multiple of four and
+holds both halves of the word (manual A6.7 LDR (literal)). The address is that of the instruction plus 4, rounded
+down to a multiple of four, plus `4 * offset`. The lower halfword comes first, as on a chip that stores the lowest
+byte of a number first.
+-/
+def literal (code : List (BitVec 16)) (index : Nat) (offset : BitVec 8) : Option Word :=
+  let first := (2 * index + 4) / 4 * 2 + 2 * offset.toNat
+  match code[first]?, code[first + 1]? with
+  | some lower, some upper => some (upper ++ lower)
+  | _, _ => none
+
+/-- An even return address would fault, and is outside this model. Only with `aligned`, which says that the code
+starts at a multiple of four, does a load of a word behind the code have a meaning. -/
+def step (code : List (BitVec 16)) (aligned : Bool) (index : Nat) (s : State) : Option Next :=
   match code[index]?.bind decode with
   | none => none
   | some .bxLr =>
     let lr := s.regs ⟨14, by decide⟩
     if lr.getLsbD 0 then some (.exit ⟨lr &&& 0xfffffffe#32, s⟩) else none
+  | some (.ldrPc t offset) =>
+    if aligned then (literal code index offset).map fun v => .at (index + 1) ⟨write s.regs (low t) v, s.flags⟩
+    else none
   | some i => some (.at (index + 1) (exec s i))
 
 /-- A run returns only if each step is covered and it reaches a return. -/
-inductive Returns (code : List (BitVec 16)) (e : Exit) : Nat → State → Prop
-  | ret {index : Nat} {s : State} (h : step code index s = some (.exit e)) : Returns code e index s
+inductive Returns (code : List (BitVec 16)) (aligned : Bool) (e : Exit) : Nat → State → Prop
+  | ret {index : Nat} {s : State} (h : step code aligned index s = some (.exit e)) : Returns code aligned e index s
   | step {index : Nat} {s : State} {index' : Nat} {s' : State}
-      (h : step code index s = some (.at index' s')) (rest : Returns code e index' s') :
-      Returns code e index s
+      (h : step code aligned index s = some (.at index' s')) (rest : Returns code aligned e index' s') :
+      Returns code aligned e index s
 
 /-- A run cannot have two different results. -/
-theorem Returns.unique {code : List (BitVec 16)} {a b : Exit} {index : Nat} {s : State}
-    (ha : Returns code a index s) (hb : Returns code b index s) : a = b := by
+theorem Returns.unique {code : List (BitVec 16)} {aligned : Bool} {a b : Exit} {index : Nat} {s : State}
+    (ha : Returns code aligned a index s) (hb : Returns code aligned b index s) : a = b := by
   induction ha with
   | ret h =>
     cases hb with
