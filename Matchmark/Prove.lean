@@ -48,7 +48,12 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
       "to tell which loads and stores cannot reach the same bytes, and the search for one ended with an input " ++
       s!"that breaks it: {Show.input claim input}."
   | none =>
-    if cells.isEmpty then
+    if !claim.known.isEmpty then
+      "A proof leaves out the numbers that the claim gives for memory, and the search for one ended with an " ++
+        s!"input for which the results may differ if memory holds other numbers: " ++
+        s!"{Show.input { claim with known := [] } input}. With " ++
+        "the given numbers, a run shows no difference."
+    else if cells.isEmpty then
       s!"With {Show.input claim input}, the results differ, but that does not count, because a return " ++
         "address is not a multiple of four."
     else

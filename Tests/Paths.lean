@@ -156,7 +156,7 @@ private def shares (name : String) (code other : List Encoded) (limit : Nat := 1
 private def straight (name : String) (code : List Encoded) : Result :=
   let lits (ls : List Lit) := ls.map fun l => (l.row, l.bit, l.value)
   let families (fs : List Family) := fs.map fun f => (f.count, lits f.fixed, lits f.moving)
-  let known (ks : List Known) := ks.map fun k => (k.row, k.zeros, k.ones)
+  let known (ks : List Sat.Known) := ks.map fun k => (k.row, k.zeros, k.ones)
   let expected := do (← instructions code).foldlM Sat.step (Sat.start 32 [])
   check s!"{name}: not the same as without places" <| match expected, followed code with
     | some a, some b => families a.families == families b.families && known a.known == known b.known &&
