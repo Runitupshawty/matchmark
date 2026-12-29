@@ -242,7 +242,10 @@ def numbers (c : Claim) (left right : Side) (start : Values) (memory : Memory :=
   let constants := (left.reachable ++ right.reachable).filterMap fun
     | .imm _ _ _ value | .lui _ value => some value
     | _ => none
-  let limits := c.assume.filterMap fun | .eq _ value | .below _ value => some value | _ => none
+  let limits := c.assume.filterMap fun
+    | .eq _ value | .below _ value => some value
+    | .signed _ bits => some (1#32 <<< (bits - 1))
+    | _ => none
   let computed (side : Side) :=
     (runWith (fun seen value => value :: seen) [] side.code quickSteps start memory #[]).2.1
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++

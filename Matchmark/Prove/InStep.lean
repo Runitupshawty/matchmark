@@ -211,6 +211,7 @@ def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
       | .below r limit => if r = reg then
           v := .ofNat 32 (v.toNat % (if short then min limit.toNat 13 else limit.toNat))
       | _ => pure ()
+    v := inRange c.assume reg v
     for cond in c.assume do
       match cond with
       | .multipleOf r m => if r = reg then v := v - .ofNat 32 (v.toNat % m)
@@ -392,6 +393,9 @@ def condSource : Cond → String
   | .eq r v => s!"read s.regs {reg r} = {num v}"
   | .below r v => s!"(read s.regs {reg r}).toNat < {v.toNat}"
   | .multipleOf r n => s!"(read s.regs {reg r}).toNat % {n} = 0"
+  | .signed r bits =>
+    let value := s!"(read s.regs {reg r}).toInt"
+    s!"-{2 ^ (bits - 1)} ≤ {value} ∧ {value} < {2 ^ (bits - 1)}"
   | c@(.apart ..) => s!"({Challenge.cond c} : Cond).Holds s.regs"
 
 /-- "Everything else is as at the start" for one side. -/

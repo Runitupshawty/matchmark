@@ -40,6 +40,9 @@ def meets(condition, regs, memory=()):
         return z3.ULT(value, num(int(condition['below'], 0)))
     if 'multipleOf' in condition:
         return z3.URem(value, num(condition['multipleOf'])) == num(0)
+    if 'signed' in condition:
+        half = 1 << (condition['signed'] - 1)
+        return z3.ULT(value + num(half), num(2 * half))
     return value == num(int(condition['equals'], 0))
 
 
