@@ -276,6 +276,71 @@ Addresses are strings, like the numbers in conditions. The reader also refuses
 - a compared function at whose address no piece begins,
 - a part of memory without bytes, and two parts of one description with one name.
 
+### Variables that moved
+
+Two builds of a program can have a global variable, a constant or a function at another address in each. A claim of
+format 3 can say so, as [Moved variables](design/moved-variables.md) defines it. `matchmark show` prints what the file
+says, with the registers that hold an address at the call and at the return. `matchmark compare` answers `unknown` for
+such a claim and names the variables, because the search and the judge have no proofs about them, and a certificate
+cannot hold it.
+
+In this claim `f` passes the address of `counter` to `g`, and `counter` is at `0x9000` on the left and at `0xa000` on
+the right:
+
+```json
+{
+  "format": 3,
+  "processor": "rv32i",
+  "function": {"name": "f", "left": "0x00001000", "right": "0x00002000",
+               "arguments": [], "results": ["a0"], "stack": 48},
+  "left": [
+    {"at": "0x00001000", "code": ["ff010113", "00112623", "00009537", "7f5010ef", "00c12083", "01010113", "00008067"]}
+  ],
+  "right": [
+    {"at": "0x00002000", "code": ["ff010113", "00112623", "0000a537", "7f5010ef", "00c12083", "01010113", "00008067"]}
+  ],
+  "calls": [
+    {"name": "g", "left": "0x00003000", "right": "0x00004000",
+     "arguments": ["a0"], "results": ["a0"], "stack": 32, "addressArgs": ["a0"]}
+  ],
+  "variables": [
+    {"name": "counter", "left": "0x00009000", "right": "0x0000a000", "bytes": 4, "kind": "data"},
+    {"name": "names", "left": "0x00009100", "right": "0x0000a200", "bytes": 8, "kind": "constant",
+     "addresses": [0, 4]},
+    {"name": "on_error", "left": "0x00005000", "right": "0x00006000", "bytes": 64, "kind": "code"}
+  ],
+  "gp": {"left": "0x00009800", "right": "0x0000a800"}
+}
+```
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `variables` | no | What is at another address on each side, or at least is named |
+| `gp` | no | The value of `gp` on each side, as `left` and `right`. Without it `gp` has the same value on both sides |
+| `addressArgs` in a description | no | Registers in `arguments` or `mayRead` that hold an address at the call |
+| `addressResults` in a description | no | Registers in `results` that hold an address at the return |
+
+An entry of `variables` has these keys:
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `name` | yes | The name, the same on both sides |
+| `left`, `right` | yes | The address of its first byte on each side |
+| `bytes` | yes | The number of its bytes, from 1 to 4294967296, the same on both sides |
+| `kind` | yes | `"data"`, which the code may read and write; `"constant"`, which the code may only read; or `"code"`, such as a function, of which only the address counts |
+| `addresses` | no | Where the words of 4 bytes that hold an address begin, counted in bytes from the start |
+
+The reader also refuses
+
+- two variables with one name, or that share a byte on one side,
+- a variable that goes past the last address, or has a byte in a piece of code of its side. So a function whose code
+  is part of the claim cannot be named as a variable,
+- a variable of the kind `data` or `constant` in which a named function begins; its kind has to be `code`,
+- `addresses` in a variable of the kind `code`, a word that does not fit into its variable, and two words that share a
+  byte. A word can begin at any byte,
+- a register in `addressArgs` that is neither in `arguments` nor in `mayRead`, and one in `addressResults` that is not
+  in `results`.
+
 ## Armv6-M claims
 
 Arm code is a list of halfwords (16-bit values) written as four hexadecimal digits, or a binary file with the
