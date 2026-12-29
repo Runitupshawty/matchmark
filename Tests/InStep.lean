@@ -78,6 +78,20 @@ def pairsSuite : Suite where
     let results ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
     return .all results
 
+/-- A sum whose loop tests at its end, entered by a jump to that test. -/
+def testsAtTheEnd : List Encoded := [0x00000613#32, 0x00000693#32, 0x0140006f#32, 0x00052783#32, 0x00f60633#32,
+  0x00450513#32, 0x00168693#32, 0xfeb6e8e3#32, 0x00060513#32, 0x00008067#32]
+
+/-- A sum of absolute values: a branch inside the loop skips the negation. -/
+def absoluteSum : List Encoded := [0x00000613#32, 0x02058063#32, 0x00052783#32, 0x0007d463#32, 0x40f007b3#32,
+  0x00f60633#32, 0x00450513#32, 0xfff58593#32, 0xfe5ff06f#32, 0x00060513#32, 0x00008067#32]
+
+/-- Why code is not covered, or `covered`. -/
+def notCovered (code : List Encoded) : String :=
+  match Shape.of code with
+  | .ok _ => "covered"
+  | .error reason => reason
+
 def suite : Suite where
   name := "loops in step"
   run _ := IO.FS.withTempDir fun dir => do
@@ -93,6 +107,16 @@ def suite : Suite where
     let searched ← judged (dir / "found") c (found.draft c left right).draft
     return .all [
       check s!"loop starts: {left.head}, {right.head}" (left.head == 2 && right.head == 3),
+      check "code without a loop" (notCovered [0x00000613#32, 0x00008067#32] == "it has no loop"),
+      check "a jump to the test at the end of the loop"
+        (notCovered testsAtTheEnd == "the code before the loop has a branch or a jump"),
+      check "a branch inside the loop" (notCovered absoluteSum == "a branch inside the loop stays in it"),
+      check "the side that is not covered is named"
+        (match shapes { c with right := testsAtTheEnd } with
+         | .error e => e == "the right code is not covered: the code before the loop has a branch or a jump"
+         | .ok _ => false),
+      check s!"the statement found has the parts of the one given: {repr found}"
+        (found.rounds == handStatement.rounds && handStatement.facts.all (found.facts.contains ·)),
       check s!"the proof from the given statement: {given}" (given.startsWith accepted),
       check s!"the proof from the statement found: {searched}" (searched.startsWith accepted)]
 
