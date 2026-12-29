@@ -214,3 +214,45 @@ pointer:
 .word example
 .size pointer,.-pointer
 ```
+
+`elf-claims-old.elf` and `elf-claims-new.elf` are linked with
+`riscv64-elf-gcc -march=rv32i -mabi=ilp32 -nostdlib -Wl,-e,main` from these sources:
+
+```asm
+.text
+.globl main, clear, sum, parse
+.type main,@function
+main: li a0,0; ret
+.size main,.-main
+.type clear,@function
+clear: addi a0,a0,1; ret
+.size clear,.-clear
+.type sum,@function
+sum: addi a0,a0,1; ret
+.size sum,.-sum
+.type parse,@function
+parse: lw a0,0(a0); ret
+.size parse,.-parse
+```
+
+The new file uses:
+
+```asm
+.text
+.globl main, clear, sum, parse, extra
+.type main,@function
+main: li a0,0; ret
+.size main,.-main
+.type clear,@function
+clear: addi a0,a0,1; addi a0,a0,0; ret
+.size clear,.-clear
+.type sum,@function
+sum: addi a0,a0,2; ret
+.size sum,.-sum
+.type parse,@function
+parse: lw a0,0(a0); addi a0,a0,1; ret
+.size parse,.-parse
+.type extra,@function
+extra: ret
+.size extra,.-extra
+```
