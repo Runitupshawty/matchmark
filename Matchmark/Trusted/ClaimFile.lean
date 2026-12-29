@@ -153,10 +153,13 @@ def condition (j : Json) : Except String Cond := do
   | none, some value => return .below reg (← text number value)
   | _, _ => throw "exactly one of the keys 'equals' and 'below' is needed"
 
-/-- A named part of memory. `use` reads what its `access` says, which depends on the kind of claim. -/
+/--
+A named part of memory. `use` reads what its `access` says, which depends on the kind of claim. What the part
+`holds` is returned as it is written, because it can name a file.
+-/
 def namedPart {α : Type} (use : String → Except String α) (j : Json) :
-    Except String (String × Reg × Word × Nat × α) := do
-  let get ← object ["name", "at", "bytes", "access", "offset"] j
+    Except String (String × Reg × Word × Nat × α × Option Json) := do
+  let get ← object ["name", "at", "bytes", "access", "offset", "holds"] j
   let need (key : String) : Except String Json :=
     (get key).elim (.error s!"the key '{key}' is missing") .ok
   let name ← (← need "name").getStr?
@@ -173,16 +176,42 @@ def namedPart {α : Type} (use : String → Except String α) (j : Json) :
       unless i ≥ -2147483648 && i ≤ 4294967295 do
         throw "offset must be a whole number from -2147483648 to 4294967295"
       pure (BitVec.ofInt 32 i)
-  return (name, reg, offset, size, access)
+  return (name, reg, offset, size, access, get "holds")
 
-/-- A named part, before names are resolved in conditions. -/
-def memoryPart (j : Json) : Except String (String × Part) := do
-  let (name, reg, offset, size, access) ← namedPart (fun
+/-- A named part, before names are resolved in conditions, and what it holds as it is written. -/
+def memoryPart (j : Json) : Except String (String × Part × Option Json) := do
+  let (name, reg, offset, size, access, holds) ← namedPart (fun
     | "read" => .ok Access.read
     | "write" => .ok Access.write
     | "scratch" => .ok Access.scratch
     | _ => .error "access must be read, write or scratch") j
-  return (name, ⟨reg, offset, size, access⟩)
+  return (name, ⟨reg, offset, size, access⟩, holds)
+
+/-- Words as bytes in memory: the lowest byte of each word comes first. -/
+def wordBytes (words : List Word) : List (BitVec 8) :=
+  words.flatMap fun w => (List.range 4).map fun i => w.extractLsb' (8 * i) 8
+
+/--
+The numbers that a part holds: a list of words such as `"0xedb88320"`, or `{"file": "table.bin"}`, a binary file
+whose bytes are those of the part. The path is seen from `dir`. The numbers have to fill the part exactly.
+-/
+def holds (dir : FilePath) (p : Part) (j : Json) : IO (Except String Known) := do
+  let bytes ← match j with
+    | .arr _ => pure (list (text number) j |>.map wordBytes)
+    | .obj _ => match object ["file"] j with
+      | .error e => pure (.error e)
+      | .ok get => match get "file" with
+        | some (.str path) =>
+          let read ← (IO.FS.readBinFile (dir / path)).toBaseIO
+          pure (within s!"'{path}'" (read.mapError toString |>.map (·.toList.map (·.toBitVec))))
+        | some _ => pure (.error "file: a string is needed here")
+        | none => pure (.error "the key 'file' is missing")
+    | _ => pure (.error "a list of words or {\"file\": ...} is needed here")
+  return bytes >>= fun bytes =>
+    if bytes.length != p.size then
+      .error s!"the numbers have {bytes.length} bytes, and the part has {p.size}; they have to fill it exactly"
+    else if p.size % 4 != 0 then .error s!"the part has {p.size} bytes, which are not a whole number of words"
+    else .ok ⟨p.reg, p.offset, bytes⟩
 
 /-- Two parts of one list cannot have one name. -/
 def partNames (names : List String) : Except String Unit := do
@@ -230,8 +259,10 @@ structure Parts where
   assume : List Cond
   mayDiffer : List Reg
   memory : List Part := []
+  /-- the parts that hold given numbers, with their names and the numbers as they are written -/
+  holds : List (String × Part × Json) := []
 
-/-- Reads everything but the code of a RISC-V claim. -/
+/-- Reads everything but the code and the numbers in memory of a RISC-V claim. -/
 def parts (j : Json) (format : Nat := 1) : Except String Parts := do
   let keys := ["format", "processor", "left", "right", "assume", "mayDiffer"] ++ if format == 2 then ["memory"] else []
   let get ← object keys j
@@ -239,14 +270,16 @@ def parts (j : Json) (format : Nat := 1) : Except String Parts := do
     (get key).elim (.error s!"the key '{key}' is missing") .ok
   let optional {α : Type} (key : String) (read : Json → Except String (List α)) :=
     (get key).elim (.ok []) fun j => within key (read j)
-  let memory ← optional "memory" (list memoryPart)
-  partNames (memory.map Prod.fst)
+  let named ← optional "memory" (list memoryPart)
+  partNames (named.map Prod.fst)
+  let memory := named.map fun (name, part, _) => (name, part)
   return {
     left := ← need "left"
     right := ← need "right"
     assume := ← optional "assume" (list (if format == 2 then conditionV2 memory else condition))
     mayDiffer := (← optional "mayDiffer" (list (text registers))).flatten
-    memory := memory.map Prod.snd }
+    memory := memory.map Prod.snd
+    holds := named.filterMap fun (name, part, holds) => holds.map ((name, part, ·)) }
 
 /-- The first instruction that only processors with the M extension have, and the side it is on. -/
 def firstM (c : Claim) : Option String :=
@@ -271,9 +304,21 @@ def render (c : Claim) : String :=
     | .below reg value => cond reg "below" value
     | .multipleOf reg n => s!"\{\"register\": {quote (regName reg)}, \"multipleOf\": {n}}"
     | .apart a b => s!"\{\"apart\": [{quote (partName a)}, {quote (partName b)}]}"
-  let memory := c.memory.zipIdx.map fun (p, i) =>
+  -- the known bytes go with the parts in their order; those that fit no part are written where loading refuses them
+  let (memory, unwritten) := c.memory.zipIdx.foldl (init := ([], c.known)) fun (written, known) (p, i) =>
     let access := match p.access with | .read => "read" | .write => "write" | .scratch => "scratch"
-    s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {quote (regName p.reg)}, \"bytes\": {p.size}, \"access\": {quote access}, \"offset\": {p.offset.toInt}}"
+    let (holds, known) := match known with
+      | k :: rest =>
+        if k.reg == p.reg && k.offset == p.offset && k.bytes.length == p.size && p.size % 4 == 0 then
+          let words := (List.range (p.size / 4)).map fun w =>
+            let byte (n : Nat) : BitVec 8 := k.bytes.getD (4 * w + n) 0
+            quote ("0x" ++ (byte 3 ++ byte 2 ++ byte 1 ++ byte 0).toHex)
+          (s!", \"holds\": {list words}", rest)
+        else ("", known)
+      | [] => ("", known)
+    let at_ := quote (regName p.reg)
+    (written ++ [s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {at_}, \"bytes\": {p.size}, " ++
+      s!"\"access\": {quote access}, \"offset\": {p.offset.toInt}{holds}}"], known)
   let format2 := !c.memory.isEmpty || c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false)
   let processor := "rv32i" ++ (if (firstM c).isSome then "m" else "") ++
     (if (c.left ++ c.right).any (·.size == 2) then "c" else "")
@@ -284,8 +329,9 @@ def render (c : Claim) : String :=
   s!"  \"right\": {list (c.right.map (quote ·.toHex))},\n" ++
   (if format2 then s!"  \"memory\": {list memory},\n" else "") ++
   s!"  \"assume\": {list conds},\n" ++
-  s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| regName ·))}\n" ++
-  "}\n"
+  s!"  \"mayDiffer\": {list (c.mayDiffer.map (quote <| regName ·))}" ++
+  (if unwritten.isEmpty then "" else s!",\n  \"known bytes that fit no part\": {unwritten.length}") ++
+  "\n}\n"
 
 
 /-- A function of a claim with calls: the one that is compared, or one that is only named. -/
@@ -298,12 +344,15 @@ def function (j : Json) : Except String Calls.Function := do
     (get key).elim (.ok absent) fun x => within key (read x)
   let several (x : Json) : Except String (List Reg) := return (← list (text registers) x).flatten
   let name ← need "name" (text fun s => if s.isEmpty then .error "name must not be empty" else .ok s)
-  let memory ← optional "memory" [] (list (namedPart fun
-    | "read" => .ok Calls.Use.read
-    | "write" => .ok .write
-    | "fill" => .ok .fill
-    | "scratch" => .ok .scratch
-    | _ => .error "access must be read, write, fill or scratch"))
+  let memory ← optional "memory" [] (list fun x => do
+    let (name, reg, offset, size, use, holds) ← namedPart (fun
+      | "read" => .ok Calls.Use.read
+      | "write" => .ok .write
+      | "fill" => .ok .fill
+      | "scratch" => .ok .scratch
+      | _ => .error "access must be read, write, fill or scratch") x
+    if holds.isSome then throw "holds: a claim with calls cannot give the numbers in memory"
+    return (name, reg, offset, size, use))
   partNames (memory.map Prod.fst)
   -- a condition only asks where a part is, not what the function does with it
   let places : List (String × Part) := memory.map fun (name, reg, offset, size, _) => (name, ⟨reg, offset, size, .read⟩)
@@ -528,12 +577,15 @@ def load (path : FilePath) : IO Asked := do
       let claim ← get (← (withCalls compressed dir j).run)
       return .calls claim (if multiplies then none else (firstMWithCalls claim).map lacks)
     let p ← get (parts j format)
+    let known ← p.holds.mapM fun (name, part, j) => do
+      get (within s!"memory: part '{name}': holds" (← holds dir part j))
     let claim : Claim := {
       left := ← get (within "left" (← rv32Code compressed dir p.left))
       right := ← get (within "right" (← rv32Code compressed dir p.right))
       assume := p.assume
       mayDiffer := p.mayDiffer
-      memory := p.memory }
+      memory := p.memory
+      known }
     let refused := if multiplies then none else (firstM claim).map lacks
     return .plain { claim := .rv32 claim, refused }
   | .str "armv6-m" =>

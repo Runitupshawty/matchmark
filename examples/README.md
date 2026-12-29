@@ -111,6 +111,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [sum-forward-and-backward](sum-forward-and-backward/) | RV32I | equivalent | equivalent | The sum of ten words in memory, from the first to the last and from the last to the first. |
 | [sum-nine-of-ten](sum-nine-of-ten/) | RV32I | different | different | One side adds up ten words of memory, the other one leaves out the last. |
 | [sum-ten-words](sum-ten-words/) | RV32I | equivalent | equivalent | The sum of ten words in memory, by index and by pointer. |
+| [table-given-numbers](table-given-numbers/) | RV32I | different | different | A table of four words that holds 0, 1, 2 and 4 against the index itself: the last word is one too large. |
 | [table-lookup](table-lookup/) | RV32I | equivalent | equivalent | One of 16 words in a table, with its address calculated in two ways. |
 | [table-wrong-element](table-wrong-element/) | RV32I | different | different | One side reads the element of a table of 16 words behind the one that the other side reads. |
 | [unconstrained-equal](unconstrained-equal/) | RV32I | different | different | Without the fixed-input assumption the additions differ. |

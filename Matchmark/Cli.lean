@@ -159,7 +159,7 @@ def differences (c : Claim) (input : Input) : List (String × String × String) 
   if input.registers.any (fun (reg, value) => reg == 0#5 && value != 0#32) then return []
   unless (Prove.sortedBytes input.bytes).length == input.bytes.length do return []
   let state := input.state
-  unless c.Allows state.regs do return []
+  unless c.Allows state do return []
   let parts := c.parts state.regs
   let some a := runFor c.left parts (Prove.stepLimit c.left) 0 state | return []
   let some b := runFor c.right parts (Prove.stepLimit c.right) 0 state | return []
@@ -198,6 +198,13 @@ def armDifferences (c : Armv6M.Claim)
     let right := f.read b.state.flags
     if left == right then none else some (s!"flag {ClaimFile.armFlagName f}", s!"{left}", s!"{right}")
 
+/-- The parts of memory that hold given numbers, and how many bytes these are, if there are any. -/
+def givenJson : Challenge.AnyClaim → List (String × Json)
+  | .armv6m _ | .calls _ => []
+  | .rv32 c => if c.known.isEmpty then [] else [("givenNumbers", Json.arr <| c.known.toArray.map fun k =>
+      Json.mkObj [("part", toJson (Show.part ⟨k.reg, k.offset, k.bytes.length, .read⟩)),
+        ("bytes", toJson k.bytes.length)])]
+
 /-- The answer for a proof that the judge accepted. -/
 def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
   let (shown, inputText, inputJson) := match c.claim with
@@ -225,7 +232,7 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
         | .calls claim => Show.withCalls claim),
         s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
-      inputJson.toList.map ("input", ·) ++
+      givenJson c.claim ++ inputJson.toList.map ("input", ·) ++
       (if shown.isEmpty then [] else [("differences", Json.arr <| shown.toArray.map
         fun (place, left, right) => Json.mkObj [
           ("place", toJson place), ("left", toJson left), ("right", toJson right)])]) ++
@@ -282,7 +289,9 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
     | .calls claim refused =>
       return about (Show.fenced (Show.withCalls claim)) <|
         "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
-  let unknown := about (Show.markdownClaim claimAny)
+  let unknown (reason : String) :=
+    let answer := about (Show.markdownClaim claimAny) reason
+    { answer with fields := answer.fields ++ givenJson claimAny }
   if let some reason := refused then return unknown reason
   needJudge
   IO.FS.withTempDir fun keptDir => IO.FS.withTempDir fun dir => do

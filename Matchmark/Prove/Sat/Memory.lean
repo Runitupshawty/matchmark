@@ -285,7 +285,7 @@ theorem Cell.aligned_holds {cell : Cell} {n : Nat} (h : ∀ cond ∈ assume, con
     exact (Nat.mod_mod_of_dvd _ hn).trans
       (Nat.mod_eq_zero_of_dvd (Nat.dvd_add (Nat.dvd_of_mod_eq_zero base) (Nat.dvd_of_mod_eq_zero offset)))
 
-theorem Cell.allowed_holds {cell : Cell} {c : Claim} {store : Bool} {n : Nat} (h : c.Allows r)
+theorem Cell.allowed_holds {cell : Cell} {c : Claim} {store : Bool} {n : Nat} (h : c.Meets r)
     (hn : n ∣ 4294967296) (ok : cell.allowed c store n = true) :
     RV32.allowed (c.parts r) (cell.address r) n store = true := by
   simp only [Cell.allowed, Bool.and_eq_true, List.any_eq_true] at ok
@@ -301,7 +301,7 @@ theorem allowed_less {parts : List Region} {address : Word} {store : Bool} {m n 
   exact ⟨Nat.mod_eq_zero_of_dvd (Nat.dvd_trans divides (Nat.dvd_of_mod_eq_zero aligned)), part, hp,
     Nat.le_trans (Nat.add_le_add_left le _) has, write⟩
 
-theorem Cell.most_holds {cell : Cell} {c : Claim} {store : Bool} {n : Nat} (h : c.Allows r) (hn : n ∈ [1, 2, 4])
+theorem Cell.most_holds {cell : Cell} {c : Claim} {store : Bool} {n : Nat} (h : c.Meets r) (hn : n ∈ [1, 2, 4])
     (le : n ≤ cell.most c store) : RV32.allowed (c.parts r) (cell.address r) n store = true := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hn
   unfold Cell.most at le
@@ -335,7 +335,7 @@ theorem Cell.most_holds {cell : Cell} {c : Claim} {store : Bool} {n : Nat} (h : 
         rw [one] at le
         rcases hn with rfl | rfl | rfl <;> exact absurd le (by decide)
 
-theorem Cell.scratch_holds {cell : Cell} {c : Claim} (h : c.Allows r) (scratch : cell.scratch c = true)
+theorem Cell.scratch_holds {cell : Cell} {c : Claim} (h : c.Meets r) (scratch : cell.scratch c = true)
     {address : Word} (here : (address - cell.address r).toNat < cell.size) : c.mayDifferAt r address := by
   simp only [Cell.scratch, Bool.and_eq_true, List.any_eq_true, List.all_eq_true, Bool.or_eq_true,
     beq_iff_eq] at scratch
@@ -489,7 +489,7 @@ theorem Layout.Holds.bytes {l : Layout} {parts : List Region} {cells : List (Wor
         obtain ⟨holds, size, reg, offset⟩ := others k other hk
         exact ⟨holds, size, reg, offset.trans (add_next plus k).symm⟩
 
-theorem layout_holds {c : Claim} (allows : c.Allows r) (cells : List Cell) :
+theorem layout_holds {c : Claim} (allows : c.Meets r) (cells : List Cell) :
     (layout c cells).Holds (c.parts r) r (cells.map (·.span r)) := by
   have from_list {α β : Type} (f : α → β) (n : α → Nat) (all : List α) (t : Index β) :
       ∀ b ∈ all.foldl (fun t a => t.add (f a) (n a)) t, b ∈ t ∨ ∃ a ∈ all, b = f a := by

@@ -54,7 +54,7 @@ private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :
 s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plan plans.left} {plan plans.right}) {room}
   \"steps.txt\"\n"
     proof :=
-s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.regsSource})
+s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.source})
     (by decide +kernel) {plan plans.left} {plan plans.right} {room} last (by decide +kernel)" }
 
 /--
@@ -64,8 +64,11 @@ all inputs, the solver names another one.
 -/
 def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcome := do
   let start ← match Input.meeting w.claim.assume with
-    | .ok start => pure start
+    | .ok start => pure (start.withKnown w.claim)
     | .error reason => return .failed s!"{reason.capitalize}."
+  -- the proof needs an input that counts, so the bytes with given numbers must not clash
+  let some start := [start, MemoryDifferent.apart w.claim start].find? (decide <| w.claim.Allows ·.state)
+    | return .failed "The search found no input that counts: parts with given numbers share a byte and differ in it."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
   let mut inputs := start :: inputs

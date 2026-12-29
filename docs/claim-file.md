@@ -36,7 +36,7 @@ Compared: the return address and all registers except t0-t6
 | `format` | yes | `1`, `2` for RISC-V memory and its conditions, or `3` for [claims with calls](#claims-with-calls), which have [other keys](#claims-with-calls) |
 | `processor` | yes | `"rv32i"` for 32-bit RISC-V. `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), `"rv32ic"` if the code may have [16-bit instructions](#16-bit-instructions) too, `"rv32imc"` for both. `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
-| `memory` | no | Format 2: named parts of memory the code may use |
+| `memory` | no | Format 2: named parts of memory the code may use, and the [numbers](#given-numbers) that some of them hold |
 | `assume` | no | Conditions on the input when the code is entered. Without them every input counts |
 | `mayDiffer` | no | Registers whose final values are not compared. Without them all registers are compared |
 | `compareFlags` | no | Arm only: whether final flags must match; defaults to `false` |
@@ -189,6 +189,32 @@ if the claim does not say that they are separate.
 loads and stores. If code compares two addresses, and the results are the same just because the parts there
 are apart, the answer is `unknown`, and the reason names the condition.
 
+### Given numbers
+
+A part can say which numbers it holds when the code is entered, with the key `holds`. Then only inputs with these
+numbers count. `holds` is a list of words, written as strings like the values of conditions, such as `"0xedb88320"`,
+or `{"file": "table.bin"}`, a binary file whose bytes are those of the part. The file is found from the folder of
+the claim file, as the files of code are. A word is stored with its lowest byte first. The numbers have to fill the
+part exactly: a part of 16 bytes holds four words. Any other length is an error that names both lengths.
+
+```json
+"memory": [{"name": "table", "at": "a0", "bytes": 16, "access": "read", "holds": ["0", "1", "2", "4"]}]
+```
+
+`matchmark show` and the answers say which part holds given numbers and how many bytes they are:
+
+```text
+Inputs: every input with a0 a multiple of 4, in which the parts with given numbers hold them
+Memory: the code may use these parts, with the registers as they are at the start:
+  16 bytes from a0: read, 16 bytes hold given numbers
+```
+
+The JSON answer has them in `givenNumbers`, as `[{"bytes": 16, "part": "16 bytes from a0"}]`. In
+[`table-given-numbers`](../examples/table-given-numbers/) a table of 0, 1, 2 and 4 is `different` from the index
+itself, and the input in the answer has these numbers. The search for a proof leaves the numbers out: a pair that is
+the same for all numbers is `equivalent`, and one that is the same only because of the given numbers is `unknown`.
+Two parts that share a byte and give it different numbers leave no input that counts, and the answer is `unknown`.
+
 ## Claims with calls
 
 Format 3 asks about a function that calls others, on RISC-V. [What the answers mean](design/calls.md) is defined for
@@ -234,7 +260,7 @@ A **description** has these keys. Those of the compared function and of a named 
 | `arguments` | yes | Registers that it reads, written as under `mayDiffer` |
 | `mayRead` | no | Registers that it perhaps reads |
 | `results` | yes | Registers in which it returns something |
-| `memory` | no | [Parts of memory](#memory) that it gets from its caller. `access` is `read`, `write`, `fill` or `scratch` |
+| `memory` | no | [Parts of memory](#memory) that it gets from its caller. `access` is `read`, `write`, `fill` or `scratch`. `holds` is an error here |
 | `assume` | no | Conditions that hold at each call, written as in format 2. `apart` names two parts of this description |
 | `stack` | no | Bytes below the stack pointer that it uses, from 0 to 4294967295. Without it, 0 |
 | `returns` | no | `false` for a function that never comes back. The compared function cannot be one |

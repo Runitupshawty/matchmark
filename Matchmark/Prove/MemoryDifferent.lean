@@ -74,7 +74,8 @@ private def filler (seed address : Word) : Word :=
 
 /--
 Memory when the code is entered. If two cells have a byte in common, the last one says what it holds. The code can use a
-cell only at a multiple of its size, so it does not matter what comes of any other one.
+cell only at a multiple of its size, so it does not matter what comes of any other one. The bytes that the claim gives
+numbers for hold them, whatever the cells say.
 -/
 private def Question.memory (q : Question) (values : Values) : Fast.Memory := Id.run do
   let seed := values.getD q.rest 0#32
@@ -82,6 +83,8 @@ private def Question.memory (q : Question) (values : Values) : Fast.Memory := Id
   for index in [:q.cells.size] do
     let cell := q.cells[index]!
     memory := memory.store (get values cell.reg + cell.offset) (values.getD (32 + index) 0#32) cell.size
+  for (address, byte) in knownBytes q.claim (regs values) do
+    memory := memory.store address (byte.setWidth 32) 1
   let filled := memory
   return { parts := q.claim.parts (regs values), first := filled.word }
 
@@ -95,11 +98,16 @@ private def Question.differing (q : Question) (values : Values) (a b : Fast.Memo
       if (x >>> (8 * k)) &&& 0xff#32 ≠ 0#32 && !decide (q.claim.mayDifferAt (regs values) address) then some address
       else none
 
+/-- Whether the bytes that the claim gives numbers for hold them. Not so if two of them are at one address. -/
+private def Question.knownHold (q : Question) (values : Values) (memory : Fast.Memory) : Bool :=
+  (knownBytes q.claim (regs values)).all fun (address, byte) => memory.load address 1 = byte.setWidth 32
+
 /-- What the two sides do with these values. -/
 private def Question.outcome (q : Question) (limit : Nat) (values : Values) : Outcome :=
-  if !decide (q.claim.Allows (regs values)) then .nothing
+  if !decide (q.claim.Meets (regs values)) then .nothing
   else
     let memory := q.memory values
+    if !q.knownHold values memory then .nothing else
     match q.left.run limit values memory with
     | .late _ => .late
     | .outside _ => .outside
@@ -152,10 +160,10 @@ private def Question.input (q : Question) (values : Values) : Input :=
   let memory := q.memory values
   let used := (q.accesses searchStepLimit values).toList.filter fun access =>
     memory.load access.address access.size ≠ 0#32
-  { registers := Fast.registersOf (values.extract 0 32)
-    bytes := sortedBytes <| used.flatMap fun access => (List.range access.size).map fun i =>
+  ({ registers := Fast.registersOf (values.extract 0 32)
+     bytes := sortedBytes <| used.flatMap fun access => (List.range access.size).map fun i =>
       let address := access.address + .ofNat 32 i
-      (address, (memory.load address 1).setWidth 8) }
+      (address, (memory.load address 1).setWidth 8) } : Input).withKnown q.claim
 
 /-- The values for an input. Every byte that it names is a cell. -/
 private def Question.withInput (q : Question) (input : Input) : Question × Values :=
@@ -199,11 +207,14 @@ private def Question.apart (q : Question) (start : Values) : Values := Id.run do
     let value := up (next + before) unit
     values := values.set! reg.toNat (.ofNat 32 value)
     next := up (value + behind) 0x1000
-  return if decide (c.Allows (regs values)) then values else start
+  return if decide (c.Meets (regs values)) then values else start
 
-/-- The input with its parts of memory far from each other, if the conditions allow that. Bytes do not move. -/
+/--
+The input with its parts of memory far from each other, if the conditions allow that. Bytes do not move, except
+those that the claim gives numbers for.
+-/
 def apart (c : Claim) (input : Input) : Input :=
-  { input with registers := Fast.registersOf ((Question.of c).apart (Fast.valuesOf input)) }
+  input.withRegisters c (Fast.registersOf ((Question.of c).apart (Fast.valuesOf input)))
 
 /-- A number that meets the conditions about this register alone. That is this one if it meets them. -/
 def fit (c : Claim) (reg : Reg) (value : Word) : Word :=

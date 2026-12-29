@@ -86,7 +86,7 @@ def memorySample : Claim :=
   let a : Part := ⟨10#5, 0#32, 64, .read⟩
   let b : Part := ⟨11#5, 0#32, 4, .write⟩
   ⟨[], [], [.multipleOf 10#5 4, .apart a b], [5, 6, 7, 28, 29, 30, 31],
-    [a, b, ⟨2#5, 0xffffffe0#32, 32, .scratch⟩]⟩
+    [a, b, ⟨2#5, 0xffffffe0#32, 32, .scratch⟩], []⟩
 
 def memoryText : String :=
 "Left:
@@ -277,7 +277,7 @@ def suite : Suite where
     check "a memory claim" (Show.claim memorySample == memoryText),
     check "a positive part offset" (Show.part ⟨10#5, 12#32, 2, .read⟩ == "2 bytes from a0 + 12"),
     check "a fixed address and a single byte" (Show.part ⟨0#5, 1024#32, 1, .read⟩ == "1 byte from address 0x00000400"),
-    check "a claim without conditions" (Show.claim ⟨[], [], [], [], []⟩ == plain),
+    check "a claim without conditions" (Show.claim ⟨[], [], [], [], [], []⟩ == plain),
     check s!"a claim as Markdown:\n{Show.markdownClaim (.rv32 sample)}"
       (Show.markdownClaim (.rv32 sample) == markdown),
     check s!"an Arm claim as Markdown" <|
@@ -287,7 +287,7 @@ def suite : Suite where
     .all (hostile.map fun text => check s!"a block of code holds {repr text}" (contained text)),
     check s!"a memory claim as Markdown:\n{Show.markdownClaim (.rv32 memorySample)}"
       (Show.markdownClaim (.rv32 memorySample) == memoryMarkdown),
-    check "code of both sizes" (Show.code ⟨[0x952e#16, 0x00b50533#32, 0x8082#16], [], [], [], []⟩ ==
+    check "code of both sizes" (Show.code ⟨[0x952e#16, 0x00b50533#32, 0x8082#16], [], [], [], [], []⟩ ==
       "Left:\n  952e      add a0, a0, a1\n  00b50533  add a0, a0, a1\n  8082      ret\nRight:"),
     check "an input" (Show.input sample { registers := [(10#5, 5#32), (2#5, 0x80000000#32)] } ==
       "a0 = 0x00000005, sp = 0x80000000, all other registers 0"),
