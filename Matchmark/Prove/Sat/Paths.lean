@@ -118,6 +118,20 @@ def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool
   | some v, some w => Total.decides c v w
   | _, _ => none
 
+/--
+Two rows that hold the same if and only if the rows `x` and `y` do. They are others if a row and a constant are all that
+the sums in `x` and `y` do not share. So `p + i` against `p + n` is `i` against `n`, for a pointer `p` as for a number.
+-/
+def Paths.sides (s : Paths) (row : Rows) (x y : Nat) : Nat × Nat × Paths :=
+  let found := (Total.ofRow s.sums x).bind fun a => (Total.ofRow s.sums y).bind fun b =>
+    (Total.meet a b).or (Total.meet b a)
+  match found with
+  | some (z, value) =>
+    -- a register, only to have a row with this number
+    let t := (s.state row).take 31#5 s.next (s.next + 1) (.number value)
+    (z, t.row 31, s.having t)
+  | none => (x, y, s)
+
 /-- A literal that says whether the branch is taken, and the state with the rows that it needs. -/
 def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (Lit × Paths) :=
   let x := p.row a.toNat
@@ -128,8 +142,11 @@ def Paths.condition (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option (L
     | none => none
     | some t => (t.calculated op x y).map fun z => (⟨z, 0, value⟩, s.having t)
   match c with
-  | .eq => some (s.equal x y)
+  | .eq =>
+    let (x, y, s) := s.sides p.row x y
+    some (s.equal x y)
   | .ne =>
+    let (x, y, s) := s.sides p.row x y
     let (same, s) := s.equal x y
     some (same.flip, s)
   | .lt => below .slt true
@@ -220,10 +237,13 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : La
             | some rd => some ((s.having t).split order layout.width next rd)
           | none =>
             (s.lookup layout p i).map fun (hit, row, s) =>
-              let (there, s) := s.both p.guard hit
-              let (miss, s) := s.both p.guard hit.flip
-              (s.leave code order { p with guard := miss }).arrive order layout.width
-                { p with index := p.index + 1, guard := there, row }
+              match hit with
+              | none => s.arrive order layout.width { p with index := p.index + 1, row }
+              | some hit =>
+                let (there, s) := s.both p.guard hit
+                let (miss, s) := s.both p.guard hit.flip
+                (s.leave code order { p with guard := miss }).arrive order layout.width
+                  { p with index := p.index + 1, guard := there, row }
       else none
 
 /-- `go s`, with the tables worked out first. A table can stay the same for many steps, and each step reads it. -/
@@ -525,12 +545,47 @@ theorem Paths.decided_holds {c : Branch} {a b : Reg} {taken : Bool} (sound : s.S
       exact congr (congrArg c.eval (fits.row a)) (fits.row b)
     · cases h
 
+theorem Paths.sides_holds {x y : Nat} {v w : Word} (sound : s.Sound vs course) (hp : p.Holds vs course here now)
+    (hx : Puts vs x v) (hy : Puts vs y w) :
+    ∃ vs' v' w', vs <+: vs' ∧ (s.sides p.row x y).2.2.Sound vs' course ∧
+      (s.sides p.row x y).2.2.places = s.places ∧ Puts vs' (s.sides p.row x y).1 v' ∧
+      Puts vs' (s.sides p.row x y).2.1 w' ∧ decide (v' = w') = decide (v = w) := by
+  unfold Paths.sides
+  simp only
+  split
+  · rename_i z value found
+    let t := (s.state p.row).take 31#5 s.next (s.next + 1) (.number value)
+    have ⟨sound1, fits⟩ := having_holds (t := t) (i := .lui 31#5 value) sound hp.reg rfl
+    have le : vs <+: vs ++ [value] := List.prefix_append ..
+    have hvalue : Puts (vs ++ [value]) (t.row 31) value := fun rows hr =>
+      ((fits rows hr).row 31#5).trans (by simp [exec, RV32.read, RV32.write])
+    have cancel (a b : Word) : a - b + value = value ↔ a = b := by
+      rw [show (a - b + value = value) = (a - b + value = 0#32 + value) by rw [BitVec.zero_add], BitVec.add_left_inj,
+        BitVec.sub_eq_iff_eq_add, BitVec.zero_add]
+    obtain ⟨a, ha, found⟩ := Option.bind_eq_some_iff.1 found
+    obtain ⟨b, hb, found⟩ := Option.bind_eq_some_iff.1 found
+    have total (rows : Nat → Word) (hr : Starts (vs ++ [value]) rows) :
+        Total.value rows a = v ∧ Total.value rows b = w :=
+      have sums := sound.sums rows (hr.of_prefix le)
+      ⟨(Total.ofRow_holds sums ha).symm.trans (hx.mono le rows hr),
+        (Total.ofRow_holds sums hb).symm.trans (hy.mono le rows hr)⟩
+    rcases Option.or_eq_some_iff.1 found with found | ⟨-, found⟩
+    · refine ⟨_, v - w + value, value, le, sound1, rfl, fun rows hr => ?_, hvalue, ?_⟩
+      · rw [Total.meet_holds (rows := rows) found, (total rows hr).1, (total rows hr).2]
+      · exact decide_eq_decide.2 (cancel v w)
+    · refine ⟨_, w - v + value, value, le, sound1, rfl, fun rows hr => ?_, hvalue, ?_⟩
+      · rw [Total.meet_holds (rows := rows) found, (total rows hr).1, (total rows hr).2]
+      · exact decide_eq_decide.2 ((cancel w v).trans eq_comm)
+  · exact ⟨vs, v, w, List.prefix_rfl, sound, rfl, hx, hy, rfl⟩
+
 theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit}
     (sound : s.Sound vs course) (hp : p.Holds vs course here now)
     (h : s.condition p c a b = some (taken, s')) :
     ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧
       Settles vs' taken (c.eval (read now.regs a) (read now.regs b)) := by
-  have equal := equal_holds sound (hp.reg a) (hp.reg b)
+  obtain ⟨vs0, v, w, le0, sound0, places0, hv, hw, same⟩ := sides_holds sound hp (hp.reg a) (hp.reg b)
+  obtain ⟨vs1, le1, sound1, places1, equal⟩ := equal_holds sound0 hv hw
+  rw [same] at equal
   -- the four that look which number is smaller
   have below (op : Op) (value : Bool)
       (hc : ∀ v, v = op.eval (read now.regs a) (read now.regs b) →
@@ -555,13 +610,13 @@ theorem Paths.condition_holds {s' : Paths} {c : Branch} {a b : Reg} {taken : Lit
   simp only at h
   cases c with
   | eq =>
-    rw [Option.some.inj h] at equal
-    exact equal
+    simp only [Option.some.injEq] at h
+    rw [h] at sound1 places1 equal
+    exact ⟨vs1, le0.trans le1, sound1, places1.trans places0, equal⟩
   | ne =>
     simp only [Option.some.injEq, Prod.mk.injEq] at h
     obtain ⟨rfl, rfl⟩ := h
-    obtain ⟨vs1, le1, sound1, places1, hs⟩ := equal
-    exact ⟨vs1, le1, sound1, places1, hs.flip⟩
+    exact ⟨vs1, le0.trans le1, sound1, places1.trans places0, equal.flip⟩
   | lt =>
     refine below .slt true ?_ h
     rintro _ rfl
@@ -889,26 +944,34 @@ theorem Paths.step_holds {order : Option Order} {s' : Paths} (follows : course.F
         · -- a load or store in a table
           obtain ⟨⟨hit, row, s1⟩, hq, rfl⟩ := Option.map_eq_some_iff.1 h
           obtain ⟨vs1, now', value, le1, sound1, same1, hhit, rows, yes⟩ := lookup_holds sound0 began hp hd hq
-          obtain ⟨vs2, le2, sound2, same2, hthere⟩ := both_holds sound1 (hp.guard.mono le1) hhit
-          have le := le1.trans le2
-          obtain ⟨vs3, le3, sound3, same3, hmiss⟩ := both_holds sound2 (hp.guard.mono le) (hhit.mono le2).flip
-          have le := le.trans le3
-          have missed : Place.Holds { p with guard := ((s1.both p.guard hit).2.both p.guard hit.flip).1 } vs3
-              course (here && !value) now :=
-            ⟨fun h => hp.run (Bool.and_eq_true_iff.1 h).1, hmiss, (hp.mono le).row⟩
-          have ⟨sound4, open4⟩ := leave_holds (order := order) follows sound3 missed
-          have there : Place.Holds { p with index := p.index + 1, guard := (s1.both p.guard hit).1, row } vs3
-              course (here && value) now' :=
-            ⟨fun h => have ⟨h, on⟩ := Bool.and_eq_true_iff.1 h
-              follows.step (hp.run h) (by omega) hnext (yes on).1 (yes on).2, hthere.mono le3,
-              fun i hi => (rows i hi).mono (le2.trans le3)⟩
-          obtain ⟨vs4, le4, sound5, open5⟩ := arrive_holds (order := order) sound4 width there
-          refine ⟨vs4, le.trans le4, sound5, fun h => open5 ?_⟩
-          rcases others h with rfl | h
-          · cases value with
-            | true => exact .inl rfl
-            | false => exact .inr (open4 (.inl rfl))
-          · exact .inr (open4 (.inr (h.mono le (same3.trans (same2.trans same1)))))
+          cases hit with
+          | none =>
+            cases hhit
+            have there : Place.Holds { p with index := p.index + 1, row } vs1 course here now' :=
+              ⟨fun h => follows.step (hp.run h) (by omega) hnext (yes rfl).1 (yes rfl).2, hp.guard.mono le1, rows⟩
+            obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds (order := order) sound1 width there
+            exact ⟨vs2, le1.trans le2, sound2, fun h => open2 ((others h).imp id fun h => h.mono le1 same1)⟩
+          | some hit =>
+            obtain ⟨vs2, le2, sound2, same2, hthere⟩ := both_holds sound1 (hp.guard.mono le1) hhit
+            have le := le1.trans le2
+            obtain ⟨vs3, le3, sound3, same3, hmiss⟩ := both_holds sound2 (hp.guard.mono le) (hhit.mono le2).flip
+            have le := le.trans le3
+            have missed : Place.Holds { p with guard := ((s1.both p.guard hit).2.both p.guard hit.flip).1 } vs3
+                course (here && !value) now :=
+              ⟨fun h => hp.run (Bool.and_eq_true_iff.1 h).1, hmiss, (hp.mono le).row⟩
+            have ⟨sound4, open4⟩ := leave_holds (order := order) follows sound3 missed
+            have there : Place.Holds { p with index := p.index + 1, guard := (s1.both p.guard hit).1, row } vs3
+                course (here && value) now' :=
+              ⟨fun h => have ⟨h, on⟩ := Bool.and_eq_true_iff.1 h
+                follows.step (hp.run h) (by omega) hnext (yes on).1 (yes on).2, hthere.mono le3,
+                fun i hi => (rows i hi).mono (le2.trans le3)⟩
+            obtain ⟨vs4, le4, sound5, open5⟩ := arrive_holds (order := order) sound4 width there
+            refine ⟨vs4, le.trans le4, sound5, fun h => open5 ?_⟩
+            rcases others h with rfl | h
+            · cases value with
+              | true => exact .inl rfl
+              | false => exact .inr (open4 (.inl rfl))
+            · exact .inr (open4 (.inr (h.mono le (same3.trans (same2.trans same1)))))
       · cases h
 
 /--
