@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x00000020, x11=0x00000001, x12=0xfffff7a8 (all other registers zero), 7f in memory from 0x00000020 on, 21 83 b8 ed in memory from 0xfffff9a8 on; x10 is 0x12b88320 on the left and 0x12b88321 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "`crc32-table` with one wrong word among the 256 of the table."
+}

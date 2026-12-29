@@ -94,6 +94,16 @@ class ExamplesTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn('sample: no answer after 0.2 seconds', out)
 
+    def test_an_example_with_its_own_search_time(self):
+        script = self.root / 'standin.py'
+        script.write_text("import sys\nprint('unknown' if sys.argv[1:3] == ['--seconds', '30'] else 'equivalent')\n"
+                          "raise SystemExit(2 if sys.argv[2] == '30' else 0)\n", encoding='utf-8')
+        command = [sys.executable, str(script), '--seconds', '120']
+        self.assertEqual(examples.ask(self.expected.parent, command, 60), ('equivalent', ''))
+        self.expected.write_text(json.dumps({**examples.read(self.expected), 'seconds': 30}), encoding='utf-8')
+        self.assertEqual(examples.ask(self.expected.parent, command, 60), ('unknown', ''))
+        self.assertEqual(command[-1], '120')
+
     def test_a_table_that_is_out_of_date(self):
         (self.root / 'README.md').write_text('old', encoding='utf-8')
         code, out = self.run_tool('check', "print('unknown'); raise SystemExit(2)")

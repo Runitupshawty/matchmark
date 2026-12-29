@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Exhaustively check one-input equivalences natively; requires a C compiler.
+"""Exhaustively check one-input and buffer equivalences natively; requires a C compiler.
 
 Translate the actual RV32I words, and the 16-bit instructions of the C extension,
 into C unsigned-word operations, then execute all 2^32 values, or those that the
-claim's conditions allow. This can take a long time. Multi-input and difference evidence
+claim's conditions allow. For the claims in BUFFERS, the inputs are all buffers of every length
+that the claim allows. This can take a long time. Other multi-input and difference evidence
 is in evidence.py. Arithmetic right shift is expressed without signed C overflow.
 """
 import argparse
@@ -17,6 +18,9 @@ CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit
          'byte-swap', 'clear-low-bit', 'complement', 'compressed-bit-count', 'crc32-loop', 'double', 'early-return',
          'isolate-low-bit', 'leading-zeros', 'multiple-of-four', 'negate', 'nonzero', 'round-power-two', 'same-branch',
          'sign', 'zero']
+# a0 holds the address of a buffer, a1 its length and a2 the address of a table of given words
+BUFFERS = ['crc32-table']
+DATA, TABLE = 0x1000, 0x2000
 
 
 def branch_offset(w):
@@ -126,12 +130,16 @@ def validate(w, multiply=False, memory=False):
         raise ValueError(f'unsupported instruction 0x{w:08x}')
 
 
-def translate(code, name):
-    lines = ['static inline uint32_t {}(uint32_t x) {{'.format(name),
-             'uint32_t r[32] = {0}; r[10] = x;']
+def translate(code, name, memory=False):
+    """A C function for the code. With `memory`, it takes a0, a1 and a2 and loads with `load`."""
+    parameters = 'uint32_t x, uint32_t length, uint32_t table' if memory else 'uint32_t x'
+    lines = ['static inline uint32_t {}({}) {{'.format(name, parameters),
+             'uint32_t r[32] = {0}; r[10] = x;' + (' r[11] = length; r[12] = table;' if memory else '')]
     words, starts = layout(code)
     for index, w in enumerate(words):
-        validate(w)
+        validate(w, memory=memory)
+        if w & 127 == 0x23:
+            raise ValueError('stores are not translated')
         lines.append('L{}: ;'.format(index))
         if w == 0x8067:
             lines.append('return r[10];')
@@ -146,7 +154,12 @@ def translate(code, name):
             lines.append('goto L{};'.format(destination(starts, index, jump_offset(w))))
             continue
         y = 'r[{}]'.format(b) if op == 0x33 else '{}u'.format(((w >> 20) | (0xfffff000 if w & 0x80000000 else 0)))
-        if op == 0x37:
+        if op == 0x03:
+            size = 1 << (f & 3)
+            expr = 'load(r[{}] + {}, {}, length)'.format(a, y, size)
+            if size < 4 and not f & 4:
+                expr = '(uint32_t)(int32_t)(int{}_t){}'.format(8 * size, expr)
+        elif op == 0x37:
             expr = '{}u'.format(w & 0xfffff000)
         elif f == 0:
             expr = '{} {} {}'.format(x, '-' if op == 0x33 and f7 == 32 else '+', y)
@@ -188,14 +201,61 @@ def allowed(claim):
     return range(0, below, step)
 
 
+def buffers(name):
+    """Runs both sides of a claim in BUFFERS on every buffer of every length that the claim allows."""
+    claim = json.loads((ROOT/name/'claim.json').read_text())
+    assert claim['mayDiffer'] == ['t0-t6', 'a1-a7']
+    data, table = claim['memory']
+    assert (data['at'], table['at'], data['access'], table['access']) == ('a0', 'a2', 'read', 'read')
+    below, multiple = claim['assume']
+    assert below['register'] == 'a1' and int(below['below'], 0) == data['bytes'] + 1 <= 5
+    assert multiple == {'register': 'a2', 'multipleOf': 4}
+    words = [int(word, 0) for word in table['holds']]
+    code = ['#include <stdint.h>', '#include <stdio.h>', '#include <stdlib.h>',
+            'static inline uint32_t asr(uint32_t x, unsigned n) {return n ? ((x >> n) | ((0u - (x >> 31)) << (32-n))) : x;}',
+            'static uint8_t buffer[4];',
+            'static const uint32_t words[%d] = {%s};' % (len(words), ','.join('%uu' % word for word in words)),
+            # stops at a load that leaves the buffer of this length or the table, or is not aligned
+            'static inline uint32_t load(uint32_t at, unsigned size, uint32_t length) {',
+            'if (size == 1 && at - %uu < length) return buffer[at - %uu];' % (DATA, DATA),
+            'if (size == 4 && at - %uu < %uu && at %% 4 == 0) return words[(at - %uu) / 4];'
+            % (TABLE, 4 * len(words), TABLE),
+            'puts("a load that the claim does not allow"); exit(2); }']
+    for side in ('left', 'right'):
+        for w in layout(claim[side])[0]:
+            assert w & 127 in (0x63, 0x23) or (w >> 7) & 31 in (0, 5, 6, 7, *range(10, 18), *range(28, 32))
+        code.append(translate(claim[side], side, memory=True))
+    code += ['int main(void) {',
+             'for (uint32_t length = 0; length <= %d; ++length)' % data['bytes'],
+             'for (uint64_t i = 0; i < UINT64_C(1) << (8 * length); ++i) {',
+             'for (int b = 0; b < 4; ++b) buffer[b] = (uint8_t)(i >> (8 * b));',
+             'if (left(%uu, length, %uu) != right(%uu, length, %uu)) {' % (DATA, TABLE, DATA, TABLE),
+             'printf("%s: DIFFERENT at length %%u, bytes %%08llx\\n", length, (unsigned long long)i); return 1; } }' % name,
+             'puts("%s: all buffers of 0 to %d bytes agree"); return 0; }' % (name, data['bytes'])]
+    run(code)
+
+
+def run(code):
+    with tempfile.TemporaryDirectory() as tmp:
+        src, exe = Path(tmp)/'check.c', Path(tmp)/'check'
+        src.write_text('\n'.join(code))
+        subprocess.run(['cc', '-O3', '-std=c99', str(src), '-o', str(exe)], check=True)
+        subprocess.run([str(exe)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('names', nargs='*')
     args = parser.parse_args()
-    unknown = set(args.names) - set(CASES)
+    unknown = set(args.names) - set(CASES) - set(BUFFERS)
     if unknown:
         parser.error('unknown example: ' + ', '.join(sorted(unknown)))
-    cases = args.names or CASES
+    for name in args.names or BUFFERS:
+        if name in BUFFERS:
+            buffers(name)
+    cases = [name for name in args.names or CASES if name in CASES]
+    if not cases:
+        return
     code = ['#include <stdint.h>', '#include <stdio.h>',
             'static inline uint32_t asr(uint32_t x, unsigned n) {return n ? ((x >> n) | ((0u - (x >> 31)) << (32-n))) : x;}',
             'volatile uint32_t input;']
@@ -222,11 +282,7 @@ def main():
         agree = 'all {} inputs agree'.format(count if count == 2**32 else '{} allowed'.format(count))
         code.append('printf("{}: %s\\n", diff[{}] ? "DIFFERENT" : "{}"); failed |= diff[{}] != 0;'.format(name, i, agree, i))
     code.append('return failed; }')
-    with tempfile.TemporaryDirectory() as tmp:
-        src, exe = Path(tmp)/'check.c', Path(tmp)/'check'
-        src.write_text('\n'.join(code))
-        subprocess.run(['cc', '-O3', '-std=c99', str(src), '-o', str(exe)], check=True)
-        subprocess.run([str(exe)], check=True)
+    run(code)
 
 
 if __name__ == '__main__':

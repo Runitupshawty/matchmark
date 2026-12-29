@@ -30,7 +30,7 @@ Pairs of small programs for which the right answer is known. **Truth** is that a
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
-that have only one (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
+that have only one, and all buffers of `crc32-table` (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
 from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
 
 RV32I is 32-bit RISC-V without extensions. RV32IC also has the 16-bit instructions (the C extension), and RV32IM the
@@ -67,7 +67,13 @@ def table():
 
 
 def ask(path, command, limit):
-    """Matchmark's answer for one example and an empty text, or `None` and what went wrong."""
+    """Matchmark's answer for one example and an empty text, or `None` and what went wrong.
+
+    `seconds` in expected.json takes the place of the number behind `--seconds` in the command."""
+    seconds = read(path / 'expected.json').get('seconds')
+    if seconds is not None and '--seconds' in command:
+        at = command.index('--seconds') + 1
+        command = [*command[:at], str(seconds), *command[at + 1:]]
     try:
         result = time_limit.run([*command, str(path / 'claim.json')], limit)
     except subprocess.TimeoutExpired:
