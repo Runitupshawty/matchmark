@@ -290,18 +290,20 @@ def withCalls (dir same : FilePath) : IO Result := do
   IO.FS.writeFile (dir / "calls.json") calls
   IO.FS.writeFile (dir / "calls-mul.json") (calls.replace "00a58533" "02b50533")
   let searched : Search := fun _ _ _ => throw <| IO.userError "it searched"
-  let reason := "The claim has calls, and Matchmark has no proofs about calls."
+  -- a claim with calls goes to the search, unless the claim is refused before
+  let reason := "The search for calls found nothing."
+  let searchedCalls : Search := fun _ _ _ => return .none reason
   -- a kept proof of the same code, without calls
   let kept := dir / "calls-kept"
   let plain ← respond ["compare", path "swapped.json", "--certificate", path "calls-certificate"]
     (fun _ _ _ => return .equivalent same) (answers := some kept)
   let answers := do return (← kept.readDir).size
   let before ← answers
-  let compared ← respond ["compare", path "calls.json"] searched (answers := some kept)
+  let compared ← respond ["compare", path "calls.json"] searchedCalls (answers := some kept)
   let after ← answers
-  let json ← respond ["compare", path "calls.json", "--json"] searched
-  let markdown ← respond ["compare", path "calls.json", "--markdown"] searched
-  let certified ← respond ["compare", path "calls.json", "--certificate", path "calls-none"] searched
+  let json ← respond ["compare", path "calls.json", "--json"] searchedCalls
+  let markdown ← respond ["compare", path "calls.json", "--markdown"] searchedCalls
+  let certified ← respond ["compare", path "calls.json", "--certificate", path "calls-none"] searchedCalls
   let written ← (dir / "calls-none").pathExists
   let multiplies ← respond ["compare", path "calls-mul.json"] searched
   let shown ← respond ["show", path "calls.json"]
@@ -324,8 +326,8 @@ def withCalls (dir same : FilePath) : IO Result := do
       markdown.1.contains reason && markdown.1.contains "Compared function: f"),
     expect "no certificate is made" certified "unknown" 2 reason,
     check "no certificate folder is made" (!written),
-    expect "a multiplication is named as well" multiplies "unknown" 2
-      (reason ++ "\nrv32i processors do not have instruction 1 of the right code at 0x00001000, 02b50533"),
+    expect "a claim with an instruction that the processor does not have gets no search" multiplies "unknown" 2
+      "rv32i processors do not have instruction 1 of the right code at 0x00001000, 02b50533",
     check s!"show: {shown.1}" (shown.2 == 0 && shown.1.startsWith "Compared function: f: "),
     expect "a certificate without calls is not for a claim with calls" rechecked "rejected" 2
       "The certificate is not for the claim in ",

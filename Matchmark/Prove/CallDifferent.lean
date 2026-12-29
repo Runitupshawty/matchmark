@@ -156,9 +156,11 @@ private def shorten {α : Type} (keeps : List α → Bool) (xs : List α) : List
 private def nonzero {α β : Type} [BEq β] (zero : β) (xs : List (α × β)) : List (α × β) :=
   xs.filter (·.2 != zero)
 
-/-- The example with as few numbers as the check needs. The stack stays as it is, because answers depend on it. -/
-def simplify (c : Calls.Claim) (e : Example) : Example := Id.run do
-  let holds (e : Example) := e.holds c
+/--
+The example with as few numbers as `holds` needs, for an example for which it is true. The stack stays as it is,
+because answers depend on it.
+-/
+def simplifyWhile (holds : Example → Bool) (e : Example) : Example := Id.run do
   let mut e := { e with
     registers := nonzero 0#32 e.registers, bytes := nonzero 0#8 e.bytes,
     replies := e.replies.map fun r => ({ registers := nonzero 0#32 r.registers, bytes := nonzero 0#8 r.bytes,
@@ -183,6 +185,17 @@ def simplify (c : Calls.Claim) (e : Example) : Example := Id.run do
     let reply := { reply with parts := shorten (fun ps => holds (with' { reply with parts := ps })) reply.parts }
     e := with' reply
   return e
+
+/-- The example with as few numbers as the check needs -/
+def simplify (c : Calls.Claim) (e : Example) : Example := simplifyWhile (·.holds c) e
+
+/-- The example with as few numbers as a difference at the same place needs, which perhaps does not count -/
+def simplifyPerhaps (c : Calls.Claim) (e : Example) (d : Difference) : Example × Difference :=
+  let same (e : Example) := match compare c e.input e.answer with
+    | some d' => d'.place == d.place && d'.call == d.call && !e.holds c
+    | none => false
+  let e := simplifyWhile same e
+  (e, (compare c e.input e.answer).getD d)
 
 /-! ## What an example shows -/
 

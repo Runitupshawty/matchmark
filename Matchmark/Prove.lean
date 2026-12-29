@@ -135,8 +135,9 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
   | none =>
     let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
     match found.perhaps with
-    | some (e, d) => return .none (tried ++ "no difference that counts showed up.\n" ++
-        CallDifferent.perhapsText claim e d)
+    | some (e, d) =>
+      let (e, d) := CallDifferent.simplifyPerhaps claim e d
+      return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
     | none => return .none (tried ++ "both sides did the same. Matchmark has no proofs that they always do.")
 
 def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO Proposal :=

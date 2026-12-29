@@ -109,10 +109,37 @@ def perhapsRead : Calls.Claim := claim f
   [0xff010113#32, 0x00112623#32, 0x00200593#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
   [{ g with mayRead := [11#5] }]
 
+/-- `f` keeps its argument in `s0` during `g();` on the left, and in its stack frame on the right, and returns it. -/
+def keptAcrossCall : Calls.Claim := claim { f with args := [10#5], results := [10#5] }
+  [0xff010113#32, 0x00112623#32, 0x00812423#32, 0x00050413#32, 0x7f1010ef#32, 0x00040513#32, 0x00c12083#32,
+    0x00812403#32, 0x01010113#32, 0x00008067#32]
+  [0xff010113#32, 0x00112623#32, 0x00a12423#32, 0x7f5010ef#32, 0x00812503#32, 0x00c12083#32, 0x01010113#32,
+    0x00008067#32]
+  [g]
+
+/-- `t0 = 1; return;` and `t0 = 2; return;`: `t0` may differ at the end. -/
+def otherScratchRegister : Calls.Claim := claim { f with results := [10#5] }
+  [0x00100293#32, 0x00008067#32] [0x00200293#32, 0x00008067#32] [g]
+
 /-- Whether the search finds an example for which the check of the proof holds -/
 def found (c : Calls.Claim) : IO Bool := do
   let result ← find c 5000
   return result.shown.any fun e => e.holds c && (simplify c e).holds c
+
+/-- Whether no trial run of the search differs, not even in a way that perhaps does not count -/
+def quiet (c : Calls.Claim) : IO Bool := do
+  let result ← find c 3000 (trials := 300)
+  return result.shown.isNone && result.perhaps.isNone
+
+/-- Whether a difference that perhaps does not count keeps only the numbers that it needs, from a dense example -/
+def perhapsSimplified : Bool :=
+  let e := Example.ofSeed perhapsRead (numbers perhapsRead) 1
+  match CallRuns.compare perhapsRead e.input e.answer with
+  | some d =>
+    let (simple, _) := simplifyPerhaps perhapsRead e d
+    e.registers.length > 2 && simple.registers.map (·.1) == [1#5, 2#5] && simple.bytes.isEmpty &&
+      simple.replies.all fun r => r.registers.isEmpty && r.bytes.isEmpty && r.parts.isEmpty
+  | none => false
 
 /-- The answers of `compare` for claim files with calls -/
 def compared (dir : FilePath) : IO Result := do
@@ -139,7 +166,15 @@ def suite : Suite where
     let pairs ← table.mapM fun (label, c, expected) => finds label c expected
     let alike ← [("a register that the called function may change", changedByCall),
       ("a byte that only a scratch part has", scratchByte),
-      ("a register that the called function perhaps reads", perhapsRead)].mapM fun (label, c) => finds label c false
-    return .all (pairs ++ alike ++ [← compared dir])
+      ("a register that the called function perhaps reads", perhapsRead),
+      ("a number in a protected register and in the stack frame", keptAcrossCall),
+      ("a register that may differ at the end", otherScratchRegister)].mapM fun (label, c) => finds label c false
+    let same ← [("the same calls", twice), ("a register that the called function may change", changedByCall),
+      ("a byte that only a scratch part has", scratchByte),
+      ("a number in a protected register and in the stack frame", keptAcrossCall),
+      ("a register that may differ at the end", otherScratchRegister)].mapM fun (label, c) => do
+        return check s!"{label}: no trial run differs" (← quiet c)
+    let simple := check "a difference that perhaps does not count is shown with few numbers" perhapsSimplified
+    return .all (pairs ++ alike ++ same ++ [simple, ← compared dir])
 
 end Tests.CallDifferent
