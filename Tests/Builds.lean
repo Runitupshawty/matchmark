@@ -22,8 +22,8 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
       count.set (i + 1)
       return (words[i]?.getD "unknown", ["reason", "second\nthird"])
     let say (line : String) := events.modify (· ++ [line])
-    let code ← Builds.answer old new folder ask say
-    return (code, ← events.get)
+    let report ← Builds.answer old new folder ask say
+    return (report.code, ← events.get)
   let folder := dir / "answers"
   let (code, lines) ← run folder ["equivalent", "unknown", "different"]
   let expected := [
@@ -52,7 +52,7 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
   let (priorityCode, priorityLines) ← run (dir / "priority") priorityWords
   let emptyLines ← IO.mkRef ([] : List String)
   let table : System.FilePath := "Tests/data/elf-table.elf"
-  let zero ← Builds.answer table table (dir / "zero") (fun _ => pure ("error", []))
+  let zeroReport ← Builds.answer table table (dir / "zero") (fun _ => pure ("error", []))
     (fun line => emptyLines.modify (· ++ [line]))
   let zeroLines ← emptyLines.get
   let full := dir / "full"
@@ -92,9 +92,10 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
   let gone := dir / "old.elf"
   IO.FS.writeBinFile gone (← IO.FS.readBinFile old)
   let said ← IO.mkRef ([] : List String)
-  let noClaimCode ← Builds.answer gone new (dir / "no-claim") (fun _ => do
+  let noClaimReport ← Builds.answer gone new (dir / "no-claim") (fun _ => do
     IO.FS.removeFile gone
     return ("equivalent", [])) (fun line => said.modify (· ++ [line]))
+  let noClaimCode := noClaimReport.code
   let noClaimLines ← said.get
   let noClaimFiles ← (dir / "no-claim").readDir
   let reason (name : String) : IO String := do
@@ -110,7 +111,7 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     check "unknown exit and lines" (unknownCode == 2 && unknownLines == expectedFor (dir / "unknown") unknownWords),
     check "difference takes precedence" (priorityCode == 1 &&
       priorityLines == expectedFor (dir / "priority") priorityWords),
-    check "same build exit and lines" (zero == 0 && zeroLines ==
+    check "same build exit and lines" (zeroReport.code == 0 && zeroLines ==
       ["same code                   add_table", "data is the same"]),
     check "nonempty folder refused before output" (fullError && contents == "unchanged"),
     check "file refused before output" (fileError && fileContents == "unchanged"),
