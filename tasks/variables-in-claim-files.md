@@ -2,7 +2,7 @@
 title: Name variables that moved in claim files
 milestone: 5
 order: 72
-status: open
+status: done
 needs: moved-variables
 size: medium
 touches: Matchmark/Trusted/ClaimFile.lean, Matchmark/Show.lean, docs/claim-file.md, Tests/ClaimFile.lean

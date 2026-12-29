@@ -635,6 +635,17 @@ FILE_MISTAKES = [
     ('holds in calls dropped', 'if holds.isSome then throw', 'if false then throw'),
     ('render holds byte order reversed', '("0x" ++ (byte 3 ++ byte 2 ++ byte 1 ++ byte 0)',
      '("0x" ++ (byte 0 ++ byte 1 ++ byte 2 ++ byte 3)'),
+    ('variable left and right exchanged',
+     'left := ← need "left" (text number)\n    right := ← need "right" (text number)\n    size',
+     'left := ← need "right" (text number)\n    right := ← need "left" (text number)\n    size'),
+    ('constant variable read as data', '| "constant" => .ok .constant', '| "constant" => .ok .data'),
+    ('address arguments read into the results', 'optional "addressResults" [] several',
+     'optional "addressArgs" [] several'),
+    ('value of gp left out', '(get "gp").elim (.ok none) fun x => within "gp" (some <$> globalPointers x)',
+     '.ok none'),
+    ('shared bytes checked on the left only', '[("left", x.left, y.left), ("right", x.right, y.right)]',
+     '[("left", x.left, y.left)]'),
+    ('variable one byte too small', 'then .ok n else .error count', 'then .ok (n - 1) else .error count'),
 ]
 
 BUILDS_FILE = Path('Matchmark/Builds.lean')
@@ -729,8 +740,8 @@ CALLS_MISTAKES = [
      ''),
     ('calls claim file does not escape a name', CLAIM_FILE, 's!"\\{\\"name\\": {quote f.name}, ',
      's!"\\{\\"name\\": \\"{f.name}\\", '),
-    ('calls claim file says that every function returns', CLAIM_FILE, '\\"returns\\": {f.returns}}"',
-     '\\"returns\\": true}"'),
+    ('calls claim file says that every function returns', CLAIM_FILE, '\\"returns\\": {f.returns}{more number}}"',
+     '\\"returns\\": true{more number}}"'),
     ('calls claim file exchanges left and right', CLAIM_FILE,
      's!"  \\"left\\": {pieces c.left},\\n"', 's!"  \\"left\\": {pieces c.right},\\n"'),
     ('calls certificate takes an input', CERTIFICATE, '| .ok _, .calls _ => throw "a claim with calls has no input"',
@@ -804,7 +815,8 @@ def run(command, cwd):
                           stderr=subprocess.STDOUT, timeout=300)
 
 def prepare(folder):
-    for path in ('Matchmark', 'Tests'):
+    # the claim file tests also load the claims of the examples
+    for path in ('Matchmark', 'Tests', 'examples'):
         shutil.copytree(ROOT / path, folder / path)
     for path in ('lakefile.toml', 'lean-toolchain'):
         shutil.copy2(ROOT / path, folder / path)

@@ -310,15 +310,8 @@ def little (left right : List Nat) (nothingWritten : Bool) : List String :=
     if numbers.isEmpty then none else some s!"No trial run got to {instructions numbers} of the {side} code.") ++
   (if nothingWritten then ["Neither side writes anything that is compared."] else [])
 
-/--
-Names come from the files. A character that could start a new line, move the cursor or reorder the text
-is written as `?`, so that a name cannot pose as a line of the output.
--/
-def printable (line : String) : String :=
-  line.map fun c =>
-    let n := c.val
-    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
-    else c
+/-- Text from a file, with no character that could make it pose as other output (`ClaimFile.printable`). -/
+def printable (line : String) : String := ClaimFile.printable line
 
 /-- A name from a claim file. It cannot start a line of its own or move the cursor. -/
 def named (f : Calls.Function) : String := printable f.name
@@ -387,13 +380,42 @@ def pieces (calls : List (Word × Calls.Function)) (code : List Calls.Piece) : L
       (pc + .ofNat 32 i.size, s!"  0x{pc.toHex}  {raw}  {text}{atCall calls code pc i}" :: lines)
     lines.2.reverse
 
-/-- A claim with calls: the functions, then both sides of the code. -/
-def withCalls (c : Calls.Claim) : String :=
+/--
+A claim with calls: the functions, then both sides of the code. `more` is what is said behind the description of a
+function; the function that is compared has the number 0, the named ones have the numbers from 1.
+-/
+def withCalls (c : Calls.Claim) (more : Nat → String := fun _ => "") : String :=
   "\n".intercalate <|
-    [s!"Compared function: {description c.function}"] ++
-    c.calls.map (fun f => s!"Named function: {description f}") ++
+    [s!"Compared function: {description c.function}{more 0}"] ++
+    (c.calls.zipIdx.map fun (f, i) => s!"Named function: {description f}{more (i + 1)}") ++
     ["Left:"] ++ pieces (c.calls.map fun f => (f.left, f)) c.left ++
     ["Right:"] ++ pieces (c.calls.map fun f => (f.right, f)) c.right
+
+/-- One variable, with the words in it that count as addresses. -/
+def variable_ (x : Variables.Variable) : String :=
+  let kind := match x.kind with
+    | .data => "data (read and written)"
+    | .constant => "constant (only read, no function changes it)"
+    | .code => "code (only its address counts)"
+  let amount := if x.size == 1 then "1 byte" else s!"{x.size} bytes"
+  let words := if x.addresses.isEmpty then "none"
+    else "4-byte words from byte " ++ ", ".intercalate (x.addresses.map toString)
+  s!"{printable x.name}: left at 0x{x.left.toHex}, right at 0x{x.right.toHex}, {amount}, {kind}\n" ++
+    s!"  addresses in it: {words}"
+
+/-- The registers of a function that hold an address, at the call and at the return. -/
+def addressRegisters (f : Variables.Function) : String :=
+  let regs (r : List Reg) := if r.isEmpty then "none" else registers r
+  let back := (f.results ++ Calls.kept).eraseDups.filter f.addressAtReturn
+  s!"\n  addresses at the call: {regs f.addressArgs}\n  addresses at the return: {regs back}"
+
+/-- A claim about moved variables: the claim with calls, then what moved. -/
+def withVariables (c : Variables.Claim) : String :=
+  let gp := c.gp.elim "gp: the same value on both sides" fun (left, right) =>
+    s!"gp: 0x{left.toHex} on the left, 0x{right.toHex} on the right"
+  let addresses (number : Nat) := ((c.function :: c.calls)[number]?).elim "" addressRegisters
+  "\n".intercalate <| withCalls (ClaimFile.unmoved c) addresses ::
+    c.variables.map (fun x => s!"Variable: {variable_ x}") ++ [gp]
 
 def claimAny : Challenge.AnyClaim → String
   | .rv32 c => claim c
@@ -446,5 +468,6 @@ def loaded (l : ClaimFile.Loaded) : String :=
 def asked : ClaimFile.Asked → String
   | .plain l => loaded l
   | .calls c refused => s!"{withCalls c}\n" ++ refused.elim "" fun reason => s!"No verdict: {reason}\n"
+  | .variables c refused => s!"{withVariables c}\n" ++ refused.elim "" fun reason => s!"No verdict: {reason}\n"
 
 end Matchmark.Show

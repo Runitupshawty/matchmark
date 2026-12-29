@@ -1,0 +1,7 @@
+{
+  "truth": "equivalent",
+  "answer": "unknown",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim with a1 below 2, and no load or store that the claim does not allow; reproduce with examples/evidence.py. For every length that the claim allows: exhaustive.py runs the machine words natively on all buffers of 0 to 4 bytes, with the buffer and the table at fixed addresses.",
+  "description": "CRC-32 of up to four bytes, bit by bit against one lookup per byte in a table of 256 words.",
+  "seconds": 30
+}

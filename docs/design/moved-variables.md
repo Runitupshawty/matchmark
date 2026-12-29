@@ -2,9 +2,10 @@
 
 What the answers mean when two builds of a program have a global variable, a constant or a function at another
 address in each. The definitions are in [`Matchmark/Trusted/Variables.lean`](../../Matchmark/Trusted/Variables.lean),
-next to those for [calls](calls.md), which they extend. `matchmark` does not use them for a verdict: no claim file,
-search or judge knows them. They say what such a verdict has to mean, and hand proofs in
-[`Tests/Variables.lean`](../../Tests/Variables.lean) show them on small examples.
+next to those for [calls](calls.md), which they extend. A [claim file](../claim-file.md#variables-that-moved) can
+say what moved, and `matchmark show` prints it. The search and the judge do not know these definitions, so `matchmark`
+gives no verdict with them: `matchmark compare` answers `unknown`. The definitions say what such a verdict has to
+mean, and hand proofs in [`Tests/Variables.lean`](../../Tests/Variables.lean) show them on small examples.
 
 The two versions of the code are called the left and the right side.
 
@@ -207,7 +208,8 @@ clears the two words of an array of 8 bytes, and the proof follows both of its r
   Where its two values are near, its bytes do not count for `different`, and the answer is `unknown`.
 - Calls in which an argument, a word marked as an address, or the answer of a named function is an address just behind
   the end of a variable, such as an `end` pointer. Such an address is not the address of a byte of the variable.
-- Two entries of `calls` with the same `Calls.Function` part: the definitions read both as the first one.
+- Two entries of `calls` with the same `Calls.Function` part: the definitions read both as the first one. A claim file
+  cannot have them, because it refuses two named functions with one name.
 - Addresses in the stack: they are numbers, as for [calls](calls.md).
 - That a claim without variables asks for the same as the claim of `Calls.lean` holds by the definitions, but it is
   not proved.
