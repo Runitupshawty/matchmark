@@ -52,6 +52,8 @@ inductive Cond
   | below (reg : Reg) (value : Word)
   /-- the register is a multiple of this number, read as an unsigned number -/
   | multipleOf (reg : Reg) (n : Nat)
+  /-- the register, read as a signed number, fits in this many bits -/
+  | signed (reg : Reg) (bits : Nat)
   /-- the two parts share no byte -/
   | apart (a b : Part)
   deriving DecidableEq, Repr
@@ -61,6 +63,7 @@ def Cond.Holds (r : Regs) : Cond → Prop
   | .eq reg value => read r reg = value
   | .below reg value => (read r reg).toNat < value.toNat
   | .multipleOf reg n => (read r reg).toNat % n = 0
+  | .signed reg bits => -(2 ^ (bits - 1) : Int) ≤ (read r reg).toInt ∧ (read r reg).toInt < 2 ^ (bits - 1)
   | .apart a b => ∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)
 
 /-- Bytes of memory that hold given numbers when the code is entered. -/

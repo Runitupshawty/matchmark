@@ -40,7 +40,7 @@ structure Problem where
 def conditionRows : List Cond → Regs → List Word
   | [], _ => []
   | .eq _ _ :: rest, r => conditionRows rest r
-  | .multipleOf .. :: rest, r | .apart .. :: rest, r => conditionRows rest r
+  | .multipleOf .. :: rest, r | .signed .. :: rest, r | .apart .. :: rest, r => conditionRows rest r
   | .below reg value :: rest, r =>
     value :: opRows .sltu (read r reg) value ++ conditionRows rest r
 
@@ -49,6 +49,7 @@ def conditions : List Cond → State → State
   | [], s => s
   -- the solver does not learn which parts of memory are apart
   | .apart .. :: rest, s => conditions rest s
+  | .signed .. :: rest, s => conditions rest s
   | .multipleOf reg n :: rest, s =>
     conditions rest { s with known := .multiple (s.row reg.toNat) n :: s.known }
   | .eq reg value :: rest, s =>
@@ -225,6 +226,9 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
         · exact fits.known k hk
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
+    | signed _ _ =>
+      simp only [conditions, conditionRows]
+      exact ih fits (fun c hc => hr c (.tail _ hc)) new
     | apart _ _ =>
       simp only [conditions, conditionRows]
       exact ih fits (fun c hc => hr c (.tail _ hc)) new

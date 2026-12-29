@@ -28,6 +28,8 @@ structure Question where
   ranges : List (Nat × Nat)
   /-- what the value in a place has to be a multiple of -/
   multipleOf : Nat → Nat := fun _ => 1
+  /-- the value to try in a place instead of this one, because of the other conditions about that place alone -/
+  inRange : Nat → BitVec 32 → BitVec 32 := fun _ v => v
   outcome : Nat → Values → Outcome
   steps : Nat → Values → Option Nat
   straight : Bool
@@ -38,9 +40,11 @@ def Question.search (q : Question) (start : Values) (deadline : Nat)
   if ← shows start then return start
   let fit (i : Nat) (v : BitVec 32) : BitVec 32 :=
     let step := q.multipleOf i
+    let v := q.inRange i v
     if step = 1 then v else .ofNat 32 (v.toNat - v.toNat % step)
   let values := q.sources.map fun i =>
-    (i, (if q.multipleOf i = 1 then q.candidates else (q.candidates.map (fit i)).eraseDups).toArray)
+    let fitted := q.candidates.map (fit i)
+    (i, (if fitted == q.candidates then q.candidates else fitted.eraseDups).toArray)
   -- one register at a time
   for k in [:q.candidates.length] do
     if deadline < (← IO.monoMsNow) then return none
