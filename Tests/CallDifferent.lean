@@ -121,6 +121,46 @@ def keptAcrossCall : Calls.Claim := claim { f with args := [10#5], results := [1
 def otherScratchRegister : Calls.Claim := claim { f with results := [10#5] }
   [0x00100293#32, 0x00008067#32] [0x00200293#32, 0x00008067#32] [g]
 
+/-- `g(1)` and `g(2)` with the number in `a0`, and `g` only for `a0 = 7`: the description does not cover the calls. -/
+def assumeBroken : Calls.Claim := claim f
+  [0xff010113#32, 0x00112623#32, 0x00100513#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [0xff010113#32, 0x00112623#32, 0x00200513#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [{ g with args := [10#5], assume := [.eq 10#5 7#32] }]
+
+/-- `g(1)` and `g(2)` with the number in `a0`, and a stack frame of 8 bytes: `sp` is no multiple of 16 at the call. -/
+def unalignedArgument : Calls.Claim := claim f
+  [0xff810113#32, 0x00112223#32, 0x00100513#32, 0x7f5010ef#32, 0x00412083#32, 0x00810113#32, 0x00008067#32]
+  [0xff810113#32, 0x00112223#32, 0x00200513#32, 0x7f5010ef#32, 0x00412083#32, 0x00810113#32, 0x00008067#32]
+  [{ g with args := [10#5] }]
+
+/-- `char b[4]; g(b); return b[1];` on both sides. `g` fills the four bytes. -/
+def bufferCode : List RV32.Word :=
+  [0xfe010113#32, 0x00112e23#32, 0x00810513#32, 0x7f5010ef#32, 0x00914503#32, 0x01c12083#32, 0x02010113#32,
+    0x00008067#32]
+
+def gFills : Calls.Function := { g with memory := [⟨10#5, 0#32, 4, .fill⟩] }
+
+/-- The same, with the address of the buffer among the arguments of `g` -/
+def addressArgument : Calls.Claim := claim { f with results := [10#5] } bufferCode bufferCode
+  [{ gFills with args := [10#5] }]
+
+/-- The same, with the address of the buffer only in the memory of `g` -/
+def addressInMemory : Calls.Claim := claim { f with results := [10#5] } bufferCode bufferCode [gFills]
+
+/-- `return sp;` on both sides -/
+def addressReturned : Calls.Claim := claim { f with results := [10#5] } [0x00010513#32, 0x00008067#32]
+  [0x00010513#32, 0x00008067#32] [g]
+
+/--
+`return g() == 0x12345678;` with the number from `lui` and `addi`, and `g(); return 0;`. Only one answer of `g`
+shows a difference.
+-/
+def constantOfTwo : Calls.Claim := claim { f with results := [10#5] }
+  [0xff010113#32, 0x00112623#32, 0x7f9010ef#32, 0x123452b7#32, 0x67828293#32, 0x00000593#32, 0x00551463#32,
+    0x00100593#32, 0x00058513#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [0xff010113#32, 0x00112623#32, 0x7f9010ef#32, 0x00000513#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [{ g with results := [10#5] }]
+
 /-- Whether the search finds an example for which the check of the proof holds -/
 def found (c : Calls.Claim) : IO Bool := do
   let result ← find c 5000
@@ -150,12 +190,38 @@ def compared (dir : FilePath) : IO Result := do
   let leftOutFile ← file "left-out.json" leftOut
   let twiceFile ← file "twice.json" twice
   let perhapsFile ← file "perhaps.json" perhapsRead
-  return .all [
+  let unknownWith (label : String) (c : Calls.Claim) (mentions : String) : IO Result := do
+    return Tests.Cli.expect label (← respond ["compare", ← file s!"{label}.json" c]) "unknown" 2 mentions
+  -- a proof about calls is not kept, because the next run could not show its example
+  let answers := dir / "answers"
+  let keptTwice ← [1, 2].mapM fun n => do
+    let answer ← Cli.respond ["compare", leftOutFile] (answers := some answers) (say := fun _ => pure ())
+    return Tests.Cli.expect s!"a call that is left out, with kept proofs, run {n}" answer "different" 1
+      "At call 1 the left side calls g and the right side returns."
+  let kept ← if ← answers.pathExists then
+      pure ((← answers.readDir).toList.map (·.fileName) |>.filter (· ≠ "lock")) else pure []
+  return .all ([
     Tests.Cli.expect "a difference in a register that the function perhaps reads" (← respond ["compare", perhapsFile])
       "unknown" 2 "At call 1, a1 is 0x00000001 on the left and 0x00000002 on the right.",
     Tests.Cli.expect "a call that is left out" (← respond ["compare", leftOutFile]) "different" 1
       "At call 1 the left side calls g and the right side returns.",
-    Tests.Cli.expect "the same calls" (← respond ["compare", twiceFile]) "unknown" 2 "both sides did the same"]
+    Tests.Cli.expect "the same calls" (← respond ["compare", twiceFile]) "unknown" 2 "both sides did the same",
+    ← unknownWith "a condition of the description that does not hold" assumeBroken
+      ("At call 1 on the left side, the description of g does not cover the call: the condition a0 = 0x00000007 " ++
+        "does not hold, as a0 is 0x00000001."),
+    ← unknownWith "a stack pointer that is no multiple of 16 at the call" unalignedArgument
+      "the description of g does not cover the call: sp is 0x00007ef8, which is not a multiple of 16.",
+    ← unknownWith "an address in the stack among the arguments" addressArgument
+      ("a0 holds an address in the stack, which is another number when the two stacks are at different places, " ++
+        "so it cannot be in `arguments` of g"),
+    ← unknownWith "an address in the stack among the arguments: the two numbers" addressArgument
+      "a0 is 0x00007ee8 on the left and 0x40007ee8 on the right.",
+    ← unknownWith "an address in the stack that is returned" addressReturned
+      ("a0 holds an address in the stack, which is another number when the two stacks are at different places. " ++
+        "Code that shows such an address is not equivalent"),
+    Tests.Cli.expect "a constant of lui and addi" (← respond ["compare", ← file "constant.json" constantOfTwo])
+      "different" 1 "Call 1, of g, answers a0 = 0x12345678.",
+    check s!"a proof about calls is not kept: {kept}" kept.isEmpty] ++ keptTwice)
 
 def suite : Suite where
   name := "find call differences"
@@ -172,9 +238,11 @@ def suite : Suite where
     let same ← [("the same calls", twice), ("a register that the called function may change", changedByCall),
       ("a byte that only a scratch part has", scratchByte),
       ("a number in a protected register and in the stack frame", keptAcrossCall),
-      ("a register that may differ at the end", otherScratchRegister)].mapM fun (label, c) => do
+      ("a register that may differ at the end", otherScratchRegister),
+      ("an address in the stack only in the memory of g", addressInMemory)].mapM fun (label, c) => do
         return check s!"{label}: no trial run differs" (← quiet c)
+    let constant ← finds "a constant of lui and addi" constantOfTwo true
     let simple := check "a difference that perhaps does not count is shown with few numbers" perhapsSimplified
-    return .all (pairs ++ alike ++ same ++ [simple, ← compared dir])
+    return .all (pairs ++ alike ++ same ++ [constant, simple, ← compared dir])
 
 end Tests.CallDifferent

@@ -332,21 +332,28 @@ private def Context.compare (x : Context) (l r : Run) : Option Difference :=
 /-- How far apart the two stacks of the second trial are -/
 private def apart : Nat := 0x40000000
 
+/-- A difference, and the two runs that show it -/
+structure Shown where
+  difference : Difference
+  left : Run
+  right : Run
+  /-- the stack of the right side, if it is at another place than the stack of the left side -/
+  moved : Option Stack := none
+
 /--
-The first place where trial runs of the two sides differ, or `none` if they show no difference.
+The first place where trial runs of the two sides differ, with the runs, or `none` if they show no difference.
 
 The runs begin as in `Claim.Different`: on one stack, with the same registers and memory. A difference there can
 count. If there is none, the right side runs again on a stack at another place, with its stack pointer and what
 its stack holds moved there, as `Claim.Equivalent` allows. What differs only then comes from an address in a
 stack, and perhaps does not count.
 -/
-def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) :
-    Option Difference :=
+def trial (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) : Option Shown :=
   let S := input.stack
   let values := input.values
   let both := runs c input answers limit
   match Context.compare ⟨c, S, S, values, values⟩ both.left both.right with
-  | some difference => some difference
+  | some difference => some ⟨difference, both.left, both.right, none⟩
   | none =>
     let up := S.high + apart ≤ 2 ^ 32
     let T : Stack := if up then ⟨S.low + apart, S.high + apart⟩ else ⟨S.low - apart, S.high - apart⟩
@@ -356,6 +363,12 @@ def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit 
       { parts := c.function.regions (regsOf moved)
         first := fun place => input.memory (if T.Has place then place - shift else place) }
     let right := run (c.rightSide (regsOf moved)) T answers c.function.right moved memory limit
-    (Context.compare ⟨c, S, T, values, moved⟩ both.left right).map ({ · with counts := false })
+    (Context.compare ⟨c, S, T, values, moved⟩ both.left right).map fun d =>
+      ⟨{ d with counts := false }, both.left, right, some T⟩
+
+/-- The first place where trial runs of the two sides differ, or `none` if they show no difference (`trial`) -/
+def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) :
+    Option Difference :=
+  (trial c input answers limit).map (·.difference)
 
 end Matchmark.Prove.CallRuns

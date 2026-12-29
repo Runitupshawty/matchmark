@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.CallRuns
 import Matchmark.Prove.Workshop
 import Matchmark.Trusted.ClaimFile
+import Matchmark.Show
 
 /-!
 # Looking for a difference in code with calls
@@ -72,11 +73,20 @@ private def mix (x : UInt64) : UInt64 :=
 private def made (numbers : List Nat) : Nat :=
   (numbers.foldl (fun x n => mix (x ^^^ .ofNat n)) 0).toNat
 
-/-- The constants in a piece of code, and their neighbours -/
+/--
+The constants in a piece of code, and their neighbours. A `lui` that an `addi` on the same register follows makes
+one constant of the two.
+-/
 private def constants (pieces : List Piece) : List Word :=
-  pieces.flatMap fun p => p.code.flatMap fun i => match i.decode with
-    | some (.imm _ _ _ v) | some (.lui _ v) => [v, v + 1#32, v - 1#32]
-    | _ => []
+  pieces.flatMap fun p =>
+    let decoded := p.code.map (·.decode)
+    let single := decoded.flatMap fun
+      | some (.imm _ _ _ v) | some (.lui _ v) => [v]
+      | _ => []
+    let sums := (decoded.zip decoded.tail).filterMap fun
+      | (some (.lui rd v), some (.imm .add rd' rs w)) => if rd' == rd && rs == rd then some (v + w) else none
+      | _ => none
+    (single ++ sums).flatMap fun v => [v, v + 1#32, v - 1#32]
 
 /-- Numbers at the ends of the ranges, and the constants of the code -/
 def numbers (c : Calls.Claim) : Array Word :=
@@ -227,34 +237,45 @@ def replyText (S : Stack) (r : Reply) : Option String :=
 private def placeText (left right : Option String) : String :=
   s!"{left.getD "returns"} on the left and {right.getD "returns"} on the right"
 
+/-- The runs that show the difference, or the runs on one stack if there is none -/
+private def shownRuns (c : Calls.Claim) (e : Example) : Run × Run × Option Stack :=
+  match trial c e.input e.answer with
+  | some s => (s.left, s.right, s.moved)
+  | none => let both := runs c e.input e.answer; (both.left, both.right, none)
+
 /-- Where the two sides differ, in words -/
 def differenceText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
-  let both := runs c e.input e.answer
+  let (left, right, moved) := shownRuns c e
   let at' := match d.call with | some k => s!"At call {k}" | none => "At the end"
   let event (r : Run) (k : Nat) : Option Event := r.calls[k - 1]?
   let values : Option (Fast.Values × Fast.Values × Fast.Memory × Fast.Memory) := match d.call with
-    | some k => match event both.left k, event both.right k with
+    | some k => match event left k, event right k with
       | some l, some r => some (l.values, r.values, l.memory, r.memory)
       | _, _ => none
-    | none => match both.left.stop, both.right.stop with
+    | none => match left.stop, right.stop with
       | .returned _ l lm, .returned _ r rm => some (l, r, lm, rm)
       | _, _ => none
-  match d.place, values with
-  | .function l r, _ =>
-    let side (name : Option String) := match name with | some g => s!"calls {g}" | none => "returns"
-    s!"{at'} the left side {side l} and the right side {side r}."
-  | .register i, some (l, r, _, _) =>
-    s!"{at'}, {regText i} is {hex (Fast.get l i)} on the left and {hex (Fast.get r i)} on the right."
-  | .byte a b, some (_, _, lm, rm) =>
-    s!"{at'}, the byte at {hex a} on the left is {byteHex (byteAt lm a)}, and the byte at {hex b} on the right " ++
-      s!"is {byteHex (byteAt rm b)}."
-  | .target, _ => s!"{at'}, the two sides return to other addresses."
-  | .register i, none => s!"{at'}, {regText i} differs."
-  | .byte a b, none => s!"{at'}, the byte at {hex a} on the left and the byte at {hex b} on the right differ."
-  | .conditions, _ => s!"{at'}, the description of the called function covers the call on one side only."
-  | .overlap a b, _ => s!"{at'}, the parts that the called function gets share the byte at {hex a} on the left " ++
-      s!"and not the byte at {hex b} on the right, or the other way round."
-  | .unfinished, _ => s!"{at'}, one side does not get to a call or to its end."
+  let text := match d.place, values with
+    | .function l r, _ =>
+      let side (name : Option String) := match name with | some g => s!"calls {g}" | none => "returns"
+      s!"{at'} the left side {side l} and the right side {side r}."
+    | .register i, some (l, r, _, _) =>
+      s!"{at'}, {regText i} is {hex (Fast.get l i)} on the left and {hex (Fast.get r i)} on the right."
+    | .byte a b, some (_, _, lm, rm) =>
+      s!"{at'}, the byte at {hex a} on the left is {byteHex (byteAt lm a)}, and the byte at {hex b} on the " ++
+        s!"right is {byteHex (byteAt rm b)}."
+    | .target, _ => s!"{at'}, the two sides return to other addresses."
+    | .register i, none => s!"{at'}, {regText i} differs."
+    | .byte a b, none => s!"{at'}, the byte at {hex a} on the left and the byte at {hex b} on the right differ."
+    | .conditions, _ => s!"{at'}, the description of the called function covers the call on one side only."
+    | .overlap a b, _ => s!"{at'}, the parts that the called function gets share the byte at {hex a} on the " ++
+        s!"left and not the byte at {hex b} on the right, or the other way round."
+    | .unfinished, _ => s!"{at'}, one side does not get to a call or to its end."
+  match moved with
+  | some T => text ++ s!" In this run the stack of the right side is from {hex (.ofNat 32 T.low)} up to " ++
+      s!"{hex (.ofNat 32 T.high)}, and the stack of the left side from {hex (.ofNat 32 e.stack.low)} up to " ++
+      s!"{hex (.ofNat 32 e.stack.high)}."
+  | none => text
 
 /-- The lines that the answer shows for an example -/
 def Example.lines (c : Calls.Claim) (e : Example) : List String :=
@@ -296,16 +317,83 @@ def find (c : Calls.Claim) (milliseconds : Nat) (trials : Nat := 2000) : IO Foun
     | none => pure ()
   return found
 
+/-- Which part of `Function.Ready` does not hold for a call with these registers, in words -/
+private def notReady (f : Calls.Function) (S : Stack) (values : Fast.Values) : String :=
+  let r := regsOf values
+  let sp := Fast.get values 2#5
+  let value (i : Reg) := s!"{regText i} is {hex (Fast.get values i)}"
+  if sp.toNat % 16 != 0 then s!"sp is {hex sp}, which is not a multiple of 16"
+  else if S.low + f.stack > sp.toNat then s!"sp is {hex sp}, and there are fewer than {f.stack} bytes of stack below it"
+  else if sp.toNat > S.high then s!"sp is {hex sp}, which is above the stack"
+  else match f.assume.find? (fun cond => !decide (cond.Holds r)) with
+    | some cond =>
+      let reg := match cond with
+        | .eq i _ | .below i _ | .multipleOf i _ => s!", as {value i}"
+        | .apart .. => ""
+      s!"the condition {Show.condition cond} does not hold{reg}"
+    | none => "a part of its memory is in the free stack below sp, or a part found from sp is not in the stack"
+
+/--
+The first call that a description does not cover, or the first side that does not return to a multiple of four,
+in words. Up to the call `k`, or to the end.
+-/
+private def uncovered (S : Stack) (k : Option Nat) (left right : Run) : Option String :=
+  let upTo (r : Run) := match k with | some k => r.calls.take k | none => r.calls
+  let call := ((upTo left).zipIdx.map (·, "left") ++ (upTo right).zipIdx.map (·, "right")).filter (!·.1.1.ready)
+    |>.mergeSort (fun a b => a.1.2 ≤ b.1.2) |>.head?
+  match call with
+  | some ((event, n), side) =>
+    some (s!"At call {n + 1} on the {side} side, the description of {event.function.name} does not cover the " ++
+      s!"call: {notReady event.function S event.values}. Only calls that the descriptions cover count.")
+  | none =>
+    let misaligned (side : String) : Stop → Option String
+      | .returned target .. => if target &&& 3#32 != 0#32 then
+          some s!"The {side} side returns to {hex target}, which is not a multiple of four." else none
+      | _ => none
+    (misaligned "left" left.stop).orElse fun _ => misaligned "right" right.stop
+
+/-- The value of a register at the call `k`, or at the end, on each side -/
+private def registerAt (k : Option Nat) (left right : Run) (i : Reg) : Option (Word × Word) :=
+  match k with
+  | some k => match left.calls[k - 1]?, right.calls[k - 1]? with
+    | some l, some r => some (Fast.get l.values i, Fast.get r.values i)
+    | _, _ => none
+  | none => match left.stop, right.stop with
+    | .returned _ l _, .returned _ r _ => some (Fast.get l i, Fast.get r i)
+    | _, _ => none
+
+/-- Why a difference that shows up only with the two stacks at different places does not count, in words -/
+private def movedText (S T : Stack) (d : Difference) (called : Option Calls.Function) (left right : Run) : String :=
+  let another := "which is another number when the two stacks are at different places"
+  let shift : Word := .ofNat 32 T.low - .ofNat 32 S.low
+  let address (i : Reg) := match registerAt d.call left right i with
+    | some (l, r) => S.low ≤ l.toNat && l.toNat ≤ S.high && r == l + shift
+    | none => false
+  let notShown := "Code that shows such an address is not equivalent, but a difference that counts needs the two " ++
+    "stacks at one place, where none shows."
+  match d.place, called with
+  | .register i, some g =>
+    if !address i then "It shows up only with the stack of the right side at another place."
+    else
+      let field := if i ∈ g.args then some "arguments" else if i ∈ g.mayRead then some "mayRead" else none
+      match field with
+      | some field => s!"{regText i} holds an address in the stack, {another}, so it cannot be in `{field}` " ++
+          s!"of {g.name}: leave it out of `{field}`, and name the memory at that address in `memory`."
+      | none => s!"{regText i} holds an address in the stack, {another}. {notShown}"
+  | .register i, none =>
+    if address i then s!"{regText i} holds an address in the stack, {another}. {notShown}"
+    else "It shows up only with the stack of the right side at another place."
+  | .byte .., _ => s!"The code stores an address in the stack where it counts, {another}. {notShown}"
+  | _, _ => "It shows up only with the stack of the right side at another place."
+
 /-- Why a difference that the trials found perhaps does not count, in words -/
 def perhapsText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
-  let called : Option Calls.Function := d.call.bind fun k =>
-    ((runs c e.input e.answer).left.calls[k - 1]?).map (·.function)
-  let elsewhere := "It shows up only with the stack of the right side at another place, or after a call that a " ++
-    "description does not cover."
-  let why := match d.place, called with
+  let (left, right, moved) := shownRuns c e
+  let called : Option Calls.Function := d.call.bind fun k => (left.calls[k - 1]?).map (·.function)
+  let other := match d.place, called with
     | .register i, some g =>
       if i ∈ g.mayRead then s!"{g.name} perhaps reads {regText i}: only a register that it reads for certain counts."
-      else elsewhere
+      else s!"Only registers that {g.name} reads for certain count at the call."
     | .byte .., some g => s!"Only bytes of the parts that {g.name} reads count at the call, and only while both " ++
       "stacks are at the same place."
     | .function .., _ => "A description does not cover the call, or the side that returns does not return to a " ++
@@ -314,7 +402,10 @@ def perhapsText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
     | .conditions, _ => "Only calls that the descriptions cover count."
     | .overlap .., _ => "The called function can tell the two calls apart only by where its parts are."
     | .unfinished, _ => "A side that does not get to a call or to its end shows no difference."
-    | _, _ => elsewhere
+    | _, _ => "It is not one of the differences that count."
+  let why := match moved with
+    | some T => movedText e.stack T d called left right
+    | none => (uncovered e.stack d.call left right).getD other
   s!"With {e.inputText}, the trial runs differ, and the difference perhaps does not count. " ++
     s!"{differenceText c e d} {why}"
 

@@ -185,7 +185,8 @@ are two such pairs from a compiler.
 
 - The first trial has all registers and memory 0, and each named function answers 0. The others take numbers from 0,
   1, 2, `0x7fffffff`, `0x80000000`, `0xffffffff`, `0xff`, `0x80`, `0xffff`, `0x8000`, and the constants of the code and
-  their neighbours. In most trials, most numbers are 0.
+  their neighbours. A `lui` followed by an `addi` on the same register gives one constant, their sum. In most trials,
+  most numbers are 0.
 - The stack pointer is a multiple of 16 with room below it for the compared function and the deepest called one. The
   stack goes from there up past the parts that the compared function gets on the stack.
 - The first call of each side gets the same answer, and so does the second, and so on: the registers, the bytes
@@ -196,7 +197,8 @@ the conditions at each call, that each call cannot tell the sides apart before t
 the description, and the difference itself, and it is the same check that the proof evaluates. The search then leaves
 out each number of the input and of the answers that is not needed for the difference, and the proof is
 `different_of_check` with the simplest example and `decide +kernel`. The answer shows the input, what each call answers,
-and where the sides differ:
+and where the sides differ. These lines come from the search; the judge checks the proof, which holds the same
+numbers:
 
 ```text
 different
@@ -205,9 +207,16 @@ With ra = 0x00000100, sp = 0x00007f00, all other registers 0, all memory 0, and 
   At call 2 the left side returns and the right side calls g.
 ```
 
-If the trial runs only differ in a way that perhaps does not count, such as in a `mayRead` register or after a call
-that could tell the sides apart, the answer is `unknown`, and the reason names the call and the register or the byte.
-Call order always counts, so there is no pair of calls in another order that does not differ.
+If the trial runs only differ in a way that perhaps does not count, the answer is `unknown`, and the reason names the
+call and the register or the byte, and says why it does not count:
+
+- `g` perhaps reads the register (`mayRead`), or the byte is not in a part that `g` reads.
+- A description does not cover a call: the reason names the call and what fails, such as `sp` not a multiple of 16 or
+  a condition of `assume`.
+- The difference shows up only with the two stacks at different places. Then a register or a byte holds an address in
+  the stack. An address in `arguments` is better left out, with the memory at it named in `memory`.
+
+Two sides that call the same functions in another order always differ.
 
 ## How a claim names a function
 
