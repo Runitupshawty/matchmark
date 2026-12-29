@@ -91,6 +91,8 @@ structure Plan where
   apart : List Apart := []
   /-- the instructions behind which a place becomes two, for the results 0 and 1, if there are `turns` -/
   split : List Nat := []
+  /-- the tables from which a load or store takes the number that its address names -/
+  tables : List Table := []
   deriving DecidableEq, Repr
 
 /-- The order in which the open places go on. -/
@@ -104,7 +106,7 @@ def side (code : List Encoded) (layout : Layout) (plan : Plan) (t : State) (fact
     Option Paths :=
   match Paths.start code t facts with
   | none => none
-  | some s => s.along code (lines code) layout plan.order plan.steps
+  | some s => s.along code (lines code) { layout with tables := plan.tables } plan.order plan.steps
 
 /-- The place behind the last instruction, and all others, from which the code still has to go on. -/
 def Paths.ended (code : List Encoded) (s : Paths) : Option (Place × List Place) :=
@@ -366,7 +368,8 @@ theorem side_fits {code : List Encoded} {parts : List Region} {cells : List (Wor
   split at h
   · cases h
   · rename_i hs
-    exact Paths.along_fits (Paths.start_fits hs next fits row holds) began h
+    exact Paths.along_fits (layout := { layout with tables := plan.tables }) (Paths.start_fits hs next fits row holds)
+      ⟨began.row, began.layout.width, began.layout.slots⟩ h
 
 /--
 The place behind the last instruction has the registers and cells of some state in its rows. The code returns

@@ -146,7 +146,19 @@ def proved : List (String × Armv6M.Claim) := [
   ("a register that may differ", registers (flags [0x2307] [] [] [3])),
   ("a return address that is given", { andsTwice with assume := [.eq 14 5] }),
   -- `movs r0, #1` behind the first return, and a halfword that is no instruction
-  ("code behind a return", { swapped with left := swapped.left ++ [0x2001, ret, 0xffff] })] ++
+  ("code behind a return", { swapped with left := swapped.left ++ [0x2001, ret, 0xffff] }),
+  -- `movs r0, #255; ands r0, r1`
+  ("uxtb keeps the lowest byte", registers (flags [0xb2c8] [0x20ff, 0x4008])),
+  -- `lsls r0, r1, #16; lsrs r0, r0, #16`, and the same shifts by 24 and with `asrs`
+  ("uxth is two shifts", registers (flags [0xb288] [0x0408, 0x0c00])),
+  ("sxth is two shifts", registers (flags [0xb208] [0x0408, 0x1400])),
+  ("sxtb is two shifts", registers (flags [0xb248] [0x0608, 0x1600])),
+  ("a word reversed twice", registers (flags [0xba08, 0xba00] [0x0008])),
+  ("halfwords reversed twice", registers (flags [0xba48, 0xba40] [0x0008])),
+  -- `movs r2, #16; movs r0, r1; rors r0, r2`
+  ("rev and rev16 swap the halfwords", registers (flags [0xba08, 0xba40] [0x2210, 0x0008, 0x41d0] [] [2])),
+  ("revsh is rev16 and sxth", flags [0xbac8] [0xba48, 0xb200]),
+  ("uxth of a byte changes nothing, the flags either", flags [0xb2c8, 0xb280] [0xb2c8])] ++
   oneFlag.map fun (flag, c) => (s!"all but the flag {flag}", registers c)
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
@@ -204,7 +216,17 @@ def refuted : List (String × Armv6M.Claim) := [
   -- `movs r2, #31; ands r2, r1; lsrs r0, r2`
   ("five bits of the amount are not enough", registers (flags [0x40c8] [0x221f, 0x400a, 0x40d0] [] [2])),
   -- `movs r2, #127` in the same place
-  ("seven bits of the amount are not enough", registers (flags [0x40c8] [0x227f, 0x400a, 0x40d0] [] [2]))] ++
+  ("seven bits of the amount are not enough", registers (flags [0x40c8] [0x227f, 0x400a, 0x40d0] [] [2])),
+  -- each byte instruction against one that differs from it in the sign, in the width or in the order
+  ("sxtb is not uxtb", registers (flags [0xb248] [0xb2c8])),
+  ("sxth is not uxth", registers (flags [0xb208] [0xb288])),
+  ("uxtb is not uxth", registers (flags [0xb2c8] [0xb288])),
+  ("uxth is not a move", registers (flags [0xb288] [0x0008])),
+  ("rev is not rev16", registers (flags [0xba08] [0xba48])),
+  -- `movs r2, #16; movs r0, r1; rors r0, r2`
+  ("rev16 does not swap the halfwords", registers (flags [0xba48] [0x2210, 0x0008, 0x41d0] [] [2])),
+  ("revsh is not sxth", registers (flags [0xbac8] [0xb208])),
+  ("uxtb keeps the flags and ands does not", flags [0xb2c8] [0x20ff, 0x4008])] ++
   oneFlag.map fun (flag, c) => (s!"only the flag {flag}", c)
 
 def suite : Suite where

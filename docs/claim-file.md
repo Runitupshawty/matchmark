@@ -148,15 +148,17 @@ Compared: the return address, all registers except t0-t6, and every byte of memo
 This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
 ```
 
-`equivalent` is possible for loads and stores of every size at addresses that are a register's first value plus
-a constant, as in a stack frame or in a loop through an array of fixed length. The claim has to say what the
-code relies on:
+`equivalent` is possible for loads and stores of every size at two kinds of addresses. One is a register's first value
+plus a constant, as in a stack frame or in a loop through an array of fixed length. The other one depends on the input,
+as in [`table[x & 15]`](../examples/table-lookup/), and is in one part of memory, which has at most 256 numbers of the
+size that is loaded or stored. The claim has to say what the code relies on:
 
 - `memory` has a part around all bytes that the code uses, and those that it stores to are in a `write` or
   `scratch` part.
 - `assume` has `multipleOf` for the register, with 4 or a larger number if the code uses words (`lw`, `sw`), and
   with 2 for halfwords (`lh`, `lhu`, `sh`). An access at an address that is not a multiple of its size has no
   verdict. Code that uses only bytes needs no such condition.
+- `assume` has a [`below`](#the-keys) condition for an index, if the code itself does not keep it inside the table.
 - `assume` has an `apart` condition for each part that the code stores to and each other part that it uses,
   unless the two are at the same register. For two buffers and a stack, these are three conditions.
 
@@ -164,9 +166,8 @@ The examples [`clear-ten-words`](../examples/clear-ten-words/),
 [`copy-four-words`](../examples/copy-four-words/) and
 [`reverse-four-words`](../examples/reverse-four-words/) have such claims, for one buffer, for two, and for
 two with a stack. In [`word-from-bytes`](../examples/word-from-bytes/) one side loads a word and the other its
-four bytes. For [addresses that are calculated](../tasks/calculated-addresses.md) in another way, proofs are
-planned. If such code shows no difference, the answer is `unknown`, and the reason names the instruction. The
-judge, the part of Matchmark that has a proof checked, can check a proof about any load or store that is
+four bytes. In [`store-then-load`](../examples/store-then-load/) two indexes have a condition. If Matchmark cannot
+follow an address and finds no difference, the answer is `unknown`, and the reason names the instruction. The judge, the part of Matchmark that has a proof checked, can check a proof about any load or store that is
 supplied separately.
 
 `different` is possible for loads and stores of every size, at every address that the claim allows. The answer

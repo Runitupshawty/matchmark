@@ -139,11 +139,26 @@ structure Slot where
   load : Nat
   store : Nat
 
+/--
+Numbers of the same size in memory, one behind the other, from which a load or store takes the one that its address
+names. The address depends on the input. This is only a hint: a proof looks for the cells of the table itself.
+-/
+structure Table where
+  /-- the instruction that loads or stores -/
+  index : Nat
+  /-- the first number is at what this register holds at the start, plus a constant -/
+  reg : Reg
+  first : Word
+  /-- how many numbers the table has -/
+  count : Nat
+  deriving DecidableEq, Repr
+
 /-- All cells of a proof. -/
 structure Layout where
   /-- the number of registers and cells -/
   width : Nat
   slots : Index Slot
+  tables : List Table := []
 
 /--
 The number by which a cell is found. Its lowest eight bits choose the list, and neighbours have different ones: the

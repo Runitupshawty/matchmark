@@ -71,7 +71,7 @@ outside of what the claim names gets no verdict.
 - [x] Parts of memory in the model and in claim files
 - [x] Proofs about loads and stores at a register's first value plus a constant
 - [x] Stores to several buffers that the claim keeps apart
-- [ ] Proofs about [calculated addresses](../tasks/calculated-addresses.md)
+- [x] Proofs about addresses that depend on the input, as in a [table lookup](how-it-works.md#tables)
 - [x] Loads and stores in the [search for differences](how-it-works.md#differences-in-memory)
 - [ ] Loops without a known limit
 
@@ -91,7 +91,7 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
   that ends with `bx lr`
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
-- [ ] The other instructions that calculate: bytes, high registers and multiplication
+- [ ] The other instructions that calculate: high registers and multiplication
 - [ ] [Constants](../tasks/arm-load-constants.md) that stand behind the code
 - [ ] [Branches, loops and memory](../tasks/arm-branches-and-memory.md), as on RISC-V
 
