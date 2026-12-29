@@ -21,7 +21,10 @@ private def madeUp (count : Nat) : Result := Id.run do
     0x4048, 0x4308, 0x4388,
     0x43c8, 0x1cc8, 0x1ec8, 0x30ff, 0x38ff, 0x4248, 0x0008, 0x0048, 0x07c8, 0x0808, 0x0848,
     0x1008, 0x17c8, 0x4288, 0x4281, 0x2805, 0x42c8, 0x4208, 0x4588, 0x4148, 0x4188,
-    0xb208, 0xb248, 0xb288, 0xb2c8, 0xba08, 0xba48, 0xbac8]
+    0xb208, 0xb248, 0xb288, 0xb2c8, 0xba08, 0xba48, 0xbac8,
+    -- `mov` and `add` with high registers, `sp` and `lr` among them, and `nop`
+    0x4640, 0x4688, 0x46e6, 0x4685, 0x466f, 0x4686, 0x4601, 0x46c0, 0x44d2, 0x44f5, 0x446d, 0x4408, 0x44e8,
+    0x448e, 0x448d, 0xbf00]
   let mut seed : UInt64 := 19
   let next : UInt64 → UInt64 := fun n => n * 6364136223846793005 + 1442695040888963407
   let mut checks := []
@@ -33,6 +36,9 @@ private def madeUp (count : Nat) : Result := Id.run do
     seed := next seed
     let v := (((initial.set! 0 (BitVec.ofNat 32 seed.toNat)).set! 1 (BitVec.ofNat 32 (seed >>> 16).toNat)).set! 17
       (BitVec.ofNat 32 (seed.toNat % 2)))
+    -- r8 to r12 and `lr` vary too, and `sp` holds a multiple of four as on a processor
+    let v := (List.range 7).foldl (fun v i => v.set! (i + 8) (BitVec.ofNat 32 (seed >>> (i + 3).toUInt64).toNat)) v
+    let v := v.set! 13 (v[13]! &&& 0xfffffffc#32)
     let c := claim [a] [b] true
     let fast := ArmDifferent.showsFast c v
     let real := armShows c (ArmDifferent.state v) 2
@@ -41,6 +47,16 @@ private def madeUp (count : Nat) : Result := Id.run do
 
 private def shouldFind : List (String × Armv6M.Claim) := [
   ("a high register", claim [0x4588] [0x4289] true [] [.eq 1 0]),
+  -- `add r8, r9` and `add r9, r8`
+  ("a sum into another high register", claim [0x44c8] [0x44c1]),
+  -- `mov r8, r1` and nothing
+  ("a move to a high register", claim [0x4688] []),
+  -- `mov lr, r0`: a return to another address
+  ("another return address", claim [0x4686] []),
+  -- the return address counts even when `lr` may differ
+  ("another return address, with lr under mayDiffer", claim [0x4686] [] false [14]),
+  -- `add sp, r1` and `add sp, r2`
+  ("a sum into sp", claim [0x448d] [0x4495]),
   ("left shift differs from rotation", claim [0x4088] [0x41c8]),
   ("constant", claim [0x2000] [0x2001]),
   -- the flags are not compared, and the C flag that comes in still counts
@@ -55,6 +71,10 @@ private def shouldFind : List (String × Armv6M.Claim) := [
   ("flag condition", claim [0x40c8] [0x1882] true allRegs [.eq 0 0, .eq 1 0, .flag .c true])]
 
 private def shouldNotFind : List (String × Armv6M.Claim) := [
+  -- `add sp, r1` with r1 zero changes only a value of `sp` that no processor holds
+  ("sp that is not a multiple of four", claim [0x448d] [] false [] [.eq 1 0]),
+  -- `mov r8, lr; mov lr, r0; add r1, lr; mov lr, r8` and `add r1, r0`
+  ("lr saved and put back", claim [0x46f0, 0x4686, 0x4471, 0x46c6] [0x4401] true [8]),
   ("ignored register and flags", claim [0x2000] [0x2001] false [0]),
   ("condition excludes difference", claim [0x4008] [0x2000] false [] [.eq 1 0]),
   ("a sum with carry without one", claim [0x4148] [0x1840] true [] [.flag .c false]),
@@ -75,7 +95,10 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
   (claim [0x2000] [0x2001] (assume := [.eq 14 3]), none),
   (claim [0x2000] [0x2001] (assume := [.eq 14 4]), some "no input with an odd `lr` meets the conditions"),
   (claim [0x2000] [0x2001] (assume := [.flag .c true, .flag .c false]),
-    some "no input with an odd `lr` meets the conditions")]
+    some "no input with an odd `lr` meets the conditions"),
+  -- `mov lr, r0` gives an odd `lr` to code that starts with an even one
+  (claim [0x4686] [0x4686] (assume := [.eq 14 4]), none),
+  (claim [0x4686] [0x4686] (assume := [.eq 0 1, .eq 0 2]), some "no input meets the conditions")]
 
 def suite : Suite where
   name := "Arm difference search"

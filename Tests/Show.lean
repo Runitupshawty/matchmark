@@ -212,6 +212,9 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 32, d, m] => some (w, s!"rev r{d}, r{m}")
   | [w, 33, d, m] => some (w, s!"rev16 r{d}, r{m}")
   | [w, 34, d, m] => some (w, s!"revsh r{d}, r{m}")
+  | [w, 35, d, m] => some (w, s!"mov {ClaimFile.armRegName (.ofNat 15 d)}, {ClaimFile.armRegName (.ofNat 15 m)}")
+  | [w, 36, d, m] => some (w, s!"add {ClaimFile.armRegName (.ofNat 15 d)}, {ClaimFile.armRegName (.ofNat 15 m)}")
+  | [w, 37] => some (w, "nop")
   | _ => none
 
 def suite : Suite where
@@ -234,6 +237,13 @@ def suite : Suite where
     check "Arm revsh" (Show.armWord 0xbac8#16 == "revsh r0, r1"),
     check "Arm lsrs" (Show.armWord 0x40c8#16 == "lsrs r0, r1"),
     check "Arm return" (Show.armWord 0x4770#16 == "bx lr"),
+    check "Arm mov with high registers" (Show.armWord 0x46e6#16 == "mov lr, r12"),
+    check "Arm mov to sp" (Show.armWord 0x4685#16 == "mov sp, r0"),
+    check "Arm add with sp" (Show.armWord 0x44e8#16 == "add r8, sp"),
+    check "Arm add of two low registers" (Show.armWord 0x4408#16 == "add r0, r1"),
+    check "Arm nop" (Show.armWord 0xbf00#16 == "nop"),
+    check "no warning about even lr if the code writes lr" <|
+      !(Show.armScope ⟨[0x46e6#16, 0x4770#16], [0x4770#16], [], [], false⟩).contains "even lr",
     check "an Arm claim" (Show.claimAny (.armv6m armSample) == armText),
     check "an Arm claim without conditions" (Show.claimAny (.armv6m ⟨[], [], [], [], false⟩) == armPlain),
     .all (armOdd.map fun (cond, odd) => check s!"a warning about even lr with {repr cond}"
