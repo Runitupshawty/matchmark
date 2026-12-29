@@ -262,11 +262,18 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
 /-- `answers` is the folder with the proofs of earlier runs, if one is to be used. -/
 def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (answers : Option FilePath)
     (search : Search) : IO Answer := do
-  let ⟨claimAny, refused⟩ ← ClaimFile.loadAny path
+  let asked ← ClaimFile.load path
   certificate.forM Certificate.checkFree
-  let unknown (reason : String) : Answer :=
+  let about (claim reason : String) : Answer :=
     let answer := Answer.without "unknown" 2 reason
-    { answer with markdown := answer.markdown ++ [Show.markdownClaim claimAny] }
+    { answer with markdown := answer.markdown ++ [claim] }
+  -- no proof is about calls, so a claim with calls gets neither a search nor a kept proof
+  let ⟨claimAny, refused⟩ ← match asked with
+    | .plain loaded => pure loaded
+    | .calls claim refused =>
+      return about (Show.fenced (Show.withCalls claim)) <|
+        "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
+  let unknown := about (Show.markdownClaim claimAny)
   if let some reason := refused then return unknown reason
   needJudge
   IO.FS.withTempDir fun keptDir => IO.FS.withTempDir fun dir => do
@@ -362,7 +369,7 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       return (report.output json markdown claims.isSome, report.code)
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")
-      return (Show.loaded (← ClaimFile.loadAny path), 0)
+      return (Show.asked (← ClaimFile.load path), 0)
     | .ok (.compare path certificate seconds fresh) =>
       return write (← compare path certificate seconds (if fresh then none else answers) search)
     | .ok (.recheck dir claim) => return write (← recheck dir claim)

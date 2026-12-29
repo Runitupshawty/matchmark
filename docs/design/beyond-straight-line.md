@@ -280,10 +280,26 @@ condition that they are apart.
 
 ### Calculated addresses
 
-Planned: [calculated-addresses](../../tasks/calculated-addresses.md).
+An address that depends on the input, as in a table lookup, can be that of any number in a part of memory. The plan
+of a proof names a *table* for each such load and store: the index of the instruction, the register and constant where
+the table starts, and how many numbers it has. The check calculates from the claim that each of them may be
+loaded or stored. The solver has to show that the address is one of theirs
+([`Lookup.lean`](../../Matchmark/Prove/Sat/Lookup.lean)).
 
-An address that depends on the input, as in a table lookup, can be any cell of a part. A load chooses between
-them, and a store changes each cell if the address is its own. The solver has to show that it is one of them.
+- The *distance* is a row with the address minus the start of the table. There is a literal that is true if the
+  distance is smaller than the table and a multiple of the size of one number.
+- If this literal is false, the place goes where a place is given up, as with an access that is not allowed.
+- A load chooses with the bits of the distance, from the highest to the lowest. For `n` numbers these are `n - 1`
+  choices. One comparison of the address for each number would take many more clauses.
+- A store has a literal for each number, made from the same bits, that says that the distance is that of this number.
+  The number becomes the stored one if the literal is true, and stays as it is if not.
+
+A store can only have a table if all its cells are separate from the cells of other registers, as
+[above](#two-cells-that-may-be-the-same).
+
+The search chooses the table. It follows test runs, and the part of memory that holds the address in the first run
+to get there gives the table. The runs also show an address outside of it before the solver is asked. That makes
+the reason in the answer name an input.
 
 ## Loops without a known limit
 

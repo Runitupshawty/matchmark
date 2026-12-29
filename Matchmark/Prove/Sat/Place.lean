@@ -464,6 +464,14 @@ theorem Paths.chooseAll_holds {c : Lit} {a b : Nat → Nat} {regs : List Nat} {c
       exact h1.mono le2
     | succ k => exact h2 k j hk
 
+theorem Paths.chooseAll_length (c : Lit) (a b : Nat → Nat) (regs : List Nat) :
+    (s.chooseAll c a b regs).1.length = regs.length := by
+  induction regs generalizing s with
+  | nil => rfl
+  | cons i rest ih =>
+    simp only [Paths.chooseAll, ready_eq]
+    exact congrArg (· + 1) ih
+
 theorem Paths.parts_holds {l a b : Lit} (sound : s.Sound vs course) (h : s.parts l = some (a, b)) :
     (Fact.both a b l).Holds vs := by
   obtain ⟨d, hd, hf⟩ := List.exists_of_findSome?_eq_some h

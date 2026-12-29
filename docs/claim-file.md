@@ -33,7 +33,7 @@ Compared: the return address and all registers except t0-t6
 
 | Key | Needed | Meaning |
 |---|---|---|
-| `format` | yes | `1`, or `2` for RISC-V memory and its conditions |
+| `format` | yes | `1`, `2` for RISC-V memory and its conditions, or `3` for [claims with calls](#claims-with-calls), which have [other keys](#claims-with-calls) |
 | `processor` | yes | `"rv32i"` for 32-bit RISC-V. `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), `"rv32ic"` if the code may have [16-bit instructions](#16-bit-instructions) too, `"rv32imc"` for both. `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `memory` | no | Format 2: named parts of memory the code may use |
@@ -148,15 +148,17 @@ Compared: the return address, all registers except t0-t6, and every byte of memo
 This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
 ```
 
-`equivalent` is possible for loads and stores of every size at addresses that are a register's first value plus
-a constant, as in a stack frame or in a loop through an array of fixed length. The claim has to say what the
-code relies on:
+`equivalent` is possible for loads and stores of every size at two kinds of addresses. One is a register's first value
+plus a constant, as in a stack frame or in a loop through an array of fixed length. The other one depends on the input,
+as in [`table[x & 15]`](../examples/table-lookup/), and is in one part of memory, which has at most 256 numbers of the
+size that is loaded or stored. The claim has to say what the code relies on:
 
 - `memory` has a part around all bytes that the code uses, and those that it stores to are in a `write` or
   `scratch` part.
 - `assume` has `multipleOf` for the register, with 4 or a larger number if the code uses words (`lw`, `sw`), and
   with 2 for halfwords (`lh`, `lhu`, `sh`). An access at an address that is not a multiple of its size has no
   verdict. Code that uses only bytes needs no such condition.
+- `assume` has a [`below`](#the-keys) condition for an index, if the code itself does not keep it inside the table.
 - `assume` has an `apart` condition for each part that the code stores to and each other part that it uses,
   unless the two are at the same register. For two buffers and a stack, these are three conditions.
 
@@ -164,9 +166,8 @@ The examples [`clear-ten-words`](../examples/clear-ten-words/),
 [`copy-four-words`](../examples/copy-four-words/) and
 [`reverse-four-words`](../examples/reverse-four-words/) have such claims, for one buffer, for two, and for
 two with a stack. In [`word-from-bytes`](../examples/word-from-bytes/) one side loads a word and the other its
-four bytes. For [addresses that are calculated](../tasks/calculated-addresses.md) in another way, proofs are
-planned. If such code shows no difference, the answer is `unknown`, and the reason names the instruction. The
-judge, the part of Matchmark that has a proof checked, can check a proof about any load or store that is
+four bytes. In [`store-then-load`](../examples/store-then-load/) two indexes have a condition. If Matchmark cannot
+follow an address and finds no difference, the answer is `unknown`, and the reason names the instruction. The judge, the part of Matchmark that has a proof checked, can check a proof about any load or store that is
 supplied separately.
 
 `different` is possible for loads and stores of every size, at every address that the claim allows. The answer
@@ -187,6 +188,65 @@ if the claim does not say that they are separate.
 [`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof uses `apart` only for
 loads and stores. If code compares two addresses, and the results are the same just because the parts there
 are apart, the answer is `unknown`, and the reason names the condition.
+
+## Claims with calls
+
+Format 3 asks about a function that calls others, on RISC-V. [What the answers mean](design/calls.md) is defined for
+such a claim, and `matchmark show` prints how the file is understood. `matchmark compare` answers `unknown` for it.
+`matchmark recheck` takes no such file, and no certificate holds one.
+
+```json
+{
+  "format": 3,
+  "processor": "rv32i",
+  "function": {"name": "f", "left": "0x00001000", "right": "0x00002000",
+               "arguments": ["a0"], "results": ["a0"], "stack": 48},
+  "left": [
+    {"at": "0x00001000", "code": ["ff010113", "00112623", "7f9010ef", "00c12083", "01010113", "00008067"]}
+  ],
+  "right": [
+    {"at": "0x00002000", "code": ["ff010113", "00112623", "7f9010ef", "00c12083", "01010113", "00008067"]}
+  ],
+  "calls": [
+    {"name": "g", "left": "0x00003000", "right": "0x00004000",
+     "arguments": ["a0"], "results": ["a0"], "stack": 32}
+  ]
+}
+```
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `format` | yes | `3` |
+| `processor` | yes | `"rv32i"`, `"rv32im"`, `"rv32ic"` or `"rv32imc"`, as above |
+| `function` | yes | The description of the function that is compared |
+| `left`, `right` | yes | The pieces of code of each side: the compared function, and called functions whose code is part of the claim |
+| `calls` | yes | The descriptions of the functions that are only named. It can be `[]` |
+
+A **piece** has the address of its first byte in `at`, and its `code` in one of the forms above.
+
+A **description** has these keys. Those of the compared function and of a named function are the same:
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `name` | yes | The name of the function, the same on both sides |
+| `left`, `right` | yes | The address of its first instruction on each side |
+| `arguments` | yes | Registers that it reads, written as under `mayDiffer` |
+| `mayRead` | no | Registers that it perhaps reads |
+| `results` | yes | Registers in which it returns something |
+| `memory` | no | [Parts of memory](#memory) that it gets from its caller. `access` is `read`, `write`, `fill` or `scratch` |
+| `assume` | no | Conditions that hold at each call, written as in format 2. `apart` names two parts of this description |
+| `stack` | no | Bytes below the stack pointer that it uses, from 0 to 4294967295. Without it, 0 |
+| `returns` | no | `false` for a function that never comes back. The compared function cannot be one |
+
+Addresses are strings, like the numbers in conditions. The reader also refuses
+
+- two named functions with one name or, on one side, one address,
+- a named function that begins inside of a piece of code,
+- pieces of code of one side that overlap, have no instructions or go past the last address,
+- an `at` of a piece, or a `left` or `right` of a named function, that is not a multiple of four on `"rv32i"` or
+  `"rv32im"`, or not a multiple of two on `"rv32ic"` or `"rv32imc"`: a processor does not jump there,
+- a compared function at whose address no piece begins,
+- a part of memory without bytes, and two parts of one description with one name.
 
 ## Armv6-M claims
 
