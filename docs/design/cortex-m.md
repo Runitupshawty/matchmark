@@ -4,8 +4,8 @@ How Matchmark handles Armv6-M, the instruction set of the Cortex-M0 and M0+
 ([milestone 4](../roadmap.md#4-arm-cortex-m)). For straight-line code that calculates and then returns,
 Matchmark can prove that two pieces of modeled code do the same, or that they differ.
 
-Not covered: memory, branches, calls, interrupts, faults and timing. Whatever the model does not cover gets
-no verdict.
+Not covered: memory other than the words behind the code, branches, calls, interrupts, faults and timing.
+Whatever the model does not cover gets no verdict.
 
 Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 [planned](../roadmap.md#6-a-frame-for-every-processor) as a processor with a name of its own: it adds many
@@ -13,8 +13,10 @@ Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 
 ## First instructions
 
-A *halfword* is 16 bits. In the table the highest bit comes first. `d`, `n` and `m` are the numbers of
-registers from r0 to r7, and `i` is a constant that is never negative. In the last column, `covered` means
+A *halfword* is 16 bits. Matchmark covers only chips that store the lowest byte of a number first, as all
+Cortex-M0 and M0+ chips do: a halfword of code and a word behind it stand in memory with their lowest byte
+first. In the table the highest bit comes first. `d`, `n`, `m` and `t` are the numbers of registers from r0 to
+r7, and `i` is a constant that is never negative. In the last column, `covered` means
 that Matchmark handles the instruction. A link means that Matchmark does not cover the instruction: it is
 planned, and the link goes to its task.
 
@@ -51,6 +53,7 @@ planned, and the link goes to its task.
 | `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | covered |
 | `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | covered |
 | `0100011101110000` | `bx lr` | return | none | covered |
+| `01001tttiiiiiiii` | `ldr Rt, [pc, #4 * i]` | load a word behind the code | none | covered |
 | `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | covered |
 | `1011001001mmmddd` | `sxtb Rd, Rm` | sign extend byte | none | covered |
 | `1011001010mmmddd` | `uxth Rd, Rm` | zero extend halfword | none | covered |
@@ -66,10 +69,23 @@ is the manual's ADD (SP plus register) and adds the same way. `mov r8, r8` (`46c
 objdump prints it as `nop`, Matchmark as `mov r8, r8`. The other hints after `bf00` are not covered.
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
-Address calculations with `pc` and those that add a constant to `sp`, loads, stores, stack operations,
-branches, calls and system instructions are not covered. Neither is any 32-bit instruction. Planned are loads of
-[constants behind the code](../../tasks/arm-load-constants.md), and
+Address calculations with `pc` and those that add a constant to `sp`, other loads, stores, stack operations,
+branches, calls and system instructions are not covered. Neither is any 32-bit instruction. Planned are
 [branches, loops and memory](../../tasks/arm-branches-and-memory.md).
+
+## Words behind the code
+
+Assemblers put constants that do not fit into an instruction behind the code, and `ldr Rt, [pc, #4 * i]`
+loads them. The manual's LDR (literal) reads the word at the address of the instruction plus 4, rounded down
+to a multiple of four, plus `4 * i`. Matchmark reads that word from the listed code only, the lower halfword
+first, so the address of the code has to be known up to a multiple of four. A claim says with `"align": 4`
+that both pieces of code start at a multiple of four, which is where assemblers and linkers put a function
+that loads such words; in the code given, the instruction at halfword `k` then loads halfwords `2 * ((k + 2) / 2)
++ 2 * i` and the one after it, with `/` rounding down. Without `align` the load is not covered, and neither is a
+load whose word is not completely in the list. The load changes only Rt and no flags.
+
+The words behind the code are numbers, not instructions. They follow the first `bx lr`, so nothing runs them;
+the code before it may also be read as a word, as in a `bx lr` that is the lower half of a loaded word.
 
 ## State and results
 
