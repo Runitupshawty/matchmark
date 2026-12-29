@@ -621,9 +621,20 @@ BUILDS_MISTAKES = [
     ('rules of all unchecked', 'discard all.parts', 'pure ()'),
     ('rules of a function unchecked', 'match merged.parts with', 'match (.ok () : Except String Unit) with'),
     ('rules skip unnamed functions', '.getD rules.all', '.getD {}'),
-    ('rules keep the old format', '["format"] ++', '[] ++'),
-    ('rules leave out a condition', '(if f.assume.isSome then ["assume"] else [])', '[]'),
-    ('rules rename the processor', '["format"] ++', '["format", "processor"] ++'),
+    ('rules keep the old format', 'result := result.setObjVal! "format"', 'let _ := result.setObjVal! "format"'),
+    ('rules leave out a condition', '(if f.assume.isSome || !frame.isEmpty then ["assume"] else [])', '[]'),
+    ('rules rename the processor', 'result := result.setObjVal! "format"',
+     'result := (result.setObjVal! "processor" ((written.getObjVal? "processor").toOption.getD "")).setObjVal! "format"'),
+    ('added memory drops the frame', 'memory := frame ++ parts.memory', 'memory := parts.memory'),
+    ('added memory puts the frame last', 'memory := frame ++ parts.memory', 'memory := parts.memory ++ frame'),
+    ('added memory drops the condition on sp', 'let ofFrame := standard.assume ++', 'let ofFrame := [] ++'),
+    ('added memory may share bytes with the frame', '.map (.apart stack)', '.map (fun _ => .multipleOf stack.reg 1)'),
+    ('added memory at sp is apart from the frame', '(parts.memory.filter (·.reg != 2#5))', 'parts.memory'),
+    ('added memory loses the conditions of the rules', 'if f.assume.isNone then assume := standard.assume',
+     'assume := standard.assume'),
+    ('added memory of all wins', 'own.addMemory <|> all.addMemory', 'all.addMemory <|> own.addMemory'),
+    ('added memory takes holds', 'if holds.isSome then throw', 'if false && holds.isSome then throw'),
+    ('added memory takes a name twice', 'if (replaced ++ added.take i).any', 'if (added.take 0).any'),
 ]
 
 ELF_CLAIM = Path('Matchmark/ElfClaim.lean')

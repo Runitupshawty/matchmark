@@ -486,4 +486,58 @@ rare.cold:
   call g
   j rare_back
 .size rare.cold,.-rare.cold
+
+`elf-rules-old.elf` and `elf-rules-new.elf` are linked with
+`riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,main` from these sources. `kept`, `wrong` and
+`swapped` keep two registers in a stack frame and store a byte through `a0`; `leaf` has no frame. In the new file
+`wrong` stores another number, and `swapped` keeps the registers in each other's places. The old source is:
+
+```asm
+.text
+.globl main
+.type main,@function
+main: li a0,0; ret
+.size main,.-main
+.globl kept
+.type kept,@function
+kept: addi sp,sp,-16; sw s0,12(sp); sw s1,8(sp); mv s0,a0; addi s1,a1,1; sb s1,0(s0); lw s1,8(sp); lw s0,12(sp); addi sp,sp,16; ret
+.size kept,.-kept
+.globl wrong
+.type wrong,@function
+wrong: addi sp,sp,-16; sw s0,12(sp); sw s1,8(sp); mv s0,a0; addi s1,a1,1; sb s1,0(s0); lw s1,8(sp); lw s0,12(sp); addi sp,sp,16; ret
+.size wrong,.-wrong
+.globl swapped
+.type swapped,@function
+swapped: addi sp,sp,-16; sw s0,12(sp); sw s1,8(sp); mv s0,a0; addi s1,a1,1; sb s1,0(s0); lw s1,8(sp); lw s0,12(sp); addi sp,sp,16; ret
+.size swapped,.-swapped
+.globl leaf
+.type leaf,@function
+leaf: addi a1,a1,1; sb a1,0(a0); ret
+.size leaf,.-leaf
+```
+
+The new one is:
+
+```asm
+.text
+.globl main
+.type main,@function
+main: li a0,0; ret
+.size main,.-main
+.globl kept
+.type kept,@function
+kept: addi sp,sp,-16; sw s0,12(sp); sw s1,8(sp); addi s1,a1,1; mv s0,a0; sb s1,0(s0); lw s1,8(sp); lw s0,12(sp); addi sp,sp,16; ret
+.size kept,.-kept
+.globl wrong
+.type wrong,@function
+wrong: addi sp,sp,-16; sw s0,12(sp); sw s1,8(sp); mv s0,a0; addi s1,a1,2; sb s1,0(s0); lw s1,8(sp); lw s0,12(sp); addi sp,sp,16; ret
+.size wrong,.-wrong
+.globl swapped
+.type swapped,@function
+swapped: addi sp,sp,-16; sw s0,8(sp); sw s1,12(sp); mv s0,a0; addi s1,a1,1; sb s1,0(s0); lw s1,12(sp); lw s0,8(sp); addi sp,sp,16; ret
+.size swapped,.-swapped
+.globl leaf
+.type leaf,@function
+leaf: addi a2,a1,1; sb a2,0(a0); mv a1,a2; ret
+.size leaf,.-leaf
 ```
