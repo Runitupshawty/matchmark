@@ -291,6 +291,8 @@ def refusedCalls : List (String × String) := [
     "calls: entry 1: memory: entry 1: bytes must be a whole number from 1"),
   (callsFile (function := onePart "'name':'x','at':'a0','bytes':1,'access':'bad'"),
     "access must be read, write, fill or scratch"),
+  (callsFile (function := onePart "'name':'x','at':'a0','bytes':4,'access':'read','holds':['1']"),
+    "function: memory: entry 1: holds: a claim with calls cannot give the numbers in memory"),
   (callsFile (function := with_ ("'memory': [{'name':'x','at':'a0','bytes':1,'access':'read'}," ++
     "{'name':'x','at':'a1','bytes':1,'access':'read'}]")), "function: memory: entry 2: part name 'x' is used twice"),
   (callsFile (function := with_ "'assume': [{'apart': ['x', 'y']}]"), "function: assume: entry 1: unknown part 'x'"),
@@ -542,7 +544,7 @@ def suite : Suite where
     let memoryClaim ← read dir (memoryFile memoryText)
     let expectedMemory : Claim := ⟨[0x00008067#32], [0x00008067#32],
       [.multipleOf 10#5 4, .apart ⟨10#5, 0xfffffffc#32, 4, .write⟩ ⟨11#5, 0x20000000#32, 4, .read⟩],
-      [], [⟨10#5, 0xfffffffc#32, 4, .write⟩, ⟨11#5, 0x20000000#32, 4, .read⟩]⟩
+      [], [⟨10#5, 0xfffffffc#32, 4, .write⟩, ⟨11#5, 0x20000000#32, 4, .read⟩], []⟩
     let memoryErrors : List (String × String) := [
       (", 'memory':[{'name':'x','at':'a0','bytes':0,'access':'read'}]", "bytes"),
       (", 'memory':[{'name':'','at':'a0','bytes':1,'access':'read'}]", "name"),
@@ -577,6 +579,52 @@ def suite : Suite where
       let c := { anyClaim n with memory := [a, b], assume := [.multipleOf a.reg (2 ^ (n % 32)), .apart a b] }
       let again ← read dir (render c)
       return check s!"memory claim {n} round trips" (again.toOption == some c)
+    -- parts that hold given numbers, written as words and read back as bytes
+    let holdsRoundTrips ← (List.range 200).mapM fun n => do
+      let a : Part := ⟨.ofNat 5 n, .ofNat 32 (hash n).toNat, 4 * (n % 9 + 1), .read⟩
+      let b : Part := ⟨.ofNat 5 (n + 3), .ofNat 32 (hash (n + 1)).toNat, 4 * (n % 5 + 1), .write⟩
+      let bytes (p : Part) (salt : Nat) := (List.range p.size).map fun i => BitVec.ofNat 8 (hash (n, salt, i)).toNat
+      let known := [⟨a.reg, a.offset, bytes a 0⟩] ++ if n % 2 = 0 then [⟨b.reg, b.offset, bytes b 1⟩] else []
+      let c := { anyClaim n with memory := [a, b], known }
+      let again ← read dir (render c)
+      return check s!"claim {n} with given numbers round trips" (again.toOption == some c)
+    let tableClaim := file (format := "2") (more :=
+      ", 'memory': [{'name': 't', 'at': 'a0', 'bytes': 8, 'access': 'read', 'holds': ['0x04030201', '5']}]")
+    let tableRead ← read dir tableClaim
+    let tableBytes : List (BitVec 8) := [1, 2, 3, 4, 5, 0, 0, 0]
+    let tableExpected : Claim := ⟨[0x00008067#32], [0x00008067#32], [], [], [⟨10#5, 0#32, 8, .read⟩],
+      [⟨10#5, 0#32, tableBytes⟩]⟩
+    -- a file of numbers is found beside the claim file, not where the program runs
+    IO.FS.createDirAll (dir / "beside")
+    IO.FS.writeBinFile (dir / "beside" / "table.bin") (.mk #[1, 2, 3, 4, 5, 0, 0, 0])
+    IO.FS.writeFile (dir / "beside" / "claim.json") <| (tableClaim.replace "['0x04030201', '5']"
+      "{'file': 'table.bin'}").replace "'" "\""
+    let tableFromFile ← readFrom (dir / "beside" / "claim.json")
+    let holdsPart (holds : String) (bytes := "8") :=
+      file (format := "2") (more := s!", 'memory': [\{'name': 't', 'at': 'a0', 'bytes': {bytes}, 'access': 'read', " ++
+        s!"'holds': {holds}}]")
+    let holdsErrors : List (String × String) := [
+      (holdsPart "['1']", "memory: part 't': holds: the numbers have 4 bytes, and the part has 8; they have to fill it exactly"),
+      (holdsPart "['1', '2', '3']", "the numbers have 12 bytes, and the part has 8"),
+      (holdsPart "['1', '2']" (bytes := "6"), "the numbers have 8 bytes, and the part has 6"),
+      (holdsPart "{'file': 'six.bin'}" (bytes := "6"), "the part has 6 bytes, which are not a whole number of words"),
+      (holdsPart "{'file': 'ret.bin'}", "the numbers have 4 bytes, and the part has 8"),
+      (holdsPart "{'file': 'missing.bin'}", "holds: 'missing.bin': "),
+      (holdsPart "{'file': 'ret.bin', 'more': 1}", "unknown key 'more'"),
+      (holdsPart "{}", "the key 'file' is missing"),
+      (holdsPart "{'file': 4}", "file: a string is needed here"),
+      (holdsPart "'1'", "a list of words or {\"file\": ...} is needed here"),
+      (holdsPart "['1', 'x']", "holds: entry 2"),
+      (file (format := "1") (more := ", 'memory': [{'name': 't', 'at': 'a0', 'bytes': 4, 'access': 'read', 'holds': ['1']}]"),
+        "memory")]
+    IO.FS.writeBinFile (dir / "six.bin") (.mk #[1, 2, 3, 4, 5, 6])
+    let holdsRefusals ← holdsErrors.mapM fun (text, message) => do
+      match ← read dir text with
+      | .ok c => return check s!"{text} is refused, not read as {repr c}" false
+      | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
+    -- numbers that fit no part cannot be written so that they are read again
+    let stray := render { tableExpected with memory := [] }
+    let strayRefused := (← read dir stray).toOption.isNone
     -- `mul a0, a0, a1` between `lw a0, 0(a0)` and `ret`
     let both := { expectedMemory with left := [0x00052503#32, 0x02b50533#32, 0x00008067#32] }
     let bothText := render both
@@ -680,7 +728,13 @@ def suite : Suite where
         ← mixFor "rv32im" "left: entry 2: '8082' is not an instruction word of eight hexadecimal digits",
         check "a claim with memory and a multiplication is read for rv32im" memoryAndProduct,
         check "a claim with memory and a multiplication gets no verdict for rv32i" memoryNoProduct] ++
+      [check s!"a part's numbers are read as words, lowest byte first: {repr tableRead}"
+          (tableRead.toOption == some tableExpected),
+        check s!"a part's numbers are read from a file beside the claim file: {repr tableFromFile}"
+          (tableFromFile.toOption == some tableExpected),
+        check "a claim without holds renders without it" (!(render expectedMemory).contains "holds"),
+        check s!"numbers that fit no part are not read again: {stray}" strayRefused] ++
       registers ++ refusals ++ extended ++ roundTrips ++ memoryRefusals ++ memoryRoundTrips ++ armRefusals ++
-      generated
+      generated ++ holdsRoundTrips ++ holdsRefusals
 
 end Tests.ClaimFile

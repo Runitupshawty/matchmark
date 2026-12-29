@@ -15,7 +15,7 @@ open Matchmark Matchmark.Prove Samples
 open System (FilePath)
 
 -- Preserve the exact RISC-V challenge text as other processors are added.
-#guard Challenge.source ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5], []⟩ .equivalent ==
+#guard Challenge.source ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5], [], []⟩ .equivalent ==
   "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n  left := [0x00000013#32]\n  right := [0x00000013#32]\n  assume := [.eq 1#5 0x00000002#32]\n  mayDiffer := [3#5]\n\ntheorem verdict : claim.Equivalent := by\n  sorry\n"
 
 /--
@@ -142,12 +142,12 @@ def reports : List (String × UInt32 × String) := [
 
 /-- `sw a1, 1024(x0)` against nothing. They do the same if what these four bytes hold does not count. -/
 def memoryClaim : Claim := ⟨[0x40b02023#32, 0x00008067#32], [0x00008067#32], [], [],
-  [⟨0#5, 1024#32, 4, .scratch⟩]⟩
+  [⟨0#5, 1024#32, 4, .scratch⟩], []⟩
 
 def memoryProof : Draft where
   verdict := .equivalent
   proof :=
-"  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩
+"  refine ⟨⟨⟨fun _ => 0#32, fun _ => 0#8⟩, by simp [claim, Claim.Allows]⟩, ?_⟩
   intro ⟨r, mem⟩ _
   let mem' := writeMem mem 1024#32 (read r 11#5) 4
   refine ⟨⟨read r 1#5 &&& 0xfffffffe#32, r, mem'⟩,
@@ -192,11 +192,11 @@ def memoryDifferentProof : Draft where
 
 /-- `sw a1, 1024(x0); sw a1, 1028(x0)` against the same stores in the other order. -/
 def orderClaim : Claim := ⟨[0x40b02023#32, 0x40b02223#32, 0x00008067#32],
-  [0x40b02223#32, 0x40b02023#32, 0x00008067#32], [], [], [⟨0#5, 1024#32, 8, .write⟩]⟩
+  [0x40b02223#32, 0x40b02023#32, 0x00008067#32], [], [], [⟨0#5, 1024#32, 8, .write⟩], []⟩
 def orderProof : Draft where
   verdict := .equivalent
   proof :=
-"  refine ⟨⟨fun _ => 0#32, by simp [claim, Claim.Allows]⟩, ?_⟩
+"  refine ⟨⟨⟨fun _ => 0#32, fun _ => 0#8⟩, by simp [claim, Claim.Allows]⟩, ?_⟩
   intro ⟨r, m⟩ _
   let v := read r 11#5
   let a := writeMem m 1024#32 v 4
