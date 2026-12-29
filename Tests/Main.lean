@@ -23,6 +23,7 @@ import Tests.Elf
 import Tests.Equivalent
 import Tests.Fast
 import Tests.Input
+import Tests.InStep
 import Tests.Judge
 import Tests.JudgeCalls
 import Tests.Kept
@@ -69,6 +70,8 @@ def suites : List Suite := [
   Known.suite,
   Load.suite,
   Loops.suite,
+  InStep.suite,
+  InStep.pairsSuite,
   Memory.suite,
   MemoryDifferent.suite,
   ModelCheck.suite,

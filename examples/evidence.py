@@ -17,6 +17,14 @@ MASK = (1 << 32) - 1
 NAMES = {name: register for register, name in enumerate(
     'zero ra sp gp tp t0 t1 t2 s0 s1 a0 a1 a2 a3 a4 a5 a6 a7 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 t3 t4 t5 t6'.split())}
 MEMORY = 32  # the memory's place behind the registers
+# Loops whose number of rounds comes from a register that the claim allows to be large. Z3 checks
+# the counts below the bound here, and the text says why the remaining counts agree.
+ROUNDS = {
+    'loops-in-step': ('a1', 12, 'For larger counts both loops add the same words in the same order: the left '
+                      'reads a0 + 4*a3 for a3 = 0 to a1 - 1, and the right reads a0 and adds 4 to it until it '
+                      'reaches a0 + 4*a1, which does not wrap because a1 is below 0x40000000.'),
+    'loops-in-step-sub': ('a1', 12, ''),
+}
 
 
 def num(x):
@@ -431,6 +439,9 @@ def main():
                 regs.append(z3.Array('memory', z3.BitVecSort(32), z3.BitVecSort(8)))
             given = z3.And(*[meets(condition, regs, claim.get('memory', [])) for condition in claim.get('assume', [])],
                            *[holds(part, regs, path.parent) for part in claim.get('memory', []) if 'holds' in part])
+            if path.parent.name in ROUNDS:
+                counter, bound, _ = ROUNDS[path.parent.name]
+                given = z3.And(given, z3.ULT(regs[NAMES[counter]], num(bound)))
             left, right = (execute(claim[side], regs, args.seconds, uses, given) for side in ('left', 'right'))
             solver = z3.Solver()
             solver.set(timeout=args.seconds * 1000)
@@ -445,7 +456,8 @@ def main():
                 solver.pop()
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
-                      'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18))}
+                      'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18)),
+                      'a2-a5': set(range(12, 16))}
             ignored = set()
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)
@@ -464,6 +476,10 @@ def main():
                 expected['evidence'] = 'Z3 {} found no differing compared register for any 32-bit register inputs satisfying the claim; reproduce with examples/evidence.py.'.format(z3.get_version_string())
                 if uses is not None:
                     expected['evidence'] = 'Z3 {} found no differing compared register or byte for any registers and memory satisfying the claim, and no load or store that the claim does not allow; reproduce with examples/evidence.py.'.format(z3.get_version_string())
+                if path.parent.name in ROUNDS:
+                    counter, bound, reason = ROUNDS[path.parent.name]
+                    expected['evidence'] = expected['evidence'].replace(
+                        'satisfying the claim', f'satisfying the claim with {counter} below {bound}') + ' ' + reason
                 if path.parent.name in CASES:
                     expected['evidence'] += ' Native exhaustive check: all 2^32 input values were checked, applying any assumption; reproduce with examples/exhaustive.py.'
             else:

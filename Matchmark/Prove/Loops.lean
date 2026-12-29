@@ -104,6 +104,12 @@ theorem shift_two (k : Word) : k <<< 2 = 4#32 * k := by
 theorem shift_two' (k : Word) : k <<< (2#32 &&& 31#32) = 4#32 * k :=
   shift_two k
 
+/-- A shift to the left is a product with a power of two. -/
+theorem shift_mul (k : Word) (n : Nat) : k <<< n = BitVec.ofNat 32 (2 ^ n) * k := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_mul, BitVec.toNat_ofNat]
+  rw [Nat.mod_mul_mod, Nat.mul_comm]
+
 section Steps
 
 variable {code : List Encoded} {parts : List Region} {index : Nat} {s : State}
@@ -125,6 +131,17 @@ theorem step_load {op : Load} {rd rs1 : Reg} {offset : Word}
     (ok : allowed parts (read s.regs rs1 + offset) op.size false = true) :
     step code parts index s = some (.at (index + 1)
       ⟨write s.regs rd (op.extend (readMem s.mem (read s.regs rs1 + offset) op.size)), s.mem⟩) := by
+  simp [step, h, ok]
+
+theorem step_lui {rd : Reg} {value : Word} (h : code[index]?.bind Encoded.decode = some (.lui rd value)) :
+    step code parts index s = some (.at (index + 1) ⟨write s.regs rd value, s.mem⟩) := by
+  simp [step, h, exec]
+
+theorem step_store {op : Store} {rs1 rs2 : Reg} {offset : Word}
+    (h : code[index]?.bind Encoded.decode = some (.store op rs1 rs2 offset))
+    (ok : allowed parts (read s.regs rs1 + offset) op.size true = true) :
+    step code parts index s = some (.at (index + 1)
+      ⟨s.regs, writeMem s.mem (read s.regs rs1 + offset) (read s.regs rs2) op.size⟩) := by
   simp [step, h, ok]
 
 theorem step_taken {c : Branch} {a b : Reg} {offset : Word} {index' : Nat}

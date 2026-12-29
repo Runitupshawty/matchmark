@@ -1,0 +1,125 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove
+import Matchmark.Prove.InStep
+import Matchmark.Trusted.ClaimFile
+import Matchmark.Trusted.Judge
+import Tests.Judge
+import Tests.Loops
+
+/-!
+The search for loops in step: the loop starts it finds, the connecting statement it takes from test runs, and the
+proof it writes, which the judge has to accept.
+-/
+
+namespace Tests.InStep
+
+open Matchmark Matchmark.RV32 Matchmark.Prove Matchmark.Prove.InStep
+open System (FilePath)
+
+/-- The statement that `Tests/Loops.lean` proves `inStep` with. -/
+def handStatement : Statement where
+  rounds := 11#5
+  facts := [.linear false 13#5 { perRound := 1#32 }, .linear true 10#5 { terms := [(1#32, 10#5)], perRound := 4#32 },
+    .linear true 14#5 { terms := [(1#32, 10#5), (4#32, 11#5)] }, .same 12#5 12#5]
+  sameMemory := false
+  leftWritten := [12#5, 13#5, 14#5, 15#5]
+  rightWritten := [10#5, 12#5, 14#5, 15#5]
+
+/-- What the judge says about a draft for a claim. -/
+def judged (dir : FilePath) (c : Claim) (d : Draft) : IO String := do
+  match ← (← Workshop.setUp dir c).try d 300 with
+  | .error e => return s!"no proof: {e}"
+  | .ok file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
+
+/-- The pairs in `Tests/data/loops-in-step`, with the answer of `compare`: loops in step that are equal, and loops that
+look alike and are not. The ones that are not must never get `equivalent`. -/
+def pairs : List (String × String) := [
+  ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
+  ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
+  ("given-numbers", "equivalent"),
+  ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
+  ("only-zero", "different")]
+
+/-- The claim of a pair. -/
+def pairClaim (name : String) : IO Claim := do
+  match (← ClaimFile.loadAny s!"Tests/data/loops-in-step/{name}/claim.json").claim with
+  | .rv32 c => return c
+  | _ => throw <| IO.userError s!"{name} is not a RISC-V claim"
+
+/-- What `compare` answers for a pair, in one word, and the proof's verdict if there is one. -/
+def answer (dir : FilePath) (c : Claim) : IO String := do
+  match ← Matchmark.Prove.proposeRv c dir 120 with
+  | .equivalent file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
+  | .different _ file =>
+    return "different, " ++ Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .different file)
+  | .none reason => return s!"unknown: {reason}"
+  | _ => return "other"
+
+/-- The pairs: equal ones get a proof that the judge accepts, the others never do. -/
+def pairsSuite : Suite where
+  name := "loops in step, pairs"
+  run _ := IO.FS.withTempDir fun dir => do
+    let one (name expected : String) : IO Result := do
+      let c ← pairClaim name
+      if (← IO.getEnv "MATCHMARK_SHOW").isSome then
+        if let .ok (left, right) := shapes c then
+          if let (.ok st, some start) := (Statement.find c left right, MemoryDifferent.allowed c) then
+            let d := (st.draft c start left right).draft
+            IO.eprintln s!"{name}: {repr st}\n{d.lemmas}\n{d.proof}"
+      let got ← answer (dir / name) c
+      let ok := match expected with
+        | "equivalent" => got.startsWith "accepted: [Lean default, "
+        | _ => got.startsWith "different, accepted: [Lean default, "
+      return check s!"{name}: {got}" ok
+    -- side by side, as the groups run
+    let tasks ← pairs.mapM fun (name, expected) => IO.asTask (one name expected) .dedicated
+    let results ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
+    return .all results
+
+/-- A sum whose loop tests at its end, entered by a jump to that test. -/
+def testsAtTheEnd : List Encoded := [0x00000613#32, 0x00000693#32, 0x0140006f#32, 0x00052783#32, 0x00f60633#32,
+  0x00450513#32, 0x00168693#32, 0xfeb6e8e3#32, 0x00060513#32, 0x00008067#32]
+
+/-- A sum of absolute values: a branch inside the loop skips the negation. -/
+def absoluteSum : List Encoded := [0x00000613#32, 0x02058063#32, 0x00052783#32, 0x0007d463#32, 0x40f007b3#32,
+  0x00f60633#32, 0x00450513#32, 0xfff58593#32, 0xfe5ff06f#32, 0x00060513#32, 0x00008067#32]
+
+/-- Why code is not covered, or `covered`. -/
+def notCovered (code : List Encoded) : String :=
+  match Shape.of code with
+  | .ok _ => "covered"
+  | .error reason => reason
+
+def suite : Suite where
+  name := "loops in step"
+  run _ := IO.FS.withTempDir fun dir => do
+    let accepted := "accepted: [Lean default, "
+    let c := Tests.Loops.inStep
+    let (left, right) ← IO.ofExcept (shapes c)
+    let some start := MemoryDifferent.allowed c | throw <| IO.userError "no input counts"
+    let given ← judged (dir / "given") c (handStatement.draft c start left right).draft
+    let found ← IO.ofExcept (Statement.find c left right)
+    if (← IO.getEnv "MATCHMARK_SHOW").isSome then
+      IO.eprintln (repr found)
+      let d := (found.draft c start left right).draft
+      IO.eprintln (d.lemmas ++ "\n" ++ d.proof)
+    let searched ← judged (dir / "found") c (found.draft c start left right).draft
+    return .all [
+      check s!"loop starts: {left.head}, {right.head}" (left.head == 2 && right.head == 3),
+      check "code without a loop" (notCovered [0x00000613#32, 0x00008067#32] == "it has no loop"),
+      check "a jump to the test at the end of the loop"
+        (notCovered testsAtTheEnd == "the code before the loop has a branch or a jump"),
+      check "a branch inside the loop" (notCovered absoluteSum == "a branch inside the loop stays in it"),
+      check "the side that is not covered is named"
+        (match shapes { c with right := testsAtTheEnd } with
+         | .error e => e == "the right code is not covered: the code before the loop has a branch or a jump"
+         | .ok _ => false),
+      check s!"the statement found has the parts of the one given: {repr found}"
+        (found.rounds == handStatement.rounds && handStatement.facts.all (found.facts.contains ·)),
+      check s!"the proof from the given statement: {given}" (given.startsWith accepted),
+      check s!"the proof from the statement found: {searched}" (searched.startsWith accepted)]
+
+end Tests.InStep
