@@ -10,7 +10,7 @@ open Matchmark Matchmark.Prove Armv6M Samples
 
 private def claim (left right : List (BitVec 16)) (compareFlags : Bool := false)
     (mayDiffer : List Reg := []) (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
-  ⟨left ++ [0x4770#16], right ++ [0x4770#16], assume, mayDiffer, compareFlags⟩
+  ⟨left ++ [0x4770#16], right ++ [0x4770#16], assume, mayDiffer, compareFlags, false⟩
 
 private def allRegs : List Reg := List.finRange 15
 private def initial : ArmDifferent.Values := (Array.replicate 19 0#32).set! 14 1
@@ -45,7 +45,37 @@ private def madeUp (count : Nat) : Result := Id.run do
     checks := check s!"fast Arm run agrees on {repr a}, {repr b}" (fast == real) :: checks
   return .all checks
 
+/--
+Compare the fast runner with the model on loads: from each register, at a multiple of four and two bytes behind
+one, with each offset that reaches the words behind the code and one that does not.
+-/
+private def madeUpLoads : Result := Id.run do
+  let words : List (BitVec 16) := [0x5678, 0x1234, 0xf0f0, 0xf0f0, 0xcdef, 0x89ab, 0x0001, 0x8000]
+  let mut checks := []
+  for t in List.range 8 do
+    for offset in List.range 5 do
+      for before in List.range 2 do
+        let load : BitVec 16 := 0x4800 ||| BitVec.ofNat 16 (t * 256 + offset)
+        let left := List.replicate before 0xbf00 ++ [load, 0x4770] ++ words
+        let right := [0x2000 ||| BitVec.ofNat 16 (t * 256 + 7), 0x4770]
+        let c : Armv6M.Claim := ⟨left, right, [], [], false, true⟩
+        let v := (initial.set! t 0x9e3779b9#32).set! 9 0x2545f491#32
+        let fast := ArmDifferent.showsFast c v
+        let real := armShows c (ArmDifferent.state v) 3
+        checks := check s!"fast Arm run agrees on a load from {repr left}" (fast == real) :: checks
+  return .all checks
+
+/-- `ldr r0, [pc, #0]` and `bx lr` with the word 0x12345678 behind them, at the start of code that starts at a
+multiple of four, after `before`. -/
+private def loading (before : List (BitVec 16) := []) (words : List (BitVec 16) := [0x5678, 0x1234]) :
+    List (BitVec 16) :=
+  before ++ [0x4800, 0x4770] ++ words
+
 private def shouldFind : List (String × Armv6M.Claim) := [
+  ("loads of different words", ⟨loading, loading (words := [0x5679, 0x1234]), [], [], false, true⟩),
+  ("a word that differs in its upper half", ⟨loading, loading (words := [0x5678, 0x1235]), [], [], false, true⟩),
+  ("the halves of a word exchanged", ⟨loading, loading (words := [0x1234, 0x5678]), [], [], false, true⟩),
+  ("the same code two bytes later", ⟨loading, loading [0xbf00], [], [], false, true⟩),
   ("a high register", claim [0x4588] [0x4289] true [] [.eq 1 0]),
   -- `add r8, r9` and `add r9, r8`
   ("a sum into another high register", claim [0x44c8] [0x44c1]),
@@ -81,7 +111,9 @@ private def shouldNotFind : List (String × Armv6M.Claim) := [
   ("a difference with carry without a borrow", claim [0x4188] [0x1a40] true [] [.flag .c true]),
   ("the lowest byte in two ways", claim [0xb2c8] [0x20ff, 0x4008]),
   ("impossible condition", claim [0x2000] [0x2001] false [] [.eq 0 1, .eq 0 2]),
-  ("no return", ⟨[0x2000], [0x2001], [], [], false⟩)]
+  ("no return", ⟨[0x2000], [0x2001], [], [], false, false⟩),
+  ("the same word loaded", ⟨loading, loading [0xbf00, 0xbf00] [0x5678, 0x1234], [], [], false, true⟩),
+  ("a load without align", ⟨loading, loading (words := [0x5679, 0x1234]), [], [], false, false⟩)]
 
 /-- Claims that no search is started for, and why. -/
 private def obstacles : List (Armv6M.Claim × Option String) := [
@@ -89,16 +121,25 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
   (claim [0x2000, 0xf000] [0x2001], some "the model does not cover instruction 2 of the left code, f000"),
   (claim [0x2000] [0xffff], some "the model does not cover instruction 1 of the right code, ffff"),
   -- what comes after the return is never run
-  (⟨[0x2000, 0x4770, 0xf000], [0x2001, 0x4770], [], [], false⟩, none),
-  (⟨[0x2000, 0x4770], [0x2001], [], [], false⟩, some "the right code does not end with `bx lr`"),
-  (⟨[], [], [], [], false⟩, some "the left code does not end with `bx lr`"),
+  (⟨[0x2000, 0x4770, 0xf000], [0x2001, 0x4770], [], [], false, false⟩, none),
+  (⟨[0x2000, 0x4770], [0x2001], [], [], false, false⟩, some "the right code does not end with `bx lr`"),
+  (⟨[], [], [], [], false, false⟩, some "the left code does not end with `bx lr`"),
   (claim [0x2000] [0x2001] (assume := [.eq 14 3]), none),
   (claim [0x2000] [0x2001] (assume := [.eq 14 4]), some "no input with an odd `lr` meets the conditions"),
   (claim [0x2000] [0x2001] (assume := [.flag .c true, .flag .c false]),
     some "no input with an odd `lr` meets the conditions"),
   -- `mov lr, r0` gives an odd `lr` to code that starts with an even one
   (claim [0x4686] [0x4686] (assume := [.eq 14 4]), none),
-  (claim [0x4686] [0x4686] (assume := [.eq 0 1, .eq 0 2]), some "no input meets the conditions")]
+  (claim [0x4686] [0x4686] (assume := [.eq 0 1, .eq 0 2]), some "no input meets the conditions"),
+  -- the words behind `bx lr` are numbers, and need not be instructions
+  (⟨loading (words := [0xffff, 0xf000]), loading, [], [], false, true⟩, none),
+  (⟨loading, loading, [], [], false, false⟩, some <| "instruction 1 of the left code, 4800, loads a word behind " ++
+    "the code, and the claim does not say that the code starts at a multiple of four. Add \"align\": 4 to the " ++
+    "claim only if both functions really start at a multiple of four."),
+  (⟨loading, loading (words := [0x5678]), [], [], false, true⟩,
+    some "instruction 1 of the right code, 4800, loads a word that is not in the listed code"),
+  (⟨loading, [0x4801, 0x4770, 0x5678, 0x1234], [], [], false, true⟩,
+    some "instruction 1 of the right code, 4801, loads a word that is not in the listed code")]
 
 def suite : Suite where
   name := "Arm difference search"
@@ -127,6 +168,7 @@ def suite : Suite where
     let obstacles := obstacles.map fun (c, reason) =>
       check s!"obstacle: {repr (ArmDifferent.obstacle c)}" (ArmDifferent.obstacle c == reason)
     let even := initial.set! 14 0
-    return .all (madeUp 500 :: check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
+    return .all (madeUp 500 :: madeUpLoads ::
+      check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
       shifts ++ highBitShifts ++ found ++ absent ++ obstacles)
 end Tests.ArmDifferent

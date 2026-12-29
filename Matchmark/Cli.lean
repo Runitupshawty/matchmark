@@ -185,8 +185,8 @@ def armDifferences (c : Armv6M.Claim)
   unless (input.1.map Prod.fst).eraseDups.length == input.1.length do return []
   let state : Armv6M.State := ⟨fun r => (input.1.lookup r).getD 0#32, input.2⟩
   unless c.assume.all (fun cond => decide (cond.Holds state)) do return []
-  let some a := armRun c.left c.left.length 0 state | return []
-  let some b := armRun c.right c.right.length 0 state | return []
+  let some a := armRun c.left c.align c.left.length 0 state | return []
+  let some b := armRun c.right c.align c.right.length 0 state | return []
   let regs := (List.finRange 15).filter (· ∉ c.mayDiffer)
   let values := ("the return address", a.target, b.target) :: regs.map fun r =>
     (ClaimFile.armRegName r, a.state.regs r, b.state.regs r)

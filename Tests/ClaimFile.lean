@@ -71,6 +71,8 @@ def refused : List (String × String) := [
     "02b50533; for a processor that has it, the claim has to say \"rv32imc\""),
   (file (more := ", 'surprise': 1"), "unknown key 'surprise'"),
   (file (more := ", 'compareFlags': true"), "unknown key 'compareFlags'"),
+  (file (more := ", 'align': 4"), "the key 'align' is only for armv6-m claims"),
+  (file (format := "2") (more := ", 'align': 4"), "the key 'align' is only for armv6-m claims"),
   (file (format := "2") (processor := "'armv6-m'"), "format 2 is not supported for armv6-m"),
   (assuming "{'register':'a0','multipleOf':4}", "unknown key 'multipleOf'"),
   (assuming "{'apart':['x','y']}", "unknown key 'apart'"),
@@ -662,7 +664,14 @@ def suite : Suite where
     IO.FS.writeFile armFile "{\"format\":1,\"processor\":\"armv6-m\",\"left\":[],\"right\":[]}"
     let minimal := (← Matchmark.ClaimFile.loadAny armFile).claim
     let minimalCorrect := match minimal with
-      | .armv6m c => c.assume.isEmpty && c.mayDiffer.isEmpty && !c.compareFlags
+      | .armv6m c => c.assume.isEmpty && c.mayDiffer.isEmpty && !c.compareFlags && !c.align
+      | _ => false
+    let minimalText := Matchmark.ClaimFile.renderAny minimal
+    IO.FS.writeFile armFile "{\"format\":1,\"processor\":\"armv6-m\",\"left\":[],\"right\":[],\"align\":4}"
+    let aligned := (← Matchmark.ClaimFile.loadAny armFile).claim
+    let alignedText := Matchmark.ClaimFile.renderAny aligned
+    let alignRead := match aligned with
+      | .armv6m c => c.align
       | _ => false
     let armErrors : List (String × String) := [
       ("\"left\":[\"12345678\"]", "four hexadecimal digits"),
@@ -683,7 +692,12 @@ def suite : Suite where
       ("\"assume\":[{\"register\":\"r0\",\"flag\":\"C\",\"equals\":1}]", "condition needs"),
       ("\"assume\":[{\"flag\":\"c\",\"equals\":1}]", "unknown flag"),
       ("\"compareFlags\":\"true\"", "true or false"),
-      ("\"compareFlags\":1", "true or false")]
+      ("\"compareFlags\":1", "true or false"),
+      ("\"align\":8", "the only value is the number 4"),
+      ("\"align\":2", "the only value is the number 4"),
+      ("\"align\":\"4\"", "the only value is the number 4"),
+      ("\"align\":true", "the only value is the number 4"),
+      ("\"align\":4.0", "the only value is the number 4")]
     let armRefusals ← armErrors.mapM fun (part, message) => do
       let left := if part.startsWith "\"left\"" then "" else "\"left\":[],"
       IO.FS.writeFile armFile s!"\{\"format\":1,\"processor\":\"armv6-m\",{left}\"right\":[],{part}}"
@@ -696,7 +710,7 @@ def suite : Suite where
       let bit : Fin 32 := ⟨n % 32, Nat.mod_lt _ (by decide)⟩
       let c : Armv6M.Claim := ⟨[.ofNat 16 (hash n).toNat], [0x4770#16],
         [.eq r (.ofNat 32 (n * 17)), .below r (.ofNat 32 n), .bit r bit (n % 2 == 0),
-          .flag (if n % 2 == 0 then .n else .v) (n % 3 == 0)], [r], n % 2 == 0⟩
+          .flag (if n % 2 == 0 then .n else .v) (n % 3 == 0)], [r], n % 2 == 0, n % 3 == 0⟩
       IO.FS.writeFile armFile (Matchmark.ClaimFile.renderArm c)
       let actual := (← Matchmark.ClaimFile.loadAny armFile).claim
       return check s!"Arm claim {n} round trips" <| match actual with
@@ -713,6 +727,9 @@ def suite : Suite where
       check "Arm flag N is N" (flagN.toOption == some (.flag .n true)),
       check "Arm flag V is V" (flagV.toOption == some (.flag .v true)),
       check "Arm optional fields add no assumptions" minimalCorrect,
+      check "Arm align 4 is read" alignRead,
+      check s!"Arm align is written only when set:\n{alignedText}" <|
+        alignedText.contains "\"align\": 4" && !minimalText.contains "align",
       check "Arm claim round trips" armRoundTrip,
       check "Arm invalid words and register names are refused" (badWords && badRegisters),
       check "Arm claim includes exactly the conditions and reads little-endian halfwords" armCorrect,
