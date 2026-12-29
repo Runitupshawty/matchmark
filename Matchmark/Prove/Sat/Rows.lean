@@ -110,7 +110,7 @@ theorem testBit_clause {ls : List Lit} {l : Lit} (h : l ∈ ls) : (clause ls).te
     show ((1 <<< a.number) ||| clause ls).testBit l.number = true
     rw [Nat.testBit_or, Bool.or_eq_true]
     cases h with
-    | head => left; simp [Nat.one_shiftLeft]
+    | head => left; rw [Nat.testBit_shiftLeft, Nat.sub_self, decide_eq_true (Nat.le_refl _)]; rfl
     | tail _ h => right; exact ih h
 
 /--

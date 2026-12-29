@@ -50,9 +50,30 @@ private theorem left_mask (a b m n : BitVec 32) (h : m &&& n = 0#32) :
     a <<< (b &&& (m ||| n)) = (a <<< (b &&& m)) <<< (b &&& n) := by
   rw [BitVec.and_or_distrib_left, left_or (disjoint b m n h)]
 
+/-- An arithmetic shift leaves the sign as it is. -/
+private theorem sign_stays (a : BitVec 32) (n : Nat) : (a.sshiftRight n).msb = a.msb := by
+  rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_sshiftRight, decide_eq_false (by decide : ¬32 ≤ 32 - 1),
+    Bool.not_false, Bool.true_and]
+  cases n with
+  | zero =>
+    rw [Nat.zero_add, ite_eq_left (by decide : 32 - 1 < 32), BitVec.msb_eq_getLsbD_last]
+  | succ n => rw [ite_eq_right (Nat.not_lt.2 (Nat.le_add_left 32 n))]
+
+private theorem signed_add (a : BitVec 32) (n m : Nat) : a.sshiftRight (n + m) = (a.sshiftRight n).sshiftRight m := by
+  refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+  have low : decide (32 ≤ i) = false := decide_eq_false (Nat.not_le.2 hi)
+  rw [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_sshiftRight, sign_stays, low, Nat.add_assoc]
+  by_cases h : m + i < 32
+  · rw [ite_eq_left h, BitVec.getLsbD_sshiftRight, decide_eq_false (Nat.not_le.2 h)]
+    rfl
+  · have far : ¬n + (m + i) < 32 := fun c => h (Nat.lt_of_le_of_lt (Nat.le_add_left _ n) c)
+    rw [ite_eq_right h, ite_eq_right far]
+
 private theorem signed_mask (a b m n : BitVec 32) (h : m &&& n = 0#32) :
     a.sshiftRight' (b &&& (m ||| n)) = (a.sshiftRight' (b &&& m)).sshiftRight' (b &&& n) := by
-  rw [BitVec.and_or_distrib_left, BitVec.sshiftRight'_or_of_and_eq_zero (disjoint b m n h)]
+  have h := disjoint b m n h
+  rw [BitVec.and_or_distrib_left, ← BitVec.add_eq_or_of_and_eq_zero _ _ h]
+  exact (congrArg (a.sshiftRight ·) (BitVec.toNat_add_of_and_eq_zero h)).trans (signed_add ..)
 
 theorem shiftLeft_five (a b : BitVec 32) : a <<< (b &&& 31#32) = BitVec.shiftLeftRec a b 4 := by
   rw [show (31#32) = 15#32 ||| 16#32 by decide, left_mask _ _ _ _ (by decide)]
@@ -246,35 +267,58 @@ theorem leftStage_hold {rows : Nat → BitVec 32} {amount k x z s : Nat}
     have hi' : i < 32 := by omega
     simp [h, hsel, hi', hi]
 
+/-- A word and one bit of the selector: that bit, or nothing. -/
+private theorem and_bit (b : BitVec 32) (k : Nat) :
+    b &&& BitVec.twoPow 32 k = if b.getLsbD k then BitVec.twoPow 32 k else 0#32 := by
+  have only (i : Nat) (h : (BitVec.twoPow 32 k).getLsbD i = true) : i = k := by
+    rw [BitVec.twoPow, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_one] at h
+    have h := Bool.and_eq_true_iff.1 h
+    have above := Bool.and_eq_true_iff.1 h.1
+    have zero := of_decide_eq_true (Bool.and_eq_true_iff.1 h.2).2
+    exact Nat.le_antisymm (Nat.le_of_sub_eq_zero zero)
+      (Nat.le_of_not_lt (of_decide_eq_false (Bool.not_eq_true' _ ▸ above.2)))
+  refine BitVec.eq_of_getLsbD_eq fun i _ => ?_
+  rw [BitVec.getLsbD_and]
+  cases h : (BitVec.twoPow 32 k).getLsbD i
+  · cases b.getLsbD k
+    · rw [Bool.and_false, ite_eq_right Bool.false_ne_true, BitVec.getLsbD_zero]
+    · rw [Bool.and_false, ite_eq_left rfl, h]
+  · have same := only i h
+    subst same
+    cases hb : b.getLsbD i
+    · rw [Bool.false_and, ite_eq_right Bool.false_ne_true, BitVec.getLsbD_zero]
+    · rw [ite_eq_left rfl, h]
+      rfl
+
 private theorem leftStep0 (a b : BitVec 32) :
     BitVec.shiftLeftRec a b 0 = if b.getLsbD 0 then a <<< (1 : Nat) else a := by
-  simp only [BitVec.shiftLeftRec_zero, BitVec.and_twoPow]
+  simp only [BitVec.shiftLeftRec_zero, and_bit]
   split <;> simp [BitVec.shiftLeft_eq', BitVec.twoPow]
 
 private theorem leftStep1 (a b : BitVec 32) :
     BitVec.shiftLeftRec a b 1 = if b.getLsbD 1 then BitVec.shiftLeftRec a b 0 <<< (2 : Nat) else BitVec.shiftLeftRec a b 0 := by
-  rw [BitVec.shiftLeftRec_succ, BitVec.and_twoPow]
+  rw [BitVec.shiftLeftRec_succ, and_bit]
   split <;> simp only [BitVec.shiftLeft_eq', BitVec.twoPow, BitVec.toNat_shiftLeft,
     BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd, Nat.reducePow, Nat.reduceMul,
     Nat.reduceMod, BitVec.shiftLeft_zero]
 
 private theorem leftStep2 (a b : BitVec 32) :
     BitVec.shiftLeftRec a b 2 = if b.getLsbD 2 then BitVec.shiftLeftRec a b 1 <<< (4 : Nat) else BitVec.shiftLeftRec a b 1 := by
-  rw [BitVec.shiftLeftRec_succ, BitVec.and_twoPow]
+  rw [BitVec.shiftLeftRec_succ, and_bit]
   split <;> simp only [BitVec.shiftLeft_eq', BitVec.twoPow, BitVec.toNat_shiftLeft,
     BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd, Nat.reducePow, Nat.reduceMul,
     Nat.reduceMod, BitVec.shiftLeft_zero]
 
 private theorem leftStep3 (a b : BitVec 32) :
     BitVec.shiftLeftRec a b 3 = if b.getLsbD 3 then BitVec.shiftLeftRec a b 2 <<< (8 : Nat) else BitVec.shiftLeftRec a b 2 := by
-  rw [BitVec.shiftLeftRec_succ, BitVec.and_twoPow]
+  rw [BitVec.shiftLeftRec_succ, and_bit]
   split <;> simp only [BitVec.shiftLeft_eq', BitVec.twoPow, BitVec.toNat_shiftLeft,
     BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd, Nat.reducePow, Nat.reduceMul,
     Nat.reduceMod, BitVec.shiftLeft_zero]
 
 private theorem leftStep4 (a b : BitVec 32) :
     BitVec.shiftLeftRec a b 4 = if b.getLsbD 4 then BitVec.shiftLeftRec a b 3 <<< (16 : Nat) else BitVec.shiftLeftRec a b 3 := by
-  rw [BitVec.shiftLeftRec_succ, BitVec.and_twoPow]
+  rw [BitVec.shiftLeftRec_succ, and_bit]
   split <;> simp only [BitVec.shiftLeft_eq', BitVec.twoPow, BitVec.toNat_shiftLeft,
     BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd, Nat.reducePow, Nat.reduceMul,
     Nat.reduceMod, BitVec.shiftLeft_zero]
@@ -397,70 +441,70 @@ theorem signedStage_hold {rows : Nat → BitVec 32} {amount k x z s : Nat}
 
 private theorem rightStep0 (a b : BitVec 32) :
     BitVec.ushiftRightRec a b 0 = if b.getLsbD 0 then a >>> (1 : Nat) else a := by
-  rw [BitVec.ushiftRightRec_zero, BitVec.and_twoPow]
+  rw [BitVec.ushiftRightRec_zero, and_bit]
   split <;> simp only [BitVec.ushiftRight_eq', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.ushiftRight_zero]
 
 private theorem rightStep1 (a b : BitVec 32) :
     BitVec.ushiftRightRec a b 1 = if b.getLsbD 1 then BitVec.ushiftRightRec a b 0 >>> (2 : Nat) else BitVec.ushiftRightRec a b 0 := by
-  rw [BitVec.ushiftRightRec_succ, BitVec.and_twoPow]
+  rw [BitVec.ushiftRightRec_succ, and_bit]
   split <;> simp only [BitVec.ushiftRight_eq', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.ushiftRight_zero]
 
 private theorem rightStep2 (a b : BitVec 32) :
     BitVec.ushiftRightRec a b 2 = if b.getLsbD 2 then BitVec.ushiftRightRec a b 1 >>> (4 : Nat) else BitVec.ushiftRightRec a b 1 := by
-  rw [BitVec.ushiftRightRec_succ, BitVec.and_twoPow]
+  rw [BitVec.ushiftRightRec_succ, and_bit]
   split <;> simp only [BitVec.ushiftRight_eq', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.ushiftRight_zero]
 
 private theorem rightStep3 (a b : BitVec 32) :
     BitVec.ushiftRightRec a b 3 = if b.getLsbD 3 then BitVec.ushiftRightRec a b 2 >>> (8 : Nat) else BitVec.ushiftRightRec a b 2 := by
-  rw [BitVec.ushiftRightRec_succ, BitVec.and_twoPow]
+  rw [BitVec.ushiftRightRec_succ, and_bit]
   split <;> simp only [BitVec.ushiftRight_eq', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.ushiftRight_zero]
 
 private theorem rightStep4 (a b : BitVec 32) :
     BitVec.ushiftRightRec a b 4 = if b.getLsbD 4 then BitVec.ushiftRightRec a b 3 >>> (16 : Nat) else BitVec.ushiftRightRec a b 3 := by
-  rw [BitVec.ushiftRightRec_succ, BitVec.and_twoPow]
+  rw [BitVec.ushiftRightRec_succ, and_bit]
   split <;> simp only [BitVec.ushiftRight_eq', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.ushiftRight_zero]
 
 private theorem signedStep0 (a b : BitVec 32) :
     BitVec.sshiftRightRec a b 0 = if b.getLsbD 0 then (a).sshiftRight 1 else a := by
-  rw [BitVec.sshiftRightRec_zero_eq, BitVec.and_twoPow]
+  rw [BitVec.sshiftRightRec_zero_eq, and_bit]
   split <;> simp only [BitVec.sshiftRight', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.sshiftRight_zero]
 
 private theorem signedStep1 (a b : BitVec 32) :
     BitVec.sshiftRightRec a b 1 = if b.getLsbD 1 then (BitVec.sshiftRightRec a b 0).sshiftRight 2 else BitVec.sshiftRightRec a b 0 := by
-  rw [BitVec.sshiftRightRec_succ_eq, BitVec.and_twoPow]
+  rw [BitVec.sshiftRightRec_succ_eq, and_bit]
   split <;> simp only [BitVec.sshiftRight', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.sshiftRight_zero]
 
 private theorem signedStep2 (a b : BitVec 32) :
     BitVec.sshiftRightRec a b 2 = if b.getLsbD 2 then (BitVec.sshiftRightRec a b 1).sshiftRight 4 else BitVec.sshiftRightRec a b 1 := by
-  rw [BitVec.sshiftRightRec_succ_eq, BitVec.and_twoPow]
+  rw [BitVec.sshiftRightRec_succ_eq, and_bit]
   split <;> simp only [BitVec.sshiftRight', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.sshiftRight_zero]
 
 private theorem signedStep3 (a b : BitVec 32) :
     BitVec.sshiftRightRec a b 3 = if b.getLsbD 3 then (BitVec.sshiftRightRec a b 2).sshiftRight 8 else BitVec.sshiftRightRec a b 2 := by
-  rw [BitVec.sshiftRightRec_succ_eq, BitVec.and_twoPow]
+  rw [BitVec.sshiftRightRec_succ_eq, and_bit]
   split <;> simp only [BitVec.sshiftRight', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.sshiftRight_zero]
 
 private theorem signedStep4 (a b : BitVec 32) :
     BitVec.sshiftRightRec a b 4 = if b.getLsbD 4 then (BitVec.sshiftRightRec a b 3).sshiftRight 16 else BitVec.sshiftRightRec a b 3 := by
-  rw [BitVec.sshiftRightRec_succ_eq, BitVec.and_twoPow]
+  rw [BitVec.sshiftRightRec_succ_eq, and_bit]
   split <;> simp only [BitVec.sshiftRight', BitVec.twoPow,
     BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq, Nat.reduceAdd,
     Nat.reducePow, Nat.reduceMul, Nat.reduceMod, BitVec.sshiftRight_zero]

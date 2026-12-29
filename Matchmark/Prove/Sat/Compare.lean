@@ -42,10 +42,27 @@ theorem ult_bits (a b : Word) :
   rw [ult_carry, carries_eq _ _ (by decide)]
   exact BitVec.carry_succ 31 (a - b) b false
 
+/-- A signed comparison is an unsigned one, turned around if the two signs differ. -/
+private theorem signed_lt (a b : Word) : a.slt b = ((a.msb != b.msb) ^^ a.ult b) := by
+  have neg (x : Word) : (x.toNat : Int) - (2 ^ 32 : Nat) < 0 := Int.sub_neg_of_lt (Int.ofNat_lt.2 x.isLt)
+  have below (x y : Word) (hx : x.msb = false) (hy : y.msb = true) : x.toNat < y.toNat :=
+    Nat.lt_of_lt_of_le (BitVec.toNat_lt_of_msb_false hx) (BitVec.le_toNat_of_msb_true hy)
+  unfold BitVec.slt BitVec.ult
+  rw [BitVec.toInt_eq_msb_cond, BitVec.toInt_eq_msb_cond]
+  cases ha : a.msb <;> cases hb : b.msb
+  · exact (decide_eq_decide.2 Int.ofNat_lt).trans (Bool.false_xor _).symm
+  · rw [decide_eq_true (below a b ha hb)]
+    exact decide_eq_false (Int.not_lt.2 (Int.le_trans (Int.le_of_lt (neg b)) (Int.natCast_nonneg _)))
+  · rw [decide_eq_false (Nat.lt_asymm (below b a hb ha))]
+    exact decide_eq_true (Int.lt_of_lt_of_le (neg a) (Int.natCast_nonneg _))
+  · have both : (a.toNat : Int) + -((2 ^ 32 : Nat) : Int) < b.toNat + -((2 ^ 32 : Nat) : Int) ↔ a.toNat < b.toNat :=
+      (Int.add_lt_add_iff_right _).trans Int.ofNat_lt
+    exact (decide_eq_decide.2 both).trans (Bool.false_xor _).symm
+
 theorem slt_bits (a b : Word) :
     a.slt b = Bool.atLeastTwo (a.getLsbD 31) (!(b.getLsbD 31))
       ((carries (a - b) b).getLsbD 31) := by
-  rw [BitVec.slt_eq_ult, ult_bits]
+  rw [signed_lt, ult_bits]
   have hsum : a.getLsbD 31 = ((a - b).getLsbD 31 ^^ b.getLsbD 31 ^^
       (carries (a - b) b).getLsbD 31) := by
     rw [carries, BitVec.sub_add_cancel]
