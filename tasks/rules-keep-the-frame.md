@@ -2,7 +2,7 @@
 title: Name more memory in the rules and keep the stack frame
 milestone: 5
 order: 89
-status: open
+status: done
 needs: claims-stack-frame, builds-rules
 size: small
 touches: Matchmark/Builds.lean, docs/claim-file.md, Tests/Builds.lean, Tests/Cli.lean

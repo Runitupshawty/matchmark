@@ -138,7 +138,8 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
 - [x] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
-- [ ] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
+- [x] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
+- [ ] [Given numbers in the rules](../tasks/rules-refuse-holds.md) reach the claim or are refused
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree
