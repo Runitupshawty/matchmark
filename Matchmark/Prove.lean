@@ -7,6 +7,7 @@ import Matchmark.Prove.ArmDifferent
 import Matchmark.Prove.CallDifferent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
+import Matchmark.Prove.InStep
 
 /-!
 # Looking for a proof
@@ -93,6 +94,13 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
     | .failed reason => pure reason
   let trials := first.or (← Different.find claim (min 10000 (← left)))
   if let some input := trials.input then return ← different input
+  -- loops that run too long for the search above may still go round in step
+  let mut reason := reason
+  if trials.late > 0 && trials.outside = 0 then
+    match ← InStep.prove workshop ((← left) / 1000) with
+    | .proved exported => return .equivalent exported
+    | .failed why => reason := s!"{reason}\n{why}"
+    | .notCovered why => reason := s!"{reason}\nLoops in step: {why}."
   return .none s!"{Different.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /-- The same for Arm code. -/

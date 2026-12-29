@@ -2,10 +2,10 @@
 title: Prove two loops in step from the search
 milestone: 3
 order: 141
-status: open
+status: done
 needs: loops-without-a-limit
 size: medium
-touches: Matchmark/Prove/Equivalent.lean, Matchmark/Prove/Loops.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, examples, docs/how-it-works.md
+touches: Matchmark/Prove/InStep.lean, Matchmark/Prove/Loops.lean, Matchmark/Prove.lean, Tests/InStep.lean, examples, docs/how-it-works.md
 check: tools/check.sh
 ---
 

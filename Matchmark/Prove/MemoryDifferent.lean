@@ -216,6 +216,11 @@ those that the claim gives numbers for.
 def apart (c : Claim) (input : Input) : Input :=
   input.withRegisters c (Fast.registersOf ((Question.of c).apart (Fast.valuesOf input)))
 
+/-- An input that counts, if the search finds one. The bytes that the claim gives numbers for must not clash in it. -/
+def allowed (c : Claim) : Option Input := do
+  let start := (← (Input.meeting c.assume).toOption).withKnown c
+  [start, apart c start].find? (decide <| c.Allows ·.state)
+
 /-- A number that meets the conditions about this register alone. That is this one if it meets them. -/
 def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
   let v := value.toNat % limitOf c.assume reg
