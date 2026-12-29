@@ -52,50 +52,28 @@ import Tests.Variables
 
 namespace Tests
 
+/-- Every group of checks, in parts that take about the same time. GitHub runs the parts on different
+computers, so a group that takes long belongs in the part with the least work. -/
+def parts : List (List Suite) := [
+  [InStep.pairsSuite],
+  [Cli.suite, ArmModelCheck.suite, ModelCheck.suite, ArmDecode.suite, Decode.suite, ArmStep.suite,
+    Step.suite, CallRuns.suite],
+  [Rounds.suite, Little.suite],
+  [ArmDifferent.suite, ArmEquivalent.suite, Builds.suite, CallDifferent.suite, CallEquivalent.suite,
+    Cells.suite, ClaimFile.suite, Different.suite, Elf.suite, Equivalent.suite, Fast.suite,
+    Input.suite, Judge.suite, JudgeCalls.suite, Kept.suite, Known.suite, Load.suite, Loops.suite,
+    InStep.suite, Memory.suite, MemoryDifferent.suite, Mixes.suite, NoVerdict.suite, Paths.suite,
+    Place.suite, Plan.suite, Project.suite, Runner.suite, Show.suite, Tables.suite, Turns.suite,
+    Apart.suite]]
+
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
-def suites : List Suite := [
-  ArmDifferent.suite,
-  ArmEquivalent.suite,
-  ArmModelCheck.suite,
-  ArmDecode.suite,
-  ArmStep.suite,
-  Builds.suite,
-  CallDifferent.suite,
-  CallEquivalent.suite,
-  CallRuns.suite,
-  Cells.suite,
-  ClaimFile.suite,
-  Cli.suite,
-  Decode.suite,
-  Different.suite,
-  Elf.suite,
-  Equivalent.suite,
-  Fast.suite,
-  Input.suite,
-  Judge.suite,
-  JudgeCalls.suite,
-  Kept.suite,
-  Known.suite,
-  Little.suite,
-  Load.suite,
-  Loops.suite,
-  InStep.suite,
-  InStep.pairsSuite,
-  Memory.suite,
-  MemoryDifferent.suite,
-  Mixes.suite,
-  ModelCheck.suite,
-  NoVerdict.suite,
-  Paths.suite,
-  Place.suite,
-  Rounds.suite,
-  Plan.suite,
-  Project.suite,
-  Runner.suite,
-  Show.suite,
-  Step.suite,
-  Tables.suite,
-  Turns.suite, Apart.suite]
+def suites : List Suite := parts.flatten
+
+/-- The groups of the part with a name such as `1/4`. The name says how many parts there are, so that
+whoever runs them one by one cannot miss a part that was added later. -/
+def part? (name : String) : Option (List Suite) :=
+  (parts.zipIdx 1).findSome? fun (groups, number) =>
+    if name == s!"{number}/{parts.length}" then some groups else none
 
 def runAll (selected : List Suite) : IO UInt32 := do
   let running ← selected.mapM fun s => return (s, ← IO.asTask (s.run ()) .dedicated)
@@ -115,6 +93,11 @@ def runAll (selected : List Suite) : IO UInt32 := do
 end Tests
 
 def main (args : List String) : IO UInt32 := do
+  if let "--part" :: names := args then
+    let [name] := names | IO.eprintln "--part takes one part, such as 1/4"; return 1
+    let some groups := Tests.part? name
+      | IO.eprintln s!"There is no part {name}. The tests have {Tests.parts.length} parts."; return 1
+    return ← Tests.runAll groups
   let unknown := args.filter fun name => !(Tests.suites.any fun s => s.name == name)
   if !unknown.isEmpty then
     IO.eprintln s!"Unknown test group: {String.intercalate ", " unknown}. Available groups: {String.intercalate ", " (Tests.suites.map (·.name))}"

@@ -25,7 +25,7 @@ Write `run _ :=`. The checks are then worked out when the group runs, side by si
 
 For a new group, define its `suite` in a `Tests/*.lean` file.
 Import that file in [Main.lean](../../../Main.lean).
-Add its `suite` to the `suites` list there.
+Add its `suite` to one of the `parts` there; GitHub runs each part on another computer.
 
 ## 2. Run the group
 
@@ -41,7 +41,7 @@ Substitute exact suite names to run only those groups:
 lake test -- "command" "kept proofs"
 ```
 
-Without names, `lake test` runs all groups.
+Without names, `lake test` runs all groups. `lake test -- --part 1/4` runs the first of the four parts.
 An unknown name lists the available names before anything runs.
 
 ## 3. Try to get a wrong verdict
