@@ -276,6 +276,32 @@ instructions differ. `only in old` and `only in new` identify missing names. `du
 is defined more than once. `unreadable` gives the reason a function cannot be read. `same words but
 not covered` identifies equal instructions whose meaning may depend on their location or is not covered.
 
+With `--claims DIR`, the command creates a claim for each changed function in a new or empty folder,
+then compares it. For example, `matchmark builds old.elf new.elf --claims claims` can print:
+
+```text
+changed, equivalent         clear  (claims/clear.json)
+only in new                 extra
+same code                   main
+changed, unknown            parse  (claims/parse.json)
+    instruction 1 of the left code, 00052503, uses memory, and the claim names none
+changed, different          sum  (claims/sum.json)
+    With all registers 0:
+      a0 is 0x00000001 after the left code and 0x00000002 after the right code
+    Inputs: every input
+    Compared: the return address and all registers except a1-a7, t0-t6
+    Proof accepted by: Lean default, Lean paranoid, con-leche, con-ron, lean4lean, nanoda
+data is the same
+```
+
+`--seconds N` sets the search time per changed function. The default claims allow registers `a1` to `a7`
+and `t0` to `t6` to differ and name no memory. A load or store gives `unknown` until the user adds the
+memory it uses to its claim. Inspect and edit each saved claim before using it for another comparison.
+
+With `--claims`, the exit code is 1 if a function is different, otherwise 3 if an answer is an error,
+otherwise 2 if a function or other compared part is not known to be the same, and 0 if all are the same.
+An equivalent answer counts a changed function as the same for this purpose.
+
 `data differs` can mean a changed table number, another variable at an address used by code, or data
 that moved. Compiler-generated names such as `f.constprop.0` can have another number in another build.
 
@@ -289,5 +315,5 @@ Not compared: sections that are not loaded, the program headers (the table that 
 where in memory) and the header apart from the entry address. A character in a name that could start a
 line or move the cursor is shown as `?`.
 
-The exit code is 0 only for the same covered code and data with no other difference that is listed here,
-2 for other comparisons, and 3 for an error.
+Without `--claims`, the exit code is 0 only for the same covered code and data with no other difference
+that is listed here, 2 for other comparisons, and 3 for an error.

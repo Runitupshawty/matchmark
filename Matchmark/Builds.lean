@@ -280,6 +280,12 @@ def list (old new : System.FilePath) : IO (String × UInt32) := do
   let c : Comparison := ⟨fs, ds, rest⟩
   return (c.text, c.code)
 
+/-- Creates a file only if it does not exist. -/
+private def writeNew (path : System.FilePath) (contents : String) : IO Unit := do
+  let handle ← IO.FS.Handle.mk path .writeNew
+  handle.putStr contents
+  handle.flush
+
 /-- Writes claims and reports each answer in function order. -/
 def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String × List String))
     (say : String → IO Unit) : IO UInt32 := do
@@ -290,7 +296,7 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
     Certificate.checkFree dir
     IO.FS.createDirAll dir
     let probe := dir / ".matchmark-write-test"
-    IO.FS.writeFile probe ""
+    writeNew probe ""
     IO.FS.removeFile probe
   catch e => throw <| IO.userError s!"{dir}: {e}"
   let files := fileNames (c.functions.map Prod.fst)
@@ -308,8 +314,7 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
         answers := (name, .noClaim) :: answers
       | .ok contents =>
         let path := dir / file
-        if ← path.pathExists then throw <| IO.userError s!"{path} already exists"
-        try IO.FS.writeFile path contents
+        try writeNew path contents
         catch e => throw <| IO.userError s!"{dir}: {e}"
         let (word, details) ← ask path
         let result := match word with

@@ -31,9 +31,14 @@ def help : String :=
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
 
-  matchmark builds OLD.elf NEW.elf
-      Lists which functions of two programs have the same code, and whether their data is the same.
-      The exit code is 0 only if all of it is the same, and 2 if not. This is no proof.
+  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N]]
+      Lists functions and compares data and other code in two programs.
+      --claims DIR       write claims in this new or empty folder and compare changed functions
+      --seconds N        search for a proof for about N seconds (60 if not given)
+      Without --claims: the exit code is 0 only if every function is covered and has the same code,
+      and everything else that is compared is the same. Otherwise it is 2. This is no proof.
+      With --claims: 1 means a function is different; otherwise 3 means an error, 2 means a function
+      or other part is not known to be the same, and 0 means all compared parts are the same.
 
   matchmark compare CLAIM [--certificate DIR] [--seconds N] [--fresh]
                           [--json | --markdown]
@@ -52,7 +57,7 @@ def help : String :=
   matchmark --help
   matchmark --version
 
-The first line of an answer is one of these words. --json prints a JSON object instead, and
+The first line of a compare or recheck answer is one of these words. --json prints a JSON object instead, and
 --markdown prints Markdown for a pull request or the summary of a GitHub run.
 
   Answer       Exit code   Meaning
