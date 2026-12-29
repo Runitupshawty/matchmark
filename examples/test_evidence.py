@@ -143,6 +143,28 @@ class ArmEvidenceTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 evidence.arm_execute(words, [evidence.num(0)] * 15, [z3.BoolVal(False)] * 4)
 
+    def test_loads_from_the_code(self):
+        start = [evidence.num(0)] * 14 + [evidence.num(1)]
+        cases = [
+            # the word behind `bx lr`, its lowest byte first
+            (['4800', '4770', '5678', '1234'], 0, 0x12345678),
+            # two bytes behind a multiple of four the load reads from the same word as at the multiple
+            (['bf00', '4800', '4770', '5678', '1234'], 0, 0x56784770),
+            (['bf00', 'bf00', '4800', '4770', '5678', '1234'], 0, 0x12345678),
+            # `ldr r7, [pc, #4]` reads the last word
+            (['4f01', '4770', '0000', '0000', 'cdef', '89ab'], 7, 0x89abcdef),
+        ]
+        for words, register, value in cases:
+            with self.subTest(words=words):
+                out, fs, returned, _ = evidence.arm_execute(words, start, [z3.BoolVal(True)] * 4, 4)
+                self.assertEqual(z3.simplify(out[register]).as_long(), value)
+                self.assertTrue(all(z3.is_true(z3.simplify(f)) for f in fs))
+                self.assertTrue(z3.is_true(z3.simplify(returned)))
+        for words, align in ((['4800', '4770', '5678', '1234'], None), (['4800', '4770', '5678'], 4),
+                             (['4801', '4770', '5678', '1234'], 4)):
+            with self.subTest(words=words, align=align), self.assertRaises(ValueError):
+                evidence.arm_execute(words, start, [z3.BoolVal(False)] * 4, align)
+
     def test_even_link_register_cannot_return(self):
         _, _, returned, _ = evidence.arm_execute(['4770'], [evidence.num(0)] * 15, [z3.BoolVal(False)] * 4)
         self.assertTrue(z3.is_false(z3.simplify(returned)))

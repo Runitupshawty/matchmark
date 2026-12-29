@@ -164,7 +164,9 @@ The RISC-V list covers all eighteen operations, 16-bit instructions, where branc
 of division, memory access rules, instruction fields, decoding constants, sign extension, registers,
 stepping, and the return address. The Arm model list covers each supported instruction's encoding and
 execution, operand fields including the high bit of a register number, flags, shifts, register writes, the
-clearing of the lowest two bits of `sp`, stepping and returns. The Arm decode and
+clearing of the lowest two bits of `sp`, the address and halves of a word loaded from behind the code, a
+word outside the listed code, `align`, stepping and returns. The Arm claim list covers `align` in the
+statement, in the claim file and in the written statement. The Arm decode and
 execution groups run separately; the execution comparison also decodes its recorded instructions. Swapping
 the operands of a commutative operation such as addition does not change its meaning and is not a mistake.
 Nothing is planted in `Returns`, which puts the steps of a run together: it cannot be run, so it has to be

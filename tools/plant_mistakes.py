@@ -311,7 +311,7 @@ ARM_MODEL_MISTAKES = [
     ('arm preserved overflow', '{ f with n := v.getLsbD 31, z := v == 0#32 }', '{ f with n := v.getLsbD 31, z := v == 0#32, v := false }'),
     ('arm write register', 'if j = i then v else r j', 'if j = i + 1 then v else r j'),
     ('arm low register', '⟨r.toNat, by have := r.isLt; omega⟩', '⟨(r.toNat + 1) % 15, by omega⟩'),
-    ('arm step index', 'index + 1', 'index + 2'),
+    ('arm step index', 'some (.at (index + 1) (exec s i))', 'some (.at (index + 2) (exec s i))'),
     ('arm return mask', 'lr &&& 0xfffffffe#32', 'lr &&& 0xfffffffc#32'),
     ('arm even return', 'else none\n  | some i', 'else some (.exit ⟨lr, s⟩)\n  | some i'),
     ('arm sxth encoding', '0x2c8#10', '0x2d8#10'),
@@ -381,6 +381,30 @@ ARM_MODEL_MISTAKES = [
      '| .nop => ⟨s.regs, { s.flags with c := !s.flags.c }⟩'),
     ('arm nop writes a register', '| .nop => s',
      '| .nop => ⟨put s.regs ⟨8, by decide⟩ 0#32, s.flags⟩'),
+    ('arm load encoding', "w.extractLsb' 11 5 = 0x09#5", "w.extractLsb' 11 5 = 0x0b#5"),
+    ('arm load register field', "some (.ldrPc (w.extractLsb' 8 3) (w.extractLsb' 0 8))",
+     "some (.ldrPc (w.extractLsb' 7 3) (w.extractLsb' 0 8))"),
+    ('arm load offset field', "some (.ldrPc (w.extractLsb' 8 3) (w.extractLsb' 0 8))",
+     "some (.ldrPc (w.extractLsb' 8 3) (w.extractLsb' 1 8))"),
+    ('arm load address not rounded', '(2 * index + 4) / 4 * 2', '(2 * index + 4) / 2'),
+    ('arm load address without four', '(2 * index + 4) / 4 * 2', '(2 * index) / 4 * 2'),
+    ('arm load address with eight', '(2 * index + 4) / 4 * 2', '(2 * index + 8) / 4 * 2'),
+    ('arm load offset not times four', '+ 2 * offset.toNat', '+ offset.toNat / 2'),
+    ('arm load offset times two', '+ 2 * offset.toNat', '+ offset.toNat'),
+    ('arm load halves exchanged', 'some (upper ++ lower)', 'some (lower ++ upper)'),
+    ('arm load reads the halfword before', 'match code[first]?, code[first + 1]? with',
+     'match code[first - 1]?, code[first]? with'),
+    ('arm load word outside the list is zero', '| some lower, some upper => some (upper ++ lower)\n  | _, _ => none',
+     '| some lower, some upper => some (upper ++ lower)\n  | _, _ => some 0'),
+    ('arm load upper half outside the list is zero', 'match code[first]?, code[first + 1]? with',
+     'match code[first]?, some (code[first + 1]?.getD 0) with'),
+    ('arm load changes flags', 'fun v => .at (index + 1) ⟨write s.regs (low t) v, s.flags⟩',
+     'fun v => .at (index + 1) ⟨write s.regs (low t) v, nz s.flags v⟩'),
+    ('arm load writes r0', 'fun v => .at (index + 1) ⟨write s.regs (low t) v, s.flags⟩',
+     'fun v => .at (index + 1) ⟨write s.regs (low 0) v, s.flags⟩'),
+    ('arm load ignores align', 'if aligned then (literal code index offset)',
+     'if true then (literal code index offset)'),
+    ('arm load skips an instruction', '.map fun v => .at (index + 1)', '.map fun v => .at (index + 2)'),
 ]
 
 # These mistakes target the Arm statement and its Lean-text writer.
@@ -406,6 +430,14 @@ ARM_MISTAKES = [
     ('arm writes bit as eq', CHALLENGE, 's!".bit {armReg r} ⟨{i.val}, by decide⟩ {v}"',
      's!".eq {armReg r} 0x00000000#32"'),
     ('arm writes flag as eq', CHALLENGE, 's!".flag {armFlag f} {v}"', 's!".eq ⟨0, by decide⟩ 0x00000000#32"'),
+    ('arm equivalent ignores align', ARM,
+     'Returns c.left c.align a 0 s ∧ Returns c.right c.align b 0 s ∧ c.Agree a b',
+     'Returns c.left true a 0 s ∧ Returns c.right true b 0 s ∧ c.Agree a b'),
+    ('arm different ignores align', ARM,
+     'c.Allows s ∧ Returns c.left c.align a 0 s ∧ Returns c.right c.align b 0 s',
+     'c.Allows s ∧ Returns c.left true a 0 s ∧ Returns c.right true b 0 s'),
+    ('arm writes no align', CHALLENGE, '(if c.align then "  align := true\\n" else "")', '""'),
+    ('arm writes align always', CHALLENGE, '(if c.align then "  align := true\\n" else "")', '"  align := true\\n"'),
 ]
 
 CLAIM = Path('Matchmark/Trusted/Claim.lean')
@@ -529,6 +561,12 @@ FILE_MISTAKES = [
      'aligned compressed "at: the address" p.start', 'pure ()'),
     ('calls named functions need no alignment',
      'aligned compressed "left: the address" g.left\n      aligned compressed "right: the address" g.right', 'pure ()'),
+    ('arm align accepted for RISC-V', 'if (j.getObjVal? "align").isOk then', 'if false then'),
+    ('arm align read as absent', '| .ok 4 => pure true', '| .ok 4 => pure false'),
+    ('arm align takes any number', '| .ok 4 => pure true', '| .ok _ => pure true'),
+    ('arm align takes two', '| .ok 4 => pure true', '| .ok 2 => pure true\n      | .ok 4 => pure true'),
+    ('arm align not written', '(if c.align then ",\\n  \\"align\\": 4\\n" else "\\n")', '"\\n"'),
+    ('arm align always written', '(if c.align then ",\\n  \\"align\\": 4\\n" else "\\n")', '",\\n  \\"align\\": 4\\n"'),
 ]
 
 BUILDS_FILE = Path('Matchmark/Builds.lean')
@@ -633,9 +671,9 @@ def run_arm(selected):
 open Matchmark
 def armFixture :""" + fixture + """
 def main : IO Unit := do
-  let c := armFixture
-  IO.FS.writeFile "RoundTrip.lean" (Challenge.armHeader c ++
-    "example : claim = (" ++ (reprStr c).replace "\\n" " " ++ " : Claim) := by decide\n")
+  for (file, c) in [("RoundTrip.lean", armFixture), ("RoundTripAligned.lean", { armFixture with align := true })] do
+    IO.FS.writeFile file (Challenge.armHeader c ++
+      "example : claim = (" ++ (reprStr c).replace "\\n" " " ++ " : Claim) := by decide\n")
 """)
         originals = {path: (ROOT / path).read_text() for path in (ARM, CHALLENGE)}
         def build():
@@ -646,6 +684,8 @@ def main : IO Unit := do
             if generated.returncode:
                 raise RuntimeError('round-trip generator failed:\n' + generated.stdout)
             roundtrip = run(['lake', 'env', 'lean', 'RoundTrip.lean'], folder)
+            if not roundtrip.returncode:
+                roundtrip = run(['lake', 'env', 'lean', 'RoundTripAligned.lean'], folder)
             return direct, roundtrip
         baseline = build()
         if baseline.returncode:
@@ -664,9 +704,11 @@ def main : IO Unit := do
                 print(f'{name}: expected exactly one matching place', file=sys.stderr)
                 return 2
             source = source.replace(old, new, 1)
-            # This theorem relies on the very condition deliberately removed here.
-            # It is not used by the checks, so remove it to test the altered definition.
-            if name == 'arm different ignores conditions':
+            # This theorem relies on the very condition, or the very agreement between the two
+            # statements, deliberately removed here. It is not used by the checks, so remove it
+            # to test the altered definition.
+            if name in ('arm different ignores conditions', 'arm equivalent ignores align',
+                        'arm different ignores align'):
                 start = source.index('theorem Claim.not_different_of_equivalent')
                 source = source[:start] + 'end Matchmark.Armv6M\n'
             (folder / path).write_text(source)
@@ -841,16 +883,19 @@ def run_arm_model(selected):
         prepare(folder)
         (folder / 'ArmModelPlant.lean').write_text('''import Tests.ArmDecode
 import Tests.ArmModelCheck
+import Tests.ArmStep
 def main : IO Unit := do
   let decode ← Tests.ArmDecode.suite.run ()
   let execute ← Tests.ArmModelCheck.suite.run ()
+  let steps ← Tests.ArmStep.suite.run ()
   if !decode.failures.isEmpty then IO.println "NOTICED: objdump comparison"
   if !execute.failures.isEmpty then IO.println "NOTICED: QEMU comparison"
+  if !steps.failures.isEmpty then IO.println "NOTICED: direct steps"
   IO.println "CHECK COMPLETED"
 ''')
         source = (ROOT / ARM_MODEL).read_text()
         def check():
-            build = run(['lake', 'build', 'Tests.ArmDecode', 'Tests.ArmModelCheck'], folder)
+            build = run(['lake', 'build', 'Tests.ArmDecode', 'Tests.ArmModelCheck', 'Tests.ArmStep'], folder)
             if build.returncode:
                 raise RuntimeError('Arm model build failed, not counted as noticed:\n' + build.stdout)
             result = run(['lake', 'env', 'lean', '--run', 'ArmModelPlant.lean'], folder)

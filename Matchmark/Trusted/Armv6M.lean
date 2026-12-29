@@ -297,7 +297,8 @@ def exec (s : State) : Instr → State
   | .tst n m => ⟨s.regs, nz s.flags (s.regs (low n) &&& s.regs (low m))⟩
   | .mov d m => ⟨put s.regs d (s.regs m), s.flags⟩
   | .add d m => ⟨put s.regs d (s.regs d + s.regs m), s.flags⟩
-  | .nop | .ldrPc .. | .bxLr => s
+  | .nop => s
+  | .ldrPc .. | .bxLr => s
 
 /-- A return records its target and the entire final state. -/
 structure Exit where

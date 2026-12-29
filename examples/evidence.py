@@ -195,12 +195,27 @@ def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
     return exits
 
 
-def arm_execute(words, initial, flags):
-    """Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7."""
+def arm_execute(words, initial, flags, align=None):
+    """
+    Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7. With `align` 4 the code
+    starts at an address that is a multiple of four, here address 0.
+    """
     regs, f = initial[:], flags[:]
-    for word in words:
+    # the code in memory, the lowest byte of each halfword first
+    memory = b''.join(int(word, 16).to_bytes(2, 'little') for word in words)
+    for address in range(0, len(memory), 2):
+        word = words[address // 2]
         w = int(word, 16)
         d, n, m = w & 7, (w >> 3) & 7, (w >> 6) & 7
+        if w & 0xf800 == 0x4800:
+            # LDR (literal) T1: from Align(PC, 4) + imm8 * 4, where PC is the address of the instruction plus 4
+            if align != 4:
+                raise ValueError('a load from the code needs code that starts at a multiple of four: ' + word)
+            at = (address + 4) // 4 * 4 + (w & 255) * 4
+            if at + 4 > len(memory):
+                raise ValueError('the loaded word is not in the code: ' + word)
+            regs[(w >> 8) & 7] = num(int.from_bytes(memory[at:at + 4], 'little'))
+            continue
         if w == 0x4770:
             return regs, f, (regs[14] & num(1)) == num(1), regs[14] & num(0xfffffffe)
         if (w & 0xf800 == 0x2800 or w & 0xffc0 in (0x4280, 0x42c0, 0x4200)
@@ -328,8 +343,8 @@ def arm_execute(words, initial, flags):
 def arm_evidence(claim, expected, seconds=120):
     regs = [z3.BitVec('arm_r%d' % i, 32) for i in range(15)]
     flags = [z3.Bool('arm_' + f) for f in 'NZCV']
-    left, lf, lr, lt = arm_execute(claim['left'], regs, flags)
-    right, rf, rr, rt = arm_execute(claim['right'], regs, flags)
+    left, lf, lr, lt = arm_execute(claim['left'], regs, flags, claim.get('align'))
+    right, rf, rr, rt = arm_execute(claim['right'], regs, flags, claim.get('align'))
     solver = z3.Solver()
     solver.set(timeout=seconds * 1000)
     for cond in claim.get('assume', []):

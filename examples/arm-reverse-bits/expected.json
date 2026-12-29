@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "description": "reverse32 from the RP2040 boot ROM, which loads two constants from behind its code, reverses the bits of r0 as code that swaps single bits, pairs and groups of four and then reverses the bytes.",
+  "evidence": "Z3 5.5.0 found no difference or failure to return for any permitted input; reproduce with python3 examples/evidence.py --processor armv6-m."
+}
