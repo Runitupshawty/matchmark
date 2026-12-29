@@ -27,3 +27,8 @@ A proof goes from call to call. Between two calls both sides are straight code, 
 After a call the registers that it may change have new unknown values: the same on both sides for a result, and one for
 each side for the others. The stack pointers and the return addresses of the two sides are different numbers from the
 start. A part of memory that the caller gives is never below the stack pointer, so it is separate from the stack frame.
+
+`Matchmark/Prove/CallCheck.lean` has what a proof of `equivalent` can use too: `Answer.after` is the state after a call
+for made-up answers, `Side.Stops.mem` says that code changes no byte outside of its memory regions, and `AnswerCheck`
+checks by evaluation that answers fit a description. `Matchmark/Prove.lean` answers `unknown` for a claim with calls
+when `proposeCalls` finds no difference; a proof of `equivalent` goes in there before it.
