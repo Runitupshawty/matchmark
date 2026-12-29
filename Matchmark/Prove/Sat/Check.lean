@@ -44,12 +44,59 @@ def conditionRows : List Cond → Regs → List Word
   | .below reg value :: rest, r =>
     value :: opRows .sltu (read r reg) value ++ conditionRows rest r
 
+/--
+The clauses for a signed range of `bits` bits about the number in row `x`: every bit from `bits` on equals the bit
+before it, which is the sign. There are two clauses for each, one for either value of the sign.
+-/
+def signFamilies (x bits : Nat) : List Family :=
+  [{ count := 32 - bits, fixed := [⟨x, bits - 1, false⟩], moving := [⟨x, bits, true⟩] },
+   { count := 32 - bits, fixed := [⟨x, bits - 1, true⟩], moving := [⟨x, bits, false⟩] }]
+
+/-- In a signed range, all bits from the sign on equal the highest one. -/
+theorem above_sign {x : Word} {bits j : Nat} (low : -(2 ^ (bits - 1) : Int) ≤ x.toInt)
+    (high : x.toInt < 2 ^ (bits - 1)) (from_ : bits - 1 ≤ j) (below : j < 32) : x.getLsbD j = x.msb := by
+  have large : 2 ^ (bits - 1) ≤ 2 ^ j := Nat.pow_le_pow_right (by decide) from_
+  have cast : (2 ^ (bits - 1) : Int) = ((2 ^ (bits - 1) : Nat) : Int) := by simp
+  rw [cast] at low high
+  rw [BitVec.toInt_eq_msb_cond] at low high
+  cases sign : x.msb <;> simp only [sign, Bool.false_eq_true, ite_false, ite_true] at low high
+  · rw [BitVec.getLsbD, Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le (by omega) large)]
+  · have complement : (~~~x).getLsbD j = false := by
+      have := x.isLt
+      rw [BitVec.getLsbD, Nat.testBit_lt_two_pow]
+      rw [BitVec.toNat_not]
+      omega
+    simpa [BitVec.getLsbD_not, below] using complement
+
+theorem signFamilies_hold {rows : Nat → Word} {x bits : Nat}
+    (range : -(2 ^ (bits - 1) : Int) ≤ (rows x).toInt ∧ (rows x).toInt < 2 ^ (bits - 1)) :
+    ∀ f ∈ signFamilies x bits, f.Holds rows := by
+  intro f hf i hi
+  have count : f.count = 32 - bits := by
+    rcases List.mem_cons.1 hf with rfl | hf
+    · rfl
+    · cases List.mem_singleton.1 hf
+      rfl
+  have first : bits - 1 < 32 := by omega
+  have moved : bits + i < 32 := by omega
+  have same : (rows x).getLsbD (bits + i) = (rows x).getLsbD (bits - 1) :=
+    (above_sign range.1 range.2 (by omega) moved).trans (above_sign range.1 range.2 (Nat.le_refl _) first).symm
+  rcases List.mem_cons.1 hf with rfl | hf
+  · cases sign : (rows x).getLsbD (bits - 1)
+    · exact .inl ⟨_, .head _, by simpa using first, by simpa using sign⟩
+    · exact .inr ⟨_, .head _, moved, same.trans sign⟩
+  · cases List.mem_singleton.1 hf
+    cases sign : (rows x).getLsbD (bits - 1)
+    · exact .inr ⟨_, .head _, moved, same.trans sign⟩
+    · exact .inl ⟨_, .head _, by simpa using first, by simpa using sign⟩
+
 /-- Add the clauses for the conditions to the initial state. -/
 def conditions : List Cond → State → State
   | [], s => s
   -- the solver does not learn which parts of memory are apart
   | .apart .. :: rest, s => conditions rest s
-  | .signed .. :: rest, s => conditions rest s
+  | .signed reg bits :: rest, s =>
+    conditions rest { s with families := signFamilies (s.row reg.toNat) bits ++ s.families }
   | .multipleOf reg n :: rest, s =>
     conditions rest { s with known := .multiple (s.row reg.toNat) n :: s.known }
   | .eq reg value :: rest, s =>
@@ -226,9 +273,15 @@ theorem conditions_fits {assume : List Cond} {s : State} {rows : Nat → Word} {
         · exact fits.known k hk
       · exact fun c hc => hr c (.tail _ hc)
       · exact new
-    | signed _ _ =>
+    | signed reg bits =>
       simp only [conditions, conditionRows]
-      exact ih fits (fun c hc => hr c (.tail _ hc)) new
+      apply ih
+      · refine ⟨fits.row, fun f hf => ?_, fits.known, fits.results, fits.sums⟩
+        rcases List.mem_append.1 hf with hf | hf
+        · exact signFamilies_hold (by rw [fits.row reg]; exact hr _ (.head _)) f hf
+        · exact fits.families f hf
+      · exact fun c hc => hr c (.tail _ hc)
+      · exact new
     | apart _ _ =>
       simp only [conditions, conditionRows]
       exact ih fits (fun c hc => hr c (.tail _ hc)) new
