@@ -97,6 +97,12 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     return ("equivalent", [])) (fun line => said.modify (· ++ [line]))
   let noClaimLines ← said.get
   let noClaimFiles ← (dir / "no-claim").readDir
+  let reason (name : String) : IO String := do
+    let result ← (Elf.claim gone new name).toBaseIO
+    let why := match result with | .error e => e.toString.replace "\n" "?" | .ok _ => "a claim was made"
+    return s!"changed, no claim           {name}: {why}"
+  let noParse ← reason "parse"
+  let noSum ← reason "sum"
   return .all [
     check "streamed lines and call order" (code == 1 && lines == expected),
     check "written claim content" (saved == expectedClaim),
@@ -112,8 +118,7 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     check "a new file is never overwritten" (raceRefused && raceContents == "keep"),
     check "unwritable folder refused before output" permissions,
     check "claim failure continues without a file" (noClaimCode == 2 && noClaimFiles.size == 1 &&
-      noClaimLines.any (·.startsWith "changed, no claim           parse:" ) &&
-      noClaimLines.any (·.startsWith "changed, no claim           sum:"))]
+      noClaimLines.contains noParse && noClaimLines.contains noSum)]
 
 def suite : Suite := ⟨"builds", fun _ => do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
