@@ -63,6 +63,8 @@ The search files divide the work this way:
 | `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
 | `Prove/Equivalent.lean` | Looks for a proof that two pieces of RISC-V code do the same |
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
+| `Prove/CallDifferent.lean` | Finds inputs and answers of called functions that show a difference in RISC-V code with calls |
+| `Prove/CallEquivalent.lean` | Looks for a proof that two pieces of RISC-V code with calls do the same |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |
 | `Prove/Rounds.lean`, `Prove/Sat/Round.lean` | The same with the SAT solver, for loops with branches inside |
 | `Prove/Loops.lean` | The lemmas that proofs about loops use: runs between two places, and both loops round by round |
@@ -386,6 +388,11 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Lookup.lean` | Loads and stores in a table: the choice between its numbers, and whether the address is that of one of them |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and so can a result that is 0 or 1. Two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
+| `Half.lean` | Code with calls: the rows of one side, its registers and the bytes of its stack frame |
+| `CallRun.lean` | Code with calls: what an instruction does to the rows of one side, up to the next call or the end |
+| `CallDemand.lean` | Code with calls: the conditions of a called function as pairs of rows |
+| `CallWalk.lean` | Code with calls: both sides from call to call, and the rows that a call makes new |
+| `CallProblem.lean` | What `Check.lean` does, for a claim with calls |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
 | `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |

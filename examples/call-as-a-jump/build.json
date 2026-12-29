@@ -1,0 +1,15 @@
+{
+  "left": {
+    "source": "left.c",
+    "flags": [
+      "-O2",
+      "-fno-optimize-sibling-calls"
+    ]
+  },
+  "right": {
+    "source": "right.c",
+    "flags": [
+      "-O2"
+    ]
+  }
+}

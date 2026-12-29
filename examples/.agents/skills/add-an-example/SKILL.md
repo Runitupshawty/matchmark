@@ -33,7 +33,8 @@ description: Use when adding or changing a Matchmark example and independently c
 ## 3. Establish truth independently
 
 - Run `python3 examples/evidence.py <name>`; its Z3 result is evidence independent of Matchmark. For code with calls
-  it runs both sides with a few inputs and answers instead, and finds only differences.
+  it runs both sides with a few inputs and answers first. If they do the same, Z3 compares them for all inputs and
+  answers; this covers code without branches in which no function gets memory.
 - For RV32I with one input, also run `python3 examples/exhaustive.py <name>`.
 - Run `python3 tools/examples.py record` to update `answer` and the table.
 - Keep `unknown` if that is Matchmark's answer; it can show missing support.

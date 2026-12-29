@@ -428,10 +428,14 @@ def perhapsText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
   s!"With {e.inputText}, the trial runs differ, and the difference perhaps does not count. " ++
     s!"{differenceText c e d} {why}"
 
+/-- The registers of an example as Lean source -/
+def Example.registersSource (e : Example) : String :=
+  "fun i => " ++ String.join (e.registers.map fun (reg, value) =>
+    s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
+
 /-- The proof of `Different` for an example -/
 def Example.proof (e : Example) : String :=
-  let regs := "fun i => " ++ String.join (e.registers.map fun (reg, value) =>
-    s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
+  let regs := e.registersSource
   let mem := "fun a => " ++ String.join (e.bytes.map fun (address, byte) =>
     s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else ") ++ "0#8"
   let pairList {α β : Type} (left : α → String) (right : β → String) (xs : List (α × β)) :=

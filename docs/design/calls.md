@@ -4,11 +4,10 @@ What the answers mean for a function that calls others ([milestone 5](../roadmap
 definitions are in [`Matchmark/Trusted/Calls.lean`](../../Matchmark/Trusted/Calls.lean), next to [the
 statement](../../Matchmark/Trusted/Claim.lean) for code without calls. [Claim
 files](../claim-file.md#claims-with-calls) hold such claims. The search finds and proves differences, as
-[below](#how-the-search-finds-a-difference) says, and has no proofs that there are none: `matchmark compare` answers
-`different` or `unknown` for such a claim. The judge
-decides a proof made elsewhere too: it writes the claim as Lean source next to the statement, and a
-[certificate](../certificate.md) with such a claim goes through `matchmark recheck` like any other. The judge builds
-`Calls.lean` only for a claim with calls.
+[below](#how-the-search-finds-a-difference) says, and [proves that there are none](#how-a-proof-goes) for code
+without branches whose calls get no memory. The judge decides a proof made elsewhere too: it writes the claim as Lean
+source next to the statement, and a [certificate](../certificate.md) with such a claim goes through `matchmark recheck`
+like any other. The judge builds `Calls.lean` only for a claim with calls.
 
 The two versions of the code are called the left and the right side.
 
@@ -162,9 +161,12 @@ the answer does not say when. The answer also does not check `returns` of the co
 [`Tests/CallPairs.lean`](../../Tests/CallPairs.lean) has the machine code of the first two pairs and proves their
 answers; [`Tests/JudgeCalls.lean`](../../Tests/JudgeCalls.lean) has the judge accept both proofs.
 [`Tests/Calls.lean`](../../Tests/Calls.lean) proves the others. `matchmark compare` answers `different` for each pair
-with that answer, and `unknown` for the other two ([`Tests/CallDifferent.lean`](../../Tests/CallDifferent.lean)). The
-examples [`call-too-many`](../../examples/call-too-many/) and [`read-before-call`](../../examples/read-before-call/)
-are two such pairs from a compiler.
+with that answer, `equivalent` for the first one, and `unknown` for the last one
+([`Tests/CallDifferent.lean`](../../Tests/CallDifferent.lean) and
+[`Tests/CallEquivalent.lean`](../../Tests/CallEquivalent.lean)). From a compiler are the examples
+[`call-too-many`](../../examples/call-too-many/) and [`read-before-call`](../../examples/read-before-call/), which are
+`different`, and [`calls-optimization-levels`](../../examples/calls-optimization-levels/) and
+[`call-as-a-jump`](../../examples/call-as-a-jump/), which are `equivalent`.
 
 | Left | Right | Answer |
 |---|---|---|
@@ -218,6 +220,45 @@ says why it does not count:
   the stack. An address in `arguments` is better left out, with the memory at it named in `memory`.
 
 Two sides that call the same functions in another order always differ.
+
+## How a proof goes
+
+[`Matchmark/Prove/CallEquivalent.lean`](../../Matchmark/Prove/CallEquivalent.lean) turns the whole claim into one
+problem for the SAT solver, in the way of [other proofs](../how-it-works.md#proofs-from-a-sat-solver): each 32-bit
+number is a row, and the solver has to find a contradiction in the clauses and in "one of these pairs of rows differs".
+Code without branches makes the same number of calls for each input, so one trial run tells how far to go.
+
+- **Rows at the start.** A register that both sides have in common (`args`, `mayRead`, `gp`, `tp`) is one row for both.
+  Every other register, the stack pointer and the return address among them, is one row for each side. So the solver
+  knows nothing about how far the two stacks are apart.
+- **The stack.** The byte `k` below the stack pointer at the start is a cell of its own, for each side. A load or store
+  has to be at the row of the stack pointer at the start plus a number that the sums of rows show, and never a
+  matter of the solver. A load from a byte that nothing is known about makes a new row for this side.
+- **At a call.** Both sides call the same function, both stack pointers are known to be a multiple of 16 with enough
+  room, and the pairs of rows that have to be the same are goals: `args`, `mayRead`, `gp` and `tp`. Each condition of
+  the called function (`assume`) becomes a goal for each side: a calculation with the register gives a row that has to
+  be the row of a constant.
+- **After a call.** A register in `results` is one new row for both sides. Every other register that the call may
+  change is one new row for each side. The other registers keep their rows, and so do the bytes at and above the stack
+  pointer. The bytes below it are forgotten.
+- **At the end.** The goals are the results, and for each side that the registers that it has to leave, the stack
+  pointer and the return address are what they were at the start.
+
+`walk` in [`Sat/CallWalk.lean`](../../Matchmark/Prove/Sat/CallWalk.lean) does all this, and `walk_same` says once and
+for all that it is right. A proof for a claim applies `equivalent_of_calls` from
+[`Sat/CallProblem.lean`](../../Matchmark/Prove/Sat/CallProblem.lean): the kernel follows the code itself, and the
+certificate brings an input that meets the conditions, the number of calls, and the steps of the solver.
+
+If the solver finds values for which a pair of rows differs, the search runs both sides with these values as registers
+and answers. A difference that counts is the answer `different`. Otherwise the answer is `unknown`, and the reason names
+the first pair that differs: the call, or the end, and the register or the condition. If a side cannot be followed, the
+reason names the instruction.
+
+These get no proof:
+
+- code with branches or loops,
+- calls of functions that get memory, such as a local variable by its address or an argument on the stack, and a
+  compared function that gets memory.
 
 ## How a claim names a function
 

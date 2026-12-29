@@ -102,6 +102,7 @@ def certificates (dir : FilePath) (same order : FilePath) : IO Result := do
   Tests.Cli.tamper sameCertificate (dir / "with-input") "certificate.json" fun text =>
     some (text.replace "\"verdict\"" "\"input\": {\"a0\": \"0x1\"}, \"verdict\"")
   let granted ← IO.FS.readFile (sameCertificate / "certificate.json")
+  let found := (dir / "found").toString
   let noGood := "The proof is no good: it does not prove this claim: "
   return .all [
     Tests.Cli.expect "recheck the same calls" (← respond ["recheck", sameCertificate.toString]) "equivalent" 0
@@ -121,8 +122,10 @@ def certificates (dir : FilePath) (same order : FilePath) : IO Result := do
       "a claim with calls has no input",
     check s!"the certificate names what it takes for granted about g:\n{granted}"
       (granted.contains "The function \\\"g\\\" meets its description" && !granted.contains "\"input\""),
-    Tests.Cli.expect "compare finds no difference in the same calls" (← respond ["compare", twiceFile]) "unknown" 2
-      "both sides did the same"]
+    Tests.Cli.expect "compare writes a certificate for the same calls"
+      (← respond ["compare", twiceFile, "--certificate", found]) "equivalent" 0,
+    Tests.Cli.expect "recheck the certificate of compare" (← respond ["recheck", found, "--claim", twiceFile])
+      "equivalent" 0]
 
 def suite : Suite where
   name := "judge-calls"

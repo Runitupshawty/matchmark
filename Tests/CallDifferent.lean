@@ -248,7 +248,7 @@ def compared (dir : FilePath) : IO Result := do
       "unknown" 2 "At call 1, a1 is 0x00000001 on the left and 0x00000002 on the right.",
     Tests.Cli.expect "a call that is left out" (← respond ["compare", leftOutFile]) "different" 1
       "At call 1 the left side calls g and the right side returns.",
-    Tests.Cli.expect "the same calls" (← respond ["compare", twiceFile]) "unknown" 2 "both sides did the same",
+    Tests.Cli.expect "the same calls" (← respond ["compare", twiceFile]) "equivalent" 0 "Proof accepted by",
     ← unknownWith "a condition of the description that does not hold" assumeBroken
       ("At call 1 on the left side, the description of g does not cover the call: the condition a0 = 0x00000007 " ++
         "does not hold, as a0 is 0x00000001."),
@@ -264,8 +264,8 @@ def compared (dir : FilePath) : IO Result := do
         "Code that shows such an address is not equivalent"),
     Tests.Cli.expect "a constant of lui and addi" (← respond ["compare", ← file "constant.json" constantOfTwo])
       "different" 1 "Call 1, of g, answers a0 = 0x12345678.",
-    ← unknownWith "a condition on the argument that hides the difference" (sevenBits [.below 10#5 64#32])
-      "both sides did the same",
+    Tests.Cli.expect "a condition on the argument that hides the difference"
+      (← respond ["compare", ← file "below.json" (sevenBits [.below 10#5 64#32])]) "equivalent" 0,
     ← unknownWith "conditions on the argument that no number meets"
       (sevenBits [.eq 10#5 64#32, .below 10#5 64#32]) "found no input that meets the conditions",
     check s!"a proof about calls is not kept: {kept}" kept.isEmpty] ++ keptTwice ++ odd)

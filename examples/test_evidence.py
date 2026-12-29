@@ -1,4 +1,5 @@
 """Checks for the independent Arm example interpreter (requires z3-solver)."""
+import json
 import itertools
 import unittest
 import subprocess
@@ -370,6 +371,30 @@ class RiscVEvidenceTest(unittest.TestCase):
                           {'apart': ['p', 'q']}):
             with self.assertRaisesRegex(ValueError, 'unsupported condition'):
                 exhaustive.allowed({'assume': [condition]})
+
+    def test_calls_of_a_claim(self):
+        """Pairs that do the same, and changes of single instructions after which they do not."""
+        for name, changes, same in [
+                ('call-as-a-jump', {}, True),
+                ('call-as-a-jump', {'00151513': '00251513'}, False),  # another argument
+                ('calls-optimization-levels', {}, True),
+                # the first answer in t1, which the second call may change
+                ('calls-optimization-levels', {'00050493': '00050313', '00048513': '00030513'}, False),
+                ('calls-optimization-levels', {'01412483': '01812483'}, False),  # s1 is not what it was
+                ('calls-optimization-levels', {'00a40533': '00a00533'}, False)]:  # another result
+            with self.subTest(name=name, changes=changes):
+                claim = json.loads((evidence.ROOT / name / 'claim.json').read_text())
+                for side in ('left', 'right') if name == 'call-as-a-jump' else ('right',):
+                    for piece in claim[side]:
+                        words = [changes.get(word, word) for word in piece['code']]
+                        changed = {**claim, side: [{**piece, 'code': words}]}
+                        if words != piece['code'] or same:
+                            self.assertEqual(evidence.same_calls(changed, 60), same)
+        claim = json.loads((evidence.ROOT / 'call-as-a-jump' / 'claim.json').read_text())
+        code = claim['left'][0]['code']
+        code[code.index('00c12083')] = '00812083'  # another word than the address to return to
+        with self.assertRaisesRegex(AssertionError, 'a jump to an address that is not known'):
+            evidence.same_calls(claim, 60)
 
     def test_unknown_example_names(self):
         for script in ('evidence.py', 'exhaustive.py'):
