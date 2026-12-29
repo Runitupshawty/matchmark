@@ -25,6 +25,7 @@ import Tests.Fast
 import Tests.Input
 import Tests.Judge
 import Tests.Kept
+import Tests.Little
 import Tests.Load
 import Tests.Memory
 import Tests.MemoryDifferent
@@ -62,6 +63,7 @@ def suites : List Suite := [
   Input.suite,
   Judge.suite,
   Kept.suite,
+  Little.suite,
   Load.suite,
   Memory.suite,
   MemoryDifferent.suite,

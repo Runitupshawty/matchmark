@@ -52,7 +52,7 @@ private def writesArm (c : Armv6M.Claim) : Bool :=
       | .lsls d _ | .lsrs d _ | .asrs d _ | .rors d _ | .adcs d _ | .sbcs d _ | .addsConst d .. | .subsConst d ..
       | .rsbs d _ | .lslsConst d .. | .lsrsConst d .. | .asrsConst d .. => (some d.toNat, true)
     flags && c.compareFlags ||
-      register.any fun r => r == 14 || !c.mayDiffer.any (·.val == r)
+      register.any fun r => !c.mayDiffer.any (·.val == r)
 
 /-- Whether neither side writes anything that is compared. -/
 def writesNothing : Challenge.AnyClaim → Bool
