@@ -35,6 +35,7 @@ import Tests.Project
 import Tests.Runner
 import Tests.Show
 import Tests.Step
+import Tests.Turns
 
 namespace Tests
 
@@ -68,7 +69,8 @@ def suites : List Suite := [
   Project.suite,
   Runner.suite,
   Show.suite,
-  Step.suite]
+  Step.suite,
+  Turns.suite]
 
 def runAll (selected : List Suite) : IO UInt32 := do
   let running ← selected.mapM fun s => return (s, ← IO.asTask (s.run ()) .dedicated)

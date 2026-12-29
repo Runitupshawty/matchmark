@@ -278,7 +278,7 @@ private def everyUse : List Word :=
 
 /-- Whether a proof can follow this load or store, if it names these cells. -/
 private def followsWith (word : Word) (cells : List Cell) : Bool :=
-  (Sat.problem (inMemory (pair .write) [word] [word]) cells [2] [2]).isSome
+  (Sat.problem (inMemory (pair .write) [word] [word]) cells { steps := [2] } { steps := [2] }).isSome
 
 /-- Whether a proof can follow this load or store, if it names the cell of four bytes at `a0` plus `offset`. -/
 private def follows (word : Word) (offset : Int := 0) : Bool := followsWith word [wordAt a0 (.ofInt 32 offset)]
@@ -610,7 +610,7 @@ def suite : Suite where
         let found := Sat.plans (inMemory (⟨a0, 0, 2, .write⟩ :: others) (before ++ copyOnce) (before ++ copyOnce) []
           (others.map (.apart ⟨a0, 0, 2, .write⟩ ·))) [{ registers := [(a0, 0x1000), (a2, 0x2000), (a3, 0x2000)] }]
         check s!"a byte that is loaded after a store, behind {before.length} loads: {repr found}" <|
-          found.toOption.map (fun plans => (plans.left, plans.right)) == some ([steps], [steps]),
+          found.toOption.map (fun plans => (plans.left, plans.right)) == some (⟨[steps], []⟩, ⟨[steps], []⟩),
       check "a run with a word that is zero has a plan" (withAddress [] == none),
       check s!"a run with another word has a reason: {withAddress [4, 16]}" <| withAddress [4, 16] == some
         ("With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = 04 10, all other memory 0, " ++

@@ -10,9 +10,10 @@ import Matchmark.Prove.Sat.Place
 # Following code along all its ways
 
 `Paths.follow` goes through one piece of code, with its branches and jumps, and collects the clauses
-about every number on the way. It keeps a list of open places and always goes on at the one with the
-smallest index. So the two ways of an `if` meet before the code behind them is looked at, and a loop is
-unrolled round by round.
+about every number on the way. It keeps a list of open places and always goes on at the first one, in the order
+of the indices or in another one that it is given. So the two ways of an `if` meet before the code behind them
+is looked at, and a loop is unrolled round by round. [`Turns.lean`](Turns.lean) says when that needs another
+order.
 
 What comes behind a loop has to wait until no run can be in the loop any more. Where the number of rounds
 depends on the input, that is a question for the solver. So `Paths.along` can give a place up after a number
@@ -47,6 +48,7 @@ def Paths.state (s : Paths) (row : Rows) : State where
 /-- The same places and facts, with the rows, clauses and results of `t`. -/
 def Paths.having (s : Paths) (t : State) : Paths where
   places := s.places
+  turns := s.turns
   next := t.next
   families := t.families
   known := t.known
@@ -54,16 +56,19 @@ def Paths.having (s : Paths) (t : State) : Paths where
   sums := t.sums
   facts := s.facts
 
+/-- When an instruction has its turn: its number in `turns`, or its index if there is none. -/
+def turn (turns : Index (Nat × Nat)) (index : Nat) : Nat := (turns.find index).getD index
+
 /--
-Puts a place into a list that is in the order of the indices. If there is one with the same index, it
+Puts a place into a list that is in the order of the turns. If there is one with the same index, it
 goes away.
 -/
-def put (p : Place) : List Place → List Place
+def put (turns : Index (Nat × Nat)) (p : Place) : List Place → List Place
   | [] => [p]
   | q :: rest =>
-    if p.index < q.index then p :: q :: rest
+    if turn turns p.index < turn turns q.index then p :: q :: rest
     else if p.index = q.index then p :: rest
-    else q :: put p rest
+    else q :: put turns p rest
 
 /-- The open place with the same index as `p`. -/
 def Paths.meeting (s : Paths) (p : Place) : Option Place :=
@@ -75,11 +80,11 @@ registers and the cells.
 -/
 def Paths.arrive (s : Paths) (width : Nat) (p : Place) : Paths :=
   match s.meeting p with
-  | none => { s with places := put p s.places }
+  | none => { s with places := put s.turns p s.places }
   | some q =>
     let (c, guard, s) := s.either q.guard p.guard
     let (rows, s) := s.chooseAll c q.row p.row (List.range width)
-    { s with places := put { index := p.index, guard, row := .of rows } s.places }
+    { s with places := put s.turns { index := p.index, guard, row := .of rows } s.places }
 
 /-- Whether the branch is taken, if that is the same in every run. -/
 def Paths.decided (s : Paths) (p : Place) (c : Branch) (a b : Reg) : Option Bool :=
@@ -226,7 +231,8 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : La
 def Paths.ready {α : Type} (s : Paths) (go : Paths → α) : α :=
   s.results.ready fun results =>
   s.sums.ready fun sums =>
-  s.facts.ready fun facts => go { s with results, sums, facts }
+  s.facts.ready fun facts =>
+  s.turns.ready fun turns => go { s with results, sums, facts, turns }
 
 theorem Paths.ready_eq {α : Type} (s : Paths) (go : Paths → α) : s.ready go = go s := by
   simp only [Paths.ready, Index.ready_eq]
@@ -271,11 +277,16 @@ def Paths.along (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : L
 
 /--
 The start: one place, at the first instruction, with everything in the rows of `t`. Its guard is always
-true, because `x0` is zero. The `facts` are about rows that are there already.
+true, because `x0` is zero. The `facts` are about rows that are there already. Without `turns`, the instructions
+have their turns in the order of the indices.
 -/
-def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) : Option Paths :=
+def Paths.start (code : List Encoded) (t : State) (facts : Index Fact) (turns : List Nat := []) : Option Paths :=
   if code.isEmpty then none else some {
     places := [{ index := 0, guard := ⟨t.row 0, 0, false⟩, row := t.row }]
+    turns := match turns with
+      -- each step looks into this table, so it has no levels if there is nothing in it
+      | [] => .list []
+      | _ => .ofList 8 turns
     next := t.next
     families := t.families
     known := t.known
@@ -341,7 +352,8 @@ end Gets
 
 /-! ### Putting a place into the list -/
 
-theorem mem_put {p q : Place} {ps : List Place} (h : q ∈ put p ps) : q = p ∨ q ∈ ps := by
+theorem mem_put {turns : Index (Nat × Nat)} {p q : Place} {ps : List Place} (h : q ∈ put turns p ps) :
+    q = p ∨ q ∈ ps := by
   induction ps with
   | nil => simpa [put] using h
   | cons a rest ih =>
@@ -356,7 +368,7 @@ theorem mem_put {p q : Place} {ps : List Place} (h : q ∈ put p ps) : q = p ∨
         · exact .inr (h ▸ .head _)
         · exact (ih h).imp id (.tail _)
 
-theorem mem_put_self (p : Place) (ps : List Place) : p ∈ put p ps := by
+theorem mem_put_self (turns : Index (Nat × Nat)) (p : Place) (ps : List Place) : p ∈ put turns p ps := by
   induction ps with
   | nil => simp [put]
   | cons a rest ih =>
@@ -368,8 +380,8 @@ theorem mem_put_self (p : Place) (ps : List Place) : p ∈ put p ps := by
       · exact .tail _ ih
 
 /-- An old place is still there, or it is the one that had the same index. -/
-theorem put_keeps {p q : Place} {ps : List Place} (h : q ∈ ps) :
-    q ∈ put p ps ∨ ps.find? (fun a => a.index == p.index) = some q := by
+theorem put_keeps (turns : Index (Nat × Nat)) {p q : Place} {ps : List Place} (h : q ∈ ps) :
+    q ∈ put turns p ps ∨ ps.find? (fun a => a.index == p.index) = some q := by
   induction ps with
   | nil => cases h
   | cons a rest ih =>
@@ -394,7 +406,7 @@ variable {s : Paths} {p : Place} {vs : List Word} {course : Course} {here : Bool
   {width : Nat}
 
 theorem Paths.Sound.put (sound : s.Sound vs course) (hp : p.Holds vs course here now) :
-    Paths.Sound { s with places := put p s.places } vs course :=
+    Paths.Sound { s with places := put s.turns p s.places } vs course :=
   ⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
     fun q hq => by
     rcases mem_put hq with rfl | hq
@@ -403,10 +415,10 @@ theorem Paths.Sound.put (sound : s.Sound vs course) (hp : p.Holds vs course here
 
 /-- The run is still at one of the places after `put`, or it was at the one that went away. -/
 theorem Paths.Open.put (h : s.Open vs course) (p : Place) :
-    Paths.Open { s with places := put p s.places } vs course ∨
+    Paths.Open { s with places := put s.turns p s.places } vs course ∨
       ∃ q now, s.meeting p = some q ∧ q.Holds vs course true now := by
   obtain ⟨q, hq, now, h⟩ := h
-  exact (put_keeps hq).imp (fun hq => ⟨q, hq, now, h⟩) fun hq => ⟨q, now, hq, h⟩
+  exact (put_keeps s.turns hq).imp (fun hq => ⟨q, hq, now, h⟩) fun hq => ⟨q, now, hq, h⟩
 
 theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course.cells.length)
     (hp : p.Holds vs course here now) :
@@ -417,7 +429,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
   · rename_i none
     refine ⟨vs, List.prefix_rfl, sound.put hp, ?_⟩
     rintro (rfl | h)
-    · exact ⟨p, mem_put_self _ _, now, hp⟩
+    · exact ⟨p, mem_put_self _ _ _, now, hp⟩
     · refine (h.put p).resolve_right ?_
       rintro ⟨q, _, hq, _⟩
       cases none.symm.trans hq
@@ -450,7 +462,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
         cases chosen <;> simpa using this
     refine ⟨vs2, le, sound2.put both, ?_⟩
     rintro (rfl | h)
-    · exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
+    · exact ⟨_, mem_put_self _ _ _, _, by simpa using both⟩
     · refine ((h.mono le (places2.trans places1)).put _).elim id ?_
       rintro ⟨a, _, ha, h⟩
       -- the place that went away is `q`
@@ -458,7 +470,7 @@ theorem Paths.arrive_holds (sound : s.Sound vs course) (hw : width = 32 + course
       rw [show s2.places = s.places from places2.trans places1] at ha
       cases meeting.symm.trans ha
       cases (hq.guard.mono le).unique h.guard
-      exact ⟨_, mem_put_self _ _, _, by simpa using both⟩
+      exact ⟨_, mem_put_self _ _ _, _, by simpa using both⟩
 
 /-- What `step` needs to know if the registers are in these rows. -/
 theorem Paths.Sound.state (sound : s.Sound vs course) {row : Rows} {r : Regs}
@@ -1113,7 +1125,8 @@ theorem Paths.along_fits {plan : List Nat} {s' : Paths} (fits : s.Fits vs (.of c
       obtain ⟨vs2, le2, fits2⟩ := ih (giveUp_fits fits1) (began.mono le1) h
       exact ⟨vs2, le1.trans le2, fits2⟩
 
-theorem Paths.start_fits {t : State} {facts : Index Fact} (h : Paths.start code t facts = some s)
+theorem Paths.start_fits {t : State} {facts : Index Fact} {turns : List Nat}
+    (h : Paths.start code t facts turns = some s)
     (next : t.next = vs.length) (fits : ∀ rows, Starts vs rows → t.Fits rows start.regs)
     (row : ∀ i < 32 + cells.length, Puts vs (t.row i) (held cells start i))
     (holds : ∀ d ∈ facts, d.Holds vs) : s.Fits vs (.of code parts cells start) := by

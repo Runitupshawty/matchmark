@@ -45,13 +45,15 @@ private def filled (input : Input) (contents : List (Sat.Cell × RV32.Word)) : I
 private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :=
   let room := Sat.depthFor families
   let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32, {cell.word}⟩"
+  let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
     lemmas :=
-s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plans.left} {plans.right}) {room} \"steps.txt\"\n"
+s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plan plans.left} {plan plans.right}) {room}
+  \"steps.txt\"\n"
     proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.regsSource})
-    (by decide +kernel) {plans.left} {plans.right} {room} last (by decide +kernel)" }
+    (by decide +kernel) {plan plans.left} {plan plans.right} {room} last (by decide +kernel)" }
 
 /--
 Looks for a proof for about this long at most. A loop is followed as far as one of the `inputs` needs it, so

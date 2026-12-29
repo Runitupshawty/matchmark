@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Std.Data.HashMap
 import Matchmark.Prove.Input
 import Matchmark.Prove.Sat.Check
+import Matchmark.Prove.Sat.Turns
 import Matchmark.Show
 
 /-!
@@ -34,8 +35,8 @@ open RV32
 /-- What `problem` needs besides the claim. -/
 structure Plans where
   cells : List Cell
-  left : List Nat
-  right : List Nat
+  left : Plan
+  right : Plan
   deriving DecidableEq, Repr
 
 /-- A test run on its way: the next instruction, what registers and memory hold, and the steps so far. -/
@@ -59,14 +60,6 @@ private def Run.next (c : Claim) (code : List Encoded) (run : Run) : Option Run 
   | none => none
   | some (.at index s) => some (at' index s.regs s.mem)
   | some (.exit e) => some (at' code.length e.regs e.mem)
-
-/-- The instructions to which a branch or a jump goes back. Every loop has one. -/
-private def heads (code : List Encoded) : List Nat :=
-  List.eraseDups <| code.zipIdx.filterMap fun (word, index) =>
-    match word.decode with
-    | some (.branch _ _ _ offset) | some (.jump offset) =>
-      (target code index offset).filter (· ≤ index)
-    | _ => none
 
 /-- The address of a cell, for people. -/
 def Cell.text (cell : Cell) : String :=
@@ -198,7 +191,8 @@ walk takes further cells.
 private def planFrom (c : Claim) (side : String) (code : List Encoded) (more : Bool) (began : Walk)
     (inputs : List Input) : Except Stop (List Nat × Walk) := do
   let at' := lines code
-  let heads := heads code
+  -- every loop has an instruction to which a branch or a jump goes back
+  let heads := (jumpsBack (ways code)).map (·.2)
   let limit := stepLimit code
   let mut w := began
   let mut runs := inputs.map Run.start
@@ -243,12 +237,14 @@ private def plansWith (c : Claim) (cells : List Cell) (more : Bool) (inputs : Li
   let layout := layout c cells
   let bytes := byteRows 32 cells
   let s := start layout.width c.assume bytes
-  let some a := Paths.start c.left s (ownBytes bytes .empty) | throw { why := "The left side is empty." }
+  let turns := (turns c.left, turns c.right)
+  let some a := Paths.start c.left s (ownBytes bytes .empty) turns.1 | throw { why := "The left side is empty." }
   let (left, w) ← planFrom c "left" c.left more { s := a, row := s.row, cells, layout, single } inputs
-  let some b := Paths.start c.right (w.s.state w.row) w.s.facts | throw { why := "The right side is empty." }
+  let some b := Paths.start c.right (w.s.state w.row) w.s.facts turns.2 |
+    throw { why := "The right side is empty." }
   let (right, w) ← planFrom c "right" c.right more { w with s := b } inputs
   if w.again then throw (w.stop "")
-  return { cells := w.cells, left, right }
+  return { cells := w.cells, left := ⟨left, turns.1⟩, right := ⟨right, turns.2⟩ }
 
 /-- The cells that the code needs, and the plans for them. Each round has more bytes as cells of their own. -/
 private partial def findCells (c : Claim) (inputs : List Input) (single : List (Nat × Word)) : Except String Plans :=

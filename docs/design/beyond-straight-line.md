@@ -110,8 +110,8 @@ structure Place where
 In the code, `row` has the type `Rows`, a table of these numbers. The 32 registers come first, and then the
 [cells of memory](#proofs-for-code-with-memory).
 
-The search and the check go through the code in the same way: take the open place with the smallest
-index, and do one instruction there.
+The search and the check go through the code in the same way: take the open place whose turn it is, and do
+one instruction there. Usually that is the place with the smallest index.
 
 - **An instruction that calculates** adds its rows, as in code without branches. If the run does not get
   here, these rows hold numbers that mean nothing. That does no harm, because the clauses about them remain
@@ -135,6 +135,20 @@ behind the loop never gets its turn. So after the last round this place is *give
 nothing is done there any more. The solver shows that no run is there. If the number of rounds is the same
 for every input, the solver is not even asked. The search knows the counter in each round, so it follows the
 branch at the end of the loop one way only, and the loop gets the rows that the same code has without a loop.
+
+Some code needs another order. A loop can go back to its start from several places: with a `continue`, or
+because the compiler has put a part of an `if` behind the end of the loop. In the order of the indices, the
+first way that is back at the start would be a round ahead of the others. Where they meet, a counter or an
+address would have two values, and the search would no longer know it. And if a part of an `if` is behind the
+`ret`, the code that both ways lead to would be followed twice.
+
+For such code the plan of a side has a list of *turns*, a number for each instruction, and the open place with
+the smallest number is next. [`Turns.lean`](../../Matchmark/Prove/Sat/Turns.lean) makes the list from the
+branches and jumps. It is a [weak topological order](https://doi.org/10.1007/BFb0039704): an instruction comes
+before those that it leads to, and a loop is in one piece, with its start at the end. So all ways through a
+round meet at the start before the next round begins, and the code behind the loop comes after the last round.
+A proof is right with any list. Nothing has to be proved about this one, and the list is only there if the
+order of the indices will not do.
 
 ## Proofs for code with memory
 

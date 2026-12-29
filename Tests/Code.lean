@@ -81,6 +81,11 @@ def beq := branch 0
 def bne := branch 1
 def bge := branch 5
 
+def jump (offset : Int) : Word :=
+  let offset : Word := .ofInt 32 offset
+  0x6f#32 ||| offset >>> 20 <<< 31 ||| (offset >>> 1 &&& 0x3ff#32) <<< 21 ||| (offset >>> 11 &&& 1#32) <<< 20 |||
+    (offset >>> 12 &&& 0xff#32) <<< 12
+
 /-- The words above are the instructions that their names say. -/
 def named : List (Word × Instr) := [
   (lw a1 (-4) a0, .load .word a1 a0 (-4)), (lw zero 2044 sp, .load .word zero sp 2044),
@@ -93,7 +98,8 @@ def named : List (Word × Instr) := [
   (slli a3 a2 2, .imm .sll a3 a2 2), (srli a3 a2 31, .imm .srl a3 a2 31), (srai a3 a2 1, .imm .sra a3 a2 1),
   (lui a5 0x20000000, .lui a5 0x20000000),
   (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020),
-  (bge a1 a2 8, .branch .ge a1 a2 8)]
+  (bge a1 a2 8, .branch .ge a1 a2 8), (jump (-20), .jump (-20)), (jump 1020, .jump 1020),
+  (jump 703710, .jump 703710), (jump (-703710), .jump (-703710))]
 
 /-! ## Claims -/
 

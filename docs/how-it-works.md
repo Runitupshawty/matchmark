@@ -144,8 +144,8 @@ if it can calculate the result right away from numbers that are the same in ever
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register
 that is in different rows on them gets a new row, which holds the number of the way that the run took. The
-search always goes on at the first instruction in the code that a way has got to, so both ways of an `if`
-have met before the code behind it is looked at. In the end they have all met behind the last instruction.
+search goes on at the first instruction in the code that a way has got to, so both ways of an `if` have met
+before the code behind it is looked at. In the end they have all met behind the last instruction.
 A way that has not is part of the clause about the results: they differ somewhere, or the run is still on
 this way.
 
@@ -155,6 +155,10 @@ A loop goes back to an earlier instruction. So its start gets its turn again and
 unrolled round by round. If the number of rounds is the same for every input, the search calculates with the
 counter, follows the branch at the end of the loop one way only, and gets out of the loop by itself. The same
 goes for a loop that moves a pointer until it is equal to an end address, if both have the same start.
+
+A loop can go back to its start from several places, for example with a `continue`. Then its start gets its turn
+after all other instructions of the loop, so that all ways have met there before the next round begins. If one
+of them were a round ahead, the counter would depend on the way, and the search would no longer know it.
 
 If the number depends on the input, there is always a way that stays in the loop, and the code behind the
 loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
@@ -292,6 +296,7 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
+| `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
 | `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |
