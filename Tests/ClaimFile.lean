@@ -300,6 +300,8 @@ def refusedCalls : List (String × String) := [
   (callsFile (function := compared.replace "0x1000" "0x1004"), "function: left: no piece of code begins at 0x00001004"),
   (callsFile (function := compared.replace "0x2000" "0x1000"),
     "function: right: no piece of code begins at 0x00001000"),
+  (callsFile (function := compared.replace "0x2000" "0x2004"),
+    "function: right: no piece of code begins at 0x00002004"),
   (callsFile (left := "[]"), "function: left: no piece of code begins"),
   -- pieces of code
   (callsFile (left := "[{'at': '0x1000', 'code': []}]"), "left: entry 1: a piece of code needs at least one"),

@@ -24,7 +24,8 @@ design](../docs/design/calls.md#how-a-claim-names-a-function) has the format of 
 - `matchmark compare` answers `unknown` for such a claim, and the reason says that it has calls.
 - The reader refuses two named functions with one name or, on one side, one address; a named function that begins inside
   of the code of the claim; pieces of code that overlap or begin at an odd address; a compared function that does not
-  begin with a piece of code; and parts of memory without bytes. A test shows each refusal and its message.
+  begin with a piece of code; and parts of memory without bytes. It refuses `"returns": false` on the compared function.
+  A test shows each refusal and its message.
 - Files of formats 1 and 2 give the same claims as before, and the page about claim files describes the new fields.
 
 ## Notes
