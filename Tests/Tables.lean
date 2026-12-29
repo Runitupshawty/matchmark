@@ -252,6 +252,20 @@ private def refused : List (String × Claim × List String) := [
     (addi a4 zero 16 :: bne a1 a4 8 :: addi a1 zero 0 :: element) element, ["a1 = 0x00000010",
     "the right code gets to instruction 3, 0007a503, which loads from 0x"])]
 
+/-! ## Tables with given numbers -/
+
+/-- Words from `a0` on that hold these numbers -/
+private def given (numbers : List Nat) (left right : List Word) : Claim :=
+  { inMemory [⟨a0, 0, 4 * numbers.length, .read⟩] left right [a1, a2, a3, a4, a5, t0, t1] with
+    known := [⟨a0, 0, ClaimFile.wordBytes (numbers.map (BitVec.ofNat 32))⟩] }
+
+/-- `table[a1 & mask]`, with words in the table -/
+private def lookUp (mask : Nat) : List Word := [andi a1 a1 mask, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0]
+
+private def givenProved : List (String × Claim) := [
+  ("three times an index from a table of four words",
+    given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1])]
+
 def suite : Suite where
   name := "tables"
   run _ := do
@@ -282,7 +296,7 @@ def suite : Suite where
         | .ok found => check s!"{label}: {repr found}" false
         | .error reason => check s!"{label}: {reason}" (reason.endsWith why),
       ← sideBySide <|
-        group proved (fun _ outcome => outcome matches .proved _) ++
+        group (proved ++ givenProved) (fun _ outcome => outcome matches .proved _) ++
         group refuted (fun c outcome => match outcome with
           | .different input => differs c input
           | _ => false) ++
