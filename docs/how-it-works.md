@@ -180,8 +180,10 @@ which parts of memory are apart. So if the named input breaks such a condition, 
 other addresses first and leaves the other registers alone.
 
 The same goes for a way that leads to an instruction that the model does not cover, to one that multiplies or
-divides, to a load or store that the search does not follow, or to a branch that could lead out of the code. If
-no test run takes it, it is given up, and the solver has to show that no input takes it.
+divides, or to a load or store that the search does not follow. If no test run takes it, it is given up, and the
+solver has to show that no input takes it. A branch that can lead out of the code is followed both ways, and the way
+out is given up at once. If a test run or an input that the solver names leaves the code there, the answer is
+`unknown` and says so.
 
 There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways

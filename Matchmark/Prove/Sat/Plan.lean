@@ -52,13 +52,17 @@ private def Run.start (input : Input) : Run :=
   let bytes : Std.HashMap Word (BitVec 8) := .ofList input.bytes.reverse
   { input, index := 0, values := .ofFn fun i : Fin 32 => input.regs (.ofFin i), mem := (bytes.getD · 0#8), steps := 0 }
 
-/-- One instruction further. A run that has returned is behind the last instruction, like a place. -/
+/--
+One instruction further. A run that has returned is behind the last instruction, like a place. `none` means that the
+model does not cover what happens, or that the run leaves the code.
+-/
 private def Run.next (c : Claim) (code : List Encoded) (run : Run) : Option Run :=
   let at' (index : Nat) (r : Regs) (mem : Mem) : Run :=
     { run with index, values := .ofFn fun i : Fin 32 => r (.ofFin i), mem, steps := run.steps + 1 }
   match RV32.step code (c.parts run.input.regs) run.index ⟨fun i => run.values.getD i.toNat 0#32, run.mem⟩ with
   | none => none
-  | some (.at index s) => some (at' index s.regs s.mem)
+  -- past the last instruction the run has left the code, and has not returned
+  | some (.at index s) => if index < code.length then some (at' index s.regs s.mem) else none
   | some (.exit e) => some (at' code.length e.regs e.mem)
 
 /-- What the register or cell with this number holds. -/
@@ -164,23 +168,24 @@ private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (size 
     s!"{there}. Another load or store uses {used}, and no condition keeps the two apart, " ++
       "so Matchmark cannot say what the store changes"
 
-/-- Why the places cannot go on at the instruction that this run has got to. -/
+/-- Why the places, or this run itself, cannot go on at the instruction that the run has got to. -/
 private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (w : Walk) (run : Run) : String :=
   let word := code.getD run.index (.word 0#32)
   let why := match word.decode with
     | none => "which the model does not cover"
     | some i =>
       if let some reason := memoryObstacle c i then "which " ++ reason
-      -- perhaps this run stays in the code, but a branch has two ways
-      else if code.length ≤ run.index + 1 then "which can lead out of the code"
+      else if leaves i then "which leads out of the code"
       else if let some (base, plus, size, store) := w.access (lines code) then
         "which " ++ w.noCell c base plus size store
-      -- inside the code all other calculations go on, and so do these if both numbers are the same in every run
-      else if word.needsM then
-        "which multiplies or divides numbers that depend on the input. " ++
-          "Matchmark cannot prove that such code does the same"
-      else "which can lead out of the code"
+      -- all other calculations go on, and so do these if both numbers are the same in every run
+      else "which multiplies or divides numbers that depend on the input. " ++
+        "Matchmark cannot prove that such code does the same"
   s!"With {Show.input c run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
+where
+  leaves : Instr → Bool
+    | .branch .. | .jump _ => (run.next c code).isNone
+    | _ => code.length ≤ run.index + 1
 
 /-- Why the search for a plan ends without one. -/
 private structure Stop where
@@ -247,6 +252,8 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
       w := { w with s := w.s.giveUp code plan.order }
       count := 0
     | some after =>
+      if let some run := here.find? (·.next c code |>.isNone) then
+        throw <| w.stop <| run.stuck c side code w
       let moved := here.filterMap (·.next c code)
       if let some run := moved.find? (limit < ·.steps) then
         throw <| w.stop <| s!"With {Show.input c run.input}, the {side} code does not return within {limit} " ++

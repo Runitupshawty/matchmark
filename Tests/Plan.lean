@@ -61,6 +61,8 @@ def planned : List (String × Claim × List Input × List Nat × List Nat) := [
   -- three steps in each round, and three more until the place that stays in the loop is at its start again
   ("a loop that jumps back", claim jumpsBack [], [rounds 2], [9, 1], [1]),
   ("as many steps as there may be", claim long [], [{}], [4096], [1]),
+  -- `bltu a0, a1, 1f; ret`, and the run does not take the branch
+  ("a branch out of the code that no run takes", claim [0x00b56463#32] [], [{}], [2], [1]),
   ("a way to an unknown instruction that no run takes", claim unknown [], [rounds 1], [1, 1], [1]),
   -- `bltu a0, a1, 1f; lw a0, 0(a0); 1:`
   ("a way to a load that no run takes", withMemory (claim [0x00b56463#32, 0x00052503#32] []), [rounds 1],
@@ -94,16 +96,19 @@ def refused : List (String × Claim × List Input × List String) := [
     ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),
   -- `add a0, a0, a1`, and no `ret`
   ("a run past the end", { swapped with left := [0x00b50533#32] }, [{}],
-    ["the left code gets to instruction 1, 00b50533, which can lead out of the code"]),
+    ["the left code gets to instruction 1, 00b50533, which leads out of the code"]),
   -- `mul a0, a0, a1`, and no `ret`
   ("a product past the end", { swapped with left := [0x02b50533#32] }, [{}],
-    ["the left code gets to instruction 1, 02b50533, which can lead out of the code"]),
+    ["the left code gets to instruction 1, 02b50533, which leads out of the code"]),
   -- `j 1f; ret`
   ("a jump out of the code", claim [0x0080006f#32] [], [{}],
-    ["the left code gets to instruction 1, 0080006f, which can lead out of the code"]),
-  -- `bltu a0, a1, 1f; ret`, where the run does not take the branch
-  ("a branch that could lead out of the code", claim [0x00b56463#32] [], [{}],
-    ["the left code gets to instruction 1, 00b56463, which can lead out of the code"])]
+    ["the left code gets to instruction 1, 0080006f, which leads out of the code"]),
+  -- `bltu a0, a1, 1f; ret`, and one of the runs takes the branch
+  ("a branch out of the code", claim [0x00b56463#32] [], [{}, rounds 1],
+    ["a1 = 0x00000001", "the left code gets to instruction 1, 00b56463, which leads out of the code"]),
+  -- `j 2f; 1: ret; 2: bne a0, a1, .-4`, and the run does not take the branch
+  ("a run past a last branch", { swapped with right := [0x0080006f#32, ret, 0xfeb51ee3#32] }, [{}],
+    ["all registers 0", "the right code gets to instruction 3, feb51ee3, which leads out of the code"])]
 
 def suite : Suite where
   name := "how far to follow a loop"
