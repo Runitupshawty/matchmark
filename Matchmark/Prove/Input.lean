@@ -78,6 +78,11 @@ def inRange (conditions : List Cond) (reg : Reg) (value : Word) : Word :=
         if extended.toNat < limit then extended else .ofNat 32 (v.toNat % min limit (2 ^ (bits - 1)))
     | v, .eq .. | v, .below .. | v, .multipleOf .. | v, .apart .. => v
 
+/-- A number that meets the conditions about this register alone, if one does. That is this one if it meets them. -/
+def fitted (conditions : List Cond) (reg : Reg) (value : Word) : Word :=
+  let v := (inRange conditions reg (.ofNat 32 (value.toNat % limitOf conditions reg))).toNat
+  .ofNat 32 (v - v % multipleOf conditions reg)
+
 /-- Whether a condition is about this register. -/
 private def mentions (reg : Reg) : Cond → Bool
   | .eq r _ | .below r _ | .multipleOf r _ | .signed r _ => r = reg
