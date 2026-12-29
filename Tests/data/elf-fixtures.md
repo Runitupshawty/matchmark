@@ -256,3 +256,80 @@ parse: lw a0,0(a0); addi a0,a0,1; ret
 extra: ret
 .size extra,.-extra
 ```
+
+`elf-frames-old.elf` and `elf-frames-new.elf` are linked with
+`riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,main`, each from an assembly source and an object
+file. The object files are compiled with `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -fno-omit-frame-pointer -c`, with
+`-O2` for the old one and `-Os` for the new one, from:
+
+```c
+int blank(int c) { return c == ' ' || c == '\t'; }
+```
+
+The old assembly source is:
+
+```asm
+.text
+.globl main
+.type main,@function
+main: li a0,0; ret
+.size main,.-main
+.globl above
+.type above,@function
+above: addi sp,sp,-16; sw a0,16(sp); addi sp,sp,16; ret
+.size above,.-above
+.globl sizes
+.type sizes,@function
+sizes: addi sp,sp,-16; sw a0,0(sp); lw a0,0(sp); addi sp,sp,16; ret
+.size sizes,.-sizes
+.globl twice
+.type twice,@function
+twice: addi sp,sp,-16; sw a0,12(sp); addi sp,sp,-32; sw a0,0(sp); lw a0,0(sp); addi sp,sp,32; lw a0,12(sp); addi sp,sp,16; ret
+.size twice,.-twice
+.globl plain
+.type plain,@function
+plain: slli a0,a0,1; ret
+.size plain,.-plain
+.globl byregister
+.type byregister,@function
+byregister: li t0,-16; add sp,sp,t0; sw a0,0(sp); lw a0,0(sp); sub sp,sp,t0; ret
+.size byregister,.-byregister
+.globl unrestored
+.type unrestored,@function
+unrestored: addi sp,sp,-16; ret
+.size unrestored,.-unrestored
+```
+
+The new one is:
+
+```asm
+.text
+.globl main
+.type main,@function
+main: li a0,0; ret
+.size main,.-main
+.globl above
+.type above,@function
+above: addi sp,sp,-16; addi sp,sp,16; ret
+.size above,.-above
+.globl sizes
+.type sizes,@function
+sizes: addi sp,sp,-32; sw a0,0(sp); lw a0,0(sp); addi sp,sp,32; ret
+.size sizes,.-sizes
+.globl twice
+.type twice,@function
+twice: ret
+.size twice,.-twice
+.globl plain
+.type plain,@function
+plain: add a0,a0,a0; ret
+.size plain,.-plain
+.globl byregister
+.type byregister,@function
+byregister: addi sp,sp,-16; addi sp,sp,16; ret
+.size byregister,.-byregister
+.globl unrestored
+.type unrestored,@function
+unrestored: ret
+.size unrestored,.-unrestored
+```

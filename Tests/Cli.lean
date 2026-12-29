@@ -334,6 +334,21 @@ def withCalls (dir same : FilePath) : IO Result := do
     check s!"builds does not take it: {built.1}" (built.2 == 3 && built.1.startsWith "error\n"),
     check s!"claim does not take it: {claimed.1}" (claimed.2 == 3 && claimed.1.startsWith "error\n")]
 
+/-- The claim about a compiled function with a stack frame names the frame, and `compare` proves it. -/
+def stackFrames (dir : FilePath) : IO Result := do
+  let claim (name : String) := Elf.claim "Tests/data/elf-frames-old.elf" "Tests/data/elf-frames-new.elf" name
+  let path := dir / "frame-blank.json"
+  let text ← claim "blank"
+  IO.FS.writeFile path text
+  let written ← IO.ofExcept (Json.parse text)
+  let field (key : String) := (written.getObjVal? key).toOption.map (·.compress)
+  return .all [
+    check s!"a frame of 16 bytes\n{text}" (field "format" == some "2" &&
+      field "memory" == some
+        "[{\"access\":\"scratch\",\"at\":\"sp\",\"bytes\":16,\"name\":\"stack\",\"offset\":-16}]" &&
+      field "assume" == some "[{\"multipleOf\":16,\"register\":\"sp\"}]"),
+    expect "a function with a frame" (← respond ["compare", path.toString]) "equivalent" 0]
+
 /-- Checks build-comparison command outputs and exit codes. -/
 def buildCommands : IO Result := do
   let table := "Tests/data/elf-table.elf"
@@ -902,7 +917,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, buildProofs dir, buildRules dir, buildFormats dir, outputs dir,
+      buildCommands, buildProofs dir, buildRules dir, stackFrames dir, buildFormats dir, outputs dir,
       certificates dir same differs, markdown dir same differs, withCalls dir same] ++ refused
 
 end Tests.Cli
