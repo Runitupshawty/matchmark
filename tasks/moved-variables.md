@@ -2,7 +2,7 @@
 title: Define code whose global variables moved to other addresses
 milestone: 5
 order: 68
-status: open
+status: done
 needs: meaning-of-calls
 size: medium
 touches: docs/design/moved-variables.md, docs/design/README.md, tasks

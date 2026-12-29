@@ -365,6 +365,88 @@ def withCalls (dir same : FilePath) : IO Result := do
     check s!"builds does not take it: {built.1}" (built.2 == 3 && built.1.startsWith "error\n"),
     check s!"claim does not take it: {claimed.1}" (claimed.2 == 3 && claimed.1.startsWith "error\n")]
 
+/-- The claims about compiled functions name their stack frames, and `compare` answers them. -/
+def stackFrames (dir : FilePath) : IO Result := do
+  let claim (name : String) := Elf.claim "Tests/data/elf-frames-old.elf" "Tests/data/elf-frames-new.elf" name
+  -- the frame that the claim names, with the offset and the size of its memory
+  let named (name : String) (bytes : Nat) : IO Result := do
+    let text ← claim name
+    let written ← IO.ofExcept (Json.parse text)
+    let field (key : String) := (written.getObjVal? key).toOption.map (·.compress)
+    let memory := s!"[\{\"access\":\"scratch\",\"at\":\"sp\",\"bytes\":{bytes},\"name\":\"stack\"," ++
+      s!"\"offset\":-{bytes}}]"
+    return check s!"a frame of {bytes} bytes for {name}\n{text}" (field "format" == some "2" &&
+      field "memory" == some memory && field "assume" == some "[{\"multipleOf\":16,\"register\":\"sp\"}]")
+  let answered (name word : String) (code : UInt32) (mentions : String) : IO Result := do
+    let path := dir / s!"frame-{name}.json"
+    IO.FS.writeFile path (← claim name)
+    return expect s!"the function {name}" (← respond ["compare", path.toString]) word code mentions
+  -- without a frame the claim is written exactly like this
+  let without (name : String) (left right : List String) : IO Result := do
+    let text ← claim name
+    let want := (Json.mkObj [("format", toJson (1 : Nat)), ("processor", "rv32i"), ("left", toJson left),
+      ("right", toJson right), ("mayDiffer", toJson ["a1-a7", "t0-t6"])]).pretty ++ "\n"
+    return check s!"no frame for {name}\n{text}" (text == want)
+  -- `show`, an answer with a verdict and one without list the frame and the condition on `sp`
+  let listed (name : String) (args : List String) (mentions : List String) : IO Result := do
+    let path := dir / s!"frame-{name}.json"
+    IO.FS.writeFile path (← claim name)
+    let (text, _) ← respond (args.head! :: path.toString :: args.tail!)
+    return check s!"{args} {name}\n{text}" (mentions.all (text.contains ·))
+  let json (bytes : Nat) := [s!"\"memory\":[\{\"access\":\"scratch\",\"part\":\"{bytes} bytes from sp - {bytes}\"}]",
+    "\"assume\":[\"sp a multiple of 16\"]"]
+  let words := ["Inputs: every input with sp a multiple of 16", "16 bytes from sp - 16: read and write, not compared"]
+  -- `builds` writes and answers the same claims; rules replace what they name
+  let built (folder : String) (rules : Option String) : IO (String × FilePath) := do
+    let claims := dir / folder
+    let more ← match rules with
+      | none => pure []
+      | some text =>
+        IO.FS.writeFile (dir / s!"{folder}.rules.json") text
+        pure ["--rules", (dir / s!"{folder}.rules.json").toString]
+    let lines ← IO.mkRef ([] : List String)
+    discard <| respond (["builds", "Tests/data/elf-frames-old.elf", "Tests/data/elf-frames-new.elf",
+      "--claims", claims.toString] ++ more) (search := fun _ _ _ => return .none "test search")
+      (say := fun line => lines.modify (· ++ [line]))
+    return ("\n".intercalate (← lines.get), claims)
+  let (text, plainRules) ← built "frame-claims" none
+  let same ← ["blank", "sizes", "plain"].allM fun name => do
+    return (← IO.FS.readFile (plainRules / s!"{name}.json")) == (← claim name)
+  let ruled (label : String) (rules : String) (format : Nat) (memory assume : Option String) : IO Result := do
+    let (_, claims) ← built s!"frame-{label}" (some rules)
+    let written ← IO.ofExcept (Json.parse (← IO.FS.readFile (claims / "blank.json")))
+    let field (key : String) := (written.getObjVal? key).toOption.map (·.compress)
+    let loaded ← (ClaimFile.loadAny (claims / "blank.json")).toBaseIO
+    return check s!"rules for {label}: {written.compress}" (loaded.isOk && field "format" == some (toString format) &&
+      field "memory" == memory && field "assume" == assume)
+  let stack := some "[{\"access\":\"scratch\",\"at\":\"sp\",\"bytes\":16,\"name\":\"stack\",\"offset\":-16}]"
+  let aligned := some "[{\"multipleOf\":16,\"register\":\"sp\"}]"
+  return .all [
+    ← listed "blank" ["show"] words,
+    ← listed "blank" ["compare"] ("equivalent" :: words),
+    ← listed "blank" ["compare", "--json"] ("\"equivalent\"" :: json 16),
+    ← listed "above" ["compare"] ("unknown" :: words),
+    ← listed "above" ["compare", "--json"] ("\"unknown\"" :: json 16),
+    check s!"builds answers list the frame\n{text}" (words.all (text.contains ·)),
+    check "builds writes the claims of `matchmark claim`" same,
+    ← ruled "other-memory" "{\"all\": {\"memory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}]}}" 2
+      (some "[{\"access\":\"read\",\"at\":\"a0\",\"bytes\":4,\"name\":\"part1\",\"offset\":0}]") aligned,
+    ← ruled "no-memory" "{\"all\": {\"memory\": []}}" 2 none aligned,
+    ← ruled "nothing" "{\"all\": {\"memory\": [], \"assume\": []}}" 1 none (some "[]"),
+    ← ruled "conditions" "{\"all\": {\"assume\": [{\"register\": \"a0\", \"below\": \"16\"}]}}" 2 stack
+      (some "[{\"below\":\"0x00000010\",\"register\":\"a0\"}]"),
+    ← ruled "registers" "{\"all\": {\"mayDiffer\": [\"t0\"]}}" 2 stack aligned,
+    ← named "blank" 16, ← answered "blank" "equivalent" 0 "16 bytes from sp - 16",
+    -- the old code stores at the `sp` of the start, which is not part of the frame
+    ← named "above" 16, ← answered "above" "unknown" 2 "stores to the four bytes at sp",
+    -- frames of 16 and 32 bytes; the two sides leave other numbers in them
+    ← named "sizes" 32, ← answered "sizes" "equivalent" 0 "32 bytes from sp - 32",
+    ← named "twice" 48, ← answered "twice" "equivalent" 0 "48 bytes from sp - 48",
+    ← without "plain" ["00151513", "00008067"] ["00a50533", "00008067"],
+    ← without "byregister" ["ff000293", "00510133", "00a12023", "00012503", "40510133", "00008067"]
+      ["ff010113", "01010113", "00008067"],
+    ← named "unrestored" 16, ← answered "unrestored" "different" 1 "  sp is 0x"]
+
 /-- Checks build-comparison command outputs and exit codes. -/
 def buildCommands : IO Result := do
   let table := "Tests/data/elf-table.elf"
@@ -963,7 +1045,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, buildProofs dir, buildRules dir, buildFormats dir, outputs dir,
+      buildCommands, buildProofs dir, buildRules dir, stackFrames dir, buildFormats dir, outputs dir,
       certificates dir same differs, markdown dir same differs, withCalls dir same, oddNames dir] ++ refused
 
 end Tests.Cli
