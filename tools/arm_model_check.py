@@ -17,6 +17,28 @@ TIMEOUT = 30
 RAM_LOW, RAM_HIGH = 0x20000100, 0x20003f00
 
 
+# Some mistakes show only with the smallest and the largest numbers.
+EXTREMES = [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+
+
+def extreme_cases():
+    """Every pair of the extreme numbers in two different registers."""
+    rng = random.Random(SEED + 3)
+    out = []
+
+    def run(word, flags, values):
+        regs = [rng.getrandbits(32) for _ in range(13)] + [rng.randrange(RAM_LOW, RAM_HIGH), rng.getrandbits(32)]
+        for r, value in values.items():
+            regs[r] = value
+        out.append((word, flags, regs))
+
+    for x in EXTREMES:
+        for y in EXTREMES:
+            d, m = rng.sample(range(8), 2)
+            run(0x4380 | m << 3 | d, rng.randrange(16), {d: x, m: y})  # BICS
+    return out
+
+
 def cases():
     rng = random.Random(SEED)
     others = random.Random(SEED + 1)
@@ -193,6 +215,7 @@ def cases():
             out.append((word, others.randrange(16), regs))
     for i in range(16):
         out.append((0xbf00, i, [rng.getrandbits(32) for _ in range(8)]))
+    out.extend(extreme_cases())
     return out
 
 

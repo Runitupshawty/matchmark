@@ -59,9 +59,22 @@ def checkReturn : List Nat → Option String
     | _ => some s!"return {lr}: unexpected step"
   | line => some s!"unreadable return line {line}"
 
+/-- Some mistakes show only with the smallest and the largest numbers. -/
+def extremes : List Nat := [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
+
+/-- Every pair of `extremes` has a recorded `bics` of two different registers. -/
+def extremeRuns : IO Result := do
+  let lines ← IO.FS.lines "Tests/data/arm-execute.txt"
+  let pairs := lines.toList.filterMap fun line => do
+    let w :: _ :: before ← (line.splitOn " ").mapM String.toNat? | none
+    let .bics d m ← decode (.ofNat 16 w) | none
+    if d = m then none else some ((← before[d.toNat]?), (← before[m.toNat]?))
+  let missing := (extremes.flatMap fun x => extremes.map fun y => (x, y)).filter (!pairs.contains ·)
+  return check s!"no run of bics with {missing}" missing.isEmpty
+
 def suite : Suite where
   name := "Arm execution against QEMU"
-  run _ := return .all [← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 7763 checkExecute,
+  run _ := return .all [← extremeRuns, ← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 7788 checkExecute,
     ← Tests.ModelCheck.file "Tests/data/arm-return.txt" 2 checkReturn,
     ← Tests.ModelCheck.file "Tests/data/arm-load.txt" 256 checkLoad,
     check "return keeps address bit 1" ((checkReturn [3, 1, 2]).isNone)]
