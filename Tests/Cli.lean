@@ -356,7 +356,55 @@ def stackFrames (dir : FilePath) : IO Result := do
     let want := (Json.mkObj [("format", toJson (1 : Nat)), ("processor", "rv32i"), ("left", toJson left),
       ("right", toJson right), ("mayDiffer", toJson ["a1-a7", "t0-t6"])]).pretty ++ "\n"
     return check s!"no frame for {name}\n{text}" (text == want)
+  -- `show`, an answer with a verdict and one without list the frame and the condition on `sp`
+  let listed (name : String) (args : List String) (mentions : List String) : IO Result := do
+    let path := dir / s!"frame-{name}.json"
+    IO.FS.writeFile path (← claim name)
+    let (text, _) ← respond (args.head! :: path.toString :: args.tail!)
+    return check s!"{args} {name}\n{text}" (mentions.all (text.contains ·))
+  let json (bytes : Nat) := [s!"\"memory\":[\{\"access\":\"scratch\",\"part\":\"{bytes} bytes from sp - {bytes}\"}]",
+    "\"assume\":[\"sp a multiple of 16\"]"]
+  let words := ["Inputs: every input with sp a multiple of 16", "16 bytes from sp - 16: read and write, not compared"]
+  -- `builds` writes and answers the same claims; rules replace what they name
+  let built (folder : String) (rules : Option String) : IO (String × FilePath) := do
+    let claims := dir / folder
+    let more ← match rules with
+      | none => pure []
+      | some text =>
+        IO.FS.writeFile (dir / s!"{folder}.rules.json") text
+        pure ["--rules", (dir / s!"{folder}.rules.json").toString]
+    let lines ← IO.mkRef ([] : List String)
+    discard <| respond (["builds", "Tests/data/elf-frames-old.elf", "Tests/data/elf-frames-new.elf",
+      "--claims", claims.toString] ++ more) (search := fun _ _ _ => return .none "test search")
+      (say := fun line => lines.modify (· ++ [line]))
+    return ("\n".intercalate (← lines.get), claims)
+  let (text, plainRules) ← built "frame-claims" none
+  let same ← ["blank", "sizes", "plain"].allM fun name => do
+    return (← IO.FS.readFile (plainRules / s!"{name}.json")) == (← claim name)
+  let ruled (label : String) (rules : String) (format : Nat) (memory assume : Option String) : IO Result := do
+    let (_, claims) ← built s!"frame-{label}" (some rules)
+    let written ← IO.ofExcept (Json.parse (← IO.FS.readFile (claims / "blank.json")))
+    let field (key : String) := (written.getObjVal? key).toOption.map (·.compress)
+    let loaded ← (ClaimFile.loadAny (claims / "blank.json")).toBaseIO
+    return check s!"rules for {label}: {written.compress}" (loaded.isOk && field "format" == some (toString format) &&
+      field "memory" == memory && field "assume" == assume)
+  let stack := some "[{\"access\":\"scratch\",\"at\":\"sp\",\"bytes\":16,\"name\":\"stack\",\"offset\":-16}]"
+  let aligned := some "[{\"multipleOf\":16,\"register\":\"sp\"}]"
   return .all [
+    ← listed "blank" ["show"] words,
+    ← listed "blank" ["compare"] ("equivalent" :: words),
+    ← listed "blank" ["compare", "--json"] ("\"equivalent\"" :: json 16),
+    ← listed "above" ["compare"] ("unknown" :: words),
+    ← listed "above" ["compare", "--json"] ("\"unknown\"" :: json 16),
+    check s!"builds answers list the frame\n{text}" (words.all (text.contains ·)),
+    check "builds writes the claims of `matchmark claim`" same,
+    ← ruled "other-memory" "{\"all\": {\"memory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}]}}" 2
+      (some "[{\"access\":\"read\",\"at\":\"a0\",\"bytes\":4,\"name\":\"part1\",\"offset\":0}]") aligned,
+    ← ruled "no-memory" "{\"all\": {\"memory\": []}}" 2 none aligned,
+    ← ruled "nothing" "{\"all\": {\"memory\": [], \"assume\": []}}" 1 none (some "[]"),
+    ← ruled "conditions" "{\"all\": {\"assume\": [{\"register\": \"a0\", \"below\": \"16\"}]}}" 2 stack
+      (some "[{\"below\":\"0x00000010\",\"register\":\"a0\"}]"),
+    ← ruled "registers" "{\"all\": {\"mayDiffer\": [\"t0\"]}}" 2 stack aligned,
     ← named "blank" 16, ← answered "blank" "equivalent" 0 "16 bytes from sp - 16",
     -- the old code stores at the `sp` of the start, which is not part of the frame
     ← named "above" 16, ← answered "above" "unknown" 2 "stores to the four bytes at sp",
