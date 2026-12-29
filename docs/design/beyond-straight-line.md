@@ -165,7 +165,16 @@ to the instruction that needs the address, or in the whole loop if the way there
 search follows this side again. A proof is right with any list of such parts too.
 
 A pointer can also go on by a number calculated without a branch, as in `p += (c == '\\')`. Then it has several
-values on one and the same way. Proofs for such code are [planned](../../tasks/steps-without-a-branch.md).
+values on one and the same way. So one place can also become two behind an instruction that calculates, as at a branch
+that asks whether the result is zero: in one of them the register holds 0, and in the other one 1. That is right behind
+an instruction whose result is always 0 or 1. These are `slt`, `sltu`, `slti`, `sltiu`, an `andi` with 1 and an `srli`
+by 31. If the result is known, there is only one place.
+
+The plan names the instructions where this happens. If an address is not known, and that is not because two ways have
+met, `Apart.lean` goes back to the first such instruction that the address depends on. The two places stay apart from
+there to the instruction that needs the address, or until the number is part of another one in another register, such
+as the pointer. Each such instruction makes up to twice as many places, until they meet again. A number with more than
+two values, as from a table, does not get places of its own.
 
 ## Proofs for code with memory
 

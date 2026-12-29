@@ -2,7 +2,7 @@
 title: Give an answer for each function that differs between two builds
 milestone: 5
 order: 85
-status: open
+status: done
 needs: compare-builds
 size: medium
 touches: Matchmark/Builds.lean, Matchmark/Cli.lean, Tests/Cli.lean, docs/claim-file.md

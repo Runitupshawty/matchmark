@@ -164,6 +164,9 @@ In a loop over a string in which a backslash takes the next character along, som
 others by two. Ways that meet there with different pointers stay apart, and the one with the smaller pointer goes on
 first. So the search knows each address, and ways that have come equally far still become one.
 
+The pointer can also go on by the result of a comparison, without a branch. If an address depends on such a result, the
+search follows two ways from there, one with 0 and one with 1.
+
 If the number depends on the input, there is always a way that stays in the loop, and the code behind the
 loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
 further, and goes on with the others. The way remains part of the clause about the results, so the solver has
@@ -177,8 +180,10 @@ which parts of memory are apart. So if the named input breaks such a condition, 
 other addresses first and leaves the other registers alone.
 
 The same goes for a way that leads to an instruction that the model does not cover, to one that multiplies or
-divides, to a load or store that the search does not follow, or to a branch that could lead out of the code. If
-no test run takes it, it is given up, and the solver has to show that no input takes it.
+divides, or to a load or store that the search does not follow. If no test run takes it, it is given up, and the
+solver has to show that no input takes it. A branch that can lead out of the code is followed both ways, and the way
+out is given up at once. If a test run or an input that the solver names leaves the code there, the answer is
+`unknown` and says so.
 
 There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
@@ -255,12 +260,13 @@ calculations end with exactly what the Arm model returns with. They need 32 regi
 `r0` to `lr`, one for each flag, and some for numbers on the way.
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
-bits of the amount and calculate the carry flag from the last bit shifted out.
+bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a
+carry take C from its row as one more number, 0 or 1; `sbcs` adds that and the inverse of `Rm`.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
-they can be compared like any other register. If the claim does not compare flags, nothing is calculated for
-them. Two details of the flags:
+they can be compared like any other register. If the claim does not compare flags and no instruction reads C,
+nothing is calculated for them. Two details of the flags:
 
 - C after `subs` says that nothing was borrowed. The clauses take `a - b` as `a + ~b + 1`, whose carry says
   just that.
@@ -296,12 +302,12 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Bytes.lean` | The row of a number that is loaded as several bytes, and the rows of the bytes of a number that is stored |
-| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |
+| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and so can a result that is 0 or 1. Two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
 | `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
-| `Apart.lean` | Finds out which ways through a loop have to stay apart so that each address is known. It needs no proof |
+| `Apart.lean` | Finds out which ways have to stay apart, and which results need two ways, so that each address is known. It needs no proof |
 | `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |

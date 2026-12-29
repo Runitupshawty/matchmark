@@ -33,6 +33,21 @@ class ArmEvidenceTest(unittest.TestCase):
                 regs, actual, returned = self.run_arm(words, inputs)
                 self.assertEqual((regs[0], actual, returned), (result, flags, True))
 
+    def test_sum_and_difference_with_carry(self):
+        def signed(v):
+            return v - (1 << 32) if v >> 31 else v
+        values = [0, 1, 0x7fffffff, 0x80000000, 0x80000001, 0xfffffffe, 0xffffffff]
+        for x, y, c in itertools.product(values, values, (False, True)):
+            for word in ('4148', '4188'):
+                with self.subTest(word=word, x=x, y=y, c=c):
+                    regs, flags, returned = self.run_arm([word], [x, y], (False, False, c, False))
+                    other = y if word == '4148' else y ^ 0xffffffff
+                    exact = signed(x) + signed(other) + c
+                    value = (x + other + c) & 0xffffffff
+                    self.assertEqual((regs[0], returned), (value, True))
+                    self.assertEqual(flags, [bool(value >> 31), value == 0, x + other + c >= 1 << 32,
+                                             not -(1 << 31) <= exact < 1 << 31])
+
     def test_register_shift_at_and_above_32(self):
         for amount, value, carry in [(0, 0x80000001, True), (32, 0, True), (33, 0, False), (256, 0x80000001, True)]:
             regs, flags, returned = self.run_arm(['40c8'], [0x80000001, amount], (False, False, True, False))

@@ -49,7 +49,7 @@ private def planned (code : List Word) (plan : List Nat) : Option Paths :=
 /--
 What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
 leave one number for each row, and exactly one guard has to be true. From that place on the model has to end like
-from the start, unless the place was given up.
+from the start, unless the place was given up. If the model does not return, no run may be at the end.
 -/
 private def wrong (code : List Encoded) (after : Paths) (r : Array Word) : Option String :=
   match numbers after r (after.places.flatMap fun p => (List.range 32).map p.row) with
@@ -64,7 +64,10 @@ private def wrong (code : List Encoded) (after : Paths) (r : Array Word) : Optio
       let last := if p.index = code.length then some (regs p.row)
         else (runFor code [] 1000 p.index ⟨regs p.row, fun _ => 0#8⟩).map (·.regs)
       if last.any (same · e.regs) then none else some "the place holds wrong registers"
-    | _, none => some "the model does not return"
+    | [p], none =>
+      if code.length < p.index then none else
+      if p.index < code.length && (runFor code [] 1000 p.index ⟨regs p.row, fun _ => 0#8⟩).isNone then none
+      else some "the model does not return"
     | here, _ => some s!"{here.length} guards are one"
 
 /-- Follows code to its end, for `count` inputs. -/
@@ -75,6 +78,21 @@ private def toTheEnd (name : String) (code : List Encoded) (count : Nat) : Resul
     check s!"{name}: one place at the end" (after.places.map (·.index) == [code.length]) ::
     (List.range count).map fun seed =>
       let found := wrong code after (input seed)
+      check s!"{name}, input {seed}: {found.getD ""}" found.isNone
+
+/-- Follows code to its end, for `count` inputs. Those that leave the code have to be at the place behind the end. -/
+private def leaves (name : String) (code : List Encoded) (count : Nat) : Result :=
+  match followed code with
+  | none => check s!"{name}: gives up" false
+  | some after => Result.all <|
+    check s!"{name}: not one place at the end and one behind it"
+      (after.places.map (·.index) == [code.length, code.length + 1]) ::
+    (List.range count).map fun seed =>
+      let r := input seed
+      let all := (numbers after r []).toOption.getD #[]
+      let out := after.places.any fun p => p.index == code.length + 1 && p.guard.eval (all.getD · 0#32)
+      let stuck := (runFor code [] 1000 0 ⟨fun i => r.getD i.toNat 0#32, fun _ => 0#8⟩).isNone
+      let found := wrong code after r <|> if out == stuck then none else some s!"out of the code: {out}"
       check s!"{name}, input {seed}: {found.getD ""}" found.isNone
 
 /-- Stops on the way, after every number of steps up to `limit`. -/
@@ -88,7 +106,8 @@ private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) :
 
 /--
 A made-up order. Some instructions have their turn at the same time, and in up to three parts of the code places with
-different numbers in one of the registers `a0` to `a3` stay apart.
+different numbers in one of the registers `a0` to `a3` stay apart. One place becomes two at about half of the
+instructions whose result is 0 or 1.
 -/
 private def madeUp (code : List Encoded) (seed : Nat) : Plan := Id.run do
   let mut g := mkStdGen seed
@@ -105,7 +124,12 @@ private def madeUp (code : List Encoded) (seed : Nat) : Plan := Id.run do
     let (down, g4) := randNat g3 0 1
     g := g4
     apart := ⟨first, first + more, reg, down == 1⟩ :: apart
-  return { steps := [], turns, apart }
+  let mut split := []
+  for index in [0:code.length] do
+    let (yes, g1) := randNat g 0 1
+    g := g1
+    if yes == 1 then split := index :: split
+  return { steps := [], turns, apart, split }
 
 /-- Follows code in made-up orders, and stops on the way after every number of steps up to `limit`. -/
 private def anyOrder (name : String) (code : List Encoded) (limit orders count : Nat) : Result :=
@@ -138,6 +162,11 @@ private def straight (name : String) (code : List Encoded) : Result :=
     | some a, some b => families a.families == families b.families && known a.known == known b.known &&
       a.next == b.next && b.places.map (fun p => (List.range 32).map p.row) == [(List.range 32).map a.row]
     | _, _ => false
+
+/-- Every run leaves the code, so only the place behind the end is left. -/
+private def allLeave (name : String) (code : List Encoded) : Result :=
+  let found := (followed code).map (·.places.map (·.index))
+  check s!"{name}: {found}" (found == some [code.length + 1])
 
 private def givesUp (name : String) (code : List Encoded) : Result :=
   check s!"{name}: does not give up" (followed code).isNone
@@ -208,6 +237,12 @@ private def oneGivenUp (name : String) (code : List Word) (limit count : Nat) : 
       let found := wrong code after (input seed)
       check s!"{name}, one place given up after {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
+/-- `beq a0, a1, .+400; addi a0, a0, 1; bltu a0, a2, .-400; xor a0, a0, a2; ret` -/
+private def twoWaysOut : List Word := [0x18b50863, 0x00150513, 0xe6c568e3, 0x00c54533, 0x00008067]
+
+/-- `andi a1, a1, 3; 1: beq a0, a1, .+400; addi a0, a0, 1; addi a1, a1, -1; bgez a1, 1b; ret` -/
+private def outOfLoop : List Word := [0x0035f593, 0x18b50863, 0x00150513, 0xfff58593, 0xfe05dae3, 0x00008067]
+
 /-- `li a1, 3; li a2, 0`, and then three rounds -/
 private def threeRounds : List Word := [0x00300593, 0x00000613] ++ rounds
 
@@ -250,6 +285,66 @@ private def sameSum : List Word :=
 
 /-- `addi a1, a0, 4; bltu a0, a1, 1f; mv a0, a1; 1: ret`. The branch is not taken if the sum is too large. -/
 private def pointerBelow : List Word := [0x00450593, 0x00b56463, 0x00058513, 0x00008067]
+
+/-- `slt a2, a0, a1; sltu a3, a0, a1; add a0, a0, a2; slti a4, a0, -5; andi a5, a1, 1; srli t0, a1, 31;`
+`slli a5, a5, 2; sub a0, a0, a5; sltiu a1, a1, 1; xor a0, a0, t0; add a0, a0, a3; sll a1, a1, a4; ret` -/
+private def bits : List Word :=
+  [0x00b52633, 0x00b536b3, 0x00c50533, 0xffb52713, 0x0015f793, 0x01f5d293, 0x00279793, 0x40f50533, 0x0015b593,
+    0x00554533, 0x00d50533, 0x00e595b3, 0x00008067]
+
+/-- `li a2, 0; li a3, 0; 1: andi t0, a0, 1; add a2, a2, t0; srli a0, a0, 1; addi a3, a3, 1; li t1, 4;`
+`bne a3, t1, 1b; mv a0, a2; ret` -/
+private def countBits : List Word :=
+  [0x00000613, 0x00000693, 0x00157293, 0x00560633, 0x00155513, 0x00168693, 0x00400313, 0xfe6696e3, 0x00060513,
+    0x00008067]
+
+/-- `li a2, 3; sltiu a3, a2, 1; sltiu a4, a2, 5; add a0, a0, a3; add a0, a0, a4; ret` -/
+private def knownBits : List Word := [0x00300613, 0x00163693, 0x00563713, 0x00d50533, 0x00e50533, 0x00008067]
+
+/--
+The numbers in one register at the places after some steps, if one place becomes two at the instructions `split` and
+those with different numbers in the registers `apart` do not become one again.
+-/
+private def after (code : List Encoded) (steps : Nat) (split apart : List Nat) (reg : Nat) :
+    Option (List (Option Word)) :=
+  let plan : Plan :=
+    { steps := [], turns := List.range (code.length + 1), split,
+      apart := apart.map fun reg => { first := 0, last := code.length - 1, reg } }
+  (followed code steps plan.order).map fun s => s.places.map fun p =>
+    match Total.origin s.sums (p.row reg) with
+    | (0, number) => some number
+    | _ => none
+
+/-- Where one place becomes two, and which number a register has at them then -/
+private def becomesTwo : Result := .all <| [
+  -- behind `slt a2, a0, a1`
+  ("slt", bits, 1, [0], [12], 12, [some 0, some 1]), ("slt, not to do", bits, 1, [1], [12], 12, [none]),
+  ("slt, one again", bits, 1, [0], [], 12, [none]),
+  -- behind the next one, and behind both, where the place with 1 in `a2` has not gone on yet
+  ("sltu", bits, 2, [1], [13], 13, [some 0, some 1]),
+  ("slt and sltu", bits, 2, [0, 1], [12, 13], 13, [some 0, some 1, none]),
+  -- the instructions from the third on
+  ("add", bits, 3, [2], [10], 10, [none]), ("slti", bits, 4, [3], [14], 14, [some 0, some 1]),
+  ("andi", bits, 5, [4], [15], 15, [some 0, some 1]), ("srli", bits, 6, [5], [5], 5, [some 0, some 1]),
+  -- the place with 0 in `a5` is at the end after 8 more steps, and the other one is behind `slli a5, a5, 2`
+  ("slli of a bit", bits, 15, [4], [15], 15, [some 4, some 0]),
+  -- `sltiu a3, a2, 1` and `sltiu a4, a2, 5` for a number that is known
+  ("sltiu of 3 and 1", knownBits, 2, [1], [13], 13, [some 0]),
+  ("sltiu of 3 and 5", knownBits, 3, [2], [14], 14, [some 1])].map
+    fun (name, code, steps, split, apart, reg, expected) =>
+      let found := after (code : List Word) steps split apart reg
+      check s!"{name}: {repr found}" (found == some expected)
+
+/-- The instructions whose result is 0 or 1, and some of the others -/
+private def zeroOrOne : Result :=
+  let of (code : List Instr) (expected : Option Reg) : List Result := code.map fun i =>
+    check s!"{repr i}: {repr (bit? i)}" (bit? i == expected)
+  .all <|
+    of [.reg .slt 7 1 2, .reg .sltu 7 1 2, .imm .slt 7 1 5, .imm .sltu 7 1 (-1), .imm .and 7 1 1, .imm .srl 7 1 31]
+      (some 7) ++
+    of [.reg .slt 0 1 2, .reg .sltu 0 1 2, .imm .slt 0 1 5, .imm .sltu 0 1 5, .imm .and 0 1 1, .imm .srl 0 1 31,
+      .imm .and 7 1 2, .imm .and 7 1 (-1), .imm .srl 7 1 30, .imm .sra 7 1 31, .imm .sll 7 1 31, .imm .add 7 1 1,
+      .reg .and 7 1 1, .reg .srl 7 1 31, .lui 7 1, .load .byteUnsigned 7 1 0, .branch .lt 7 1 8, .jump 8, .ret] none
 
 /-- There is one way through the code, so nothing has a guard and there is nothing to choose. -/
 private def oneWay (name : String) (code : List Encoded) : Result :=
@@ -295,6 +390,12 @@ def suite : Suite where
     anyOrder "nested" nested 20 20 10,
     anyOrder "loop" loop 20 10 10,
     anyOrder "both sizes" chooseMixed 14 10 10,
+    toTheEnd "bits" bits 200,
+    toTheEnd "bits that are known" knownBits 20,
+    anyOrder "bits" bits 40 20 10,
+    anyOrder "bits that are known" knownBits 8 5 10,
+    anyOrder "count of bits" countBits 60 10 10,
+    becomesTwo, zeroOrOne,
     check "loop: still open after 100 steps"
       ((followed loop).any fun s => s.places.any (·.index < loop.length)),
     givenUp 1, givenUp 2, givenUp 3, givenUp 4, givenUp 5,
@@ -313,13 +414,26 @@ def suite : Suite where
     -- addi a0, a0, 1
     givesUp "no return" [0x00150513],
     -- j 2f; 1: ret; 2: beq a0, a1, 1b
-    givesUp "a branch at the end" [0x0080006f, 0x00008067, 0xfeb50ee3],
+    leaves "a branch at the end" [0x0080006f, 0x00008067, 0xfeb50ee3] 50,
     -- ecall; ret
     givesUp "an unknown instruction" [0x00000073, 0x00008067],
     -- beq a0, a1, .+16; ret
-    givesUp "a branch behind the code" [0x00b50863, 0x00008067],
+    leaves "a branch behind the code" [0x00b50863, 0x00008067] 50,
     -- beq a0, a1, .-4; ret
-    givesUp "a branch before the code" [0xfeb50ee3, 0x00008067],
+    leaves "a branch before the code" [0xfeb50ee3, 0x00008067] 50,
+    -- c.beqz a0, .+4; addi a0, a0, 1; ret
+    leaves "a branch into the middle of an instruction" [.half 0xc111#16, 0x00150513, 0x00008067] 50,
+    leaves "two ways out" twoWaysOut 200,
+    onTheWay "two ways out" twoWaysOut 6 50,
+    onTheWay "a way out of each round" outOfLoop 25 20,
+    anyOrder "two ways out" twoWaysOut 8 10 10,
+    anyOrder "a way out of each round" outOfLoop 25 10 10,
+    -- li a0, 1; bnez a0, .+400; ret
+    allLeave "a branch that always leads out of the code" [0x00100513, 0x18051863, 0x00008067],
+    -- li a0, 1; beqz a0, .+400; ret
+    toTheEnd "a branch that never leads out of the code" [0x00100513, 0x18050863, 0x00008067] 20,
+    -- beq a0, a1, .+400
+    allLeave "a branch with no way that stays" [0x18b50863],
     -- j .+16; ret
     givesUp "a jump behind the code" [0x0100006f, 0x00008067],
     -- c.j .+4; addi a0, a0, 1; ret

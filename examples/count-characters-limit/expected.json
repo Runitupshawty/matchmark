@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x83ffffff (all other registers zero), e0 in memory from 0x83ffffff on, f0 e0 in memory from 0x84000001 on, 61 in memory from 0x84000004 on; x10 is 0x00000002 on the left and 0x00000003 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "The count of `count-characters`, but one side takes `0xe0` for the first of two bytes, and not of three."
+}

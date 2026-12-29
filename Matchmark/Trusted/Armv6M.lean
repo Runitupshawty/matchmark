@@ -45,6 +45,8 @@ inductive Instr
   | lsrs (rd rm : LowReg)
   | asrs (rd rm : LowReg)
   | rors (rd rm : LowReg)
+  | adcs (rd rm : LowReg)
+  | sbcs (rd rm : LowReg)
   | addsConst (rd rn : LowReg) (value : BitVec 8)
   | subsConst (rd rn : LowReg) (value : BitVec 8)
   | rsbs (rd rn : LowReg)
@@ -98,6 +100,9 @@ def decode (w : BitVec 16) : Option Instr :=
   else if w.extractLsb' 6 10 = 0x103#10 then some (.lsrs rd rn)
   else if w.extractLsb' 6 10 = 0x104#10 then some (.asrs rd rn)
   else if w.extractLsb' 6 10 = 0x107#10 then some (.rors rd rn)
+  -- ADCS and SBCS Rdn, Rm: A5.2 and A6.7 ADC and SBC (register), encoding T1.
+  else if w.extractLsb' 6 10 = 0x105#10 then some (.adcs rd rn)
+  else if w.extractLsb' 6 10 = 0x106#10 then some (.sbcs rd rn)
   -- CMP (immediate), A5.2 and A6.7, encoding T1.
   else if w.extractLsb' 11 5 = 0x05#5 then
     some (.cmpConst (w.extractLsb' 8 3) (w.extractLsb' 0 8))
@@ -136,6 +141,15 @@ def arithmetic (f : Flags) (a b : Word) (subtract : Bool) : Word × Flags :=
   let carry := if subtract then !(a.ult b) else result.ult a
   let overflow := if subtract then (sa != sb) && (sr != sa)
                   else (sa == sb) && (sr != sa)
+  (result, { nz f result with c := carry, v := overflow })
+
+/-- Add with C coming in, as the manual's AddWithCarry does. The new C says that the unsigned sum did not
+fit in 32 bits, and V that the signed sum did not. `a - b` is `a + ~~~b` with C set, so after a difference
+C says that nothing was borrowed. -/
+def addWithCarry (f : Flags) (a b : Word) : Word × Flags :=
+  let result := a + b + BitVec.ofNat 32 f.c.toNat
+  let carry := decide (2 ^ 32 ≤ a.toNat + b.toNat + f.c.toNat)
+  let overflow := (a.getLsbD 31 == b.getLsbD 31) && (result.getLsbD 31 != a.getLsbD 31)
   (result, { nz f result with c := carry, v := overflow })
 
 /-- The ways to shift. `signed` fills with the highest bit; `rotate` wraps bits around. -/
@@ -200,6 +214,12 @@ def exec (s : State) : Instr → State
     ⟨write s.regs (low d) v, f⟩
   | .rors d m =>
     let (v, f) := shift .rotate s.flags (s.regs (low d)) (registerAmount (s.regs (low m)))
+    ⟨write s.regs (low d) v, f⟩
+  | .adcs d m =>
+    let (v, f) := addWithCarry s.flags (s.regs (low d)) (s.regs (low m))
+    ⟨write s.regs (low d) v, f⟩
+  | .sbcs d m =>
+    let (v, f) := addWithCarry s.flags (s.regs (low d)) (~~~(s.regs (low m)))
     ⟨write s.regs (low d) v, f⟩
   | .addsConst d n i =>
     let (v, f) := arithmetic s.flags (s.regs (low n)) (i.setWidth 32) false

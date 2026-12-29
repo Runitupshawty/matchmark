@@ -29,6 +29,8 @@ private structure Example where
   bytes : List (List (BitVec 8))
   steps : List Nat
   apart : List Sat.Apart
+  /-- the instructions at which one place becomes two -/
+  split : List Nat := []
 
 /--
 Each round goes on in one of two lists, and there are `size` rounds. The index in the first list is on the stack.
@@ -269,7 +271,90 @@ private def examples : List Example := [
       bne a2 t0 (-20), add a3 a0 a2, lbu a0 1 a3, ret]
     bytes := [[0, 0, 0, 0, 0], [1, 1, 1, 1, 1]]
     steps := [1 + 3 * 6 + 4 * 2 + 1]
-    apart := [{ first := 7, last := 8, reg := 12 }] }]
+    apart := [{ first := 7, last := 8, reg := 12 }] },
+  /-
+  One of two words, and a bit that no address needs. `slt a2, a1, a2; sltiu a1, a1, 5; slli a1, a1, 2; add a0, a0, a1;`
+  `lw a0, 0(a0); ret`
+  -/
+  { name := "a table of two words"
+    memory := [⟨a0, 0, 8, .read⟩]
+    code := [slt a2 a1 a2, sltiu a1 a1 5, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0, ret]
+    bytes := [[]]
+    steps := [2 + 2 * 3 + 1]
+    apart := [{ first := 2, last := 4, reg := 11 }]
+    split := [1] },
+  /-
+  The first or the second byte. `srli a1, a1, 31; add a2, a0, a1; li a1, 0; lbu a0, 0(a2); ret`
+  -/
+  { name := "a bit that is lost before the load"
+    memory := [⟨a0, 0, 2, .read⟩]
+    code := [srli a1 a1 31, add a2 a0 a1, addi a1 zero 0, lbu a0 0 a2, ret]
+    bytes := [[]]
+    steps := [1 + 2 * 3 + 1]
+    apart := [{ first := 1, last := 3, reg := 11 }]
+    split := [0] },
+  /-
+  The number is copied before it is used. `sltiu a1, a1, 5; slli a1, a1, 1; mv a3, a1; add a0, a0, a3; lbu a0, 0(a0);`
+  `ret`
+  -/
+  { name := "a copy of a number made from a bit"
+    memory := [⟨a0, 0, 4, .read⟩]
+    code := [sltiu a1 a1 5, slli a1 a1 1, addi a3 a1 0, add a0 a0 a3, lbu a0 0 a0, ret]
+    bytes := [[]]
+    steps := [1 + 2 * 4 + 1]
+    apart := [{ first := 1, last := 4, reg := 11 }]
+    split := [0] },
+  /-
+  One of three bytes. `slt a3, a1, a2; sltu a1, a1, a2; add a1, a1, a3; add a0, a0, a1; lbu a0, 0(a0); ret`
+  -/
+  { name := "a sum of two bits"
+    memory := [⟨a0, 0, 3, .read⟩]
+    code := [slt a3 a1 a2, sltu a1 a1 a2, add a1 a1 a3, add a0 a0 a1, lbu a0 0 a0, ret]
+    bytes := [[]]
+    steps := [1 + 2 * (1 + 2 * 3) + 1]
+    apart := [{ first := 1, last := 4, reg := 13 }, { first := 2, last := 4, reg := 11 }]
+    split := [0, 1] },
+  /-
+  A sum over four bytes that leaves out the byte behind an odd one, without a branch for that.
+  `li a1, 0; 1: add a4, a0, a1; lbu a2, 0(a4); andi t0, a2, 1; addi a1, a1, 1; add a1, a1, t0; add a3, a3, a2;`
+  `li t1, 4; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "an index that goes up by one and a bit"
+    memory := [four]
+    code := [addi a1 zero 0, add a4 a0 a1, lbu a2 0 a4, andi t0 a2 1, addi a1 a1 1, add a1 a1 t0, add a3 a3 a2,
+      addi t1 zero 4, blt a1 t1 (-28), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    steps := [1 + 4 * (3 + 2 * 2) + 5 * 3 + 2]
+    apart := [{ first := 1, last := 8, reg := 11 }, { first := 3, last := 4, reg := 5 }]
+    split := [3] },
+  /-
+  The same with two bytes less behind a small one. The register of the bit is used twice, and only the comparison has
+  a result that is 0 or 1.
+  `li a1, 0; 1: add a4, a0, a1; lbu a2, 0(a4); andi t0, a2, 7; sltiu t0, t0, 3; addi t0, t0, 1; add a1, a1, t0;`
+  `add a3, a3, a2; li t1, 4; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "a bit that changes in its register"
+    memory := [four]
+    code := [addi a1 zero 0, add a4 a0 a1, lbu a2 0 a4, andi t0 a2 7, sltiu t0 t0 3, addi t0 t0 1, add a1 a1 t0,
+      add a3 a3 a2, addi t1 zero 4, blt a1 t1 (-32), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [255, 255, 255, 255]]
+    steps := [1 + 4 * (4 + 2 * 2) + 5 * 3 + 2]
+    apart := [{ first := 1, last := 9, reg := 11 }, { first := 4, last := 5, reg := 5 }]
+    split := [4] },
+  /-
+  The next round adds the bit.
+  `li a1, 0; li t0, 0; 1: li t1, 3; add a1, a1, t0; add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; andi t0, a2, 1;`
+  `add a3, a3, a2; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "a bit for the next round"
+    memory := [four]
+    code := [addi a1 zero 0, addi t0 zero 0, addi t1 zero 3, add a1 a1 t0, add a4 a0 a1, lbu a2 0 a4, addi a1 a1 1,
+      andi t0 a2 1, add a3 a3 a2, blt a1 t1 (-28), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    -- the last two instructions of the loop for four numbers with each bit, and for 3 and the bit 0 a second time
+    steps := [2 + 5 * 6 + (4 * 2 + 1) * 2 + 2]
+    apart := [{ first := 2, last := 9, reg := 5 }, { first := 2, last := 9, reg := 11 }]
+    split := [7] }]
 
 private def claim (memory : List Part) (assume : List Cond) (left right : List Word) : Claim :=
   inMemory memory left right [a0, a1, a2, a3, a4, a5, t0, t1] ([fourAt a0, fourAt a1, fourAt sp] ++ assume)
@@ -293,7 +378,8 @@ private def planned (e : Example) : Result :=
   let both := (plans (claim e.code e.code) e.bytes).map fun plans => (plans.left, plans.right)
   let left := (plans (claim e.code []) e.bytes).map (·.left)
   let right := (plans (claim [] e.code) e.bytes).map (·.right)
-  let plan : Sat.Plan := { steps := e.steps, turns := (Sat.allTurns (claim e.code []).left).1, apart := e.apart }
+  let turns := (Sat.allTurns (claim e.code []).left).1
+  let plan : Sat.Plan := { steps := e.steps, turns, apart := e.apart, split := e.split }
   let wrong (side : String) (found : Except String Sat.Plan) : Result :=
     match found with
     | .ok found => check s!"{e.name}, {side}: {repr found}" (found == plan)
@@ -310,10 +396,14 @@ private def otherSide : Result :=
     right.apart == [{ first := 2, last := 3, reg := 10 }] && right.steps == [2 + 2 * 2 + 1]
   | .error why => check s!"an address that the other side has as a number: {why}" false
 
-/-- With too many addresses of this kind or too many places there is no plan. The reason names the first address. -/
-private def tooMany : Result :=
+/--
+With too many addresses of this kind or too many places there is no plan, and neither if the address depends on a
+number that is not 0 or 1. The reason names the first address.
+-/
+private def noPlan : Result :=
   let one := [addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lw a3 0 a4]
   let addresses := claim [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [] ((List.replicate 17 one).flatten ++ [ret]) []
+  let twoOrNone := claim [⟨a0, 0, 4, .read⟩] [] [andi a1 a1 2, add a0 a0 a1, lbu a0 0 a0, ret] []
   let lists := twoLists 60
   let places := claim lists.memory lists.assume lists.code []
   let none (name : String) (found : Except String Sat.Plans) (reason : String) : Result :=
@@ -321,6 +411,7 @@ private def tooMany : Result :=
     | .ok _ => check name false
     | .error why => check s!"{name}: {why}" (why.contains reason)
   .all [none "17 addresses" (plans addresses [[]]) "the left code gets to instruction 4,",
+    none "a number that is 0 or 2" (plans twoOrNone [[]]) "the left code gets to instruction 3,",
     none lists.name (plans places lists.bytes) "the left code gets to instruction 5,"]
 
 /-- Sums for the order of the places: row `48 + n` holds the number `n`. -/
@@ -329,7 +420,7 @@ private def sums : Sat.Index Sat.Summed :=
 
 /-- When a place has its turn if `a0` and `a1` have these rows. Its instruction has the turn `turn`. -/
 private def turnOf (apart : List Sat.Apart) (turn first second : Nat) : Nat :=
-  Sat.turn (some { turns := .empty, apart }) sums turn (.of (((List.range 32).set 10 first).set 11 second))
+  Sat.turn (some { turns := .empty, apart, split := [] }) sums turn (.of (((List.range 32).set 10 first).set 11 second))
 
 /--
 Places in the order in which they go on, each with the turn of its instruction and the numbers in `a0` and `a1`. From
@@ -364,6 +455,6 @@ private def whole : Result :=
 
 def suite : Suite where
   name := "what stays apart"
-  run _ := return .all (examples.map planned ++ [otherSide, tooMany, order, whole])
+  run _ := return .all (examples.map planned ++ [otherSide, noPlan, order, whole])
 
 end Tests.Apart

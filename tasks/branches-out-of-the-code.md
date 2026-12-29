@@ -2,7 +2,7 @@
 title: Give a verdict when no input takes a branch out of the code
 milestone: 3
 order: 125
-status: open
+status: done
 needs: remove-tactic-search
 size: small
 touches: Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Paths.lean, Tests/Plan.lean, Tests/Equivalent.lean, docs/claim-file.md, docs/how-it-works.md

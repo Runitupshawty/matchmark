@@ -328,12 +328,53 @@ def buildCommands : IO Result := do
     (["builds", "missing-file", new], 3, "error\n"),
     (["builds", old], 3, "error\n"),
     (["builds", old, new], 2, "only in old                 only_old\n"),
+    (["builds", old, new, "--seconds", "1"], 3, "--seconds needs --claims"),
+    (["builds", old, new, "--claims"], 3, "--claims needs a value"),
+    (["builds", old, new, "--claims", "a", "--claims", "b"], 3, "--claims is given twice"),
     (["builds", old, new, "--json"], 3, "builds does not accept --json or --markdown"),
     (["builds", old, new, "--markdown"], 3, "builds does not accept --json or --markdown")]
   let checks ← cases.mapM fun (args, want, expected) => do
     let (text, code) ← respond args
     return check s!"builds {args}" (code == want && text.contains expected && !(text.contains "equivalent"))
   return .all checks
+
+/-- Saves real build claims and checks fresh certificates for both verdicts. -/
+def buildProofs (dir : FilePath) : IO Result := do
+  let claims := dir / "build-claims"
+  let lines ← IO.mkRef ([] : List String)
+  let (text, code) ← respond ["builds", "Tests/data/elf-claims-old.elf", "Tests/data/elf-claims-new.elf",
+    "--claims", claims.toString] (say := fun line => lines.modify (· ++ [line]))
+  let output := "\n".intercalate (← lines.get)
+  let checkClaim (name word : String) (want : UInt32) := do
+    let path := claims / s!"{name}.json"
+    let cert := dir / s!"build-cert-{name}"
+    let made ← respond ["compare", path.toString, "--certificate", cert.toString]
+    let checked ← respond ["recheck", cert.toString, "--claim", path.toString]
+    return .all [expect s!"build claim {name}" made word want "Certificate:",
+      expect s!"recheck build claim {name}" checked word want "Proof accepted"]
+  let seenSeconds ← IO.mkRef ([] : List Nat)
+  let (secondsText, secondsCode) ← respond
+    ["builds", "Tests/data/elf-claims-old.elf", "Tests/data/elf-claims-new.elf",
+      "--claims", (dir / "build-seconds").toString, "--seconds", "7"]
+    (search := fun _ _ seconds => do
+      seenSeconds.modify (· ++ [seconds])
+      return .none "test search") (say := fun _ => pure ())
+  let seen ← seenSeconds.get
+  let executable ← IO.FS.realPath ".lake/build/bin/matchmark"
+  let unready ← IO.Process.output {
+    cmd := executable.toString
+    args := #["builds", "Tests/data/elf-table.elf", "Tests/data/elf-table.elf",
+      "--claims", (dir / "unready").toString]
+    env := #[("PATH", some dir.toString)] }
+  return .all [
+    check "builds requires the judge even for unchanged code" (unready.exitCode == 3 &&
+      unready.stdout.startsWith "error\n" && !(← (dir / "unready").pathExists)),
+    check "builds passes seconds to the search" (secondsText == "" && secondsCode == 2 && seen == [7, 7, 7]),
+    check "builds streams real verdicts" (text == "" && code == 1 &&
+      output.contains "changed, equivalent         clear" &&
+      output.contains "changed, different          sum"),
+    ← checkClaim "clear" "equivalent" 0,
+    ← checkClaim "sum" "different" 1]
 
 def suite : Suite where
   name := "command"
@@ -598,7 +639,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, outputs dir,
+      buildCommands, buildProofs dir, outputs dir,
       certificates dir same differs, markdown dir same differs, withCalls dir same] ++ refused
 
 end Tests.Cli
