@@ -33,7 +33,7 @@ Compared: the return address and all registers except t0-t6
 
 | Key | Needed | Meaning |
 |---|---|---|
-| `format` | yes | `1`, `2` for RISC-V memory and its conditions, or `3` for [claims with calls](#claims-with-calls), which have [other keys](#claims-with-calls) |
+| `format` | yes | `1`, `2` for RISC-V memory and for the [conditions](#the-keys) that need it, or `3` for [claims with calls](#claims-with-calls), which have [other keys](#claims-with-calls) |
 | `processor` | yes | `"rv32i"` for 32-bit RISC-V. `"rv32im"` if it can also [multiply and divide](#processors-that-multiply-and-divide), `"rv32ic"` if the code may have [16-bit instructions](#16-bit-instructions) too, `"rv32imc"` for both. `"armv6-m"` for Arm Cortex-M0 and M0+ |
 | `left`, `right` | yes | The two pieces of code |
 | `memory` | no | Format 2: named parts of memory the code may use, and the [numbers](#given-numbers) that some of them hold |
@@ -58,9 +58,11 @@ at the same time.
 | `{"register": "a0", "below": "0x80000000"}` | The register is below this value, as an unsigned number |
 | `{"register": "a0", "multipleOf": 4}` | Format 2: the register is a multiple of this power of two |
 | `{"apart": ["text", "sum"]}` | Format 2: the named parts share no byte |
+| `{"register": "a0", "signed": 8}` | Format 2: the register, read as a signed number, fits in 8 bits (-128 to 127), or in 16 bits (-32768 to 32767) with `16` |
 
 The numbers after `equals` and `below` are strings, decimal or hexadecimal with `0x`, and at most 32 bits
-long.
+long. `signed` takes the number 8 or 16, without quotes. It says that the upper bits of the register are copies
+of the sign bit of the byte or halfword in it, as after a sign extension.
 
 **Registers** go by their usual names (`zero`, `ra`, `sp`, `a0`, `t0`, ...), by `fp`, or by number
 (`x0` to `x31`). `mayDiffer` also takes ranges such as `a1-a7`.
@@ -263,7 +265,7 @@ A **description** has these keys. Those of the compared function and of a named 
 | `mayRead` | no | Registers that it perhaps reads |
 | `results` | yes | Registers in which it returns something |
 | `memory` | no | [Parts of memory](#memory) that it gets from its caller. `access` is `read`, `write`, `fill` or `scratch`. `holds` is an error here |
-| `assume` | no | Conditions that hold at each call, written as in format 2. `apart` names two parts of this description |
+| `assume` | no | Conditions that hold at each call, written as in format 2, `signed` among them. `apart` names two parts of this description |
 | `stack` | no | Bytes below the stack pointer that it uses, from 0 to 4294967295. Without it, 0 |
 | `returns` | no | `false` for a function that never comes back. The compared function cannot be one |
 
@@ -287,6 +289,7 @@ instructions. Registers are `r0` through `r12`, `sp` (`r13`) and `lr` (`r14`). T
 Whole-register `equals` and `below` conditions use strings as above. A bit condition uses a number
 from 0 to 31 and a numeric 0 or 1, for example `{"register": "lr", "bit": 0, "equals": 1}`.
 A flag condition uses `N`, `Z`, `C` or `V`, for example `{"flag": "C", "equals": 1}`.
+Arm claims have no `signed` condition ([planned](../tasks/arm-signed-arguments.md)).
 `compareFlags` is a boolean; if omitted, flags may differ.
 
 A return requires bit 0 of `lr` to be one when `bx lr` runs. Put that condition in the claim yourself:
@@ -401,8 +404,9 @@ An argument with fewer than 32 bits arrives in a register of 32 bits, and the ca
 with zeros for `unsigned char`, `unsigned short` and plain `char`, and with copies of the sign bit for `signed char`
 and `short`. The generated claim does not know these types, so an answer `different` can name an input that no caller
 passes. For an unsigned argument, add a condition: `{"register": "a0", "below": "0x100"}` for 8 bits, with `"0x10000"`
-for 16 bits and `"2"` for `bool` ([example](../examples/byte-argument/)). There is no such condition for a signed
-argument ([planned](../tasks/signed-arguments.md)).
+for 16 bits and `"2"` for `bool` ([example](../examples/byte-argument/)). For a signed argument, add
+`{"register": "a0", "signed": 8}` for `signed char` and `{"register": "a0", "signed": 16}` for `short`
+([example](../examples/signed-byte-argument/)). The claim then needs `"format": 2`.
 
 The generated claim names `"rv32i"`, `"rv32im"`, `"rv32ic"` or `"rv32imc"` to cover both files.
 The ELF header indicates 16-bit instructions; the `.riscv.attributes` section names multiplication

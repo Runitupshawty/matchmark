@@ -483,9 +483,9 @@ private def Rules.apply (rules : Rules) (name : String) (claim : String) : Excep
       -- the renderer leaves out `memory` if there are no parts, and the default claim may name a stack frame
       | .error _, .obj fields => .obj (fields.erase key)
       | .error _, other => other
-  -- only format 2 has memory, `multipleOf` and `apart`
+  -- only format 2 has memory, `multipleOf`, `signed` and `apart`
   let secondFormat := (result.getObjVal? "memory").isOk ||
-    assume.any (fun | .multipleOf .. | .apart .. => true | _ => false) ||
+    assume.any (fun | .multipleOf .. | .signed .. | .apart .. => true | _ => false) ||
     (f.assume.isNone && (result.getObjVal? "assume").isOk)
   result := result.setObjVal! "format" (toJson (if secondFormat then 2 else 1 : Nat))
   return result.pretty ++ "\n"
