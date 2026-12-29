@@ -502,7 +502,7 @@ FILE_MISTAKES = [
     ('memory zero size accepted', 'size > 0 && size ≤ 2 ^ 32', 'size ≤ 2 ^ 32'),
     ('format one accepts memory', 'if format == 2 then ["memory"] else []', '["memory"]'),
     ('render memory omitted', 'list memory},\\n" else', 'list []},\\n" else'),
-    ('render offset omitted', '{p.offset.toInt}}', '{p.offset.toInt * 0}}'),
+    ('render offset omitted', '{p.offset.toInt}{holds}', '{p.offset.toInt * 0}{holds}'),
     ('render apart names wrong part', '{quote (partName b)}', '{quote (partName a)}'),
     ('arm halfword byte order', 'bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec',
      'bytes[2 * i]!.toBitVec ++ bytes[2 * i + 1]!.toBitVec'),
