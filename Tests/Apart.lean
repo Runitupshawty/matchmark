@@ -293,6 +293,17 @@ private def examples : List Example := [
     apart := [{ first := 1, last := 3, reg := 11 }]
     split := [0] },
   /-
+  The number is copied before it is used. `sltiu a1, a1, 5; slli a1, a1, 1; mv a3, a1; add a0, a0, a3; lbu a0, 0(a0);`
+  `ret`
+  -/
+  { name := "a copy of a number made from a bit"
+    memory := [⟨a0, 0, 4, .read⟩]
+    code := [sltiu a1 a1 5, slli a1 a1 1, addi a3 a1 0, add a0 a0 a3, lbu a0 0 a0, ret]
+    bytes := [[]]
+    steps := [1 + 2 * 4 + 1]
+    apart := [{ first := 1, last := 4, reg := 11 }]
+    split := [0] },
+  /-
   One of three bytes. `slt a3, a1, a2; sltu a1, a1, a2; add a1, a1, a3; add a0, a0, a1; lbu a0, 0(a0); ret`
   -/
   { name := "a sum of two bits"

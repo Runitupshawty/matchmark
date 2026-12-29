@@ -139,7 +139,8 @@ def Trace.meeting (t : Trace) (s : Paths) (turn : Nat → Nat) (split : List Nat
       seen := row :: seen
       match choices[row]? with
       | some (x, y) => if known x && known y then found := found.insert row (x, y) else waiting := x :: y :: waiting
-      | none => waiting := ((t.done.find? (·.row == row)).elim [] (·.read)) ++ waiting
+      -- an instruction that adds zero has the row of another one, and only the first one with the row made it
+      | none => waiting := ((t.done.reverse.find? (·.row == row)).elim [] (·.read)) ++ waiting
   let some (row, _) := t.met.reverse.find? fun (row, _) => found.contains row
     | let bit := t.done.reverse.find? fun d => d.bit && seen.contains d.row && !split.contains d.index
       return bit.map fun { index, reg, row, .. } =>
