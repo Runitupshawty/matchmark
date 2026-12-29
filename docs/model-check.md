@@ -181,9 +181,10 @@ marks `covered`. The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
 combination, every 8-bit constant, every encoded constant shift amount, each covered high-register
-comparison, and `mov` and `add` with every pair of registers from r0 to r14. The record has 18,475 lines,
-including the reserved encodings described below. Objdump prints `46c0` as `nop @ (mov r8, r8)`; the
-record keeps it as `mov r8, r8`.
+comparison, `mov` and `add` with every pair of registers from r0 to r14, and `ldr` from `pc` with every low
+register and every offset. The record has 20,523 lines, including the reserved encodings described below.
+Objdump prints `46c0` as `nop @ (mov r8, r8)`; the record keeps it as `mov r8, r8`. It writes the offset of
+`ldr` in bytes, which the test divides by four.
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
@@ -220,6 +221,14 @@ records all fifteen registers and the four flags before and after the instructio
 four before each instruction, as on every processor; the values that `mov` and `add` write to it are often not
 one, so the runs check that the lowest two bits are cleared. The Lean test reads the results without QEMU or
 the Arm tools.
+
+256 further runs load a word with `ldr Rt, [pc, #4 * offset]`, 64 from each of the four positions of the
+load behind an address that is a multiple of four: after zero, one, two and three `nop`s, so half of them
+stand two bytes behind a multiple of four. Each register from r0 to r7 is loaded, with the offsets 0 to 3,
+random offsets and the four largest. A branch behind the load jumps over random halfwords that hold the
+word. A third of the runs end the code with the loaded word, and loads after one `nop` read the branch as the
+lower half of their word. The record lists the code from the multiple of four, and the test runs the load
+in it and compares all fifteen registers and the four flags.
 
 Two further runs exercise `bx lr`. One reaches an odd return address with its low bit cleared; the
 other enters the hard fault handler for an even return address. The target in these cases is a

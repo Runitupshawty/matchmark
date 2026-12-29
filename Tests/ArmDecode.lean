@@ -49,6 +49,7 @@ def recorded : List Nat → Option (Nat × Instr)
   | [w, 35, d, m] => some (w, .mov (.ofNat 15 d) (.ofNat 15 m))
   | [w, 36, d, m] => some (w, .add (.ofNat 15 d) (.ofNat 15 m))
   | [w, 37] => some (w, .nop)
+  | [w, 38, t, i] => if i % 4 == 0 then some (w, .ldrPc (.ofNat 3 t) (.ofNat 8 (i / 4))) else none
   | _ => none
 
 /-- Objdump accepts reserved BX encodings and CMP T2 with two low registers. -/
@@ -62,8 +63,8 @@ def suite : Suite where
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []
-    if lines.size != 18475 then
-      failures := [s!"record has {lines.size} lines, expected 18475"]
+    if lines.size != 20523 then
+      failures := [s!"record has {lines.size} lines, expected 20523"]
     for line in lines do
       match (line.splitOn " ").mapM String.toNat? >>= recorded with
       | none => failures := s!"unreadable line {line}" :: failures
