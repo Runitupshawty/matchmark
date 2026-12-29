@@ -6,6 +6,7 @@ import Matchmark.Prove.Different
 import Matchmark.Prove.ArmDifferent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
+import Matchmark.Prove.Little
 
 /-!
 # Looking for a proof
@@ -22,7 +23,8 @@ open System (FilePath)
 
 /-- What the search came up with for a claim. A proof is a file made by `Workshop.try`. -/
 inductive Proposal
-  | equivalent (exported : FilePath)
+  /-- with what trial runs got to, if some were made -/
+  | equivalent (exported : FilePath) (reached : Option Search.Reached := none)
   /-- with an input on which the two pieces of code disagree -/
   | different (input : Input) (exported : FilePath)
   | armDifferent (input : ArmDifferent.Input) (exported : FilePath)
@@ -79,7 +81,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   -- if a side takes too many steps or uses other memory, there cannot be a proof, and the reason names that input
   let inputs := first.lateInput.toList ++ first.outsideInput.toList ++ first.longest
   let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
-    | .proved exported => return .equivalent exported
+    | .proved exported => return .equivalent exported (some first.reached)
     | .different input => return ← different input
     | .refuted input cells => pure (refutedText claim input cells)
     | .failed reason => pure reason
@@ -102,7 +104,7 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   let first ← ArmDifferent.find claim (min 1000 (← left))
   if let some v := first.input then return ← different v
   let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
-    | .proved exported => return .equivalent exported
+    | .proved exported => return .equivalent exported (some first.reached)
     | .refuted v =>
       if let some v := ArmDifferent.simplify claim v then return ← different v
       pure "A SAT solver named an input, but it shows no difference."
@@ -111,6 +113,11 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   if let some v := trials.input then return ← different v
   return .none <| s!"In {trials.same} trial runs both sides gave the same results. " ++
     s!"There is no proof that they always do.\n{reason}"
+
+/-- What the trial runs before an `equivalent` got to, if the search made some. -/
+def Proposal.reached : Proposal → Option Search.Reached
+  | .equivalent _ reached => reached
+  | _ => Option.none
 
 def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO Proposal :=
   match claim with

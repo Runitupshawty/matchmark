@@ -121,7 +121,7 @@ private def prepare : List (BitVec 16) → Option (List Instr)
 def run (code : List Instr) (v : Values) : Values := code.foldl step v
 
 private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Values) : Search.Question :=
-  let outcome (_ : Nat) (v : Values) : Search.Outcome := Id.run do
+  let compare (v : Values) : Search.Outcome := Id.run do
     if !(v[14]!).getLsbD 0 || !(List.range 4).all (fun i => v[i + 15]!.toNat < 2) ||
         !c.assume.all (fun cond => decide (cond.Holds (state v))) then return .nothing
     let a := run left v
@@ -129,6 +129,11 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     if (List.finRange 15).all (fun r => r ∈ c.mayDiffer || a[r.val]! == b[r.val]!) &&
         (!c.compareFlags || flags a == flags b) then return .same 0 0
     return .difference
+  -- the code has no branches, so a run gets to everything up to the first return: `find` adds that
+  let outcome (_ : Nat) (v : Values) (reached : Search.Reached) : Search.Outcome × Search.Reached :=
+    match compare v with
+    | .nothing => (.nothing, reached)
+    | result => (result, (reached.1.setIfInBounds 0 true, reached.2.setIfInBounds 0 true))
   let fixed := c.assume.filterMap fun | .eq r _ => some r.val | _ => none
   let bound (i : Nat) := c.assume.foldl (init := 2 ^ 32) fun n cond => match cond with
     | .below r w => if r.val == i then min n w.toNat else n
@@ -152,13 +157,14 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
     sources := sources
     ranges := (sources.filter (· ∉ fixed)).map fun i => (i, if i ≥ 15 then 2 else bound i)
     outcome := outcome
+    blank := (.replicate c.left.length false, .replicate c.right.length false)
     steps := fun _ _ => some (max (left.length + 1) (right.length + 1))
     straight := true }
 
 /-- Check one input with the search's decoded runner. -/
 def showsFast (c : Armv6M.Claim) (v : Values) : Bool :=
   match prepare c.left, prepare c.right with
-  | some left, some right => ((question c left right v).outcome 0 v matches .difference)
+  | some left, some right => (((question c left right v).outcome 0 v (#[], #[])).1 matches .difference)
   | _, _ => false
 
 /-- Search only when both sides return and some starting state can count. -/
@@ -166,7 +172,10 @@ def find (c : Armv6M.Claim) (milliseconds : Nat) : IO (Search.Trials Search.Valu
   let some start := meeting c.assume | return {}
   let some left := prepare c.left | return {}
   let some right := prepare c.right | return {}
-  (question c left right start).find start milliseconds
+  let t ← (question c left right start).find start milliseconds
+  let upTo (code : List Instr) (seen : Array Bool) :=
+    if seen[0]? = some true then seen.mapIdx fun i _ => decide (i ≤ code.length) else seen
+  return { t with reached := (upTo left t.reached.1, upTo right t.reached.2) }
 
 /-- Smaller values that show a difference as well, or `none` if this input does not show one. -/
 def simplify (c : Armv6M.Claim) (v : Values) : Option Values := do
