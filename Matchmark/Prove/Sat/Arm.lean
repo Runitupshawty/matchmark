@@ -61,6 +61,30 @@ def readsCarry : Instr → Bool
   | _ => false
 
 /--
+The calculations that extend or reverse the bytes of register `m` into register `d`. The parts are built on the
+way, so that `d` and `m` can be the same register.
+-/
+def byteCalculations : ByteOp → RV32.Reg → RV32.Reg → List RV32.Instr
+  | .sxth, d, m => [.imm .sll 20#5 m 16#32, .imm .sra d 20#5 16#32]
+  | .sxtb, d, m => [.imm .sll 20#5 m 24#32, .imm .sra d 20#5 24#32]
+  | .uxth, d, m => [.imm .and d m 0xffff#32]
+  | .uxtb, d, m => [.imm .and d m 0xff#32]
+  | .rev, d, m =>
+    [ .imm .sll 20#5 m 24#32,
+      .imm .and 21#5 m 0xff00#32, .imm .sll 21#5 21#5 8#32,
+      .imm .srl 22#5 m 8#32, .imm .and 22#5 22#5 0xff00#32,
+      .imm .srl 23#5 m 24#32,
+      .reg .or 20#5 20#5 21#5, .reg .or 20#5 20#5 22#5, .reg .or d 20#5 23#5 ]
+  | .rev16, d, m =>
+    [ .imm .srl 20#5 m 8#32, .imm .and 20#5 20#5 0x00ff00ff#32,
+      .imm .sll 21#5 m 8#32, .imm .and 21#5 21#5 0xff00ff00#32,
+      .reg .or d 20#5 21#5 ]
+  | .revsh, d, m =>
+    [ .imm .sll 20#5 m 24#32, .imm .sra 20#5 20#5 16#32,
+      .imm .srl 21#5 m 8#32, .imm .and 21#5 21#5 0xff#32,
+      .reg .or d 20#5 21#5 ]
+
+/--
 The calculations that an instruction does. The flags are left out if nobody asks for them. An instruction that
 takes C in asks for them, and has no calculations without them.
 -/
@@ -140,6 +164,7 @@ def translate (flags : Bool) : Instr → List RV32.Instr
       .reg .xor 25#5 24#5 25#5, .reg .and 25#5 25#5 23#5, .reg .and 24#5 24#5 18#5,
       .reg .or 18#5 24#5 25#5 ] ++ signAndZero 20#5 else []) ++
     [.reg .or d 20#5 0#5]
+  | .bytes op d m => byteCalculations op (place (low d)) (place (low m))
   | .addsConst d n value =>
     let (d, n, m) := (place (low d), place (low n), 26#5)
     [.lui m (value.setWidth 32), .reg .add 20#5 n m] ++
@@ -570,6 +595,70 @@ theorem invert_word (v : Word) : v ^^^ 0xffffffff#32 = ~~~v := by
 
 theorem read_zero (r : RV32.Regs) : RV32.read r 0#5 = 0#32 := by rfl
 
+/-- Which of four joined bytes a bit is from. -/
+theorem joined_bytes (a b c d : BitVec 8) (i : Nat) : BitVec.getLsbD (w := 32) (a ++ b ++ c ++ d) i =
+    if i < 8 then d.getLsbD i else if i < 16 then c.getLsbD (i - 8) else if i < 24 then b.getLsbD (i - 16)
+    else a.getLsbD (i - 24) := by
+  change (a ++ b ++ c ++ d).getLsbD i = _
+  rw [BitVec.getLsbD_append, BitVec.getLsbD_append, BitVec.getLsbD_append]
+  by_cases h1 : i < 8
+  · simp [h1]
+  by_cases h2 : i < 16
+  · simp [h1, h2, show i - 8 < 8 by omega]
+  by_cases h3 : i < 24
+  · simp [h1, h2, h3, show ¬ i - 8 < 8 by omega, show i - 16 < 8 by omega, Nat.sub_sub]
+  · simp [h1, h2, h3, show ¬ i - 8 < 8 by omega, show ¬ i - 16 < 8 by omega, Nat.sub_sub]
+
+/-- Which of two joined bytes a bit is from. -/
+theorem joined_pair (a b : BitVec 8) (i : Nat) : BitVec.getLsbD (w := 16) (a ++ b) i =
+    if i < 8 then b.getLsbD i else a.getLsbD (i - 8) := by
+  change (a ++ b).getLsbD i = _
+  rw [BitVec.getLsbD_append]
+
+/-- One bit of a word is compared at a time. -/
+macro "each_bit" : tactic => `(tactic| (
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  iterate 32 (cases i with
+    | zero =>
+      try rw [joined_bytes]
+      try simp (config := { failIfUnchanged := false }) only [BitVec.getLsbD_signExtend, BitVec.msb_eq_getLsbD_last,
+        Nat.reduceSub]
+      try simp (config := { failIfUnchanged := false }) only [joined_pair]
+      simp [BitVec.getElem_sshiftRight, BitVec.getElem_signExtend, BitVec.getElem_append, BitVec.msb_append,
+        BitVec.msb_eq_getLsbD_last, BitVec.getMsbD_eq_getLsbD]
+    | succ i => ?_)
+  omega))
+
+theorem extend_half (x : Word) : (x <<< 16).sshiftRight 16 = ByteOp.eval x .sxth := by
+  unfold ByteOp.eval; each_bit
+
+theorem extend_byte (x : Word) : (x <<< 24).sshiftRight 24 = ByteOp.eval x .sxtb := by
+  unfold ByteOp.eval; each_bit
+
+theorem keep_half (x : Word) : x &&& 0xffff#32 = ByteOp.eval x .uxth := by
+  unfold ByteOp.eval; each_bit
+
+theorem keep_byte (x : Word) : x &&& 0xff#32 = ByteOp.eval x .uxtb := by
+  unfold ByteOp.eval; each_bit
+
+theorem reverse_word (x : Word) : x <<< 24 ||| (x &&& 0xff00#32) <<< 8 ||| (x >>> 8 &&& 0xff00#32) ||| x >>> 24 =
+    ByteOp.eval x .rev := by
+  unfold ByteOp.eval; each_bit
+
+theorem reverse_halves (x : Word) : x >>> 8 &&& 0x00ff00ff#32 ||| x <<< 8 &&& 0xff00ff00#32 =
+    ByteOp.eval x .rev16 := by
+  unfold ByteOp.eval; each_bit
+
+theorem reverse_signed (x : Word) : (x <<< 24).sshiftRight 16 ||| (x >>> 8 &&& 0xff#32) =
+    ByteOp.eval x .revsh := by
+  unfold ByteOp.eval; each_bit
+
+/-- `reverse_signed` as it reads once its low byte is known to be `uxtb` of the shifted word. -/
+theorem reverse_signed_byte (x : Word) : (x <<< 24).sshiftRight 16 ||| ByteOp.eval (x >>> 8) .uxtb =
+    ByteOp.eval x .revsh := by
+  rw [← keep_byte]; exact reverse_signed x
+
 /-- What the registers hold after some calculations. -/
 macro "calculate" : tactic => `(tactic| simp only [translate, signAndZero, carryAndOverflow, List.foldl_cons,
   List.foldl_nil, List.cons_append, List.nil_append, RV32.exec, read_write, read_zero, place_eq, place_low, low_place,
@@ -610,6 +699,11 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
   · cases flags <;> cases i <;> calculate <;>
       simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, left_result, signed_result,
         rotate_result, invert_word, Bool.false_eq_true, ↓reduceIte]
+    case false.bytes op d m | true.bytes op d m =>
+      cases op <;> simp only [byteCalculations] <;> calculate <;>
+        simp only [regs, BitVec.shiftLeft_eq', BitVec.ushiftRight_eq', BitVec.sshiftRight_eq', BitVec.reduceAnd,
+          BitVec.reduceToNat, extend_half, extend_byte, keep_half, keep_byte, reverse_word, reverse_halves,
+          reverse_signed_byte]
     case false.adcs | false.sbcs => exact absurd (asked rfl) Bool.false_ne_true
     case true.adcs d m | true.sbcs d m =>
       have carry : (RV32.read r 18#5).getLsbD 31 = s.flags.c := h.flag rfl .c
@@ -640,6 +734,13 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       simp only [regs, exec, arithmetic, addWithCarry, shift, registerAmount, nz, Flag.read, shift_result,
         left_result, signed_result, rotate_result, sltu_one, BitVec.reduceAnd, top_bit, carry,
         Bool.false_eq_true, ↓reduceIte]
+    case bytes.n op d m | bytes.z op d m | bytes.c op d m | bytes.v op d m =>
+      cases op <;> simp only [byteCalculations] <;> calculate <;>
+        first
+        | simpa only [flagPlace, flagBit, Flag.read] using flag .n
+        | simpa only [flagPlace, flagBit, Flag.read] using flag .z
+        | simpa only [flagPlace, flagBit, Flag.read] using carry
+        | simpa only [flagPlace, flagBit, Flag.read] using flag .v
     case adds.c a b =>
       rw [carry_bit]
       simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,

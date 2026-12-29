@@ -282,7 +282,9 @@ calculations end with exactly what the Arm model returns with. They need 32 regi
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
 bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a
-carry take C from its row as one more number, 0 or 1; `sbcs` adds that and the inverse of `Rm`.
+carry take C from its row as one more number, 0 or 1; `sbcs` adds that and the inverse of `Rm`. Extending a
+byte or a halfword is a mask, or a shift up and a shift back with the sign. Reversing bytes is shifts, masks and
+`or`.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that

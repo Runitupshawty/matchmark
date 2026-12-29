@@ -138,6 +138,19 @@ def cases():
                 regs[d], regs[m] = x, y
             word = [0x4140, 0x4180][kind] | m << 3 | d
             out.append((word, flags, regs))
+    # values around the sign bit of a byte and of a halfword, and values whose bytes all differ
+    bytes_corners = [0, 1, 0x7f, 0x80, 0xff, 0x100, 0x7fff, 0x8000, 0xffff, 0x10000, 0x7f80, 0x807f, 0x800000,
+                     0x80000000, 0xffffffff, 0x7fffffff, 0x01020304, 0x80402010, 0xf0e0d0c0, 0x55aa55aa,
+                     0xaa55aa55, 0xf0, 0xffffff00, 0xffff0000, 0x00ff00ff, 0xff00ff00]
+    # SXTH, SXTB, UXTH, UXTB, REV, REV16 and REVSH
+    for opcode in [0xb200, 0xb240, 0xb280, 0xb2c0, 0xba00, 0xba40, 0xbac0]:
+        for i in range(COUNT):
+            d, m = rng.sample(range(8), 2)
+            regs = [rng.getrandbits(32) for _ in range(8)]
+            if i % 2 == 1: d = m
+            if i < 2 * len(bytes_corners): regs[m] = bytes_corners[i // 2]
+            elif i < 2 * len(bytes_corners) + 64: regs[m] = 1 << (i - 2 * len(bytes_corners)) // 2
+            out.append((opcode | m << 3 | d, i % 16, regs))
     return out
 
 

@@ -39,6 +39,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [arm-shift-amount](arm-shift-amount/) | Armv6-M | different | different | Arm uses the low eight bits of the shift amount, so masking it to five bits changes some results. |
 | [arm-sign-mask](arm-sign-mask/) | Armv6-M | equivalent | equivalent | Arithmetic shift makes the same sign mask as a logical shift and negation. |
 | [arm-subtract-zero](arm-subtract-zero/) | Armv6-M | different | different | Subtracting a number differs in flags from adding its negation. |
+| [arm-swap-signed-halfword](arm-swap-signed-halfword/) | Armv6-M | equivalent | equivalent | Reversing a signed halfword matches reversing the whole word and shifting it down with its sign. |
 | [arm-two-shifts](arm-two-shifts/) | Armv6-M | equivalent | equivalent | Two shifts by eight have the same result and carry as one shift by sixteen. |
 | [arm-xor-from-sums](arm-xor-from-sums/) | Armv6-M | equivalent | equivalent | Both arithmetic expressions calculate the exclusive-or of the inputs. |
 | [assumed-equal](assumed-equal/) | RV32I | equivalent | equivalent | Addition with a fixed second input. |
