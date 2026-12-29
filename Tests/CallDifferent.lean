@@ -127,6 +127,33 @@ def assumeBroken : Calls.Claim := claim f
   [0xff010113#32, 0x00112623#32, 0x00200513#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
   [{ g with args := [10#5], assume := [.eq 10#5 7#32] }]
 
+/--
+`g((x << 25) >> 25)` with a signed shift, and `g(x)`, for an `x` in `a0` that meets these conditions. The two calls
+are alike from -64 to 63.
+-/
+def sevenBits (assume : List Cond) : Calls.Claim := claim { f with args := [10#5], assume }
+  [0xff010113#32, 0x00112623#32, 0x01951513#32, 0x41955513#32, 0x7f1010ef#32, 0x00c12083#32, 0x01010113#32,
+    0x00008067#32]
+  [0xff010113#32, 0x00112623#32, 0x7f9010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [{ g with args := [10#5] }]
+
+/-- `g(*p)` and `g(*q)`, for a word at `p` that is a multiple of four, and one at `q` that shares no byte with it -/
+def twoWords : Calls.Claim :=
+  let p : Calls.Memory := ⟨10#5, 0#32, 4, .read⟩
+  let q : Calls.Memory := ⟨11#5, 0#32, 4, .read⟩
+  claim { f with
+      args := [10#5, 11#5], memory := [p, q]
+      assume := [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart ⟨10#5, 0#32, 4, .read⟩ ⟨11#5, 0#32, 4, .read⟩] }
+    [0xff010113#32, 0x00112623#32, 0x00052503#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+    [0xff010113#32, 0x00112623#32, 0x0005a503#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+    [{ g with args := [10#5] }]
+
+/-- Whether each example that meets the conditions does so with other numbers than zeros, for most of the examples -/
+def conditionsMet (c : Calls.Claim) : Bool :=
+  let examples := (List.range 200).map (Example.ofSeed c (numbers c))
+  let ready := examples.filter (·.ready c)
+  ready.length > 150 && (ready.map fun e => e.state.regs 10#5).eraseDups.length > 3
+
 /-- `g(1)` and `g(2)` with the number in `a0`, and a stack frame of 8 bytes: `sp` is no multiple of 16 at the call. -/
 def unalignedArgument : Calls.Claim := claim f
   [0xff810113#32, 0x00112223#32, 0x00100513#32, 0x7f5010ef#32, 0x00412083#32, 0x00810113#32, 0x00008067#32]
@@ -237,6 +264,10 @@ def compared (dir : FilePath) : IO Result := do
         "Code that shows such an address is not equivalent"),
     Tests.Cli.expect "a constant of lui and addi" (← respond ["compare", ← file "constant.json" constantOfTwo])
       "different" 1 "Call 1, of g, answers a0 = 0x12345678.",
+    ← unknownWith "a condition on the argument that hides the difference" (sevenBits [.below 10#5 64#32])
+      "both sides did the same",
+    ← unknownWith "conditions on the argument that no number meets"
+      (sevenBits [.eq 10#5 64#32, .below 10#5 64#32]) "found no input that meets the conditions",
     check s!"a proof about calls is not kept: {kept}" kept.isEmpty] ++ keptTwice ++ odd)
 
 def suite : Suite where
@@ -257,12 +288,22 @@ def suite : Suite where
       ("a register that may differ at the end", otherScratchRegister),
       ("an address in the stack only in the memory of g", addressInMemory)].mapM fun (label, c) => do
         return check s!"{label}: no trial run differs" (← quiet c)
+    let met ← [("numbers below 65", [Cond.below 10#5 65#32], true), ("numbers below 64", [.below 10#5 64#32], false),
+      ("signed bytes", [.signed 10#5 8], true),
+      ("signed bytes that are multiples of 128", [.multipleOf 10#5 128, .signed 10#5 8], true),
+      ("one number", [.eq 10#5 100#32], true)].mapM fun (label, assume, expected) =>
+        finds s!"an argument with 7 bits, {label}" (sevenBits assume) expected
+    let words ← finds "two words that are apart" twoWords true
+    let conditions := [("a signed byte", sevenBits [.signed 10#5 8]),
+      ("a number below 100", sevenBits [.below 10#5 100#32]),
+      ("two words that are apart", twoWords)].map fun (label, c) =>
+        check s!"{label}: most examples meet the conditions" (conditionsMet c)
     let constant ← finds "a constant of lui and addi" constantOfTwo true
     let named ← [("a call that is left out", leftOut), ("a constant of lui and addi", constantOfTwo)].mapM
       fun (label, c) => do
         let (ok, lines) ← plainLines (oddlyNamed c)
         return check s!"{label}, with an odd name: the example lines hold the name only printable\n{lines}" ok
     let simple := check "a difference that perhaps does not count is shown with few numbers" perhapsSimplified
-    return .all (pairs ++ alike ++ same ++ named ++ [constant, simple, ← compared dir])
+    return .all (pairs ++ alike ++ same ++ named ++ met ++ conditions ++ [words, constant, simple, ← compared dir])
 
 end Tests.CallDifferent
