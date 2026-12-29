@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim, and no load or store that the claim does not allow; reproduce with examples/evidence.py.",
+  "description": "Characters of a text in UTF-8 in six bytes: GCC's `-O1` and `-O2` code adds the result of a comparison to the index."
+}

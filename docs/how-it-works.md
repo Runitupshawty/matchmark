@@ -164,6 +164,9 @@ In a loop over a string in which a backslash takes the next character along, som
 others by two. Ways that meet there with different pointers stay apart, and the one with the smaller pointer goes on
 first. So the search knows each address, and ways that have come equally far still become one.
 
+The pointer can also go on by the result of a comparison, without a branch. If an address depends on such a result, the
+search follows two ways from there, one with 0 and one with 1.
+
 If the number depends on the input, there is always a way that stays in the loop, and the code behind the
 loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
 further, and goes on with the others. The way remains part of the clause about the results, so the solver has
@@ -296,12 +299,12 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
 | `Bytes.lean` | The row of a number that is loaded as several bytes, and the rows of the bytes of a number that is stored |
-| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |
+| `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, and so can a result that is 0 or 1. Two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
 | `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
-| `Apart.lean` | Finds out which ways through a loop have to stay apart so that each address is known. It needs no proof |
+| `Apart.lean` | Finds out which ways have to stay apart, and which results need two ways, so that each address is known. It needs no proof |
 | `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |

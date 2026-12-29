@@ -110,7 +110,7 @@ def suite : Suite where
   run _ := return .all <|
     (planned.map fun (label, c, inputs, left, right) =>
       let found := Sat.plans c inputs
-      check s!"{label}: {repr found}" (found.toOption == some ⟨[], ⟨left, [], []⟩, ⟨right, [], []⟩⟩)) ++
+      check s!"{label}: {repr found}" (found.toOption == some ⟨[], { steps := left }, { steps := right }⟩)) ++
     refused.map fun (label, c, inputs, words) =>
       let found := Sat.plans c inputs
       check s!"{label}: {repr found}" <| match found with

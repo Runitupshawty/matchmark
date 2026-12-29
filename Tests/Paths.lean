@@ -88,7 +88,8 @@ private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) :
 
 /--
 A made-up order. Some instructions have their turn at the same time, and in up to three parts of the code places with
-different numbers in one of the registers `a0` to `a3` stay apart.
+different numbers in one of the registers `a0` to `a3` stay apart. One place becomes two at about half of the
+instructions whose result is 0 or 1.
 -/
 private def madeUp (code : List Encoded) (seed : Nat) : Plan := Id.run do
   let mut g := mkStdGen seed
@@ -105,7 +106,12 @@ private def madeUp (code : List Encoded) (seed : Nat) : Plan := Id.run do
     let (down, g4) := randNat g3 0 1
     g := g4
     apart := ⟨first, first + more, reg, down == 1⟩ :: apart
-  return { steps := [], turns, apart }
+  let mut split := []
+  for index in [0:code.length] do
+    let (yes, g1) := randNat g 0 1
+    g := g1
+    if yes == 1 then split := index :: split
+  return { steps := [], turns, apart, split }
 
 /-- Follows code in made-up orders, and stops on the way after every number of steps up to `limit`. -/
 private def anyOrder (name : String) (code : List Encoded) (limit orders count : Nat) : Result :=
@@ -251,6 +257,66 @@ private def sameSum : List Word :=
 /-- `addi a1, a0, 4; bltu a0, a1, 1f; mv a0, a1; 1: ret`. The branch is not taken if the sum is too large. -/
 private def pointerBelow : List Word := [0x00450593, 0x00b56463, 0x00058513, 0x00008067]
 
+/-- `slt a2, a0, a1; sltu a3, a0, a1; add a0, a0, a2; slti a4, a0, -5; andi a5, a1, 1; srli t0, a1, 31;`
+`slli a5, a5, 2; sub a0, a0, a5; sltiu a1, a1, 1; xor a0, a0, t0; add a0, a0, a3; sll a1, a1, a4; ret` -/
+private def bits : List Word :=
+  [0x00b52633, 0x00b536b3, 0x00c50533, 0xffb52713, 0x0015f793, 0x01f5d293, 0x00279793, 0x40f50533, 0x0015b593,
+    0x00554533, 0x00d50533, 0x00e595b3, 0x00008067]
+
+/-- `li a2, 0; li a3, 0; 1: andi t0, a0, 1; add a2, a2, t0; srli a0, a0, 1; addi a3, a3, 1; li t1, 4;`
+`bne a3, t1, 1b; mv a0, a2; ret` -/
+private def countBits : List Word :=
+  [0x00000613, 0x00000693, 0x00157293, 0x00560633, 0x00155513, 0x00168693, 0x00400313, 0xfe6696e3, 0x00060513,
+    0x00008067]
+
+/-- `li a2, 3; sltiu a3, a2, 1; sltiu a4, a2, 5; add a0, a0, a3; add a0, a0, a4; ret` -/
+private def knownBits : List Word := [0x00300613, 0x00163693, 0x00563713, 0x00d50533, 0x00e50533, 0x00008067]
+
+/--
+The numbers in one register at the places after some steps, if one place becomes two at the instructions `split` and
+those with different numbers in the registers `apart` do not become one again.
+-/
+private def after (code : List Encoded) (steps : Nat) (split apart : List Nat) (reg : Nat) :
+    Option (List (Option Word)) :=
+  let plan : Plan :=
+    { steps := [], turns := List.range (code.length + 1), split,
+      apart := apart.map fun reg => { first := 0, last := code.length - 1, reg } }
+  (followed code steps plan.order).map fun s => s.places.map fun p =>
+    match Total.origin s.sums (p.row reg) with
+    | (0, number) => some number
+    | _ => none
+
+/-- Where one place becomes two, and which number a register has at them then -/
+private def becomesTwo : Result := .all <| [
+  -- behind `slt a2, a0, a1`
+  ("slt", bits, 1, [0], [12], 12, [some 0, some 1]), ("slt, not to do", bits, 1, [1], [12], 12, [none]),
+  ("slt, one again", bits, 1, [0], [], 12, [none]),
+  -- behind the next one, and behind both, where the place with 1 in `a2` has not gone on yet
+  ("sltu", bits, 2, [1], [13], 13, [some 0, some 1]),
+  ("slt and sltu", bits, 2, [0, 1], [12, 13], 13, [some 0, some 1, none]),
+  -- the instructions from the third on
+  ("add", bits, 3, [2], [10], 10, [none]), ("slti", bits, 4, [3], [14], 14, [some 0, some 1]),
+  ("andi", bits, 5, [4], [15], 15, [some 0, some 1]), ("srli", bits, 6, [5], [5], 5, [some 0, some 1]),
+  -- the place with 0 in `a5` is at the end after 8 more steps, and the other one is behind `slli a5, a5, 2`
+  ("slli of a bit", bits, 15, [4], [15], 15, [some 4, some 0]),
+  -- `sltiu a3, a2, 1` and `sltiu a4, a2, 5` for a number that is known
+  ("sltiu of 3 and 1", knownBits, 2, [1], [13], 13, [some 0]),
+  ("sltiu of 3 and 5", knownBits, 3, [2], [14], 14, [some 1])].map
+    fun (name, code, steps, split, apart, reg, expected) =>
+      let found := after (code : List Word) steps split apart reg
+      check s!"{name}: {repr found}" (found == some expected)
+
+/-- The instructions whose result is 0 or 1, and some of the others -/
+private def zeroOrOne : Result :=
+  let of (code : List Instr) (expected : Option Reg) : List Result := code.map fun i =>
+    check s!"{repr i}: {repr (bit? i)}" (bit? i == expected)
+  .all <|
+    of [.reg .slt 7 1 2, .reg .sltu 7 1 2, .imm .slt 7 1 5, .imm .sltu 7 1 (-1), .imm .and 7 1 1, .imm .srl 7 1 31]
+      (some 7) ++
+    of [.reg .slt 0 1 2, .reg .sltu 0 1 2, .imm .slt 0 1 5, .imm .sltu 0 1 5, .imm .and 0 1 1, .imm .srl 0 1 31,
+      .imm .and 7 1 2, .imm .and 7 1 (-1), .imm .srl 7 1 30, .imm .sra 7 1 31, .imm .sll 7 1 31, .imm .add 7 1 1,
+      .reg .and 7 1 1, .reg .srl 7 1 31, .lui 7 1, .load .byteUnsigned 7 1 0, .branch .lt 7 1 8, .jump 8, .ret] none
+
 /-- There is one way through the code, so nothing has a guard and there is nothing to choose. -/
 private def oneWay (name : String) (code : List Encoded) : Result :=
   check s!"{name}: more than one way" ((followed code).any (·.facts.all.isEmpty))
@@ -295,6 +361,12 @@ def suite : Suite where
     anyOrder "nested" nested 20 20 10,
     anyOrder "loop" loop 20 10 10,
     anyOrder "both sizes" chooseMixed 14 10 10,
+    toTheEnd "bits" bits 200,
+    toTheEnd "bits that are known" knownBits 20,
+    anyOrder "bits" bits 40 20 10,
+    anyOrder "bits that are known" knownBits 8 5 10,
+    anyOrder "count of bits" countBits 60 10 10,
+    becomesTwo, zeroOrOne,
     check "loop: still open after 100 steps"
       ((followed loop).any fun s => s.places.any (·.index < loop.length)),
     givenUp 1, givenUp 2, givenUp 3, givenUp 4, givenUp 5,
