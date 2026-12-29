@@ -336,6 +336,8 @@ cannot be `equivalent`. Inspect the claim with `show` before relying on the answ
 
 ## Two builds of a program
 
+[Two builds of a real firmware](firmware-trial.md) shows what it says about a whole kernel.
+
 `matchmark builds old.elf new.elf` lists named functions and compares loaded data:
 
 ```text
