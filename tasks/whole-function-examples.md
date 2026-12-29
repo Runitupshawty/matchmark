@@ -3,7 +3,7 @@ title: Add examples of whole functions from a compiler
 milestone: 3
 order: 130
 status: open
-needs: limited-loops, prove-memory, try-inputs-with-memory
+needs: limited-loops, prove-memory, try-inputs-with-memory, known-memory
 size: medium
 touches: examples, tools/examples.py, docs/roadmap.md, tasks
 check: tools/check.sh
@@ -26,5 +26,5 @@ of them as examples, and write tasks for what stands in their way.
 Two of the three are there: [absolute-branch](../examples/absolute-branch/), with and without a branch, and
 [c-without-optimization](../examples/c-without-optimization/), with and without a stack frame.
 
-The table for CRC-32 is constant memory. A claim cannot say what a part of memory holds, so one of the new
-tasks is to add that.
+The table for CRC-32 is constant memory. The claim says with `holds` what is in it ([known-memory](known-memory.md)).
+[prove-known-memory](prove-known-memory.md) is about proofs that use these numbers.

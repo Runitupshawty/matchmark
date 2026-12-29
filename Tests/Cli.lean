@@ -278,8 +278,9 @@ def buildCommands : IO Result := do
     (["builds", old, new, "--seconds", "1"], 3, "--seconds needs --claims"),
     (["builds", old, new, "--claims"], 3, "--claims needs a value"),
     (["builds", old, new, "--claims", "a", "--claims", "b"], 3, "--claims is given twice"),
-    (["builds", old, new, "--json"], 3, "builds does not accept --json or --markdown"),
-    (["builds", old, new, "--markdown"], 3, "builds does not accept --json or --markdown")]
+    (["builds", old, new, "--json"], 2, "{\"data\":"),
+    (["builds", old, new, "--markdown"], 2, "## Matchmark: two builds\n"),
+    (["builds", old, new, "--json", "--markdown"], 3, "--json and --markdown cannot be used together")]
   let checks ← cases.mapM fun (args, want, expected) => do
     let (text, code) ← respond args
     return check s!"builds {args}" (code == want && text.contains expected && !(text.contains "equivalent"))
@@ -322,6 +323,219 @@ def buildProofs (dir : FilePath) : IO Result := do
       output.contains "changed, different          sum"),
     ← checkClaim "clear" "equivalent" 0,
     ← checkClaim "sum" "different" 1]
+
+/-- What the three formats of a build comparison have to agree on. -/
+structure Said where
+  code : UInt32
+  /-- The lines of each function as text has them: the label, the name, and what belongs to them. -/
+  functions : List String
+  /-- The lines about data and everything else. -/
+  rest : List String
+  deriving BEq, Repr
+
+def padded (label rest : String) : String :=
+  label ++ String.ofList (List.replicate (28 - label.length) ' ') ++ rest
+
+/-- Puts each indented line back to the line that it belongs to. -/
+def entries (lines : List String) : List String :=
+  (lines.foldl (init := []) fun done line => match done with
+    | last :: before => if line.startsWith "    " then s!"{last}\n{line}" :: before else line :: done
+    | [] => [line]).reverse
+
+/-- Reads text. The data line and what follows it are not about functions. -/
+def saidText (code : UInt32) (lines : List String) : Said :=
+  let (functions, rest) := lines.span (!·.startsWith "data ")
+  ⟨code, entries functions, rest⟩
+
+/-- Reads JSON, and writes what it says the way text does. -/
+def saidJson (output : String) : Except String Said := do
+  let value ← Json.parse output
+  let code ← value.getObjValAs? Nat "exitCode"
+  let functions ← (← value.getObjValAs? (Array Json) "functions").toList.mapM fun f => do
+    let name ← f.getObjValAs? String "name"
+    let answer := (f.getObjValAs? String "answer").toOption
+    let label := answer.elim (← f.getObjValAs? String "category") ("changed, " ++ ·)
+    let details := (f.getObjValAs? (List String) "details").toOption.getD []
+    let rest := match (f.getObjValAs? String "claim").toOption, (f.getObjValAs? String "reason").toOption with
+      | some path, _ => "\n".intercalate (s!"{name}  ({path})" :: details.map ("    " ++ ·))
+      | none, some reason => s!"{name}: {reason}"
+      | none, none => if details.isEmpty then name else s!"{name}: {"\n".intercalate details}"
+    return padded label rest
+  let data ← value.getObjVal? "data"
+  let dataLine ← match data.getObjValAs? (List String) "differing" with
+    | .ok [] => pure "data is the same"
+    | .ok names => pure ("data differs: " ++ ", ".intercalate names)
+    | .error _ => pure ("data not compared: " ++ (← data.getObjValAs? String "notCompared"))
+  return ⟨code.toUInt32, functions, dataLine :: (← value.getObjValAs? (List String) "outside")⟩
+
+/-- Splits Markdown into the lines outside the blocks of code and the blocks, each under its heading. -/
+def blocks (markdown : String) : List String × List (String × List String) := Id.run do
+  let mut outside := []
+  let mut found := []
+  let mut fence : Option String := none
+  let mut heading := ""
+  let mut inside := []
+  for line in markdown.splitOn "\n" do
+    match fence with
+    | some end_ =>
+      if line == end_ then
+        found := found ++ [(heading, inside)]
+        fence := none
+        inside := []
+      else inside := inside ++ [line]
+    | none =>
+      if line.startsWith "```" then fence := some line
+      else
+        outside := outside ++ [line]
+        if line.startsWith "### " then heading := (line.drop 4).toString
+  -- a block that nothing ends would hide what follows it
+  if fence.isSome then outside := outside ++ ["a block is open"]
+  return (outside, found)
+
+/--
+Reads Markdown. It groups the functions by their label, so its functions are in another order than in
+text. The table has to count what the blocks hold.
+-/
+def saidMarkdown (markdown : String) : Except String Said := do
+  let (outside, found) := blocks markdown
+  let some code := outside.findSome? fun line =>
+      if line.startsWith "Exit code: " then (line.drop 11).toNat? else none
+    | throw "no exit code"
+  let functions := found.filter (·.1 != "data and other code")
+  let counts := functions.map fun (label, lines) => s!"| {label} | {(entries lines).length} |"
+  unless outside.filter (·.startsWith "| ") == ["| Category | Functions |", "| --- | --- |"] ++ counts do
+    throw "the table does not count the functions"
+  let some (_, rest) := found.find? (·.1 == "data and other code") | throw "nothing about the data"
+  return ⟨code.toUInt32,
+    functions.flatMap fun (label, lines) => (entries lines).map (padded label), rest⟩
+
+def sorted (s : Said) : Said := { s with functions := s.functions.mergeSort (· ≤ ·) }
+
+/-- Runs one build comparison in each format. Claim folders are written as `DIR` to compare them. -/
+def inFormats (dir : FilePath) (tag : String) (old new : String) (claims : Bool) (search : Search) :
+    IO (String × Said × Except String Said × Except String Said × String × String) := do
+  let run (format : String) (more : List String) := do
+    let folder := (dir / s!"{tag}-{format}").toString
+    let lines ← IO.mkRef ([] : List String)
+    let args := ["builds", old, new] ++ (if claims then ["--claims", folder] else []) ++ more
+    let (output, code) ← respond args search (say := fun line => lines.modify (· ++ [line]))
+    let clean (s : String) := s.replace folder "DIR"
+    return (clean output, code, (← lines.get).map clean)
+  let (text, code, said) ← run "text" []
+  let (json, jsonCode, jsonSaid) ← run "json" ["--json"]
+  let (markdown, markdownCode, markdownSaid) ← run "markdown" ["--markdown"]
+  -- with claims the text is printed while it is made, and JSON and Markdown only when they are complete
+  let lines := if claims then said.flatMap (·.splitOn "\n") else (text.splitOn "\n").dropLast
+  let quiet := jsonSaid.isEmpty && markdownSaid.isEmpty && (!claims || text.isEmpty)
+  let checked (got : UInt32) (read : Except String Said) := do
+    let s ← read
+    unless quiet do throw "something else was printed"
+    unless s.code == got do throw s!"it says exit code {s.code} and ends with {got}"
+    return s
+  return (tag, saidText code lines, checked jsonCode (saidJson json),
+    checked markdownCode (saidMarkdown markdown), json, markdown)
+
+/-- The three formats say the same, and what is expected: an exit code and the label of each function. -/
+def agree (run : String × Said × Except String Said × Except String Said × String × String)
+    (code : UInt32) (functions : List (String × String)) : Result :=
+  let (tag, text, json, markdown, rawJson, rawMarkdown) := run
+  let starts := functions.length == text.functions.length &&
+    (functions.zip text.functions).all fun ((label, name), line) => line.startsWith (padded label name)
+  .all [
+    check s!"{tag}: text\n{repr text}" (text.code == code && starts),
+    check s!"{tag}: JSON says what text says\n{rawJson}" (json.toOption == some text),
+    check s!"{tag}: Markdown says what text says\n{rawMarkdown}"
+      (markdown.toOption.map sorted == some (sorted text))]
+
+/-- Copies an ELF file with one name, which starts and ends with a zero byte, in place of another. -/
+def rename (source copy : FilePath) (old new : String) : IO Unit := do
+  let mut bytes ← IO.FS.readBinFile source
+  let old := s!"\x00{old}\x00".toUTF8
+  let new := s!"\x00{new}\x00".toUTF8
+  unless old.size == new.size do throw <| IO.userError "the names differ in length"
+  for i in [0:bytes.size - old.size] do
+    if bytes.extract i (i + old.size) == old then
+      for j in [0:new.size] do bytes := bytes.set! (i + j) (new.get! j)
+  IO.FS.writeBinFile copy bytes
+
+/-- Names from a file that would be markup, end a table or a line, or break JSON if they got out. -/
+def buildNames (dir : FilePath) : IO Result := do
+  let search : Search := fun _ _ _ => pure (.none "test search")
+  let table := dir / "names-table.elf"
+  let tableName := "a|`<[\n\x01\"]"
+  rename "Tests/data/elf-table.elf" table "add_table" tableName
+  let changedName := "|`<[\n"
+  let old := dir / "names-old.elf"
+  let new := dir / "names-new.elf"
+  rename "Tests/data/elf-claims-old.elf" old "clear" changedName
+  rename "Tests/data/elf-claims-new.elf" new "clear" changedName
+  let one ← inFormats dir "name" table.toString table.toString false search
+  let two ← inFormats dir "changed-name" old.toString new.toString true search
+  let held (run : String × Said × Except String Said × Except String Said × String × String)
+      (name shown : String) : Result :=
+    let (tag, _, _, _, json, markdown) := run
+    let (outside, found) := blocks markdown
+    let names := (Json.parse json >>= (·.getObjValAs? (Array Json) "functions")).toOption.getD #[]
+    .all [
+      check s!"{tag}: JSON keeps the name\n{json}"
+        (names.any fun f => (f.getObjValAs? String "name").toOption == some name),
+      check s!"{tag}: the name stays in its block\n{markdown}"
+        (found.any (fun (_, lines) => lines.any (·.contains shown)) &&
+          outside.all fun line => !line.contains "`" && !line.contains "<" && !line.contains "[")]
+  -- text and Markdown write `?` for control characters; only JSON has the name as it is
+  let shownAsJson (run : String × Said × Except String Said × Except String Said × String × String)
+      (name shown : String) :=
+    let (tag, text, json, markdown, rawJson, rawMarkdown) := run
+    (tag, text, json.map fun s => { s with functions := s.functions.map (·.replace name shown) },
+      markdown, rawJson, rawMarkdown)
+  return .all [
+    agree (shownAsJson one tableName "a|`<[??\"]") 0 [("same code", "a|`<[??\"]")],
+    held one tableName "a|`<[??\"]",
+    agree (shownAsJson two changedName "|`<[?") 2 [("only in new", "extra"), ("same code", "main"),
+      ("changed, unknown", "parse"), ("changed, unknown", "sum"), ("changed, unknown", "|`<[?")],
+    held two changedName "|`<[?"]
+
+/-- The categories, answers and exit code of a build comparison are the same in every format. -/
+def buildFormats (dir : FilePath) : IO Result := do
+  let unproved : Search := fun _ _ _ => pure (.none "test search")
+  let claimsOld := "Tests/data/elf-claims-old.elf"
+  let claimsNew := "Tests/data/elf-claims-new.elf"
+  let old := "Tests/data/elf-builds-old.elf"
+  let new := "Tests/data/elf-builds-new.elf"
+  let table := "Tests/data/elf-table.elf"
+  let answered ← inFormats dir "answers" claimsOld claimsNew true Prove.propose
+  let listed ← inFormats dir "listed" old new false unproved
+  let claimed ← inFormats dir "claimed" old new true unproved
+  let same ← inFormats dir "same" table table false unproved
+  let sameClaimed ← inFormats dir "same-claimed" table table true unproved
+  let categories (changed : String) := [
+    ("same words but not covered", "address"), ("same words but not covered", "calls"),
+    (changed, "changed"), ("same words but not covered", "leaves"), ("only in new", "only_new"),
+    ("only in old", "only_old"), ("same words but not covered", "runs_on"), ("same code", "same"),
+    ("duplicate", "twice"), ("unreadable", "unsized")]
+  let claimFiles ← ["text", "json", "markdown"].mapM fun format =>
+    ["clear", "parse", "sum"].allM fun name => (dir / s!"answers-{format}" / s!"{name}.json").pathExists
+  let refusedDir := dir / "refused"
+  let refused ← [["--json", "--markdown"], ["--claims", refusedDir.toString, "--markdown", "--json"]].mapM
+    fun more => do
+      let answer ← respond (["builds", old, new] ++ more)
+      let message := "--json and --markdown cannot be used together"
+      return expect s!"builds {more}" answer "error" 3 message
+  let noJson ← respond ["builds", "missing-file", new, "--json"]
+  let noMarkdown ← respond ["builds", "missing-file", new, "--markdown"]
+  return .all <| refused ++ [
+    check "no folder for refused options" (!(← refusedDir.pathExists)),
+    check s!"an error as JSON\n{noJson.1}" (noJson.2 == 3 && noJson.1.startsWith "{\"answer\":\"error\""),
+    check s!"an error as Markdown\n{noMarkdown.1}" (noMarkdown.2 == 3 &&
+      noMarkdown.1.startsWith "## Matchmark: error\n"),
+    agree answered 1 [("changed, equivalent", "clear"), ("only in new", "extra"), ("same code", "main"),
+      ("changed, unknown", "parse"), ("changed, different", "sum")],
+    check "each format writes the claims" (claimFiles.all id),
+    agree listed 2 (categories "changed"),
+    agree claimed 2 (categories "changed, unknown"),
+    agree same 0 [("same code", "add_table")],
+    agree sameClaimed 0 [("same code", "add_table")],
+    ← buildNames dir]
 
 def suite : Suite where
   name := "command"
@@ -586,7 +800,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, buildProofs dir, outputs dir,
+      buildCommands, buildProofs dir, buildFormats dir, outputs dir,
       certificates dir same differs, markdown dir same differs] ++ refused
 
 end Tests.Cli
