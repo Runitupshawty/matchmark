@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Show
 import Matchmark.Trusted.ClaimFile
 import Tests.Suite
+import Tests.Variables
 
 /-! Checks that claim files mean what they say, and that anything unclear in them is refused. -/
 
@@ -491,6 +492,35 @@ Right:
     check s!"a claim with calls is shown:\n{shown}" (shown.startsWith expected)] ++
     mentions.map (fun text => check s!"show prints {text}:\n{fullShown}" (fullShown.contains text))
 
+/-- Claims about moved variables: what is read and written, and what is refused. -/
+def variables (dir : System.FilePath) : IO Result := do
+  let path := dir / "variables.json"
+  let load (text : String) : IO (Except String Matchmark.ClaimFile.Asked) := do
+    IO.FS.writeFile path text
+    return (← (Matchmark.ClaimFile.load path).toBaseIO).mapError toString
+  -- a claim is written, read again as the same claim, and written the same way
+  let again (c : Matchmark.Variables.Claim) : IO Result := do
+    let text := ClaimFile.renderVariables c
+    let read ← load text
+    return check s!"{text} is read as the claim that it was written from" <| match read with
+      | .ok (.variables d none) => d == c && ClaimFile.renderVariables d == text
+      | _ => false
+  let written ← [Tests.Variables.counter, Tests.Variables.swapped].mapM again
+  -- files without the new fields
+  let examples ← (← System.FilePath.readDir "examples").toList.mapM fun entry => do
+    let claim := entry.path / "claim.json"
+    unless ← claim.pathExists do return Result.all []
+    return check s!"{claim} is a claim as before" <| match ← (Matchmark.ClaimFile.load claim).toBaseIO with
+      | .ok (.variables ..) | .error _ => false
+      | .ok _ => true
+  -- the text of `fullClaim`, written before claims could say anything about moved variables
+  let fullText ← IO.FS.readFile "Tests/data/calls-claim.json"
+  let asBefore ← match ← load fullText with
+    | .ok (.calls c none) => pure (c == fullClaim && ClaimFile.renderAny (.calls c) == fullText)
+    | _ => pure false
+  return .all <| written ++ examples ++ [
+    check "a claim with calls is read and written as before" (asBefore && ClaimFile.renderCalls fullClaim == fullText)]
+
 def suite : Suite where
   name := "claim files"
   run _ := IO.FS.withTempDir fun dir => do
@@ -720,6 +750,7 @@ def suite : Suite where
     let pipe ← if System.Platform.isWindows then pure (check "named pipes need mkfifo" true) else fromPipe dir
     return .all <| [
       ← calls dir,
+      ← variables dir,
       check "offset and size limits are accepted" limitsCorrect,
       check "rendered unlisted parts are rejected" missingPartRejected,
       check "format 1 rejects memory" oldMemoryRejected,

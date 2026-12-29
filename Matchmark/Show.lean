@@ -326,6 +326,22 @@ def withCalls (c : Calls.Claim) : String :=
     ["Left:"] ++ pieces (c.calls.map fun f => (f.left, f)) c.left ++
     ["Right:"] ++ pieces (c.calls.map fun f => (f.right, f)) c.right
 
+/-- One variable, with the words in it that count as addresses. -/
+def variable_ (x : Variables.Variable) : String :=
+  let kind := match x.kind with
+    | .data => "data (read and written)"
+    | .constant => "constant (only read, no function changes it)"
+    | .code => "code (only its address counts)"
+  let amount := if x.size == 1 then "1 byte" else s!"{x.size} bytes"
+  let words := if x.addresses.isEmpty then "none"
+    else "4-byte words from byte " ++ ", ".intercalate (x.addresses.map toString)
+  s!"{printable x.name}: left at 0x{x.left.toHex}, right at 0x{x.right.toHex}, {amount}, {kind}\n" ++
+    s!"  addresses in it: {words}"
+
+/-- A claim about moved variables: the claim with calls, then what moved. -/
+def withVariables (c : Variables.Claim) : String :=
+  "\n".intercalate <| withCalls (ClaimFile.unmoved c) :: c.variables.map (fun x => s!"Variable: {variable_ x}")
+
 def claimAny : Challenge.AnyClaim → String
   | .rv32 c => claim c
   | .armv6m c => s!"{armCode c}\n{armScope c}\n"
@@ -376,5 +392,6 @@ def loaded (l : ClaimFile.Loaded) : String :=
 def asked : ClaimFile.Asked → String
   | .plain l => loaded l
   | .calls c refused => s!"{withCalls c}\n" ++ refused.elim "" fun reason => s!"No verdict: {reason}\n"
+  | .variables c refused => s!"{withVariables c}\n" ++ refused.elim "" fun reason => s!"No verdict: {reason}\n"
 
 end Matchmark.Show

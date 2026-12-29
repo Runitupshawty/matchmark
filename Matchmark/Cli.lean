@@ -292,12 +292,17 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
   let about (claim reason : String) : Answer :=
     let answer := Answer.without "unknown" 2 reason
     { answer with markdown := answer.markdown ++ [claim] }
-  -- the search finds no proofs about calls, so a claim with calls gets neither a search nor a kept proof
+  -- there are no proofs about calls or moved variables, so such a claim gets neither a search nor a kept proof
   let ⟨claimAny, refused⟩ ← match asked with
     | .plain loaded => pure loaded
     | .calls claim refused =>
       return about (Show.fenced (Show.withCalls claim)) <|
         "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
+    | .variables claim refused =>
+      let names := ", ".intercalate (claim.variables.map (Show.printable ·.name))
+      return about (Show.fenced (Show.withVariables claim)) <|
+        s!"The claim has variables that moved: {names}. Matchmark has no proofs about them." ++
+          refused.elim "" ("\n" ++ ·)
   let unknown (reason : String) :=
     let answer := about (Show.markdownClaim claimAny) reason
     -- an answer with a verdict says what the claim is about; one without does so if the claim names memory
