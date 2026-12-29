@@ -303,7 +303,17 @@ private def givenProved : List (String × Claim) := [
   ("the set bits of a byte, from two lookups and in a loop", given bitCounts bitsByTable bitsInLoop),
   ("the squares of 0 to 15", given squares (lookUp 15) square),
   ("three times an index from a table of four words",
-    given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1])]
+    given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1]),
+  ("the second byte of a word, lowest byte first", given [0x05040302] [lbu a0 1 a0] [addi a0 zero 0x03]),
+  ("the upper halfword of a word, lowest byte first", given [0x05040302] [lhu a0 2 a0] [addi a0 zero 0x504])]
+
+/-- Pairs that are the same only if the claim said more than it does: the search finds a difference -/
+private def givenTooLittle : List (String × Claim) := [
+  ("a table without given numbers", { given squares (lookUp 15) square with known := [] }),
+  ("a byte in the wrong order", given [0x05040302] [lbu a0 1 a0] [addi a0 zero 0x04]),
+  ("a halfword in the wrong order", given [0x05040302] [lhu a0 2 a0] [addi a0 zero 0x405]),
+  ("a word with only two given bytes",
+    { given [0] [lw a0 0 a0] [addi a0 zero 0x302] with known := [⟨a0, 0, [0x02#8, 0x03#8]⟩] })]
 
 /-- A difference, and the index in `a1` that the input has to have, as far as the code uses it -/
 private def givenRefuted : List (String × Claim × Nat × Nat) := [
@@ -346,6 +356,13 @@ def suite : Suite where
         group (proved ++ givenProved) (fun _ outcome => outcome matches .proved _) ++
         group refuted (fun c outcome => match outcome with
           | .different input => differs c input
+          | _ => false) ++
+        group givenTooLittle (fun c outcome => match outcome with
+          | .different input => differs c input
+          | _ => false) ++
+        group [("an index that can leave the table", given squares (lookUp 31) square)] (fun _ outcome =>
+          match outcome with
+          | .failed reason => reason.contains "names no part of memory"
           | _ => false) ++
         givenRefuted.flatMap (fun (label, c, mask, index) => group [(label, c)] fun c outcome => match outcome with
           | .different input => differs c input && (input.regs a1).toNat % (mask + 1) == index
