@@ -29,7 +29,7 @@ Check document case counts against the new records.
 
 - Keep trusted files free of new imports and proofs; definitions evaluated by the kernel must be structurally recursive. [audit.lean](../../../../tools/audit.lean) rejects `partial` and other forbidden constructs.
 - Refuse every encoding the model does not cover.
-- Extend the record generator, the record reader and its expected count together. For Arm decoding, add the mnemonic and its numeric kind in `arm_decode_check.py`, then that kind in `Tests/ArmDecode.lean`. For execution, add cases in `arm_model_check.py` and update `Tests/ArmModelCheck.lean`.
+- Extend the record generator, the record reader and its expected count together. For Arm decoding, add the mnemonic and its numeric kind in `arm_decode_check.py`, then that kind in `Tests/ArmDecode.lean`. For execution, add cases in `arm_model_check.py`, the runs with extreme numbers in its `extreme_cases`, and update `Tests/ArmModelCheck.lean`, whose `inputs` says what each instruction reads.
 
 ## 4. Compare with independent tools
 

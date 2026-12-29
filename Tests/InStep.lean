@@ -49,9 +49,12 @@ def pairClaim (name : String) : IO Claim := do
   | .rv32 c => return c
   | _ => throw <| IO.userError s!"{name} is not a RISC-V claim"
 
-/-- What `compare` answers for a pair, in one word, and the proof's verdict if there is one. -/
+/--
+What `compare` answers for a pair, in one word, and the proof's verdict if there is one. The limit is far more than a
+proof needs, because all pairs and other groups run at the same time, perhaps on a computer with few processors.
+-/
 def answer (dir : FilePath) (c : Claim) : IO String := do
-  match ← Matchmark.Prove.proposeRv c dir 120 with
+  match ← Matchmark.Prove.proposeRv c dir 900 with
   | .equivalent file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
   | .different _ file =>
     return "different, " ++ Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .different file)

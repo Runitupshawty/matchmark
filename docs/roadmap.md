@@ -127,11 +127,17 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Functions that call others. [A call is an event](design/calls.md): in
   [claim files](../tasks/calls-in-claim-files.md), with [differences](../tasks/find-call-differences.md),
   [proofs](../tasks/prove-calls.md), and [claims from compiled programs](../tasks/calls-from-elf.md)
-- [ ] Code whose [global variables moved](../tasks/moved-variables.md) to other addresses
+- [ ] Code whose global variables moved to other addresses. [What the answers mean](design/moved-variables.md): in
+  [claim files](../tasks/variables-in-claim-files.md), for [the judge](../tasks/judge-moved-variables.md), with
+  [differences](../tasks/run-moved-variables.md), [proofs](../tasks/prove-moved-variables.md),
+  [`auipc`](../tasks/auipc-addresses.md), [addresses in parts of memory](../tasks/addresses-in-parts.md),
+  [claims from compiled programs](../tasks/variables-from-elf.md) and in
+  [`matchmark builds`](../tasks/builds-moved-variables.md)
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
-- [ ] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
+- [x] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
+- [ ] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree

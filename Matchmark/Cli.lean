@@ -205,6 +205,15 @@ def givenJson : Challenge.AnyClaim → List (String × Json)
       Json.mkObj [("part", toJson (Show.part ⟨k.reg, k.offset, k.bytes.length, .read⟩)),
         ("bytes", toJson k.bytes.length)])]
 
+/-- The named memory of a RISC-V claim that has some, and its conditions on the input. -/
+def memoryJson : Challenge.AnyClaim → List (String × Json)
+  | .armv6m _ | .calls _ => []
+  | .rv32 c => if c.memory.isEmpty then [] else
+    [("memory", Json.arr <| c.memory.toArray.map fun p => Json.mkObj [
+        ("part", toJson (Show.part p)),
+        ("access", toJson (match p.access with | .read => "read" | .write => "write" | .scratch => "scratch"))]),
+      ("assume", toJson (c.assume.map Show.condition))]
+
 /-- The answer for a proof that the judge accepted. -/
 def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
   let (shown, inputText, inputJson) := match c.claim with
@@ -232,7 +241,7 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
         | .calls claim => Show.withCalls claim),
         s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
-      givenJson c.claim ++ inputJson.toList.map ("input", ·) ++
+      givenJson c.claim ++ memoryJson c.claim ++ inputJson.toList.map ("input", ·) ++
       (if shown.isEmpty then [] else [("differences", Json.arr <| shown.toArray.map
         fun (place, left, right) => Json.mkObj [
           ("place", toJson place), ("left", toJson left), ("right", toJson right)])]) ++
@@ -291,7 +300,13 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
         "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
   let unknown (reason : String) :=
     let answer := about (Show.markdownClaim claimAny) reason
-    { answer with fields := answer.fields ++ givenJson claimAny }
+    -- an answer with a verdict says what the claim is about; one without does so if the claim names memory
+    let scope := match claimAny with
+      | .rv32 claim => if claim.memory.isEmpty then [] else [Show.scope claim]
+      | .armv6m _ | .calls _ => []
+    { answer with
+      text := answer.text ++ scope
+      fields := answer.fields ++ givenJson claimAny ++ memoryJson claimAny }
   if let some reason := refused then return unknown reason
   needJudge
   IO.FS.withTempDir fun keptDir => IO.FS.withTempDir fun dir => do

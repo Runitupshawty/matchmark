@@ -207,7 +207,8 @@ The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs
 constant, each of the five comparison forms, each of `lsls`, `asrs` and `rors` by a register, each of
 `adcs` and `sbcs`, and each of `sxtb`, `sxth`, `uxtb`, `uxth`, `rev`, `rev16` and `revsh`. `mov`, `add` and
 `add` with numbers whose sum carries each run once with every pair of registers from r0 to r14, and `nop` 16
-times: 7,763 runs in all. Register shifts cover boundary amounts, random high amount bits and register aliases.
+times. With the 1,225 runs with extreme numbers below, `arm-execute.txt` holds 8,988 runs. Register shifts cover
+boundary amounts, random high amount bits and register aliases.
 The comparisons include all 161
 covered high-register pairs, equal values, borrows, carries and signed overflow. The sums with a constant
 include numbers around each constant. The shifts with a
@@ -223,6 +224,16 @@ records all fifteen registers and the four flags before and after the instructio
 four before each instruction, as on every processor; the values that `mov` and `add` write to it are often not
 one, so the runs check that the lowest two bits are cleared. The Lean test reads the results without QEMU or
 the Arm tools.
+
+**Runs with extreme numbers:** the five numbers are 0, 1, -1 and the smallest and largest signed numbers. Each
+operation on two registers has every pair of them in two different registers, also `mvns`, `mov` and the instructions
+that extend or reverse bytes, where the first register is only written. `cmp`, `add` and `mov` have the pairs once
+with both registers below r8 and once with a register from r8 up. `adcs`, `sbcs` and the shifts by a register have
+each run with C clear and with C set, and a shift by a register also runs with the amounts 31, 32, 33, 255 and 256.
+Each operation on one register runs with each of the five numbers, and where it has a constant, with the smallest
+and largest constant and 1. `movs`, which reads no register, runs with its constants alone. `lake test` asks
+`decode` for every instruction, works out from that list which of these runs have to be there, and fails if one is
+missing. A new instruction does not compile in the test until it says which registers and constant it reads.
 
 256 further runs load a word with `ldr Rt, [pc, #4 * offset]`, 64 from each of the four positions of the
 load behind an address that is a multiple of four: after zero, one, two and three `nop`s, so half of them
