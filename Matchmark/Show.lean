@@ -175,6 +175,11 @@ def armWord (w : BitVec 16) : String :=
   | some (.rors d m) => s!"rors {r d}, {r m}"
   | some (.adcs d m) => s!"adcs {r d}, {r m}"
   | some (.sbcs d m) => s!"sbcs {r d}, {r m}"
+  | some (.bytes op d m) =>
+    let name := match op with
+      | .sxth => "sxth" | .sxtb => "sxtb" | .uxth => "uxth" | .uxtb => "uxtb"
+      | .rev => "rev" | .rev16 => "rev16" | .revsh => "revsh"
+    s!"{name} {r d}, {r m}"
   | some (.addsConst d n i) => s!"adds {r d}, {r n}, #{i.toNat}"
   | some (.subsConst d n i) => s!"subs {r d}, {r n}, #{i.toNat}"
   | some (.rsbs d n) => s!"rsbs {r d}, {r n}, #0"

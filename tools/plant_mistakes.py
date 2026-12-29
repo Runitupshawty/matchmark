@@ -313,6 +313,25 @@ ARM_MODEL_MISTAKES = [
     ('arm step index', 'index + 1', 'index + 2'),
     ('arm return mask', 'lr &&& 0xfffffffe#32', 'lr &&& 0xfffffffc#32'),
     ('arm even return', 'else none\n  | some i', 'else some (.exit ⟨lr, s⟩)\n  | some i'),
+    ('arm sxth encoding', '0x2c8#10', '0x2d8#10'),
+    ('arm sxtb encoding', '0x2c9#10', '0x2d9#10'),
+    ('arm uxth encoding', '0x2ca#10', '0x2da#10'),
+    ('arm uxtb encoding', '0x2cb#10', '0x2db#10'),
+    ('arm rev encoding', '0x2e8#10', '0x2f8#10'),
+    ('arm rev16 encoding', '0x2e9#10', '0x2f9#10'),
+    ('arm revsh encoding', '0x2eb#10', '0x2fb#10'),
+    ('arm sxth zero extends', "| .sxth => (x.extractLsb' 0 16).signExtend 32", "| .sxth => (x.extractLsb' 0 16).setWidth 32"),
+    ('arm sxtb zero extends', "| .sxtb => (x.extractLsb' 0 8).signExtend 32", "| .sxtb => (x.extractLsb' 0 8).setWidth 32"),
+    ('arm uxth sign extends', "| .uxth => (x.extractLsb' 0 16).setWidth 32", "| .uxth => (x.extractLsb' 0 16).signExtend 32"),
+    ('arm uxtb sign extends', "| .uxtb => (x.extractLsb' 0 8).setWidth 32", "| .uxtb => (x.extractLsb' 0 8).signExtend 32"),
+    ('arm sxth takes the high halfword', "| .sxth => (x.extractLsb' 0 16).signExtend 32", "| .sxth => (x.extractLsb' 16 16).signExtend 32"),
+    ('arm uxtb takes the second byte', "| .uxtb => (x.extractLsb' 0 8).setWidth 32", "| .uxtb => (x.extractLsb' 8 8).setWidth 32"),
+    ('arm rev keeps the order in a halfword', "| .rev => x.extractLsb' 0 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8", "| .rev => x.extractLsb' 8 8 ++ x.extractLsb' 0 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8"),
+    ('arm rev16 swaps the halfwords', "| .rev16 => x.extractLsb' 16 8 ++ x.extractLsb' 24 8 ++ x.extractLsb' 0 8 ++ x.extractLsb' 8 8", "| .rev16 => x.extractLsb' 0 8 ++ x.extractLsb' 8 8 ++ x.extractLsb' 16 8 ++ x.extractLsb' 24 8"),
+    ('arm revsh zero extends', "| .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).signExtend 32", "| .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).setWidth 32"),
+    ('arm revsh keeps the order', "| .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).signExtend 32", "| .revsh => (x.extractLsb' 8 8 ++ x.extractLsb' 0 8).signExtend 32"),
+    ('arm byte instructions read the destination', 'op.eval (s.regs (low m))', 'op.eval (s.regs (low d))'),
+    ('arm byte instructions set N and Z', '(op.eval (s.regs (low m))), s.flags⟩', '(op.eval (s.regs (low m))), nz s.flags (op.eval (s.regs (low m)))⟩'),
 ]
 
 # These mistakes target the Arm statement and its Lean-text writer.
@@ -481,6 +500,22 @@ FILE_MISTAKES = [
     ('holds in calls dropped', 'if holds.isSome then throw', 'if false then throw'),
     ('render holds byte order reversed', '("0x" ++ (byte 3 ++ byte 2 ++ byte 1 ++ byte 0)',
      '("0x" ++ (byte 0 ++ byte 1 ++ byte 2 ++ byte 3)'),
+]
+
+BUILDS_FILE = Path('Matchmark/Builds.lean')
+BUILDS_MISTAKES = [
+    ('rules add to those of all', '⟨own.mayDiffer <|> all.mayDiffer,',
+     '⟨(match own.mayDiffer, all.mayDiffer with\n  | some (.arr a), some (.arr b) => some (.arr (b ++ a))\n'
+     '  | a, b => a <|> b),'),
+    ('rules of all win', 'own.assume <|> all.assume', 'all.assume <|> own.assume'),
+    ('rules drop a field of all', 'own.memory <|> all.memory', 'own.memory'),
+    ('rules ignore an unknown name', 'unless names.contains name do', 'unless true do'),
+    ('rules of all unchecked', 'discard all.parts', 'pure ()'),
+    ('rules of a function unchecked', 'match merged.parts with', 'match (.ok () : Except String Unit) with'),
+    ('rules skip unnamed functions', '.getD rules.all', '.getD {}'),
+    ('rules keep the old format', '["format"] ++', '[] ++'),
+    ('rules leave out a condition', '(if f.assume.isSome then ["assume"] else [])', '[]'),
+    ('rules rename the processor', '["format"] ++', '["format", "processor"] ++'),
 ]
 
 
@@ -653,6 +688,38 @@ def main : IO UInt32 := do
                 missed.append(name)
         return 1 if missed else 0
 
+def run_builds(selected):
+    """Check the rules for the claims of a build comparison with the group for that."""
+    with tempfile.TemporaryDirectory(prefix='matchmark-builds-mistakes-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        (folder / 'BuildsPlant.lean').write_text("""import Tests.Builds
+def main : IO UInt32 := do
+  let result ← Tests.Builds.suite.run ()
+  if result.failures.isEmpty then return 0
+  IO.println (String.intercalate "\\n" result.failures)
+  return 1
+""")
+        source = (ROOT / BUILDS_FILE).read_text()
+        def check():
+            built = run(['lake', 'build', 'Tests.Builds'], folder)
+            if built.returncode:
+                raise RuntimeError('builds build failed, not counted as noticed:\n' + built.stdout)
+            return run(['lake', 'env', 'lean', '--run', 'BuildsPlant.lean'], folder)
+        if check().returncode:
+            raise RuntimeError('baseline builds checks failed')
+        missed = []
+        for name, old, new in selected:
+            if source.count(old) != 1:
+                raise RuntimeError(f'{name}: expected exactly one matching place')
+            (folder / BUILDS_FILE).write_text(source.replace(old, new, 1))
+            if check().returncode:
+                print(f'{name}: noticed by builds checks', flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        return 1 if missed else 0
+
 
 def run_arm_model(selected):
     """Check Arm decoding and execution separately after a successful build."""
@@ -699,7 +766,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES} | {m[0] for m in ARM_MODEL_MISTAKES}
+    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES} | {m[0] for m in ARM_MODEL_MISTAKES} | {m[0] for m in BUILDS_MISTAKES}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
@@ -712,10 +779,12 @@ def main():
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr)
         arm_model_result = 2
+    builds_selected = [m for m in BUILDS_MISTAKES if not args.only or m[0] in args.only]
+    builds_result = run_builds(builds_selected) if builds_selected else 0
     memory_result = run_memory_claim(memory_selected) if memory_selected else 0
     file_result = run_file(file_selected) if file_selected else 0
     arm_result = run_arm(arm_selected) if arm_selected else 0
-    other_result = max(memory_result, arm_result, file_result, arm_model_result)
+    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result)
     if other_result == 2 or not selected:
         return other_result
     source = (ROOT / MODEL).read_text()

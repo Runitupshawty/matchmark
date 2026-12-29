@@ -31,10 +31,12 @@ def help : String :=
   matchmark claim OLD.elf NEW.elf --function NAME
       Writes a claim for the named function to standard output.
 
-  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N]] [--json | --markdown]
+  matchmark builds OLD.elf NEW.elf [--claims DIR [--seconds N] [--rules FILE]]
+                                   [--json | --markdown]
       Lists functions and compares data and other code in two programs.
       --claims DIR       write claims in this new or empty folder and compare changed functions
       --seconds N        search for a proof for about N seconds (60 if not given)
+      --rules FILE       set mayDiffer, assume and memory of the claims, for all or single functions
       --json, --markdown  write the whole result as one JSON object or as Markdown, when it is complete
       Without --claims: the exit code is 0 only if every function is covered and has the same code,
       and everything else that is compared is the same. Otherwise it is 2. This is no proof.
@@ -72,7 +74,7 @@ The first line of a compare or recheck answer is one of these words. --json prin
 /-- What the user asked for. -/
 inductive Command
   | claim (left right : FilePath) (name : String)
-  | builds (old new : FilePath) (claims : Option (FilePath × Nat))
+  | builds (old new : FilePath) (claims : Option (FilePath × Nat)) (rules : Option FilePath)
   | compare (claim : FilePath) (certificate : Option FilePath) (seconds : Nat) (fresh : Bool)
   | recheck (certificate : FilePath) (claim : Option FilePath)
   | show (claim : FilePath)
@@ -109,11 +111,14 @@ def command : List String → Except String Command
     let some name := options.lookup "--function" | throw "claim needs --function NAME"
     return .claim left right name
   | "builds" :: rest => do
-    let ([old, new], options) ← sort ["--claims", "--seconds"] rest | throw "builds needs two ELF files"
+    let ([old, new], options) ← sort ["--claims", "--seconds", "--rules"] rest | throw "builds needs two ELF files"
     if (options.lookup "--seconds").isSome && (options.lookup "--claims").isNone then
       throw "--seconds needs --claims"
+    if (options.lookup "--rules").isSome && (options.lookup "--claims").isNone then
+      throw "--rules needs --claims"
     let n ← seconds options
     return .builds old new ((options.lookup "--claims").map fun path => (path, n))
+      ((options.lookup "--rules").map .mk)
   | "compare" :: rest => do
     let ([claim], options) ← sort ["--certificate", "--seconds"] (rest.filter (· ≠ "--fresh"))
       | throw "compare needs one claim file"
@@ -365,7 +370,7 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
       if json then return write (.without "error" 3 "claim does not accept --json")
       if markdown then return write (.without "error" 3 "claim does not accept --markdown")
       return (← Elf.claim left right name, 0)
-    | .ok (.builds old new claims) =>
+    | .ok (.builds old new claims rules) =>
       let report ← match claims with
       | none => Builds.list old new
       | some (dir, seconds) =>
@@ -375,6 +380,7 @@ def respond (args : List String) (search : Search := Prove.propose) (answers : O
             let result ← compare path none seconds answers search
             return (result.word, result.text)
           catch e => return ("error", [e.toString])) (if json || markdown then fun _ => pure () else say)
+          rules
       return (report.output json markdown claims.isSome, report.code)
     | .ok (.show path) =>
       if markdown then return write (.without "error" 3 "show does not accept --markdown")

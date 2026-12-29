@@ -237,6 +237,26 @@ def arm_execute(words, initial, flags):
                 f[2] = z3.UGE(x, y) if kind == 'cmp' else z3.ULT(v, x)
                 f[3] = z3.And(sx != sy if kind == 'cmp' else sx == sy, sx != sv)
             continue
+        if w & 0xffc0 in (0xb200, 0xb240, 0xb280, 0xb2c0, 0xba00, 0xba40, 0xbac0):
+            # SXTH, SXTB, UXTH, UXTB, REV, REV16 and REVSH, from the bytes of Rm with the lowest first; no flags
+            b0, b1, b2, b3 = (z3.Extract(low + 7, low, regs[n]) for low in (0, 8, 16, 24))
+            kind = w & 0xffc0
+            if kind == 0xb200:
+                v = z3.SignExt(16, z3.Concat(b1, b0))
+            elif kind == 0xb240:
+                v = z3.SignExt(24, b0)
+            elif kind == 0xb280:
+                v = z3.ZeroExt(16, z3.Concat(b1, b0))
+            elif kind == 0xb2c0:
+                v = z3.ZeroExt(24, b0)
+            elif kind == 0xba00:
+                v = z3.Concat(b0, b1, b2, b3)
+            elif kind == 0xba40:
+                v = z3.Concat(b2, b3, b0, b1)
+            else:
+                v = z3.SignExt(16, z3.Concat(b0, b1))
+            regs[d] = v
+            continue
         if w & 0xfe00 in (0x1800, 0x1a00, 0x1c00, 0x1e00) or w & 0xf800 in (0x3000, 0x3800) or w & 0xffc0 == 0x4240:
             if w & 0xffc0 == 0x4240:
                 x, y, subtract = num(0), regs[n], True

@@ -331,6 +331,8 @@ def buildCommands : IO Result := do
     (["builds", old, new, "--seconds", "1"], 3, "--seconds needs --claims"),
     (["builds", old, new, "--claims"], 3, "--claims needs a value"),
     (["builds", old, new, "--claims", "a", "--claims", "b"], 3, "--claims is given twice"),
+    (["builds", old, new, "--rules", "r.json"], 3, "--rules needs --claims"),
+    (["builds", old, new, "--claims", "a", "--rules"], 3, "--rules needs a value"),
     (["builds", old, new, "--json"], 2, "{\"data\":"),
     (["builds", old, new, "--markdown"], 2, "## Matchmark: two builds\n"),
     (["builds", old, new, "--json", "--markdown"], 3, "--json and --markdown cannot be used together")]
@@ -376,6 +378,36 @@ def buildProofs (dir : FilePath) : IO Result := do
       output.contains "changed, different          sum"),
     ← checkClaim "clear" "equivalent" 0,
     ← checkClaim "sum" "different" 1]
+
+/-- Rules turn a difference and a claim without memory into proofs; rules that are refused give no answer. -/
+def buildRules (dir : FilePath) : IO Result := do
+  let old := "Tests/data/elf-claims-old.elf"
+  let new := "Tests/data/elf-claims-new.elf"
+  let rules := dir / "rules.json"
+  -- `sum` differs only in `a0`; `parse` also loads from memory
+  IO.FS.writeFile rules <| "{\"functions\": {\"sum\": {\"mayDiffer\": [\"a0-a7\", \"t0-t6\"]}, " ++
+    "\"parse\": {\"mayDiffer\": [\"a0-a7\", \"t0-t6\"], " ++
+    "\"assume\": [{\"register\": \"a0\", \"multipleOf\": 4}], " ++
+    "\"memory\": [{\"name\": \"in\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}]}}}"
+  let run (folder : String) (more : List String) := do
+    let lines ← IO.mkRef ([] : List String)
+    let (_, code) ← respond (["builds", old, new, "--claims", (dir / folder).toString] ++ more)
+      (say := fun line => lines.modify (· ++ [line]))
+    return ("\n".intercalate (← lines.get), code)
+  let (without, withoutCode) ← run "without-rules" []
+  let (given, givenCode) ← run "with-rules" ["--rules", rules.toString]
+  let bad := dir / "bad-rules.json"
+  IO.FS.writeFile bad "{\"functions\": {\"nope\": {}}}"
+  let (badText, badCode) ← respond ["builds", old, new, "--claims", (dir / "bad-rules").toString,
+    "--rules", bad.toString] (say := fun _ => pure ())
+  return .all [
+    check s!"without rules\n{without}" (withoutCode == 1 && without.contains "changed, different          sum" &&
+      without.contains "changed, unknown            parse"),
+    check s!"with rules {givenCode}\n{given}" (givenCode == 2 && given.contains "changed, equivalent         sum" &&
+      given.contains "changed, equivalent         parse"),
+    expect "a name of neither program" (badText, badCode) "error" 3
+      "functions: nope: neither program has a function of this name",
+    check "no claim for refused rules" (!(← (dir / "bad-rules").pathExists))]
 
 /-- What the three formats of a build comparison have to agree on. -/
 structure Said where
@@ -853,7 +885,7 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, buildProofs dir, buildFormats dir, outputs dir,
+      buildCommands, buildProofs dir, buildRules dir, buildFormats dir, outputs dir,
       certificates dir same differs, markdown dir same differs, withCalls dir same] ++ refused
 
 end Tests.Cli

@@ -189,7 +189,7 @@ out is given up at once. If a test run or an input that the solver names leaves 
 There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
 through one side together may take four times as many steps. Proofs for loops without a limit are
-[planned](../tasks/loops-without-a-limit.md).
+[planned](design/beyond-straight-line.md#loops-without-a-known-limit).
 
 ### Using decisions again
 
@@ -288,7 +288,9 @@ calculations end with exactly what the Arm model returns with. They need 32 regi
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
 bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a
-carry take C from its row as one more number, 0 or 1; `sbcs` adds that and the inverse of `Rm`.
+carry take C from its row as one more number, 0 or 1; `sbcs` adds that and the inverse of `Rm`. Extending a
+byte or a halfword is a mask, or a shift up and a shift back with the sign. Reversing bytes is shifts, masks and
+`or`.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that

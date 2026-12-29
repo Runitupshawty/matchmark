@@ -48,6 +48,18 @@ class ArmEvidenceTest(unittest.TestCase):
                     self.assertEqual(flags, [bool(value >> 31), value == 0, x + other + c >= 1 << 32,
                                              not -(1 << 31) <= exact < 1 << 31])
 
+    def test_extending_and_reversing_bytes(self):
+        results = [('b208', 0x12348081, 0xffff8081), ('b208', 0xffff7f81, 0x00007f81),
+                   ('b248', 0x12345680, 0xffffff80), ('b248', 0xffffff7f, 0x0000007f),
+                   ('b288', 0x89abcdef, 0x0000cdef), ('b2c8', 0x89abcdef, 0x000000ef),
+                   ('ba08', 0x01020384, 0x84030201), ('ba48', 0x01020384, 0x02018403),
+                   ('bac8', 0x12340180, 0xffff8001), ('bac8', 0xffff8001, 0x00000180)]
+        for word, value, result in results:
+            for flags in ([False] * 4, [True] * 4):
+                with self.subTest(word=word, value=value, flags=flags):
+                    regs, actual, returned = self.run_arm([word], [0, value], flags)
+                    self.assertEqual((regs[0], regs[1], actual, returned), (result, value, flags, True))
+
     def test_register_shift_at_and_above_32(self):
         for amount, value, carry in [(0, 0x80000001, True), (32, 0, True), (33, 0, False), (256, 0x80000001, True)]:
             regs, flags, returned = self.run_arm(['40c8'], [0x80000001, amount], (False, False, True, False))

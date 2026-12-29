@@ -39,6 +39,13 @@ def recorded : List Nat → Option (Nat × Instr)
   | [w, 25, d, m] => some (w, .rors (.ofNat 3 d) (.ofNat 3 m))
   | [w, 26, d, m] => some (w, .adcs (.ofNat 3 d) (.ofNat 3 m))
   | [w, 27, d, m] => some (w, .sbcs (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 28, d, m] => some (w, .bytes .sxtb (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 29, d, m] => some (w, .bytes .sxth (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 30, d, m] => some (w, .bytes .uxtb (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 31, d, m] => some (w, .bytes .uxth (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 32, d, m] => some (w, .bytes .rev (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 33, d, m] => some (w, .bytes .rev16 (.ofNat 3 d) (.ofNat 3 m))
+  | [w, 34, d, m] => some (w, .bytes .revsh (.ofNat 3 d) (.ofNat 3 m))
   | _ => none
 
 /-- Objdump accepts reserved BX encodings and CMP T2 with two low registers. -/
@@ -52,8 +59,8 @@ def suite : Suite where
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []
-    if lines.size != 17576 then
-      failures := [s!"record has {lines.size} lines, expected 17576"]
+    if lines.size != 18024 then
+      failures := [s!"record has {lines.size} lines, expected 18024"]
     for line in lines do
       match (line.splitOn " ").mapM String.toNat? >>= recorded with
       | none => failures := s!"unreadable line {line}" :: failures
