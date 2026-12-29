@@ -81,6 +81,12 @@ private def step (v : Values) (i : Instr) : Values := Id.run do
   | .rors d m =>
     let (w, f) := shift .rotate f (get d) (registerAmount (get m))
     return putFlags (v.set! d.toNat w) f
+  | .adcs d m =>
+    let (w, f) := addWithCarry f (get d) (get m)
+    return putFlags (v.set! d.toNat w) f
+  | .sbcs d m =>
+    let (w, f) := addWithCarry f (get d) (~~~(get m))
+    return putFlags (v.set! d.toNat w) f
   | .addsConst d n imm | .subsConst d n imm =>
     let (w, f) := arithmetic f (get n) (imm.setWidth 32) (match i with | .subsConst .. => true | _ => false)
     return putFlags (v.set! d.toNat w) f
@@ -129,7 +135,12 @@ private def question (c : Armv6M.Claim) (left right : List Instr) (_start : Valu
   let high := (left ++ right).flatMap fun
     | .cmp n m => [n.val, m.val].filter (· ≥ 8)
     | _ => []
-  let sources := (List.range 8 ++ high ++ if c.compareFlags then [15,16,17,18] else []).eraseDups
+  -- C counts from the start if an instruction adds it, even when the flags are not compared
+  let carry := (left ++ right).any fun
+    | .adcs .. | .sbcs .. => true
+    | _ => false
+  let sources := (List.range 8 ++ high ++
+    if c.compareFlags then [15,16,17,18] else if carry then [17] else []).eraseDups
   let constants := (left ++ right).filterMap fun
     | .movs _ w | .addsConst _ _ w | .subsConst _ _ w | .cmpConst _ w => some (w.setWidth 32)
     | _ => none

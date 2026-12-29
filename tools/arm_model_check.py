@@ -118,6 +118,26 @@ def cases():
                 regs[d] = amount
             word = [0x4080, 0x4100, 0x41c0][kind] | m << 3 | d
             out.append((word, (i + i // 16) % 16, regs))
+    extremes = [0, 1, 0x7fffffff, 0x80000000, 0x80000001, 0xfffffffe, 0xffffffff]
+    for kind in range(2):
+        for i in range(COUNT):
+            d, m = rng.sample(range(8), 2)
+            regs = [rng.getrandbits(32) for _ in range(8)]
+            # C is bit 1 of the flags: every case comes once with it clear and once with it set
+            flags = rng.randrange(16) & ~2 | (i % 2) << 1
+            pair = i // 2
+            if pair < 49:
+                regs[d], regs[m] = extremes[pair % 7], extremes[pair // 7]
+            elif pair < 56:
+                d = m
+                regs[d] = extremes[pair - 49]
+            elif pair < 80:
+                x = rng.getrandbits(32)
+                # the sum of x and y, or their difference, is on the edge where C changes
+                y = [~x, -x, x, x + 1, x - 1, x ^ 0x80000000][pair % 6] & 0xffffffff
+                regs[d], regs[m] = x, y
+            word = [0x4140, 0x4180][kind] | m << 3 | d
+            out.append((word, flags, regs))
     return out
 
 

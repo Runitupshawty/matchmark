@@ -20,7 +20,7 @@ private def madeUp (count : Nat) : Result := Id.run do
   let ops : Array (BitVec 16) := #[0x1840, 0x1a40, 0x2000, 0x2001, 0x4008, 0x40c8, 0x4088, 0x4108, 0x41c8,
     0x4048, 0x4308, 0x4388,
     0x43c8, 0x1cc8, 0x1ec8, 0x30ff, 0x38ff, 0x4248, 0x0008, 0x0048, 0x07c8, 0x0808, 0x0848,
-    0x1008, 0x17c8, 0x4288, 0x4281, 0x2805, 0x42c8, 0x4208, 0x4588]
+    0x1008, 0x17c8, 0x4288, 0x4281, 0x2805, 0x42c8, 0x4208, 0x4588, 0x4148, 0x4188]
   let mut seed : UInt64 := 19
   let next : UInt64 → UInt64 := fun n => n * 6364136223846793005 + 1442695040888963407
   let mut checks := []
@@ -42,6 +42,9 @@ private def shouldFind : List (String × Armv6M.Claim) := [
   ("a high register", claim [0x4588] [0x4289] true [] [.eq 1 0]),
   ("left shift differs from rotation", claim [0x4088] [0x41c8]),
   ("constant", claim [0x2000] [0x2001]),
+  -- the flags are not compared, and the C flag that comes in still counts
+  ("sum with carry", claim [0x4148] [0x1840]),
+  ("difference with carry", claim [0x4188] [0x1a40]),
   ("flag only", claim [0x2000] [0x2001] true [0]),
   ("initial carry", claim [0x40c8] [0x1882] true allRegs [.eq 0 0, .eq 1 0]),
   ("bit condition", claim [0x4008] [0x2000] false [] [.eq 1 1, .bit 0 0 true]),
@@ -51,6 +54,8 @@ private def shouldFind : List (String × Armv6M.Claim) := [
 private def shouldNotFind : List (String × Armv6M.Claim) := [
   ("ignored register and flags", claim [0x2000] [0x2001] false [0]),
   ("condition excludes difference", claim [0x4008] [0x2000] false [] [.eq 1 0]),
+  ("a sum with carry without one", claim [0x4148] [0x1840] true [] [.flag .c false]),
+  ("a difference with carry without a borrow", claim [0x4188] [0x1a40] true [] [.flag .c true]),
   ("impossible condition", claim [0x2000] [0x2001] false [] [.eq 0 1, .eq 0 2]),
   ("no return", ⟨[0x2000], [0x2001], [], [], false⟩)]
 

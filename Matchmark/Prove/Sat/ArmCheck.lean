@@ -57,9 +57,13 @@ def calculate : List RV32.Instr → State → Option State
 def counts (c : Armv6M.Claim) (i : Nat) : Bool :=
   (1 ≤ i && i ≤ 15 && !c.mayDiffer.any fun reg => reg.val + 1 == i) || (c.compareFlags && 16 ≤ i && i ≤ 19)
 
+/-- Whether the calculations follow the flags: the claim compares them, or an instruction takes C in. -/
+def follows (c : Armv6M.Claim) : Bool :=
+  c.compareFlags || (c.left ++ c.right).any fun w => (Armv6M.decode w).any readsCarry
+
 /-- The clauses for an Arm claim. They contradict each other if it holds. -/
 def problem (c : Armv6M.Claim) : Option Problem :=
-  match calculations c.compareFlags c.left, calculations c.compareFlags c.right with
+  match calculations (follows c) c.left, calculations (follows c) c.right with
   | some left, some right =>
     let s := start c.assume
     match calculate left s with
@@ -181,7 +185,7 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
     (fun rows hrows => (fb rows hrows).known)
     (fun i rows hrows => (fa rows (hrows.of_prefix leb)).row i) fun i rows hrows => (fb rows hrows).row i
   -- so both sides return, and nothing that counts can differ
-  have like := registers_like c.compareFlags s
+  have like := registers_like (follows c) s
   have odd : (s.regs ⟨14, by decide⟩).getLsbD 0 = true := by
     cases hodd : (s.regs ⟨14, by decide⟩).getLsbD 0 with
     | true => rfl
@@ -202,9 +206,10 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
     refine .inl ⟨by omega, fun reg hreg he => hi ?_⟩
     have : reg = i := Fin.ext (by omega)
     exact this ▸ hreg
-  · have equal (f : Armv6M.Flag) : f.read sa.flags = f.read sb.flags := by
+  · have followed : follows c = true := by simp [follows, flags]
+    have equal (f : Armv6M.Flag) : f.read sa.flags = f.read sb.flags := by
       have := same (flagPlace f) (by cases f <;> simp [counts, flags, flagPlace])
-      rw [enda.flag flags, endb.flag flags] at this
+      rw [enda.flag followed, endb.flag followed] at this
       revert this
       generalize f.read sa.flags = x
       generalize f.read sb.flags = y

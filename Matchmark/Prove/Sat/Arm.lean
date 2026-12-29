@@ -55,7 +55,15 @@ def carryAndOverflow (a b : RV32.Reg) : List RV32.Instr :=
     -- the sum has another sign than both `a` and `b`
     .reg .xor 21#5 a 20#5, .reg .xor 22#5 b 20#5, .reg .and 19#5 21#5 22#5 ]
 
-/-- The calculations that an instruction does. The flags are left out if nobody asks for them. -/
+/-- Whether an instruction takes the C flag in. -/
+def readsCarry : Instr → Bool
+  | .adcs .. | .sbcs .. => true
+  | _ => false
+
+/--
+The calculations that an instruction does. The flags are left out if nobody asks for them. An instruction that
+takes C in asks for them, and has no calculations without them.
+-/
 def translate (flags : Bool) : Instr → List RV32.Instr
   | .adds d n m =>
     let (d, n, m) := (place (low d), place (low n), place (low m))
@@ -66,6 +74,14 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     [.reg .sub 20#5 n m] ++ (if flags then
         .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow n 24#5 ++ signAndZero 20#5 else []) ++
       [.reg .or d 20#5 0#5]
+  | .adcs d m =>
+    let (d, m) := (place (low d), place (low m))
+    if flags then [.imm .srl 27#5 18#5 31#32, .reg .add 20#5 d m, .reg .add 20#5 20#5 27#5] ++
+      carryAndOverflow d m ++ signAndZero 20#5 ++ [.reg .or d 20#5 0#5] else []
+  | .sbcs d m =>
+    let (d, m) := (place (low d), place (low m))
+    if flags then [.imm .srl 27#5 18#5 31#32, .imm .xor 24#5 m 0xffffffff#32, .reg .add 20#5 d 24#5,
+      .reg .add 20#5 20#5 27#5] ++ carryAndOverflow d 24#5 ++ signAndZero 20#5 ++ [.reg .or d 20#5 0#5] else []
   | .movs d value =>
     .lui (place (low d)) (value.setWidth 32) :: if flags then signAndZero (place (low d)) else []
   | .ands d m =>
@@ -173,8 +189,8 @@ def onlyFlags : List RV32.Instr :=
   [Flag.n, .z, .c, .v].map fun f => .imm .and (flagPlace f) (flagPlace f) (flagWord f true)
 
 /--
-The calculations of Arm code up to its first return. `none` means that there is none, or that the model does
-not cover an instruction before it.
+The calculations of Arm code up to its first return. `none` means that there is none, that the model does not
+cover an instruction before it, or that one takes C in and the flags are left out.
 -/
 def calculations (flags : Bool) : List (BitVec 16) → Option (List RV32.Instr)
   | [] => none
@@ -182,7 +198,8 @@ def calculations (flags : Bool) : List (BitVec 16) → Option (List RV32.Instr)
     match decode w with
     | none => none
     | some .bxLr => some (if flags then onlyFlags else [])
-    | some i => (calculations flags rest).map (translate flags i ++ ·)
+    | some i =>
+      if readsCarry i && !flags then none else (calculations flags rest).map (translate flags i ++ ·)
 
 /-! ## Why this is right -/
 
@@ -559,15 +576,44 @@ macro "calculate" : tactic => `(tactic| simp only [translate, signAndZero, carry
   place_ne_zero, RV32.Op.eval, ↓reduceIte, reduceCtorEq, Bool.false_eq_true, BitVec.reduceToNat, BitVec.reduceEq,
   Nat.reduceLeDiff, BitVec.or_zero, BitVec.xor_allOnes])
 
+/-- The C flag as a number, from the highest bit of its register. -/
+theorem top_bit (x : Word) : x >>> 31#32 = BitVec.ofNat 32 (x.getLsbD 31).toNat := by
+  rw [BitVec.ushiftRight_eq', show (31#32).toNat = 31 from rfl]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i _
+  rw [BitVec.getLsbD_ushiftRight]
+  cases i with
+  | zero => cases x.getLsbD 31 <;> rfl
+  | succ i =>
+    rw [BitVec.getLsbD_of_ge x _ (by omega)]
+    cases x.getLsbD 31
+    · exact (BitVec.getLsbD_zero).symm
+    · exact (BitVec.getLsbD_one.trans (by simp)).symm
+
+/-- The carry out of a sum with a carry in, from the highest bits. -/
+theorem carry_in_bit (a b : Word) (c : Bool) : decide (2 ^ 32 ≤ a.toNat + b.toNat + c.toNat) =
+    (a.getLsbD 31 && b.getLsbD 31 ||
+      (a.getLsbD 31 || b.getLsbD 31) && !(a + b + BitVec.ofNat 32 c.toNat).getLsbD 31) := by
+  have out : decide (2 ^ 32 ≤ a.toNat + b.toNat + c.toNat) = BitVec.carry 32 a b c := by
+    simp only [BitVec.carry, Nat.mod_eq_of_lt a.isLt, Nat.mod_eq_of_lt b.isLt, ge_iff_le]
+  have word : BitVec.ofNat 32 c.toNat = (BitVec.ofBool c).setWidth 32 := by cases c <;> rfl
+  rw [out, word, BitVec.carry_succ 31, BitVec.getLsbD_add_add_bool (by decide)]
+  cases a.getLsbD 31 <;> cases b.getLsbD 31 <;> cases BitVec.carry 31 a b c <;> rfl
+
 set_option maxRecDepth 4096 in
 /-- An instruction does what its calculations do. -/
-theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (i : Instr) :
+theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s) (i : Instr)
+    (asked : readsCarry i = true → flags = true) :
     Like flags ((translate flags i).foldl RV32.exec r) (exec s i) := by
   have regs := h.regs
   refine ⟨fun j => ?_, fun hf f => ?_⟩
   · cases flags <;> cases i <;> calculate <;>
       simp only [regs, exec, write, arithmetic, shift, registerAmount, shift_result, left_result, signed_result,
         rotate_result, invert_word, Bool.false_eq_true, ↓reduceIte]
+    case false.adcs | false.sbcs => exact absurd (asked rfl) Bool.false_ne_true
+    case true.adcs d m | true.sbcs d m =>
+      have carry : (RV32.read r 18#5).getLsbD 31 = s.flags.c := h.flag rfl .c
+      simp only [BitVec.reduceAnd, top_bit, carry, addWithCarry]
     case false.lslsConst d m n =>
       have hn := n.isLt
       simp only [const_left _ _ (by omega)]
@@ -589,10 +635,10 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       simp only [const_signed _ _ (right_bound n)]
   · subst hf
     have flag := h.flag rfl
-    have carry := flag .c
+    have carry : (RV32.read r 18#5).getLsbD 31 = s.flags.c := flag .c
     cases i <;> cases f <;> simp only [flagPlace, flagBit] <;> calculate <;>
-      simp only [regs, exec, arithmetic, shift, registerAmount, nz, Flag.read, shift_result, left_result,
-        signed_result, rotate_result, sltu_one,
+      simp only [regs, exec, arithmetic, addWithCarry, shift, registerAmount, nz, Flag.read, shift_result,
+        left_result, signed_result, rotate_result, sltu_one, BitVec.reduceAnd, top_bit, carry,
         Bool.false_eq_true, ↓reduceIte]
     case adds.c a b =>
       rw [carry_bit]
@@ -634,6 +680,23 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT, decide_true]
       generalize BitVec.getLsbD (_ - _) _ = c
       cases (s.regs (low n)).getLsbD 31 <;> cases c <;> rfl
+    case adcs.c =>
+      rw [carry_in_bit]
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
+        decide_true, Bool.xor_true]
+    case sbcs.c =>
+      rw [carry_in_bit]
+      simp only [invert_word, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, Nat.reduceLT,
+        decide_true, Bool.true_and]
+    case adcs.v a b =>
+      simp only [BitVec.getLsbD_and, BitVec.getLsbD_xor]
+      generalize BitVec.getLsbD (_ + _ + _) _ = c
+      cases (s.regs (low a)).getLsbD 31 <;> cases (s.regs (low b)).getLsbD 31 <;> cases c <;> rfl
+    case sbcs.v a b =>
+      simp only [invert_word, BitVec.getLsbD_and, BitVec.getLsbD_xor, BitVec.getLsbD_not, Nat.reduceLT,
+        decide_true, Bool.true_and]
+      generalize BitVec.getLsbD (_ + _ + _) _ = c
+      cases (s.regs (low a)).getLsbD 31 <;> cases (s.regs (low b)).getLsbD 31 <;> cases c <;> rfl
     case cmpConst.c | cmp.c =>
       rw [no_borrow_bit]
       simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_xor, getLsbD_ones, Nat.reduceLT,
@@ -784,12 +847,16 @@ theorem calculations_run {flags : Bool} {code rest : List (BitVec 16)} {is : Lis
       | false => exact ⟨like.regs, nofun⟩
       | true => exact onlyFlags_ends like
     · rename_i i notReturn hw
+      split at h
+      · cases h
+      rename_i asked
       simp only [Option.map_eq_some_iff] at h
       obtain ⟨more, hm, rfl⟩ := h
       have next : code.drop (index + 1) = rest := by
         rw [← List.drop_drop, there]
         rfl
-      obtain ⟨s', run, ends⟩ := ih hm next (translate_like like i) (by rw [exec_lr]; exact odd)
+      obtain ⟨s', run, ends⟩ := ih hm next (translate_like like i fun reads => by
+        cases flags <;> simp_all) (by rw [exec_lr]; exact odd)
       rw [exec_lr] at run
       refine ⟨s', .step ?_ run, by rwa [List.foldl_append]⟩
       cases i with
