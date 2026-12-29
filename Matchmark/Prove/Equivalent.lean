@@ -50,9 +50,12 @@ private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :
   let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}, {p.apart.map part}, {p.split}, {p.tables.map table}⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
+    -- the checks below grow with the clauses, so only the time that Lean gets for the whole file limits them
     lemmas :=
 s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plan plans.left} {plan plans.right}) {room}
-  \"steps.txt\"\n"
+  \"steps.txt\"
+
+set_option maxHeartbeats 0\n"
     proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.source})
     (by decide +kernel) {plan plans.left} {plan plans.right} {room} last (by decide +kernel)" }
