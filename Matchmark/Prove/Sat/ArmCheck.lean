@@ -70,7 +70,7 @@ def follows (c : Armv6M.Claim) : Bool :=
 
 /-- The clauses for an Arm claim. They contradict each other if it holds. -/
 def problem (c : Armv6M.Claim) : Option Problem :=
-  match calculations (follows c) c.left, calculations (follows c) c.right with
+  match calculations (follows c) c.left c.align 0 c.left, calculations (follows c) c.right c.align 0 c.right with
   | some left, some right =>
     let s := start c.assume
     match calculate left s with
@@ -86,8 +86,8 @@ def problem (c : Armv6M.Claim) : Option Problem :=
 
 /-- The rows that hold `lr` at the end of the left side and of the right side, as in `problem`. -/
 def endRows (c : Armv6M.Claim) : Option (Nat × Nat) := do
-  let left ← calculations (follows c) c.left
-  let right ← calculations (follows c) c.right
+  let left ← calculations (follows c) c.left c.align 0 c.left
+  let right ← calculations (follows c) c.right c.align 0 c.right
   let s := start c.assume
   let a ← calculate left s
   let b ← calculate right { a with row := s.row }
