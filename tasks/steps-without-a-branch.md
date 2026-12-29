@@ -2,7 +2,7 @@
 title: Prove claims about pointers moved without a branch
 milestone: 3
 order: 137
-status: open
+status: done
 needs: uneven-rounds
 size: medium
 touches: Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Apart.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Paths.lean, Tests/Apart.lean, docs/design/beyond-straight-line.md, examples

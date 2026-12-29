@@ -63,6 +63,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [copy-four-words](copy-four-words/) | RV32I | equivalent | equivalent | Four words copied one after another, and all loaded before the first is stored. |
 | [copy-overlapping](copy-overlapping/) | RV32I | different | different | The same two ways to copy four words, but the two places may overlap. |
 | [copy-until-byte](copy-until-byte/) | RV32I | different | different | A copy that ends after a given byte, with an argument that is cut to a byte on one side only. |
+| [count-characters](count-characters/) | RV32I | equivalent | equivalent | Characters of a text in UTF-8 in six bytes: GCC's `-O1` and `-O2` code adds the result of a comparison to the index. |
+| [count-characters-limit](count-characters-limit/) | RV32I | different | different | The count of `count-characters`, but one side takes `0xe0` for the first of two bytes, and not of three. |
 | [count-quoted](count-quoted/) | RV32I | equivalent | equivalent | Characters between quotes in five bytes, where a backslash takes the next one along: GCC's `-O2` code goes on by one byte or by two, and its `-O1` code by one. |
 | [count-quoted-escape](count-quoted-escape/) | RV32I | different | different | The count of `count-quoted`, but on one side a quote behind a backslash ends the string. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
