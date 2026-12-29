@@ -57,20 +57,20 @@ private def examples : List Example := [
     steps := [1 + 4 * 6 + 5 * 2 + 2]
     apart := [{ first := 1, last := 8, reg := 11, down := true }] },
   /-
-  The first one with the index on the stack.
-  `sw zero, -4(sp); 1: lw a1, -4(sp); add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; sw a1, -4(sp); andi t0, a2, 1;`
-  `beqz t0, 2f; lw a1, -4(sp); addi a1, a1, 1; sw a1, -4(sp); 2: add a3, a3, a2; lw a1, -4(sp); li t1, 4;`
-  `blt a1, t1, 1b; mv a0, a3; ret`
+  The first one with the index on the stack. The code uses another cell before that one, which comes first in the plan.
+  `lbu a3, 0(a0); sw zero, -4(sp); 1: lw a1, -4(sp); add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; sw a1, -4(sp);`
+  `andi t0, a2, 1; beqz t0, 2f; lw a1, -4(sp); addi a1, a1, 1; sw a1, -4(sp); 2: add a3, a3, a2; lw a1, -4(sp);`
+  `li t1, 4; blt a1, t1, 1b; mv a0, a3; ret`
   -/
   { name := "an index in memory"
     memory := [four, scratch]
     assume := [.apart four scratch]
-    code := [sw zero (-4) sp, lw a1 (-4) sp, add a4 a0 a1, lbu a2 0 a4, addi a1 a1 1, sw a1 (-4) sp, andi t0 a2 1,
-      beq t0 zero 16, lw a1 (-4) sp, addi a1 a1 1, sw a1 (-4) sp, add a3 a3 a2, lw a1 (-4) sp, addi t1 zero 4,
-      blt a1 t1 (-52), addi a0 a3 0, ret]
+    code := [lbu a3 0 a0, sw zero (-4) sp, lw a1 (-4) sp, add a4 a0 a1, lbu a2 0 a4, addi a1 a1 1, sw a1 (-4) sp,
+      andi t0 a2 1, beq t0 zero 16, lw a1 (-4) sp, addi a1 a1 1, sw a1 (-4) sp, add a3 a3 a2, lw a1 (-4) sp,
+      addi t1 zero 4, blt a1 t1 (-52), addi a0 a3 0, ret]
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
-    steps := [1 + 4 * 10 + 5 * 4 + 2]
-    apart := [{ first := 1, last := 14, reg := 32 }] },
+    steps := [2 + 4 * 10 + 5 * 4 + 2]
+    apart := [{ first := 2, last := 15, reg := 32 }] },
   /-
   Three rounds, each of which goes on in one of two lists. The index in the first one is on the stack.
   `sw zero, -4(sp); li a5, 0; 1: lw a4, -4(sp); add t0, a0, a4; lbu a2, 0(t0); add t1, a1, a5; lbu a3, 0(t1);`
@@ -196,6 +196,66 @@ private def examples : List Example := [
     steps := [4 + 2 * 2 + 1]
     apart := [{ first := 4, last := 5, reg := 10 }] },
   /-
+  Only the load behind the loop needs the number, and the rounds of the loop stay apart as well.
+  `lbu a2, 0(a0); li a1, 0; 1: andi t0, a2, 1; srli a2, a2, 1; beqz t0, 2f; addi a1, a1, 1; 2: addi a1, a1, 1;`
+  `li t1, 3; blt a1, t1, 1b; add a4, a0, a1; lbu a0, -1(a4); ret`
+  -/
+  { name := "a number from a loop"
+    memory := [four]
+    code := [lbu a2 0 a0, addi a1 zero 0, andi t0 a2 1, srli a2 a2 1, beq t0 zero 8, addi a1 a1 1, addi a1 a1 1,
+      addi t1 zero 3, blt a1 t1 (-24), add a4 a0 a1, lbu a0 (-1) a4, ret]
+    bytes := [[0, 0, 0, 0], [255, 255, 255, 255]]
+    -- for 1 and 2 the end of the round before that comes first
+    steps := [2 + 5 + 2 * 8 + 5 + 4 + 1]
+    apart := [{ first := 2, last := 10, reg := 11 }] },
+  /-
+  The rounds go back to the start from two places, and that is where the addresses meet.
+  `mv a4, a0; li a5, 2; 1: lbu a2, 0(a4); addi a5, a5, -1; beqz a5, 2f; mv a4, a0; bnez a2, 1b; mv a4, a1; j 1b;`
+  `2: mv a0, a2; ret`
+  -/
+  { name := "two ways back to the start of a loop"
+    memory := [four, ⟨a1, 0, 4, .read⟩]
+    code := [addi a4 a0 0, addi a5 zero 2, lbu a2 0 a4, addi a5 a5 (-1), beq a5 zero 20, addi a4 a0 0,
+      bne a2 zero (-16), addi a4 a1 0, jump (-24), addi a0 a2 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    steps := [2 + 7 + 2 * 3 + 2]
+    apart := [{ first := 8, last := 8, reg := 14 }] },
+  /-
+  The end of a text in which an odd byte has another one behind it. For a while `a1` holds the byte, and not the index.
+  `li a1, 0; 1: add a4, a0, a1; mv a5, a1; lbu a1, 0(a4); andi t0, a1, 1; mv a2, a1; addi a1, a5, 1; beqz t0, 2f;`
+  `addi a1, a5, 2; 2: bnez a2, 1b; mv a0, a1; ret`
+  -/
+  { name := "the end of a text"
+    memory := [four]
+    code := [addi a1 zero 0, add a4 a0 a1, addi a5 a1 0, lbu a1 0 a4, andi t0 a1 1, addi a2 a1 0, addi a1 a5 1,
+      beq t0 zero 8, addi a1 a5 2, bne a2 zero (-32), addi a0 a1 0, ret]
+    bytes := [[0, 0, 0, 0], [2, 1, 0, 0]]
+    -- the claim has no byte with the index 4, and no run gets to the start of the loop with 4 or 5
+    steps := [1 + 6 + 3 * 9 + 3, 1, 2]
+    apart := [{ first := 1, last := 9, reg := 11 }] },
+  /-
+  The same register holds one of two addresses, then one of them, and then again one of two.
+  `mv a4, a0; beqz a2, 1f; mv a4, a1; 1: lbu a3, 0(a4); mv a4, a0; beqz a3, 2f; mv a4, a1; 2: addi a5, a3, 1;`
+  `lbu a0, 0(a4); ret`
+  -/
+  { name := "two parts of the code"
+    memory := [four, ⟨a1, 0, 4, .read⟩]
+    code := [addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lbu a3 0 a4, addi a4 a0 0, beq a3 zero 8, addi a4 a1 0,
+      addi a5 a3 1, lbu a0 0 a4, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    steps := [3 + 2 + 3 + 2 * 2 + 1]
+    apart := [{ first := 7, last := 8, reg := 14 }, { first := 3, last := 3, reg := 14 }] },
+  /-
+  The first byte of a word is also used alone, and one of the two uses is behind the address that needs a number.
+  `lbu a4, 0(a0); mv a5, a0; beqz a4, 1f; mv a5, a1; 1: lw a5, 4(a5); lw a0, 0(a0); add a0, a0, a5; ret`
+  -/
+  { name := "a byte and its word"
+    memory := [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .read⟩]
+    code := [lbu a4 0 a0, addi a5 a0 0, beq a4 zero 8, addi a5 a1 0, lw a5 4 a5, lw a0 0 a0, add a0 a0 a5, ret]
+    bytes := [[0], [1]]
+    steps := [4 + 2 + 3]
+    apart := [{ first := 4, last := 4, reg := 15 }] },
+  /-
   Looks for a byte, and loads the one behind it.
   `li a2, 0; 1: add a3, a0, a2; lbu a4, 0(a3); beq a4, a1, 2f; addi a2, a2, 1; li t0, 3; bne a2, t0, 1b;`
   `2: add a3, a0, a2; lbu a0, 1(a3); ret`
@@ -208,18 +268,28 @@ private def examples : List Example := [
     steps := [1 + 3 * 6 + 4 * 2 + 1]
     apart := [{ first := 7, last := 8, reg := 12 }] }]
 
-/-- The plan is this one, on whichever side the code is. -/
-private def planned (e : Example) : Result :=
-  let claim (left right : List Word) :=
-    inMemory e.memory left right [a0, a1, a2, a3, a4, a5, t0, t1]
-      ([fourAt a0, fourAt a1, fourAt sp] ++ e.assume)
-  let inputs := e.bytes.map fun bytes =>
+private def claim (memory : List Part) (assume : List Cond) (left right : List Word) : Claim :=
+  inMemory memory left right [a0, a1, a2, a3, a4, a5, t0, t1] ([fourAt a0, fourAt a1, fourAt sp] ++ assume)
+
+/-- A run for each of these lists, which are the bytes from `a0` on -/
+private def runs (bytes : List (List (BitVec 8))) : List Input :=
+  bytes.map fun bytes =>
     { registers := [(a0, 4096), (a1, 8192), (sp, 12288)],
       bytes := bytes.zipIdx.map fun (byte, index) => (.ofNat 32 (4096 + index), byte) }
-  let plans (c : Claim) := Sat.plans c inputs
-  let both := (plans (claim e.code e.code)).map fun plans => (plans.left, plans.right)
-  let left := (plans (claim e.code [])).map (·.left)
-  let right := (plans (claim [] e.code)).map (·.right)
+
+/-- The plans, if no byte of the memory is in two cells -/
+private def plans (c : Claim) (bytes : List (List (BitVec 8))) : Except String Sat.Plans := do
+  let plans ← Sat.plans c (runs bytes)
+  let twice := plans.cells.any fun one => plans.cells.any fun other =>
+    one != other && one.reg == other.reg && (other.offset - one.offset).toNat < one.size
+  if twice then .error s!"cells that share a byte: {repr plans.cells}" else .ok plans
+
+/-- The plan is this one, on whichever side the code is. -/
+private def planned (e : Example) : Result :=
+  let claim := claim e.memory e.assume
+  let both := (plans (claim e.code e.code) e.bytes).map fun plans => (plans.left, plans.right)
+  let left := (plans (claim e.code []) e.bytes).map (·.left)
+  let right := (plans (claim [] e.code) e.bytes).map (·.right)
   let plan : Sat.Plan := { steps := e.steps, turns := (Sat.allTurns (claim e.code []).left).1, apart := e.apart }
   let wrong (side : String) (found : Except String Sat.Plan) : Result :=
     match found with
@@ -227,6 +297,23 @@ private def planned (e : Example) : Result :=
     | .error why => check s!"{e.name}, {side}: {why}" false
   .all [wrong "left" left, wrong "right" right, wrong "left of the same code" (both.map (·.1)),
     wrong "right of the same code" (both.map (·.2))]
+
+/-- The left side gets to the same number as the right one, which takes it for an address. -/
+private def otherSide : Result :=
+  let same := [beq a2 zero 8, addi a0 a1 0, addi a3 a0 4]
+  let c := claim [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .read⟩] [] (same ++ [ret]) (same ++ [lw a4 0 a3, ret])
+  match plans c [[]] with
+  | .ok { right, .. } => check s!"an address that the other side has as a number: {repr right}" <|
+    right.apart == [{ first := 2, last := 3, reg := 10 }] && right.steps == [2 + 2 * 2 + 1]
+  | .error why => check s!"an address that the other side has as a number: {why}" false
+
+/-- With too many addresses of this kind there is no plan, and the reason names the first one. -/
+private def tooMany : Result :=
+  let one := [addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lw a3 0 a4]
+  let c := claim [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [] ((List.replicate 17 one).flatten ++ [ret]) []
+  match plans c [[]] with
+  | .ok _ => check "17 addresses" false
+  | .error why => check s!"17 addresses: {why}" (why.contains "the left code gets to instruction 4,")
 
 /-- Sums for the order of the places: row `48 + n` holds the number `n`. -/
 private def sums : Sat.Index Sat.Summed :=
@@ -269,6 +356,6 @@ private def whole : Result :=
 
 def suite : Suite where
   name := "what stays apart"
-  run _ := return .all (examples.map planned ++ [order, whole])
+  run _ := return .all (examples.map planned ++ [otherSide, tooMany, order, whole])
 
 end Tests.Apart
