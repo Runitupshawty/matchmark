@@ -255,12 +255,13 @@ calculations end with exactly what the Arm model returns with. They need 32 regi
 `r0` to `lr`, one for each flag, and some for numbers on the way.
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
-bits of the amount and calculate the carry flag from the last bit shifted out.
+bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a
+carry take C from its row as one more number, 0 or 1; `sbcs` adds that and the inverse of `Rm`.
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
-they can be compared like any other register. If the claim does not compare flags, nothing is calculated for
-them. Two details of the flags:
+they can be compared like any other register. If the claim does not compare flags and no instruction reads C,
+nothing is calculated for them. Two details of the flags:
 
 - C after `subs` says that nothing was borrowed. The clauses take `a - b` as `a + ~b + 1`, whose carry says
   just that.
