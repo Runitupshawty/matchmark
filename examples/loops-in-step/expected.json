@@ -1,6 +1,6 @@
 {
   "truth": "equivalent",
-  "answer": "unknown",
+  "answer": "equivalent",
   "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim with a1 below 12, and no load or store that the claim does not allow; reproduce with examples/evidence.py. For larger counts both loops add the same words in the same order: the left reads a0 + 4*a3 for a3 = 0 to a1 - 1, and the right reads a0 and adds 4 to it until it reaches a0 + 4*a1, which does not wrap because a1 is below 0x40000000.",
   "description": "Sum words with a counter against a moving pointer, for any number of words."
 }
