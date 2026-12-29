@@ -335,9 +335,9 @@ def render (c : Claim) : String :=
 
 
 /-- A function of a claim with calls: the one that is compared, or one that is only named. -/
-def function (j : Json) : Except String Calls.Function := do
+def function (j : Json) : Except String Variables.Function := do
   let get ← object ["name", "left", "right", "arguments", "mayRead", "results", "memory", "assume", "stack",
-    "returns"] j
+    "returns", "addressArgs", "addressResults"] j
   let need {α : Type} (key : String) (read : Json → Except String α) : Except String α :=
     (get key).elim (.error s!"the key '{key}' is missing") fun x => within key (read x)
   let optional {α : Type} (key : String) (absent : α) (read : Json → Except String α) : Except String α :=
@@ -368,7 +368,9 @@ def function (j : Json) : Except String Calls.Function := do
     stack := ← optional "stack" 0 fun x => match x.getNat? with
       | .ok n => if n < 2 ^ 32 then .ok n else .error "a whole number from 0 to 4294967295 is needed"
       | .error _ => .error "a whole number from 0 to 4294967295 is needed"
-    returns := ← optional "returns" true fun x => x.getBool?.mapError fun _ => "true or false is needed" }
+    returns := ← optional "returns" true fun x => x.getBool?.mapError fun _ => "true or false is needed"
+    addressArgs := ← optional "addressArgs" [] several
+    addressResults := ← optional "addressResults" [] several }
 
 /-- The pieces of code of one side, each with the address of its first byte. -/
 def pieces (compressed : Bool) (dir : FilePath) : Json → ExceptT String IO (List Calls.Piece)
@@ -430,7 +432,8 @@ def unmoved (c : Variables.Claim) : Calls.Claim :=
 
 /-- The claim says something that a claim with calls cannot say. -/
 def moved (c : Variables.Claim) : Bool :=
-  !c.variables.isEmpty
+  !c.variables.isEmpty || c.gp.isSome ||
+    (c.function :: c.calls).any fun f => !f.addressArgs.isEmpty || !f.addressResults.isEmpty
 
 /-- What a variable holds. -/
 def kind : String → Except String Variables.Kind
@@ -456,20 +459,28 @@ def variableEntry (j : Json) : Except String Variables.Variable := do
     addresses := ← (get "addresses").elim (.ok []) fun x => within "addresses" <|
       list (fun n => n.getNat?.mapError fun _ => "a whole number is needed") x }
 
+/-- The value of `gp` on each side. -/
+def globalPointers (j : Json) : Except String (Word × Word) := do
+  let get ← object ["left", "right"] j
+  let need (key : String) : Except String Word :=
+    (get key).elim (.error s!"the key '{key}' is missing") fun x => within key (text number x)
+  return (← need "left", ← need "right")
+
 /-- A claim with calls, from a file of format 3. It may name variables that moved. -/
 def withCalls (compressed : Bool) (dir : FilePath) (j : Json) : ExceptT String IO Variables.Claim := do
-  let get ← ExceptT.mk (pure (object ["format", "processor", "function", "left", "right", "calls", "variables"] j))
+  let get ← ExceptT.mk (pure (object ["format", "processor", "function", "left", "right", "calls", "variables", "gp"] j))
   let need (key : String) : ExceptT String IO Json :=
     (get key).elim (throw s!"the key '{key}' is missing") pure
   let described ← need "function"
   let calls ← need "calls"
   let claim : Variables.Claim := {
-    function := ← ExceptT.mk (pure (within "function" (do return { toFunction := ← function described })))
+    function := ← ExceptT.mk (pure (within "function" (function described)))
     left := ← ExceptT.adapt ("left: " ++ ·) (pieces compressed dir (← need "left"))
     right := ← ExceptT.adapt ("right: " ++ ·) (pieces compressed dir (← need "right"))
-    calls := ← ExceptT.mk (pure (within "calls" (list (fun x => do return { toFunction := ← function x }) calls)))
+    calls := ← ExceptT.mk (pure (within "calls" (list function calls)))
     variables := ← ExceptT.mk (pure ((get "variables").elim (.ok []) fun x =>
-      within "variables" (list variableEntry x))) }
+      within "variables" (list variableEntry x)))
+    gp := ← ExceptT.mk (pure ((get "gp").elim (.ok none) fun x => within "gp" (some <$> globalPointers x))) }
   ExceptT.mk (pure (fits compressed (unmoved claim)))
   return claim
 
@@ -533,13 +544,22 @@ def kindName : Variables.Kind → String
   | .constant => "constant"
   | .code => "code"
 
-/-- The text of a claim file of format 3 for this claim about moved variables. -/
+/-- The text of a claim file of format 3 for this claim about moved variables. Empty fields are left out. -/
 def renderVariables (c : Variables.Claim) : String :=
   let one (x : Variables.Variable) : String :=
     s!"\{\"name\": {(Json.str x.name).compress}, \"left\": \"0x{x.left.toHex}\", \"right\": \"0x{x.right.toHex}\", " ++
       s!"\"bytes\": {x.size}, \"kind\": \"{kindName x.kind}\", \"addresses\": {x.addresses}}"
-  renderFormat3 (unmoved c) (fun _ => "")
-    s!",\n  \"variables\": [{", ".intercalate (c.variables.map one)}]"
+  let registers (key : String) (rs : List Reg) : String :=
+    if rs.isEmpty then ""
+    else s!", \"{key}\": [{", ".intercalate (rs.map fun r => s!"\"{regName r}\"")}]"
+  let addresses (number : Nat) : String :=
+    ((c.function :: c.calls)[number]?).elim "" fun f =>
+      registers "addressArgs" f.addressArgs ++ registers "addressResults" f.addressResults
+  let variables := if c.variables.isEmpty then ""
+    else s!",\n  \"variables\": [{", ".intercalate (c.variables.map one)}]"
+  let gp := c.gp.elim "" fun (left, right) =>
+    s!",\n  \"gp\": \{\"left\": \"0x{left.toHex}\", \"right\": \"0x{right.toHex}\"}"
+  renderFormat3 (unmoved c) addresses (variables ++ gp)
 
 /-- Arm register names do not include the program counter. -/
 def armRegister (name : String) : Except String Armv6M.Reg := do

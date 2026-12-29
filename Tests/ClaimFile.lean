@@ -506,6 +506,24 @@ def variables (dir : System.FilePath) : IO Result := do
       | .ok (.variables d none) => d == c && ClaimFile.renderVariables d == text
       | _ => false
   let written ← [Tests.Variables.counter, Tests.Variables.swapped].mapM again
+  -- registers that hold an address, and `gp`, each of which alone makes the claim one about moved variables
+  let base := Tests.Variables.counter
+  let plain : Matchmark.Calls.Function :=
+    { name := "g", left := 0x3000#32, right := 0x4000#32, args := [10#5], results := [10#5] }
+  let g : Matchmark.Variables.Function := { toFunction := plain, addressArgs := [10#5], addressResults := [10#5] }
+  let f : Matchmark.Variables.Function :=
+    { base.function with args := [10#5, 11#5], addressArgs := [11#5] }
+  let full : Matchmark.Variables.Claim :=
+    { base with function := f, calls := [g], gp := some (0x9800#32, 0xa800#32) }
+  let alone ← [full, { full with variables := [] }, { base with variables := [], gp := full.gp },
+    { full with variables := [], gp := none }].mapM again
+  let shown := Show.asked (.variables full none)
+  let lines := ["gp: 0x00009800 on the left, 0x0000a800 on the right",
+    "addresses at the call: a1\n  addresses at the return: none",
+    "addresses at the call: a0\n  addresses at the return: a0",
+    "gp: the same value on both sides"]
+  let printed := [check s!"{shown} says where the addresses are" (lines.dropLast.all (shown.contains ·)),
+    check "a claim without `gp` says so" ((Show.asked (.variables base none)).contains lines.getLast!)]
   -- files without the new fields
   let examples ← (← System.FilePath.readDir "examples").toList.mapM fun entry => do
     let claim := entry.path / "claim.json"
@@ -518,7 +536,7 @@ def variables (dir : System.FilePath) : IO Result := do
   let asBefore ← match ← load fullText with
     | .ok (.calls c none) => pure (c == fullClaim && ClaimFile.renderAny (.calls c) == fullText)
     | _ => pure false
-  return .all <| written ++ examples ++ [
+  return .all <| written ++ alone ++ printed ++ examples ++ [
     check "a claim with calls is read and written as before" (asBefore && ClaimFile.renderCalls fullClaim == fullText)]
 
 def suite : Suite where

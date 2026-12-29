@@ -300,9 +300,10 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
         "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
     | .variables claim refused =>
       let names := ", ".intercalate (claim.variables.map (Show.printable ·.name))
-      return about (Show.fenced (Show.withVariables claim)) <|
-        s!"The claim has variables that moved: {names}. Matchmark has no proofs about them." ++
-          refused.elim "" ("\n" ++ ·)
+      let reason := if claim.variables.isEmpty
+        then "The claim has addresses in registers or a value of gp for each side, and Matchmark has no proofs about them."
+        else s!"The claim has variables that moved: {names}. Matchmark has no proofs about them."
+      return about (Show.fenced (Show.withVariables claim)) (reason ++ refused.elim "" ("\n" ++ ·))
   let unknown (reason : String) :=
     let answer := about (Show.markdownClaim claimAny) reason
     -- an answer with a verdict says what the claim is about; one without does so if the claim names memory

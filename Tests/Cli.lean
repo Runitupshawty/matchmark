@@ -353,8 +353,13 @@ def withCalls (dir same : FilePath) : IO Result := do
   let variablesKept := (← answers) != beforeVariables
   let variablesWritten ← (dir / "variables-none").pathExists
   let variablesRechecked ← respond ["recheck", path "calls-certificate", "--claim", path "variables.json"]
+  IO.FS.writeFile (dir / "gp.json") <| (calls.trimAsciiEnd.dropEnd 1).toString ++
+    ", \"gp\": {\"left\": \"0x9000\", \"right\": \"0xa000\"}}"
+  let movedGp ← respond ["compare", path "gp.json"] searched (answers := some kept)
   return .all [
     expect "compare a claim with variables" moved "unknown" 2 variablesReason,
+    expect "compare a claim with a value of gp for each side" movedGp "unknown" 2
+      "The claim has addresses in registers or a value of gp for each side",
     check "nothing is kept or written for it" (!variablesKept && !variablesWritten),
     expect "a certificate is not for a claim with variables" variablesRechecked "error" 3
       "there are no verdicts about claims with variables that moved",

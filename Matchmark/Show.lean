@@ -318,11 +318,14 @@ def pieces (calls : List (Word × Calls.Function)) (code : List Calls.Piece) : L
       (pc + .ofNat 32 i.size, s!"  0x{pc.toHex}  {raw}  {text}{atCall calls code pc i}" :: lines)
     lines.2.reverse
 
-/-- A claim with calls: the functions, then both sides of the code. -/
-def withCalls (c : Calls.Claim) : String :=
+/--
+A claim with calls: the functions, then both sides of the code. `more` is what is said behind the description of a
+function; the function that is compared has the number 0, the named ones have the numbers from 1.
+-/
+def withCalls (c : Calls.Claim) (more : Nat → String := fun _ => "") : String :=
   "\n".intercalate <|
-    [s!"Compared function: {description c.function}"] ++
-    c.calls.map (fun f => s!"Named function: {description f}") ++
+    [s!"Compared function: {description c.function}{more 0}"] ++
+    (c.calls.zipIdx.map fun (f, i) => s!"Named function: {description f}{more (i + 1)}") ++
     ["Left:"] ++ pieces (c.calls.map fun f => (f.left, f)) c.left ++
     ["Right:"] ++ pieces (c.calls.map fun f => (f.right, f)) c.right
 
@@ -338,9 +341,19 @@ def variable_ (x : Variables.Variable) : String :=
   s!"{printable x.name}: left at 0x{x.left.toHex}, right at 0x{x.right.toHex}, {amount}, {kind}\n" ++
     s!"  addresses in it: {words}"
 
+/-- The registers of a function that hold an address, at the call and at the return. -/
+def addressRegisters (f : Variables.Function) : String :=
+  let regs (r : List Reg) := if r.isEmpty then "none" else registers r
+  let back := (f.results ++ Calls.kept).eraseDups.filter f.addressAtReturn
+  s!"\n  addresses at the call: {regs f.addressArgs}\n  addresses at the return: {regs back}"
+
 /-- A claim about moved variables: the claim with calls, then what moved. -/
 def withVariables (c : Variables.Claim) : String :=
-  "\n".intercalate <| withCalls (ClaimFile.unmoved c) :: c.variables.map (fun x => s!"Variable: {variable_ x}")
+  let gp := c.gp.elim "gp: the same value on both sides" fun (left, right) =>
+    s!"gp: 0x{left.toHex} on the left, 0x{right.toHex} on the right"
+  let addresses (number : Nat) := ((c.function :: c.calls)[number]?).elim "" addressRegisters
+  "\n".intercalate <| withCalls (ClaimFile.unmoved c) addresses ::
+    c.variables.map (fun x => s!"Variable: {variable_ x}") ++ [gp]
 
 def claimAny : Challenge.AnyClaim → String
   | .rv32 c => claim c
