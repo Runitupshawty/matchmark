@@ -236,7 +236,7 @@ where
       let table := tableOf c run.index part size
       if tableLimit < table.count then
         s!"which chooses between {table.count} numbers in memory. Matchmark goes through at most {tableLimit}"
-      else if w.layout.tables.any fun t => t.index == run.index && !t.has run.input.regs address size then
+      else if w.layout.tables.any fun t => t.index == run.index && t != table then
         "whose address is not in the same part of memory in every run. Matchmark cannot prove that such code does " ++
           "the same"
       else "which " ++ w.noCell c first.reg.toNat (first.offset + behind) size store
@@ -341,7 +341,7 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
       steps := steps + 1
   return ((count :: found).reverse, w)
 
-/-- How often the walk along one side begins at most, with more and more hints. -/
+/-- How often the walk along one side begins at most, with more and more hints. Tables do not count. -/
 private def walkLimit : Nat := 16
 
 /--
@@ -354,7 +354,9 @@ private def planFrom (c : Claim) (side : String) (code : List Encoded) (hints : 
   let mut hints := hints
   let mut began := began
   let mut first : Option Stop := none
-  for _ in [0:walkLimit] do
+  let mut rounds := 0
+  -- each load or store gets a table once at most
+  for _ in [0:walkLimit + code.length] do
     let turns := if hints.apart.isEmpty then turns code else (allTurns code).1
     let plan : Plan := { steps := [], turns, apart := hints.apart, split := hints.split, tables := hints.tables }
     let began' := { began with layout := { began.layout with tables := hints.tables } }
@@ -363,6 +365,8 @@ private def planFrom (c : Claim) (side : String) (code : List Encoded) (hints : 
     | .error stop =>
       let some (hints', w) := stop.hints | throw (if stop.long then first.getD stop else stop)
       first := first.or (some stop)
+      if hints'.tables.length == hints.tables.length then rounds := rounds + 1
+      if rounds == walkLimit then break
       hints := hints'
       -- each cell keeps its number
       began := { (w.cells.drop began.cells.length).foldl (Walk.add c) began with single := w.single }

@@ -36,6 +36,7 @@ import Tests.Project
 import Tests.Runner
 import Tests.Show
 import Tests.Step
+import Tests.Tables
 import Tests.Turns
 
 namespace Tests
@@ -71,6 +72,7 @@ def suites : List Suite := [
   Runner.suite,
   Show.suite,
   Step.suite,
+  Tables.suite,
   Turns.suite, Apart.suite]
 
 def runAll (selected : List Suite) : IO UInt32 := do
