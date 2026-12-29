@@ -78,6 +78,8 @@ def condition : Cond → String
   | .eq reg value => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
   | .below reg value => s!"{ClaimFile.regName reg} below 0x{value.toHex} (unsigned)"
   | .multipleOf reg n => s!"{ClaimFile.regName reg} a multiple of {n}"
+  | .signed reg bits =>
+    s!"{ClaimFile.regName reg} from -{2 ^ (bits - 1)} to {2 ^ (bits - 1) - 1} (signed)"
   | .apart a b => s!"no byte in both the {part a} and the {part b}"
 
 /-- Which inputs count. -/

@@ -55,6 +55,7 @@ def cond : Cond → String
   | .eq r v => s!".eq {reg r} {word v}"
   | .below r v => s!".below {reg r} {word v}"
   | .multipleOf r n => s!".multipleOf {reg r} {n}"
+  | .signed r n => s!".signed {reg r} {n}"
   | .apart a b => s!".apart {part a} {part b}"
 
 /-- The start of the statement file: the imports and the claim itself. -/

@@ -82,6 +82,9 @@ Inputs: every input
 Compared: the return address and all registers
 "
 
+#guard Show.condition (.signed 10#5 8) == "a0 from -128 to 127 (signed)"
+#guard Show.condition (.signed 11#5 16) == "a1 from -32768 to 32767 (signed)"
+
 def memorySample : Claim :=
   let a : Part := ⟨10#5, 0#32, 64, .read⟩
   let b : Part := ⟨11#5, 0#32, 4, .write⟩

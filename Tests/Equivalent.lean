@@ -269,7 +269,49 @@ def mixedRefuted : List (String × Claim) := [
   ("a 32-bit jump that leaves out one instruction",
     claim [0x0080006f#32, 0x0505#16, 0x0505#16, 0x0509#16] [0x00350513#32])]
 
+/-- `slti a0, a0, 10; xori a0, a0, 1`, which is `x > 9`. -/
+def aboveNine : List RV32.Word := [0x00a52513#32, 0x00154513#32]
+
+/-- The same behind a sign extension of the lowest byte or halfword: `slli a0, a0, n; srai a0, a0, n`. -/
+def extended (bytes : Bool) : List RV32.Word :=
+  (if bytes then [0x01851513#32, 0x41855513#32] else [0x01051513#32, 0x41055513#32]) ++ aboveNine
+
+/--
+`a0` against a number, by `slti a0, a0, number` or, for a number of more than twelve bits, by `lui t0; addi t0;
+slt a0, a0, t0`. The other side is `li a0, result`.
+-/
+def signedEnds (bits : Nat) : List (String × List RV32.Word × RV32.Word) :=
+  let constant (result : Bool) : RV32.Word := if result then 0x00100513#32 else 0x00000513#32
+  if bits = 8 then
+    [("x < -128", [0xf8052513#32], constant false), ("x < 128", [0x08052513#32], constant true),
+     ("x < -127", [0xf8152513#32], constant false), ("x < 127", [0x07f52513#32], constant true)]
+  else
+    let below (upper add : RV32.Word) : List RV32.Word := [upper, add, 0x00552533#32]
+    [("x < -32768", below 0xffff82b7#32 0x00028293#32, constant false),
+     ("x < 32768", below 0x000082b7#32 0x00028293#32, constant true),
+     ("x < -32767", below 0xffff82b7#32 0x00128293#32, constant false),
+     ("x < 32767", below 0x000082b7#32 0xfff28293#32, constant true)]
+
+/-- The first two comparisons of each width always give the same, and the last two do not. -/
+def rangeEnds (holds : Bool) : List (String × Claim) :=
+  [8, 16].flatMap fun bits =>
+    let cases := signedEnds bits
+    (if holds then cases.take 2 else cases.drop 2).map fun (name, code, result) =>
+      (s!"{name} in {bits} bits", claim code [result] [.signed 10#5 bits] [5#5])
+
 def proved : List (String × Claim) := [
+  ("a byte with its sign", claim aboveNine (extended true) [.signed 10#5 8]),
+  ("a halfword with its sign", claim aboveNine (extended false) [.signed 10#5 16]),
+  ("a byte that is also a halfword", claim aboveNine (extended true) [.signed 10#5 16, .signed 10#5 8]),
+  ("a signed range and the lowest number in it",
+    claim aboveNine (extended true) [.signed 10#5 8, .eq 10#5 0xffffff80]),
+  ("a signed range and the highest number in it",
+    claim aboveNine (extended true) [.signed 10#5 8, .eq 10#5 127]),
+  ("a signed range and a limit", claim aboveNine (extended true) [.signed 10#5 8, .below 10#5 100]),
+  ("a signed range and a multiple", claim aboveNine (extended true) [.signed 10#5 8, .multipleOf 10#5 16]),
+  -- only zero is left
+  ("a signed range and a multiple that leaves one number",
+    claim aboveNine [0x00000513#32] [.signed 10#5 8, .multipleOf 10#5 256]),
   ("swapped xor", claim [0x00b54533#32] [0x00a5c533#32]),
   ("swapped and", claim [0x00b57533#32] [0x00a5f533#32]),
   ("swapped or", claim [0x00b56533#32] [0x00a5e533#32]),
@@ -346,6 +388,7 @@ def constants : List (String × Claim) :=
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
+  ("a byte extension for a halfword", claim aboveNine (extended true) [.signed 10#5 16]),
   ("subtraction is not commutative", claim [0x40b50533#32] [0x40a58533#32]),
   ("different immediate constants", claim [0x00351513#32] [0x00251513#32]),
   ("signed and unsigned comparisons differ", claim [0x00b52533#32] [0x00b53533#32]),
@@ -473,15 +516,19 @@ def suite : Suite where
         let unix := problem.input cnf 32 s!"v {i + 1}\n"
         let windows := problem.input cnf 32 s!"v {i + 1}\r\n"
         return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf 32 "")] ++
-      group (nothingNew ++ proved ++ constants ++ withBranches ++ withLoops ++ mixed)
+      group (nothingNew ++ proved ++ rangeEnds true ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
-      group (refuted ++ mixedRefuted) (fun c outcome => match outcome with
+      group (refuted ++ rangeEnds false ++ mixedRefuted) (fun c outcome => match outcome with
         | .different input => shows c input.state searchStepLimit none
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help
       group [("a return address that is not a multiple of four", misaligned)]
         (fun _ outcome => outcome matches .refuted ..) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
+        (fun _ outcome => outcome matches .failed "No input meets the conditions.") ++
+      group ([(8, 128#32), (8, 0xffffff7f#32), (16, 0x8000#32), (16, 0xffff7fff#32)].map fun (bits, value) =>
+          (s!"a signed range of {bits} bits and {value.toHex}, outside of it",
+            claim [] [] [.signed 10#5 bits, .eq 10#5 value]))
         (fun _ outcome => outcome matches .failed "No input meets the conditions.") ++
       -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`: the same if the two words do not start at one place
       group [("a condition that the solver does not know", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]

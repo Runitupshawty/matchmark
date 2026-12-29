@@ -523,12 +523,22 @@ MEMORY_CLAIM_MISTAKES = [
     ('statement reverses given numbers', CHALLENGE, 'k.bytes}⟩', 'k.bytes.reverse}⟩'),
     ('statement drops given offset', CHALLENGE, '{word k.offset}', '{word 0#32}'),
     ('statement drops later given parts', CHALLENGE, '{list known c.known}', '{list known (c.known.take 1)}'),
+    ('signed range one too wide at the top', CLAIM, '(read r reg).toInt < 2 ^ (bits - 1)',
+     '(read r reg).toInt ≤ 2 ^ (bits - 1)'),
+    ('signed range one too wide at the bottom', CLAIM, '-(2 ^ (bits - 1) : Int) ≤',
+     '-(2 ^ (bits - 1) + 1 : Int) ≤'),
+    ('signed reads the register as unsigned', CLAIM,
+     '-(2 ^ (bits - 1) : Int) ≤ (read r reg).toInt ∧ (read r reg).toInt < 2 ^ (bits - 1)',
+     '-(2 ^ (bits - 1) : Int) ≤ ((read r reg).toNat : Int) ∧ ((read r reg).toNat : Int) < 2 ^ (bits - 1)'),
+    ('statement drops a signed condition', CHALLENGE, '{list cond c.assume}',
+     '{list cond (c.assume.filter (fun | .signed .. => false | _ => true))}'),
 ]
 
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
 FILE_MISTAKES = [
     ('memory offset ignored', 'BitVec.ofInt 32 i', '0#32'),
     ('memory multipleOf drops a second condition', '| none, some r, none, none, some n =>', '| none, some r, _, _, some n =>'),
+    ('signed 8 and 16 exchanged', 'return .signed reg bits', 'return .signed reg (24 - bits)'),
     ('memory offset sign lost', 'BitVec.ofInt 32 i', 'BitVec.ofNat 32 i.natAbs'),
     ('memory write becomes scratch', '| "write" => .ok Access.write', '| "write" => .ok Access.scratch'),
     ('memory read becomes write', '| "read" => .ok Access.read', '| "read" => .ok Access.write'),

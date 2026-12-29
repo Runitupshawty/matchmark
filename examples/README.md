@@ -109,6 +109,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [shift-amount](shift-amount/) | RV32I | different | different | Different shift amounts. |
 | [shift-sign](shift-sign/) | RV32I | different | different | Arithmetic and logical right shifts differ for negative words. |
 | [sign](sign/) | RV32I | equivalent | equivalent | Sign as -1, 0 or 1. |
+| [signed-byte-argument](signed-byte-argument/) | RV32I | equivalent | equivalent | A function of a signed byte, with and without the sign extension that the calling convention makes unnecessary. |
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
 | [squares-table](squares-table/) | RV32I | equivalent | equivalent | A table of the squares of 0 to 15 against the square calculated with shifts and adds. |

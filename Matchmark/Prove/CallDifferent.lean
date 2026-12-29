@@ -328,7 +328,7 @@ private def notReady (f : Calls.Function) (S : Stack) (values : Fast.Values) : S
   else match f.assume.find? (fun cond => !decide (cond.Holds r)) with
     | some cond =>
       let reg := match cond with
-        | .eq i _ | .below i _ | .multipleOf i _ => s!", as {value i}"
+        | .eq i _ | .below i _ | .multipleOf i _ | .signed i _ => s!", as {value i}"
         | .apart .. => ""
       s!"the condition {Show.condition cond} does not hold{reg}"
     | none => "a part of its memory is in the free stack below sp, or a part found from sp is not in the stack"
