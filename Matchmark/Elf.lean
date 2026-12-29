@@ -217,6 +217,8 @@ structure Symbol where
   size : Nat
   /-- The number of its section. -/
   «section» : Nat
+  /-- Other files can use it. -/
+  isGlobal : Bool := true
 
 /-- Checks the header and reads the section table. -/
 def File.read (b : ByteArray) : Parse File := do
@@ -256,7 +258,7 @@ def File.symbols (f : File) (kind : Nat) : Parse (Array Symbol) := do
         let idx ← number b (p+14) 2
         if info % 16 == kind && idx != 0 then
           let name ← stringAt b strings (← number b p 4)
-          result := result.push ⟨name, ← number b (p+4) 4, ← number b (p+8) 4, idx⟩
+          result := result.push ⟨name, ← number b (p+4) 4, ← number b (p+8) 4, idx, info / 16 != 0⟩
   return result
 
 /-- Reads and checks one function's instructions. -/
@@ -322,73 +324,5 @@ def select (b : ByteArray) (name : String) : Parse (List RV32.Encoded) := do
   if found.size != 1 then throw s!"more than one function named {name}"
   let some first := found[0]? | throw s!"no function named {name}"
   return first.code
-
-/--
-How many bytes below the `sp` of the start the code takes for a stack frame: the lowest point that `sp` gets
-to. `none` means that the code changes `sp` in a way that is not read here, so no frame can be named.
-
-One form changes `sp` and is read: `addi sp, sp, constant`, which the 16-bit instructions `c.addi` and
-`c.addi16sp` mean too. Every other instruction that writes `sp` (a register added to it, a value moved or
-loaded into it) gives `none`, and so does a place that the code gets to with two different `sp`, such as a loop
-that lowers it in each round.
-
-The instructions are followed from the first one along branches and jumps. A path ends at a return, at a jump
-out of the code and at an instruction that the model does not cover: no verdict is about a run that gets
-further.
--/
-def frame (code : List RV32.Encoded) : Option Nat := Id.run do
-  let instructions := code.toArray
-  -- `sp`, counted from its value at the start, when the instruction with this number is reached
-  let mut reached : Array (Option Int) := Array.replicate instructions.size none
-  let mut todo : List (Nat × Int) := [(0, 0)]
-  let mut lowest : Int := 0
-  -- each instruction is followed once and adds at most two places, so this many steps are enough
-  for _ in [0:2 * instructions.size + 1] do
-    let (index, sp) :: rest := todo | break
-    todo := rest
-    let some instruction := instructions[index]? | continue
-    if let some seen := reached[index]?.join then
-      if seen != sp then return none
-      continue
-    reached := reached.set! index (some sp)
-    let some decoded := instruction.decode | continue
-    let written : Option RV32.Reg := match decoded with
-      | .reg _ rd _ _ | .imm _ rd _ _ | .lui rd _ | .load _ rd _ _ => some rd
-      | .branch .. | .jump _ | .store .. | .ret => none
-    let mut after := sp
-    if written == some 2#5 then
-      let .imm .add _ rs value := decoded | return none
-      unless rs == 2#5 do return none
-      after := sp + value.toInt
-      lowest := min lowest after
-    let target (offset : RV32.Word) := (RV32.target code index offset).toList.map (·, after)
-    todo := todo ++ match decoded with
-      | .ret => []
-      | .jump offset => target offset
-      | .branch _ _ _ offset => (index + 1, after) :: target offset
-      | _ => [(index + 1, after)]
-  return some (-lowest).toNat
-
-def claim (left right : System.FilePath) (name : String) : IO String := do
-  let read (path : System.FilePath) : IO (List RV32.Encoded × Bool × Bool) := do
-    let bytes ← IO.FS.readBinFile path
-    let words ← IO.ofExcept <| (select bytes name).mapError fun e => IO.userError s!"{path}: {e}"
-    let compressed ← IO.ofExcept <| (usesHalves bytes).mapError IO.userError
-    let multiply ← IO.ofExcept <| (attributesMultiply bytes).mapError fun e => IO.userError s!"{path}: {e}"
-    return (words, compressed, multiply)
-  let a ← read left
-  let b ← read right
-  let processor := "rv32i" ++ (if a.2.2 || b.2.2 then "m" else "") ++
-    (if a.2.1 || b.2.1 then "c" else "")
-  -- the larger frame of the two sides; none if `sp` of one side cannot be followed
-  let size := (do return max (← frame a.1) (← frame b.1) : Option Nat).getD 0
-  let stack := if size == 0 then [] else
-    [("assume", Lean.Json.arr #[Lean.Json.mkObj [("register", "sp"), ("multipleOf", Lean.toJson (16 : Nat))]]),
-     ("memory", Lean.Json.arr #[Lean.Json.mkObj [("name", "stack"), ("at", "sp"),
-       ("offset", Lean.toJson (-(size : Int))), ("bytes", Lean.toJson size), ("access", "scratch")]])]
-  return (Lean.Json.mkObj ([("format", Lean.toJson (if size == 0 then 1 else 2 : Nat)),
-    ("processor", Lean.toJson processor),
-    ("left", Lean.toJson (a.1.map RV32.Encoded.toHex)), ("right", Lean.toJson (b.1.map RV32.Encoded.toHex)),
-    ("mayDiffer", Lean.toJson #["a1-a7", "t0-t6"])] ++ stack)).pretty ++ "\n"
 
 end Matchmark.Elf

@@ -77,10 +77,7 @@ def pairsSuite : Suite where
         | "equivalent" => got.startsWith "accepted: [Lean default, "
         | _ => got.startsWith "different, accepted: [Lean default, "
       return check s!"{name}: {got}" ok
-    -- side by side, as the groups run
-    let tasks ← pairs.mapM fun (name, expected) => IO.asTask (one name expected) .dedicated
-    let results ← tasks.mapM fun t => do IO.ofExcept (← IO.wait t)
-    return .all results
+    Samples.sideBySide <| pairs.map fun (name, expected) => one name expected
 
 /-- A sum whose loop tests at its end, entered by a jump to that test. -/
 def testsAtTheEnd : List Encoded := [0x00000613#32, 0x00000693#32, 0x0140006f#32, 0x00052783#32, 0x00f60633#32,

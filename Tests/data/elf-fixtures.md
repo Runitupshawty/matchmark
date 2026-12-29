@@ -334,6 +334,160 @@ unrestored: ret
 .size unrestored,.-unrestored
 ```
 
+`elf-calls-old.elf` and `elf-calls-new.elf` have functions that call others. They are made with
+
+```sh
+F="-march=rv32i -mabi=ilp32 -ffreestanding -fno-asynchronous-unwind-tables"
+riscv64-elf-gcc $F -O2 -c functions.c -o functions.o
+riscv64-elf-gcc $F -O2 -c callers.c -o old.o; riscv64-elf-gcc $F -Os -DNEW -c callers.c -o new.o
+for n in 0 1; do riscv64-elf-gcc $F -Wa,--defsym,NEW=$n -c more.s -o more$n.o; done
+riscv64-elf-ld -m elf32lriscv -Ttext=0x1000 -e main --defsym=ext=0x5000 old.o more0.o functions.o -o elf-calls-old.elf
+riscv64-elf-ld -m elf32lriscv -Ttext=0x2000 -e main --defsym=ext=0x6000 new.o more1.o functions.o -o elf-calls-new.elf
+```
+
+`ext` is an address without a function. `functions.c` has the functions that are called, the same in both programs:
+
+```c
+#include <stdarg.h>
+#define N __attribute__((noipa))
+N int g(int x) { volatile int y = x; return y + 1; }
+N int seven(void) { return 7; }
+N int nine(int a, int b, int c, int d, int e, int f, int g, int h, int i) {
+  return a - b + c - d + e - f + g - h + i; }
+N int same(int x) { return x; }
+N void put(int *p, int v) { *p = v; }
+N int count(int n) { return n ? count(n - 1) + seven() : 0; }
+N int sum(int n, ...) {
+  va_list a; va_start(a, n); int s = 0; while (n--) s += va_arg(a, int); return s; }
+```
+
+`callers.c`:
+
+```c
+#define N __attribute__((noipa))
+extern int g(int), seven(void), same(int), ext(int, int), count(int), sum(int, ...);
+extern int nine(int, int, int, int, int, int, int, int, int);
+extern void put(int *, int);
+#ifdef NEW
+N static int part(int x) { return g(x) + 2; }
+int helped(int x) { return part(x) + 1; }
+int twice(int x) { return g(x) * 2; }
+#else
+N static int inner(int x) { return seven() + x; }
+N static int outer(int x) { return g(inner(x)); }
+int helped(int x) { return outer(x) + 3; }
+int twice(int x) { int y = g(x); return y + y; }
+#endif
+int no_arguments(void) { return seven() + seven(); }
+int nine_arguments(int x) { return nine(x, 2, 3, 4, 5, 6, 7, 8, 9) + x; }
+int no_code(int x) { return ext(x, x + 1) + 1; }
+int nobody_reads(int x) { g(x); return x; }
+int through(int x) { return same(g(x)); }
+int local(int x) { int v; put(&v, x); return v; }
+int recursive(int x) { return count(x) - 1; }
+int variable(int x) { return sum(2, x, 5); }
+int main(void) { return 0; }
+```
+
+`more.s`:
+
+```asm
+.macro function name
+.globl \name
+.type \name,@function
+\name:
+.endm
+.macro end name
+.size \name,.-\name
+.endm
+.text
+function tail
+.if NEW
+  addi a0,a0,1
+  addi a0,a0,2
+.else
+  addi a0,a0,3
+.endif
+  j g
+end tail
+function kept
+  addi sp,sp,-16
+  sw ra,12(sp)
+  call g
+  lw ra,12(sp)
+  addi sp,sp,16
+  ret
+end kept
+.if NEW
+.zero 16
+.endif
+function other_call
+  addi sp,sp,-16
+  sw ra,12(sp)
+.if NEW
+  call same
+.else
+  call g
+.endif
+  lw ra,12(sp)
+  addi sp,sp,16
+  ret
+end other_call
+function outside_call
+  j ext
+end outside_call
+function nowhere
+.if NEW
+  nop
+.endif
+  addi sp,sp,-16
+  sw ra,12(sp)
+  jal ra,g+4
+  lw ra,12(sp)
+  addi sp,sp,16
+  ret
+end nowhere
+function rare
+  addi sp,sp,-16
+  sw ra,12(sp)
+.if NEW
+  beqz a0,rare.cold
+.else
+  bnez a0,1f
+  j rare.cold
+1:
+.endif
+rare_back:
+  lw ra,12(sp)
+  addi sp,sp,16
+  ret
+end rare
+function pair
+.if NEW
+  add a0,a0,a1
+.else
+  addi a0,a0,1
+.endif
+  ret
+end pair
+function uneven
+  addi sp,sp,-16*(NEW+1)
+  sw ra,12(sp)
+  call pair
+  lw ra,12(sp)
+  addi sp,sp,16*(NEW+1)
+  ret
+end uneven
+.section .text.unlikely,"ax",@progbits
+.type rare.cold,@function
+rare.cold:
+  sw a1,8(sp)
+  mv a0,a1
+  call g
+  j rare_back
+.size rare.cold,.-rare.cold
+```
+
 `elf-rules-old.elf` and `elf-rules-new.elf` are linked with
 `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,main` from these sources. `kept`, `wrong` and
 `swapped` keep two registers in a stack frame and store a byte through `a0`; `leaf` has no frame. In the new file

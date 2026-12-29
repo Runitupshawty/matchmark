@@ -307,15 +307,20 @@ addresses, and the compared function and each function that is only named an ent
 }
 ```
 
-Such a file can be filled from two compiled programs (ELF files) like this:
+[`matchmark claim`](../claim-file.md#functions-with-calls) fills such a file from two compiled programs (ELF files):
 
 - The symbol table of a program has the name and the address of each function, so the address in a `jal`
   leads to a name.
 - A function that both programs have is only named. A function that one of them does not have cannot be
   matched, so its code becomes a part of the claim.
 - The arguments are the registers `a0` to `a7` that the code of the called function reads before it writes
-  to them. If the file does not have this code, they are all in `mayRead`.
-- The results are `a0` and `a1`, each only if the compared function reads it after a call.
+  to them. Those that it reads in one program only are in `mayRead`, and all of them if a program does not have this
+  code.
+- An argument that is an address in the stack of the caller is in `mayRead` too. The two stacks can be at different
+  places, so two sides that do the same can pass different addresses.
+- The results are `a0` and `a1`, each only if the compared function reads it after a call, or returns it.
+- The stack that a function needs is the longest chain of frames from it down. For code that does not tell, it is 4096
+  bytes.
 
 ## Arm
 
