@@ -33,19 +33,18 @@ private def input (seed : Nat) : Array Word := Id.run do
     r := r.push (.ofNat 32 (special.getD kind any))
   return if seed % 3 == 0 then r.set! 11 (r.getD 10 0#32) else r
 
-private def begun (code : List Encoded) (turns : List Nat := []) : Option Paths :=
-  Paths.start code (Sat.start 32 []) .empty turns
+private def begun (code : List Encoded) : Option Paths := Paths.start code (Sat.start 32 []) .empty
 
 /-- Code that uses no memory has no cells. -/
 private def noCells : Layout := { width := 32, slots := .empty }
 
 /-- Follows code from its start, for at most `limit` steps. -/
-private def followed (code : List Encoded) (limit : Nat := 100) (turns : List Nat := []) : Option Paths :=
-  (begun code turns).bind (·.follow code (lines code) noCells limit)
+private def followed (code : List Encoded) (limit : Nat := 100) (order : Option Order := none) : Option Paths :=
+  (begun code).bind (·.follow code (lines code) noCells order limit)
 
 /-- Follows code by a plan, as a proof does. -/
 private def planned (code : List Word) (plan : List Nat) : Option Paths :=
-  (begun code).bind (·.along code (lines code) noCells plan)
+  (begun code).bind (·.along code (lines code) noCells none plan)
 
 /--
 What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
@@ -87,33 +86,45 @@ private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) :
       let found := wrong code after (input seed)
       check s!"{name}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
-/-- Made-up numbers that say when each instruction has its turn. Some have it at the same time. -/
-private def madeUpTurns (code : List Encoded) (seed : Nat) : List Nat := Id.run do
+/--
+A made-up order. Some instructions have their turn at the same time, and in up to three parts of the code places with
+different numbers in one of the registers `a0` to `a3` stay apart.
+-/
+private def madeUp (code : List Encoded) (seed : Nat) : Plan := Id.run do
   let mut g := mkStdGen seed
   let mut turns := []
   for _ in code do
-    let (turn, g1) := randNat g 0 (2 * code.length)
+    let (number, g1) := randNat g 0 (2 * code.length)
     g := g1
-    turns := turn :: turns
-  return turns
+    turns := number :: turns
+  let mut apart := []
+  for _ in [0:seed % 4] do
+    let (first, g1) := randNat g 0 code.length
+    let (more, g2) := randNat g1 0 (2 * code.length)
+    let (reg, g3) := randNat g2 10 13
+    let (down, g4) := randNat g3 0 1
+    g := g4
+    apart := ⟨first, first + more, reg, down == 1⟩ :: apart
+  return { steps := [], turns, apart }
 
 /-- Follows code in made-up orders, and stops on the way after every number of steps up to `limit`. -/
 private def anyOrder (name : String) (code : List Encoded) (limit orders count : Nat) : Result :=
   Result.all <| (List.range orders).flatMap fun order =>
-    let turns := madeUpTurns code order
+    let plan := madeUp code order
     (List.range (limit + 1)).flatMap fun steps =>
-      match followed code steps turns with
-      | none => [check s!"{name}, turns {turns}: gives up in {steps} steps" false]
+      match followed code steps plan.order with
+      | none => [check s!"{name}, {repr plan}: gives up in {steps} steps" false]
       | some after => (List.range count).map fun seed =>
         let found := wrong code after (input seed)
-        check s!"{name}, turns {turns}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
+        check s!"{name}, {repr plan}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
 /-- After `code`, this other code needs no new clauses, and it gets to the same rows with the same guards. -/
 private def shares (name : String) (code other : List Encoded) (limit : Nat := 100) : Result :=
   let places (s : Paths) := s.places.map fun p => (p.guard, (List.range 32).map p.row)
   let found := do
     let a ← followed code limit
-    let b ← (← Paths.start other (a.state (Sat.start 32 []).row) a.facts).follow other (lines other) noCells limit
+    let b ← (← Paths.start other (a.state (Sat.start 32 []).row) a.facts).follow other (lines other) noCells none
+      limit
     return (b.families.length - a.families.length, places a == places b)
   check s!"{name}: new clauses, and whether the places are the same: {found}" (found == some (0, true))
 

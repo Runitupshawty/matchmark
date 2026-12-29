@@ -246,7 +246,7 @@ private def wrong (cells : List Cell) (code : List Encoded) (seed most : Nat) : 
   let l := layout fourWords cells
   let bytes := byteRows 32 cells
   let some after := (Paths.start code (Sat.start l.width fourWords.assume bytes) (ownBytes bytes .empty)).bind
-    (·.follow code (lines code) l 100) | return some "gives up"
+    (·.follow code (lines code) l none 100) | return some "gives up"
   let [p] := after.places | return some "not one place at the end"
   let number (i : Nat) : Nat := (seed + i) * 2654435761 % 2 ^ 32
   let start : List Word := (List.range 32).map fun i =>
@@ -610,7 +610,7 @@ def suite : Suite where
         let found := Sat.plans (inMemory (⟨a0, 0, 2, .write⟩ :: others) (before ++ copyOnce) (before ++ copyOnce) []
           (others.map (.apart ⟨a0, 0, 2, .write⟩ ·))) [{ registers := [(a0, 0x1000), (a2, 0x2000), (a3, 0x2000)] }]
         check s!"a byte that is loaded after a store, behind {before.length} loads: {repr found}" <|
-          found.toOption.map (fun plans => (plans.left, plans.right)) == some (⟨[steps], []⟩, ⟨[steps], []⟩),
+          found.toOption.map (fun plans => (plans.left, plans.right)) == some (⟨[steps], [], []⟩, ⟨[steps], [], []⟩),
       check "a run with a word that is zero has a plan" (withAddress [] == none),
       check s!"a run with another word has a reason: {withAddress [4, 16]}" <| withAddress [4, 16] == some
         ("With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = 04 10, all other memory 0, " ++

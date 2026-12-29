@@ -45,7 +45,8 @@ private def filled (input : Input) (contents : List (Sat.Cell × RV32.Word)) : I
 private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :=
   let room := Sat.depthFor families
   let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32, {cell.word}⟩"
-  let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}⟩"
+  let part (a : Sat.Apart) := s!"⟨{a.first}, {a.last}, {a.reg}, {a.down}⟩"
+  let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}, {p.apart.map part}⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
     lemmas :=

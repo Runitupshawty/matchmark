@@ -188,8 +188,8 @@ The plan for one side, and what comes out of following it. A place where no test
 if it has come back to the start of a loop, or if a proof does not cover what it does next. With `more`, the
 walk takes further cells.
 -/
-private def planFrom (c : Claim) (side : String) (code : List Encoded) (more : Bool) (began : Walk)
-    (inputs : List Input) : Except Stop (List Nat × Walk) := do
+private def planFrom (c : Claim) (side : String) (code : List Encoded) (order : Option Order) (more : Bool)
+    (began : Walk) (inputs : List Input) : Except Stop (List Nat × Walk) := do
   let at' := lines code
   -- every loop has an instruction to which a branch or a jump goes back
   let heads := (jumpsBack (ways code)).map (·.2)
@@ -207,11 +207,11 @@ private def planFrom (c : Claim) (side : String) (code : List Encoded) (more : B
     let (here, others) := runs.partition (·.index == index)
     let again := here.isEmpty && seen.contains index
     if more && !again then w := w.widen c at'
-    match if again then none else w.s.step code at' w.layout with
+    match if again then none else w.s.step code at' w.layout order with
     | none =>
       if let run :: _ := here then throw (w.stop (run.stuck c side code w))
       plan := count :: plan
-      w := { w with s := w.s.giveUp code }
+      w := { w with s := w.s.giveUp code order }
       count := 0
     | some after =>
       let moved := here.filterMap (·.next c code)
@@ -237,14 +237,14 @@ private def plansWith (c : Claim) (cells : List Cell) (more : Bool) (inputs : Li
   let layout := layout c cells
   let bytes := byteRows 32 cells
   let s := start layout.width c.assume bytes
-  let turns := (turns c.left, turns c.right)
-  let some a := Paths.start c.left s (ownBytes bytes .empty) turns.1 | throw { why := "The left side is empty." }
-  let (left, w) ← planFrom c "left" c.left more { s := a, row := s.row, cells, layout, single } inputs
-  let some b := Paths.start c.right (w.s.state w.row) w.s.facts turns.2 |
-    throw { why := "The right side is empty." }
-  let (right, w) ← planFrom c "right" c.right more { w with s := b } inputs
+  let left : Plan := { steps := [], turns := turns c.left }
+  let right : Plan := { steps := [], turns := turns c.right }
+  let some a := Paths.start c.left s (ownBytes bytes .empty) | throw { why := "The left side is empty." }
+  let (stepsA, w) ← planFrom c "left" c.left left.order more { s := a, row := s.row, cells, layout, single } inputs
+  let some b := Paths.start c.right (w.s.state w.row) w.s.facts | throw { why := "The right side is empty." }
+  let (stepsB, w) ← planFrom c "right" c.right right.order more { w with s := b } inputs
   if w.again then throw (w.stop "")
-  return { cells := w.cells, left := ⟨left, turns.1⟩, right := ⟨right, turns.2⟩ }
+  return { cells := w.cells, left := { left with steps := stepsA }, right := { right with steps := stepsB } }
 
 /-- The cells that the code needs, and the plans for them. Each round has more bytes as cells of their own. -/
 private partial def findCells (c : Claim) (inputs : List Input) (single : List (Nat × Word)) : Except String Plans :=
