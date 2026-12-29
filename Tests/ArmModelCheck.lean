@@ -74,7 +74,7 @@ def extremeRuns : IO Result := do
 
 def suite : Suite where
   name := "Arm execution against QEMU"
-  run _ := return .all [← extremeRuns, ← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 7788 checkExecute,
+  run _ := return .all [← extremeRuns, ← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 8988 checkExecute,
     ← Tests.ModelCheck.file "Tests/data/arm-return.txt" 2 checkReturn,
     ← Tests.ModelCheck.file "Tests/data/arm-load.txt" 256 checkLoad,
     check "return keeps address bit 1" ((checkReturn [3, 1, 2]).isNone)]
