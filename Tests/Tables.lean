@@ -252,6 +252,77 @@ private def refused : List (String × Claim × List String) := [
     (addi a4 zero 16 :: bne a1 a4 8 :: addi a1 zero 0 :: element) element, ["a1 = 0x00000010",
     "the right code gets to instruction 3, 0007a503, which loads from 0x"])]
 
+/-! ## Tables with given numbers -/
+
+/-- Words from `a0` on that hold these numbers -/
+private def given (numbers : List Nat) (left right : List Word) (access : Access := .read) : Claim :=
+  { inMemory [⟨a0, 0, 4 * numbers.length, access⟩] left right [a1, a2, a3, a4, a5, t0, t1] with
+    known := [⟨a0, 0, ClaimFile.wordBytes (numbers.map (BitVec.ofNat 32))⟩] }
+
+/-- `table[a1 & mask]`, with words in the table -/
+private def lookUp (mask : Nat) : List Word := [andi a1 a1 mask, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0]
+
+/-- The square of `a1 & 15` without a table: `x << i` is added for each bit `i` of `x` that is set -/
+private def square : List Word :=
+  [andi a1 a1 15, addi a0 zero 0] ++ (List.range 4).flatMap fun i =>
+    [srli t0 a1 i, andi t0 t0 1, sub t0 zero t0, slli t1 a1 i, and' t0 t0 t1, add a0 a0 t0]
+
+private def squares : List Nat := (List.range 16).map (· ^ 2)
+
+/-- The squares with one wrong number, for the index 11 -/
+private def wrongSquares : List Nat := squares.set 11 122
+
+/-- The set bits of the byte in `a1`: one lookup for each half -/
+private def bitsByTable : List Word :=
+  [andi t0 a1 15, slli t0 t0 2, add t0 t0 a0, lw t0 0 t0, srli t1 a1 4, andi t1 t1 15, slli t1 t1 2, add t1 t1 a0,
+    lw t1 0 t1, add a0 t0 t1]
+
+/-- The same in a loop over the eight bits -/
+private def bitsInLoop : List Word :=
+  [andi a1 a1 255, addi a0 zero 0, addi a2 zero 8, andi t0 a1 1, add a0 a0 t0, srli a1 a1 1, addi a2 a2 (-1),
+    bne a2 zero (-16)]
+
+private def bitCounts : List Nat := (List.range 16).map fun n => (Nat.toDigits 2 n).count '1'
+
+/-- `table[1] = a2`, then what is in `table[1]` -/
+private def storeFixed : List Word := [sw a2 4 a0, lw a0 4 a0]
+
+/-- `table[a1 & 3] = a2`, then what is in `table[a1 & 3]`, or with `other` in `table[1]` -/
+private def storeChosen (other : Bool := false) : List Word :=
+  [andi a1 a1 3, slli a1 a1 2, add a1 a1 a0, sw a2 0 a1] ++ if other then [lw a0 4 a0] else [lw a0 0 a1]
+
+/-- The same store, and then `a0` is `a2`, or the number that the claim gives for `table[1]` -/
+private def storeAndKeep (old : Bool) : List Word :=
+  [andi a1 a1 3, slli a1 a1 2, add a1 a1 a0, sw a2 0 a1, addi a0 (if old then zero else a2) (if old then 20 else 0)]
+
+private def givenProved : List (String × Claim) := [
+  ("a store to an address that the code names replaces a given number",
+    given [10, 20, 30, 40] storeFixed [sw a2 4 a0, addi a0 a2 0] .write),
+  ("a store to an address that depends on the input replaces a given number",
+    given [10, 20, 30, 40] (storeChosen) (storeAndKeep false) .write),
+  ("the set bits of a byte, from two lookups and in a loop", given bitCounts bitsByTable bitsInLoop),
+  ("the squares of 0 to 15", given squares (lookUp 15) square),
+  ("three times an index from a table of four words",
+    given [0, 3, 6, 9] (lookUp 3) [andi a1 a1 3, slli a0 a1 1, add a0 a0 a1]),
+  ("the second byte of a word, lowest byte first", given [0x05040302] [lbu a0 1 a0] [addi a0 zero 0x03]),
+  ("the upper halfword of a word, lowest byte first", given [0x05040302] [lhu a0 2 a0] [addi a0 zero 0x504])]
+
+/-- Pairs that are the same only if the claim said more than it does: the search finds a difference -/
+private def givenTooLittle : List (String × Claim) := [
+  ("a table without given numbers", { given squares (lookUp 15) square with known := [] }),
+  ("a byte in the wrong order", given [0x05040302] [lbu a0 1 a0] [addi a0 zero 0x04]),
+  ("a halfword in the wrong order", given [0x05040302] [lhu a0 2 a0] [addi a0 zero 0x405]),
+  ("a word with only two given bytes",
+    { given [0] [lw a0 0 a0] [addi a0 zero 0x302] with known := [⟨a0, 0, [0x02#8, 0x03#8]⟩] })]
+
+/-- A difference, and the index in `a1` that the input has to have, as far as the code uses it -/
+private def givenRefuted : List (String × Claim × Nat × Nat) := [
+  ("a load behind a store does not see the old number",
+    given [10, 20, 30, 40] storeFixed [sw a2 4 a0, addi a0 zero 20] .write, 0, 0),
+  ("nor does a load behind a store to an address that depends on the input",
+    given [10, 20, 30, 40] (storeChosen true) (storeAndKeep true) .write, 3, 1),
+  ("the squares with one wrong number", given wrongSquares (lookUp 15) square, 15, 11)]
+
 def suite : Suite where
   name := "tables"
   run _ := do
@@ -282,9 +353,19 @@ def suite : Suite where
         | .ok found => check s!"{label}: {repr found}" false
         | .error reason => check s!"{label}: {reason}" (reason.endsWith why),
       ← sideBySide <|
-        group proved (fun _ outcome => outcome matches .proved _) ++
+        group (proved ++ givenProved) (fun _ outcome => outcome matches .proved _) ++
         group refuted (fun c outcome => match outcome with
           | .different input => differs c input
+          | _ => false) ++
+        group givenTooLittle (fun c outcome => match outcome with
+          | .different input => differs c input
+          | _ => false) ++
+        group [("an index that can leave the table", given squares (lookUp 31) square)] (fun _ outcome =>
+          match outcome with
+          | .failed reason => reason.contains "names no part of memory"
+          | _ => false) ++
+        givenRefuted.flatMap (fun (label, c, mask, index) => group [(label, c)] fun c outcome => match outcome with
+          | .different input => differs c input && (input.regs a1).toNat % (mask + 1) == index
           | _ => false) ++
         refused.flatMap fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
           | .failed reason => words.all (reason.contains ·)

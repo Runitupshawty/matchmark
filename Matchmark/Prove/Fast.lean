@@ -105,17 +105,22 @@ inductive End where
   /-- at a load or store that the model does not allow. Memory is as it was before. -/
   | outside (memory : Memory)
 
-/-- Runs code, and calls `note` with each number that it writes to a register. -/
+/--
+Runs code, and calls `note` with each number that it writes to a register. In `seen` it marks the places of
+the instructions that it gets to, as far as the array goes.
+-/
 @[specialize] private def runWith {α : Type} (note : α → Word → α) (start : α) (code : Array Prepared) (limit : Nat)
-    (input : Values) (memory : Memory) : End × α := Id.run do
+    (input : Values) (memory : Memory) (seen : Array Bool) : End × α × Array Bool := Id.run do
+  let mut seen := seen
   let mut values := input
   let mut memory := memory
   let mut index : Nat := 0
   let mut noted := start
   for count in [:limit] do
+    seen := seen.setIfInBounds index true
     match code[index]? with
-    | none | some .unsupported => return (.late memory, noted)
-    | some .ret => return (.returned values memory (count + 1), noted)
+    | none | some .unsupported => return (.late memory, noted, seen)
+    | some .ret => return (.returned values memory (count + 1), noted, seen)
     | some (.ordinary i) =>
       values := step values i
       noted := note noted (get values (written i))
@@ -124,15 +129,15 @@ inductive End where
       if condition.eval (get values a) (get values b) then
         match target with
         | some next => index := next
-        | none => return (.late memory, noted)
+        | none => return (.late memory, noted, seen)
       else index := index + 1
     | some (.jump target) =>
       match target with
       | some next => index := next
-      | none => return (.late memory, noted)
+      | none => return (.late memory, noted, seen)
     | some (.load op rd base offset) =>
       let address := get values base + offset
-      unless allowed memory.parts address op.size false do return (.outside memory, noted)
+      unless allowed memory.parts address op.size false do return (.outside memory, noted, seen)
       let value := op.extend (memory.load address op.size)
       values := values.set! rd.toNat value
       noted := note noted value
@@ -140,14 +145,16 @@ inductive End where
       index := index + 1
     | some (.store op base value offset) =>
       let address := get values base + offset
-      unless allowed memory.parts address op.size true do return (.outside memory, noted)
+      unless allowed memory.parts address op.size true do return (.outside memory, noted, seen)
       memory := memory.store address (get values value) op.size
       memory := { memory with accesses := memory.accesses.push ⟨address, op.size, true⟩ }
       index := index + 1
-  return (.late memory, noted)
+  return (.late memory, noted, seen)
 
-private def runPrepared (code : Array Prepared) (limit : Nat) (input : Values) (memory : Memory) : End :=
-  (runWith (fun _ _ => ()) () code limit input memory).1
+private def runPrepared (code : Array Prepared) (limit : Nat) (input : Values) (memory : Memory)
+    (seen : Array Bool) : End × Array Bool :=
+  let (ended, _, seen) := runWith (fun _ _ => ()) () code limit input memory seen
+  (ended, seen)
 
 def reads : Instr → List Reg
   | .reg _ _ rs1 rs2 => [rs1, rs2]
@@ -198,7 +205,23 @@ def Side.of (code : List Encoded) : Side :=
 def Side.run (side : Side) (limit : Nat) (input : Values) (memory : Memory := {}) : End :=
   match side.straight with
   | some code => .returned (code.foldl step input) memory (code.length + 1)
-  | none => runPrepared side.code limit input memory
+  | none => (runPrepared side.code limit input memory #[]).1
+
+/--
+The same, and marks in `seen` what the run gets to. Code without branches, jumps, loads and stores is run as a
+whole, so only the first place is marked, and `Side.reached` adds the others.
+-/
+def Side.trace (side : Side) (limit : Nat) (input : Values) (memory : Memory) (seen : Array Bool) :
+    End × Array Bool :=
+  match side.straight with
+  | some code => (.returned (code.foldl step input) memory (code.length + 1), seen.setIfInBounds 0 true)
+  | none => runPrepared side.code limit input memory seen
+
+/-- What runs got to, from what `Side.trace` marked. -/
+def Side.reached (side : Side) (seen : Array Bool) : Array Bool :=
+  match side.straight with
+  | some code => if seen[0]? = some true then seen.mapIdx fun i _ => decide (i ≤ code.length) else seen
+  | none => seen
 
 /-- The compared registers that either side writes. The others cannot differ. -/
 def watched (c : Claim) (left right : Side) : List Reg :=
@@ -220,7 +243,8 @@ def numbers (c : Claim) (left right : Side) (start : Values) (memory : Memory :=
     | .imm _ _ _ value | .lui _ value => some value
     | _ => none
   let limits := c.assume.filterMap fun | .eq _ value | .below _ value => some value | _ => none
-  let computed (side : Side) := (runWith (fun seen value => value :: seen) [] side.code quickSteps start memory).2
+  let computed (side : Side) :=
+    (runWith (fun seen value => value :: seen) [] side.code quickSteps start memory #[]).2.1
   ([0#32, 0xaaaaaaaa#32, 0x55555555#32] ++ powers ++ constants ++ limits ++
     computed left ++ computed right).flatMap (fun v => [v, v + 1, v - 1]) |>.eraseDups
 

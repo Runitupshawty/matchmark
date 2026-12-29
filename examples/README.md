@@ -110,6 +110,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [sign](sign/) | RV32I | equivalent | equivalent | Sign as -1, 0 or 1. |
 | [signed-overflow](signed-overflow/) | RV32I | different | different | An extra one only at the signed minimum. |
 | [single-input](single-input/) | RV32I | different | different | Only the smallest signed value sets the result. |
+| [squares-table](squares-table/) | RV32I | equivalent | equivalent | A table of the squares of 0 to 15 against the square calculated with shifts and adds. |
+| [squares-table-wrong](squares-table-wrong/) | RV32I | different | different | A table of the squares of 0 to 15 with 122 in place of 121, against the calculated square. |
 | [store-then-load](store-then-load/) | RV32I | equivalent | equivalent | A C function that stores to one of 16 words and loads one, and a version that loads first. |
 | [stores-in-other-order](stores-in-other-order/) | RV32I | different | different | Two stores in the other order, to addresses that may be the same. |
 | [sub-order](sub-order/) | RV32I | different | different | Subtraction is not commutative. |

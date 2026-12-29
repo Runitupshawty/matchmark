@@ -8,6 +8,7 @@ import Matchmark.Prove.CallDifferent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
 import Matchmark.Prove.InStep
+import Matchmark.Prove.Little
 
 /-!
 # Looking for a proof
@@ -24,7 +25,8 @@ open System (FilePath)
 
 /-- What the search came up with for a claim. A proof is a file made by `Workshop.try`. -/
 inductive Proposal
-  | equivalent (exported : FilePath)
+  /-- with what trial runs got to, if some were made -/
+  | equivalent (exported : FilePath) (reached : Option Search.Reached := none)
   /-- with an input on which the two pieces of code disagree -/
   | different (input : Input) (exported : FilePath)
   | armDifferent (input : ArmDifferent.Input) (exported : FilePath)
@@ -50,8 +52,9 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
       s!"that breaks it: {Show.input claim input}."
   | none =>
     if !claim.known.isEmpty then
-      "A proof leaves out the numbers that the claim gives for memory, and the search for one ended with an " ++
-        s!"input for which the results may differ if memory holds other numbers: " ++
+      "A proof uses the numbers that the claim gives for memory only where it gives all bytes that one load " ++
+        "reads, and the search for one ended with an input for which the results may differ if memory holds " ++
+        s!"other numbers: " ++
         s!"{Show.input { claim with known := [] } input}. With " ++
         "the given numbers, a run shows no difference."
     else if cells.isEmpty then
@@ -88,7 +91,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   -- if a side takes too many steps or uses other memory, there cannot be a proof, and the reason names that input
   let inputs := first.lateInput.toList ++ first.outsideInput.toList ++ first.longest
   let reason ← match ← Equivalent.prove workshop ((← left) / 1000) inputs with
-    | .proved exported => return .equivalent exported
+    | .proved exported => return .equivalent exported (some first.reached)
     | .different input => return ← different input
     | .refuted input cells => pure (refutedText claim input cells)
     | .failed reason => pure reason
@@ -119,7 +122,7 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   let first ← ArmDifferent.find claim (min 1000 (← left))
   if let some v := first.input then return ← different v
   let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
-    | .proved exported => return .equivalent exported
+    | .proved exported => return .equivalent exported (some first.reached)
     | .refuted v =>
       if let some v := ArmDifferent.simplify claim v then return ← different v
       pure "A SAT solver named an input, but it shows no difference."
@@ -152,6 +155,11 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
       let (e, d) := CallDifferent.simplifyPerhaps claim e d
       return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
     | none => return .none (tried ++ "both sides did the same. Matchmark has no proofs that they always do.")
+
+/-- What the trial runs before an `equivalent` got to, if the search made some. -/
+def Proposal.reached : Proposal → Option Search.Reached
+  | .equivalent _ reached => reached
+  | _ => Option.none
 
 def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO Proposal :=
   match claim with
