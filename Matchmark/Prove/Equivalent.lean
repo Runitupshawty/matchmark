@@ -54,7 +54,7 @@ private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :
 s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plan plans.left} {plan plans.right}) {room}
   \"steps.txt\"\n"
     proof :=
-s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.regsSource})
+s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.source})
     (by decide +kernel) {plan plans.left} {plan plans.right} {room} last (by decide +kernel)" }
 
 /--
@@ -63,9 +63,9 @@ those for which the code takes many steps help. They have to meet the conditions
 all inputs, the solver names another one.
 -/
 def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcome := do
-  let start ← match Input.meeting w.claim.assume with
-    | .ok start => pure start
-    | .error reason => return .failed s!"{reason.capitalize}."
+  if let .error reason := Input.meeting w.claim.assume then return .failed s!"{reason.capitalize}."
+  let some start := MemoryDifferent.allowed w.claim
+    | return .failed "The search found no input that counts: parts with given numbers share a byte and differ in it."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
   let mut inputs := start :: inputs

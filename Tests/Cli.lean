@@ -661,7 +661,7 @@ def suite : Suite where
       -- `c.add a0, a1; c.jr ra` against `add a0, a1, a0; ret`
       ("compressed.json", { swapped with left := [0x952e#16, 0x8082#16] }),
       -- `c.j` into the middle of a 32-bit instruction whose upper half is `c.jr ra`, against `c.jr ra`
-      ("middle.json", ⟨[0xa011#16, 0x80828513#32], [0x8082#16], [], [], []⟩),
+      ("middle.json", ⟨[0xa011#16, 0x80828513#32], [0x8082#16], [], [], [], []⟩),
       ("misaligned.json", misaligned), ("product.json", product), ("quotients.json", quotients),
       -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
       ("apart.json",

@@ -62,6 +62,21 @@ def apart(one, other, regs):
                   z3.UGE(z3.ZeroExt(1, -distance), z3.BitVecVal(other['bytes'], 33)))
 
 
+def given_bytes(part, folder):
+    """The numbers that a part holds when the code is entered: words, lowest byte first, or the bytes of a file."""
+    holds = part['holds']
+    if isinstance(holds, dict):
+        return (folder / holds['file']).read_bytes()
+    return b''.join((int(word, 0) & MASK).to_bytes(4, 'little') for word in holds)
+
+
+def holds(part, regs, folder):
+    """Whether memory holds the given numbers of a part."""
+    first = start(part, regs)
+    return z3.And(*[regs[MEMORY][first + num(i)] == z3.BitVecVal(byte, 8)
+                    for i, byte in enumerate(given_bytes(part, folder))])
+
+
 def may_use(claim, regs, address, size, store):
     return z3.And(z3.URem(address, num(size)) == num(0),
                   z3.Or(*[has(part, regs, address, size) for part in claim['memory']
@@ -422,7 +437,8 @@ def main():
             uses = [] if claim.get('memory') else None
             if uses is not None:
                 regs.append(z3.Array('memory', z3.BitVecSort(32), z3.BitVecSort(8)))
-            given = z3.And(*[meets(condition, regs, claim.get('memory', [])) for condition in claim.get('assume', [])])
+            given = z3.And(*[meets(condition, regs, claim.get('memory', [])) for condition in claim.get('assume', [])],
+                           *[holds(part, regs, path.parent) for part in claim.get('memory', []) if 'holds' in part])
             if path.parent.name in ROUNDS:
                 counter, bound, _ = ROUNDS[path.parent.name]
                 given = z3.And(given, z3.ULT(regs[NAMES[counter]], num(bound)))

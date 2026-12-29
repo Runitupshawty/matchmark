@@ -39,6 +39,20 @@ def Input.state (input : Input) : State := ⟨input.regs, input.mem⟩
 def sortedBytes (bytes : List (Word × BitVec 8)) : List (Word × BitVec 8) :=
   ((bytes.mergeSort (·.1.toNat ≤ ·.1.toNat)).splitBy (·.1 == ·.1)).filterMap (·.head?)
 
+/-- The bytes that the claim gives numbers for, at the addresses that these registers make. -/
+def knownBytes (c : Claim) (r : Regs) : List (Word × BitVec 8) :=
+  c.known.flatMap fun k => k.bytes.zipIdx.map fun (byte, i) => (read r k.reg + k.offset + .ofNat 32 i, byte)
+
+/-- The same input with the bytes that the claim gives numbers for. They take the place of other bytes there. -/
+def Input.withKnown (input : Input) (c : Claim) : Input :=
+  if c.known.isEmpty then input
+  else { input with bytes := (sortedBytes (knownBytes c input.regs ++ input.bytes)).filter (·.2 ≠ 0#8) }
+
+/-- The same input with these registers. Bytes that the claim gives numbers for move with them. -/
+def Input.withRegisters (input : Input) (c : Claim) (registers : List (Reg × Word)) : Input :=
+  let old := (knownBytes c input.regs).map (·.1)
+  ({ registers, bytes := input.bytes.filter (·.1 ∉ old) } : Input).withKnown c
+
 /-- What the value of a register has to be below. -/
 def limitOf (conditions : List Cond) (reg : Reg) : Nat :=
   conditions.foldl (init := 2 ^ 32) fun
@@ -169,11 +183,26 @@ def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option Stri
     if hasBranch then return some s!"the {side} code does not get to a `ret`"
     else return some s!"the {side} code does not end with `ret`"
 
+/--
+Why no input counts, if two parts whose places do not depend on the input hold different numbers in a byte that they
+share. That is so if they are at the same register, or at registers that have to equal numbers.
+-/
+def knownObstacle (c : Claim) (input : Input) : Option String :=
+  let settled (k : Known) := k.reg = 0#5 || c.assume.any fun | .eq reg _ => reg = k.reg | _ => false
+  let pairs := c.known.zipIdx.flatMap fun (k, i) => (c.known.drop (i + 1)).map (k, ·)
+  pairs.findSome? fun (a, b) =>
+    if a.reg != b.reg && !(settled a && settled b) then none
+    else
+      let first := knownBytes { c with known := [a] } input.regs
+      let second := knownBytes { c with known := [b] } input.regs
+      (first.find? fun (address, byte) => (second.lookup address).any (· ≠ byte)).map fun _ =>
+        "no input counts: two parts of memory share a byte, and the claim gives it two different numbers"
+
 /-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
 def obstacle (c : Claim) : Option String :=
   codeObstacle c "left" c.left <|> codeObstacle c "right" c.right <|>
     match Input.meeting c.assume with
-    | .ok _ => none
+    | .ok input => knownObstacle c input
     | .error reason => some reason
 
 end Matchmark.Prove

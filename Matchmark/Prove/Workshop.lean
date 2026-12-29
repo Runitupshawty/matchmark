@@ -47,10 +47,26 @@ def Input.regsSource (input : Input) : String :=
   "fun i => " ++ String.join (input.registers.map fun (reg, value) =>
     s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
 
+/--
+The byte at address `a` among these, which are in the order of their addresses, as Lean source. It halves the bytes
+with each comparison, so that a table of many bytes stays a shallow term.
+-/
+def bytesSource (bytes : Array (BitVec 32 × BitVec 8)) : String :=
+  if h : bytes.size = 0 then "0#8"
+  else if bytes.size = 1 then
+    let (address, byte) := bytes[0]
+    s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else 0#8"
+  else
+    let middle := bytes.size / 2
+    let (address, _) := bytes[middle]!
+    s!"if a < {Challenge.word address} then {bytesSource (bytes.extract 0 middle)} " ++
+      s!"else {bytesSource (bytes.extract middle bytes.size)}"
+termination_by bytes.size
+decreasing_by all_goals simp only [Array.size_extract]; omega
+
 /-- Registers and memory for an input, as Lean source. -/
 def Input.source (input : Input) : String :=
-  let bytes := input.bytes.map fun (address, byte) => s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else "
-  s!"⟨{input.regsSource}, fun a => {String.join bytes}0#8⟩"
+  s!"⟨{input.regsSource}, fun a => {bytesSource (sortedBytes input.bytes).toArray}⟩"
 
 /--
 What Lean's judge wants to find in an exported proof besides the theorem: the axioms, and the
@@ -77,13 +93,13 @@ def Workshop.setUp (dir : FilePath) (claim : Claim) (modules : Option FilePath :
 /-- Sets up a workshop for an Arm claim. -/
 def Workshop.setUpArm (dir : FilePath) (claim : Armv6M.Claim) (modules : Option FilePath := none) :
     IO Workshop := do
-  let w ← Workshop.setUp dir ⟨[], [], [], [], []⟩ modules
+  let w ← Workshop.setUp dir { left := [], right := [], assume := [], mayDiffer := [] } modules
   return { w with armClaim := some claim }
 
 /-- Sets up a workshop for a claim with calls. -/
 def Workshop.setUpCalls (dir : FilePath) (claim : Calls.Claim) (modules : Option FilePath := none) :
     IO Workshop := do
-  let w ← Workshop.setUp dir ⟨[], [], [], [], []⟩ modules
+  let w ← Workshop.setUp dir { left := [], right := [], assume := [], mayDiffer := [] } modules
   return { w with callsClaim := some claim }
 
 /-- The start of the statement file, which defines the claim. -/

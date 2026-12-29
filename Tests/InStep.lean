@@ -39,6 +39,7 @@ look alike and are not. The ones that are not must never get `equivalent`. -/
 def pairs : List (String × String) := [
   ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
   ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
+  ("given-numbers", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
   ("only-zero", "different")]
 
@@ -65,8 +66,8 @@ def pairsSuite : Suite where
       let c ← pairClaim name
       if (← IO.getEnv "MATCHMARK_SHOW").isSome then
         if let .ok (left, right) := shapes c then
-          if let .ok st := Statement.find c left right then
-            let d := (st.draft c left right).draft
+          if let (.ok st, some start) := (Statement.find c left right, MemoryDifferent.allowed c) then
+            let d := (st.draft c start left right).draft
             IO.eprintln s!"{name}: {repr st}\n{d.lemmas}\n{d.proof}"
       let got ← answer (dir / name) c
       let ok := match expected with
@@ -98,13 +99,14 @@ def suite : Suite where
     let accepted := "accepted: [Lean default, "
     let c := Tests.Loops.inStep
     let (left, right) ← IO.ofExcept (shapes c)
-    let given ← judged (dir / "given") c (handStatement.draft c left right).draft
+    let some start := MemoryDifferent.allowed c | throw <| IO.userError "no input counts"
+    let given ← judged (dir / "given") c (handStatement.draft c start left right).draft
     let found ← IO.ofExcept (Statement.find c left right)
     if (← IO.getEnv "MATCHMARK_SHOW").isSome then
       IO.eprintln (repr found)
-      let d := (found.draft c left right).draft
+      let d := (found.draft c start left right).draft
       IO.eprintln (d.lemmas ++ "\n" ++ d.proof)
-    let searched ← judged (dir / "found") c (found.draft c left right).draft
+    let searched ← judged (dir / "found") c (found.draft c start left right).draft
     return .all [
       check s!"loop starts: {left.head}, {right.head}" (left.head == 2 && right.head == 3),
       check "code without a loop" (notCovered [0x00000613#32, 0x00008067#32] == "it has no loop"),

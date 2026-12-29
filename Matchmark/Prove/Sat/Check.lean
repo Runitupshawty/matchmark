@@ -489,7 +489,7 @@ theorem compare_same {width : Nat} {counts : Nat → Bool} {others : List Lit} {
     simpa using differ
 
 /-- If the cells that count hold the same, every byte does that may not differ by the claim. -/
-theorem same_memory {c : Claim} {cells : List Cell} {s a b : RV32.State} (allows : c.Allows s.regs)
+theorem same_memory {c : Claim} {cells : List Cell} {s a b : RV32.State} (allows : c.Meets s.regs)
     (resta : ∀ address, (∀ cell ∈ cells.map (·.span s.regs), cell.2 ≤ (address - cell.1).toNat) →
       a.mem address = s.mem address)
     (restb : ∀ address, (∀ cell ∈ cells.map (·.span s.regs), cell.2 ≤ (address - cell.1).toNat) →
@@ -514,11 +514,12 @@ theorem same_memory {c : Claim} {cells : List Cell} {s a b : RV32.State} (allows
 The theorem behind every proof made here: if the empty clause follows from the clauses for the
 claim, and some input counts, then both pieces of code do the same.
 -/
-theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : Regs) (allowed : c.Allows input)
+theorem equivalent_of_derived (c : Claim) (cells : List Cell) (input : RV32.State) (allowed : c.Allows input)
     (left right : Plan) (room : Nat)
     (last : Derived (clauses (problem c cells left right) room) (knownFalse (problem c cells left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
-  refine ⟨⟨input, allowed⟩, fun s hr => ?_⟩
+  refine ⟨⟨input, allowed⟩, fun s allows => ?_⟩
+  have hr := allows.meets
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   unfold problem at hp
   simp only at hp

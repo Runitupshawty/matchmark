@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Fast
+import Matchmark.Prove.MemoryDifferent
 import Matchmark.Prove.Workshop
 
 /-!
@@ -179,7 +179,8 @@ private def table (r : Regs) : Array Word := Array.ofFn fun (i : Fin 32) => r (B
 /--
 An input for test run number `n` that meets the conditions of the claim, if this one does. Registers get random
 values, rounded down to a multiple where a condition asks for one. A register that has to be below a number gets a
-value below 13 if `short`, so that loops whose rounds it counts end soon.
+value below 13 if `short`, so that loops whose rounds it counts end soon. Memory holds random bytes, except where the
+claim gives numbers.
 -/
 def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
   let random (i : Nat) := mix (UInt64.ofNat (1000003 * n + i))
@@ -199,8 +200,9 @@ def sample (c : Claim) (n : Nat) (short : Bool) : Option State :=
     return v
   let regs := ofArray (Array.ofFn fun (i : Fin 32) => if i.val = 0 then 0#32 else value i.val)
   let salt := random 99
-  let mem : Mem := fun a => .ofNat 8 (mix (UInt64.ofNat a.toNat ^^^ salt)).toNat
-  if c.assume.all fun cond => decide (cond.Holds regs) then some ⟨regs, mem⟩ else none
+  let known : Std.HashMap Word (BitVec 8) := .ofList (knownBytes c regs)
+  let mem : Mem := fun a => known.getD a (.ofNat 8 (mix (UInt64.ofNat a.toNat ^^^ salt)).toNat)
+  if c.Allows ⟨regs, mem⟩ then some ⟨regs, mem⟩ else none
 
 /-- Runs code from the first instruction, and gives the states each time it is at `head`, if it returns. -/
 def visits (code : List Encoded) (parts : List Region) (head : Nat) (s : State) (limit : Nat) :
@@ -415,9 +417,9 @@ private def memoryParts (st : Statement) : List (String × String) :=
 
 /--
 Writes the proof for loops of these shapes, connected by this statement. Nothing in it depends on more than the
-claim, the shapes and the statement.
+claim, the shapes, the statement and `start`, an input that the claim allows.
 -/
-def Statement.draft (st : Statement) (c : Claim) (left right : Shape) : Written := Id.run do
+def Statement.draft (st : Statement) (c : Claim) (start : Input) (left right : Shape) : Written := Id.run do
   let conds := c.assume.zipIdx
   let hyps := String.join (conds.map fun (cond, i) => s!" (c{i} : {condSource cond})")
   let condArgs := String.join (conds.map fun (_, i) => s!" c{i}")
@@ -510,13 +512,10 @@ def Statement.draft (st : Statement) (c : Claim) (left right : Shape) : Written 
     out := out.push s!"    · subst h{r.toNat}; by_steps"
   out := out.push "    by_steps"
   out := out.push "  · intro address _; by_steps"
-  let regs := match Input.meeting c.assume with
-    | .ok input => input.regsSource
-    | .error _ => "fun _ => 0#32"
   let haves := conds.map fun (cond, i) =>
-    s!"    have c{i} : {condSource cond} := allows ({Challenge.cond cond}) (by simp [claim])\n"
+    s!"    have c{i} : {condSource cond} := allows.1 ({Challenge.cond cond}) (by simp [claim])\n"
   let proof :=
-    s!"  refine ⟨⟨{regs}, by decide +kernel⟩, ?_⟩\n" ++
+    s!"  refine ⟨⟨{start.source}, by decide +kernel⟩, ?_⟩\n" ++
     "  · intro s allows\n" ++ String.join haves ++
     s!"    obtain ⟨l, r, toLeft, toRight, holds⟩ := start s{condArgs}\n" ++
     "    obtain ⟨a, b, ha, hb, agree⟩ :=\n" ++
@@ -558,6 +557,7 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let (left, right) ← match shapes c with
     | .ok s => pure s
     | .error reason => return .notCovered reason
+  let some start := MemoryDifferent.allowed c | return .failed "Loops in step: the search found no input that counts."
   let mut st ← match Statement.find c left right with
     | .ok st => pure st
     | .error reason => return .failed s!"Loops in step: {reason}."
@@ -566,7 +566,7 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   for _ in [:4] do
     let now ← IO.monoMsNow
     if deadline ≤ now then break
-    let written := st.draft c left right
+    let written := st.draft c start left right
     match ← w.try written.draft ((deadline - now) / 1000 + 1) with
     | .ok exported => return .proved exported
     | .error output =>

@@ -18,6 +18,12 @@ namespace Matchmark.Prove
 
 open RV32
 
+/-- Whether the registers meet every condition of the claim. Every input that counts does. -/
+def _root_.Matchmark.Claim.Meets (c : Claim) (r : Regs) : Prop :=
+  ∀ cond ∈ c.assume, cond.Holds r
+
+theorem _root_.Matchmark.Claim.Allows.meets {c : Claim} {s : State} (h : c.Allows s) : c.Meets s.regs := h.1
+
 /-- Two parts have no byte in common if neither one's first byte is in the other one. -/
 theorem apart_iff (g h : Region) :
     (∀ address, ¬ (g.Has address 1 ∧ h.Has address 1)) ↔

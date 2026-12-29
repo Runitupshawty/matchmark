@@ -14,6 +14,7 @@ Equal, and `compare` proves them `equivalent`:
 | `halfwords` | Steps of two bytes with `lh`, which extends the sign |
 | `double-sum` | The left adds each word shifted by one, the right adds it twice, so the rounds have 8 and 6 instructions |
 | `copy` | Copies `a2` words from `a0` to `a1`, with a store in each round |
+| `given-numbers` | Each round also adds the word at `a2`, and the claim says that this word is 7 |
 
 Alike but not equal, and `compare` shows an input where they differ:
 
