@@ -51,13 +51,13 @@ planned, and the link goes to its task.
 | `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | covered |
 | `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
 | `0100011101110000` | `bx lr` | return | none | covered |
-| `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
-| `1011001001mmmddd` | `sxtb Rd, Rm` | sign extend byte | none | [arm-bytes](../../tasks/arm-bytes.md) |
-| `1011001010mmmddd` | `uxth Rd, Rm` | zero extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
-| `1011001011mmmddd` | `uxtb Rd, Rm` | zero extend byte | none | [arm-bytes](../../tasks/arm-bytes.md) |
-| `1011101000mmmddd` | `rev Rd, Rm` | reverse bytes | none | [arm-bytes](../../tasks/arm-bytes.md) |
-| `1011101001mmmddd` | `rev16 Rd, Rm` | reverse bytes in halfwords | none | [arm-bytes](../../tasks/arm-bytes.md) |
-| `1011101011mmmddd` | `revsh Rd, Rm` | reverse and sign extend halfword | none | [arm-bytes](../../tasks/arm-bytes.md) |
+| `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | covered |
+| `1011001001mmmddd` | `sxtb Rd, Rm` | sign extend byte | none | covered |
+| `1011001010mmmddd` | `uxth Rd, Rm` | zero extend halfword | none | covered |
+| `1011001011mmmddd` | `uxtb Rd, Rm` | zero extend byte | none | covered |
+| `1011101000mmmddd` | `rev Rd, Rm` | reverse bytes | none | covered |
+| `1011101001mmmddd` | `rev16 Rd, Rm` | reverse bytes in halfwords | none | covered |
+| `1011101011mmmddd` | `revsh Rd, Rm` | reverse and sign extend halfword | none | covered |
 | `1011111100000000` | `nop` | do nothing | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
 
 `lsls` by zero is also named `movs Rd, Rm`. Uppercase register bits extend the register number;
@@ -108,6 +108,10 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
   means "no borrow". So the low halves of two 64-bit numbers need `adds` or `subs` and the high halves `adcs`
   or `sbcs`.
 - `ands` and `movs` leave C and V as they were, and `lsrs` leaves V.
+- `sxtb` and `sxth` copy the sign bit, bit 7 or bit 15, into the bits above; `uxtb` and `uxth` clear them.
+- `rev` reverses the four bytes. `rev16` swaps the two bytes within each half. `revsh` swaps the two lowest
+  bytes and copies the sign of the result upwards, so its sign is bit 7 of `Rm`. None of these seven changes a
+  flag.
 - `cmn` with a number is not `cmp` with its negative: C differs for 0, V for 0x80000000.
 - The flags at the start can be anything, and an instruction can keep one of them until the end.
 - `Rd` can be the same register as `Rn` or `Rm`.
