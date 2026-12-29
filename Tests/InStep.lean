@@ -42,7 +42,8 @@ def suite : Suite where
     let found ← IO.ofExcept (Statement.find c left right)
     if (← IO.getEnv "MATCHMARK_SHOW").isSome then
       IO.eprintln (repr found)
-      IO.eprintln ((found.draft c left right).draft.source c)
+      let d := (found.draft c left right).draft
+      IO.eprintln (d.lemmas ++ "\n" ++ d.proof)
     let searched ← judged (dir / "found") c (found.draft c left right).draft
     return .all [
       check s!"loop starts: {left.head}, {right.head}" (left.head == 2 && right.head == 3),

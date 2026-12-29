@@ -573,7 +573,7 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
       last := ((output.splitOn "\n").find? (·.contains "error")).getD output
       -- the lines of `lemmas` begin after the imports and the claim
       let before := ((String.join (written.draft.imports.map fun m => s!"import {m}\n") ++
-        Challenge.header c).splitOn "\n").length - 1
+        w.header).splitOn "\n").length - 1
       let wrong := errorLines output |>.map (· - 1 - before)
       let failing := written.lines.filterMap fun (f, ls) => if ls.any (· ∈ wrong) then some f else none
       if failing.isEmpty then break
