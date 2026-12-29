@@ -8,6 +8,118 @@ import Tests.Suite
 namespace Tests.Builds
 open Matchmark
 
+/-- Exercises the streaming run with controlled answers. -/
+def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
+  let old : System.FilePath := "Tests/data/elf-claims-old.elf"
+  let new : System.FilePath := "Tests/data/elf-claims-new.elf"
+  let expectedClaim ← Elf.claim old new "clear"
+  let run (folder : System.FilePath) (words : List String) := do
+    let events ← IO.mkRef ([] : List String)
+    let count ← IO.mkRef 0
+    let ask (path : System.FilePath) := do
+      events.modify (· ++ ["ask:" ++ path.fileName.getD ""])
+      let i ← count.get
+      count.set (i + 1)
+      return (words[i]?.getD "unknown", ["reason", "second\nthird"])
+    let say (line : String) := events.modify (· ++ [line])
+    let code ← Builds.answer old new folder ask say
+    return (code, ← events.get)
+  let folder := dir / "answers"
+  let (code, lines) ← run folder ["equivalent", "unknown", "different"]
+  let expected := [
+    "ask:clear.json", s!"changed, equivalent         clear  ({folder / "clear.json"})",
+    "only in new                 extra", "same code                   main",
+    "ask:parse.json", s!"changed, unknown            parse  ({folder / "parse.json"})",
+    "    reason", "    second", "    third", "ask:sum.json",
+    s!"changed, different          sum  ({folder / "sum.json"})", "    reason", "    second", "    third",
+    "data is the same"]
+  let saved ← IO.FS.readFile (folder / "clear.json")
+  let expectedFor (folder : System.FilePath) (words : List String) := Id.run do
+    let mut result := []
+    for (name, word) in [("clear", words[0]!), ("parse", words[1]!), ("sum", words[2]!)] do
+      if name == "parse" then
+        result := result ++ ["only in new                 extra", "same code                   main"]
+      let label := "changed, " ++ word
+      result := result ++ ["ask:" ++ name ++ ".json", label ++
+        String.ofList (List.replicate (28 - label.length) ' ') ++ name ++ s!"  ({folder / (name ++ ".json")})"]
+      if word != "equivalent" then result := result ++ ["    reason", "    second", "    third"]
+    return result ++ ["data is the same"]
+  let errorWords := ["unknown", "error", "unknown"]
+  let unknownWords := ["equivalent", "unknown", "equivalent"]
+  let priorityWords := ["different", "error", "unknown"]
+  let (errorCode, errorLines) ← run (dir / "errors") errorWords
+  let (unknownCode, unknownLines) ← run (dir / "unknown") unknownWords
+  let (priorityCode, priorityLines) ← run (dir / "priority") priorityWords
+  let emptyLines ← IO.mkRef ([] : List String)
+  let table : System.FilePath := "Tests/data/elf-table.elf"
+  let zero ← Builds.answer table table (dir / "zero") (fun _ => pure ("error", []))
+    (fun line => emptyLines.modify (· ++ [line]))
+  let zeroLines ← emptyLines.get
+  let full := dir / "full"
+  IO.FS.createDirAll full
+  IO.FS.writeFile (full / "keep") "unchanged"
+  let tryFolder (path : System.FilePath) := do
+    let said ← IO.mkRef ([] : List String)
+    let result ← (Builds.answer old new path (fun _ => pure ("unknown", []))
+      (fun line => said.modify (· ++ [line]))).toBaseIO
+    let named := match result with | .error e => e.toString.startsWith s!"{path}: " | .ok _ => false
+    return (named && (← said.get).isEmpty)
+  let fullError ← tryFolder full
+  let contents ← IO.FS.readFile (full / "keep")
+  let file := dir / "file"
+  IO.FS.writeFile file "unchanged"
+  let fileError ← tryFolder file
+  let fileContents ← IO.FS.readFile file
+  let blocked := dir / "blocked"
+  IO.FS.createDirAll blocked
+  let id ← IO.Process.output { cmd := "id", args := #["-u"] }
+  let permissions ← (do
+    if id.stdout.trimAscii.toString == "0" then return true
+    let _ ← IO.Process.output { cmd := "chmod", args := #["555", blocked.toString] }
+    let failed ← tryFolder blocked
+    let _ ← IO.Process.output { cmd := "chmod", args := #["755", blocked.toString] }
+    return failed && (← blocked.readDir).isEmpty : IO Bool)
+  let badFile ← (Builds.answer old file (dir / "bad-input") (fun _ => pure ("unknown", []))
+    (fun _ => pure ())).toBaseIO
+  let badNamed := match badFile with | .error e => e.toString.startsWith s!"{file}: " | .ok _ => false
+  let badMade ← (dir / "bad-input").pathExists
+  let raceDir := dir / "race"
+  let race ← (Builds.answer old new raceDir (fun _ => do
+    IO.FS.writeFile (raceDir / "parse.json") "keep"
+    return ("equivalent", [])) (fun _ => pure ())).toBaseIO
+  let raceContents ← IO.FS.readFile (raceDir / "parse.json")
+  let raceRefused := match race with | .error _ => true | .ok _ => false
+  let gone := dir / "old.elf"
+  IO.FS.writeBinFile gone (← IO.FS.readBinFile old)
+  let said ← IO.mkRef ([] : List String)
+  let noClaimCode ← Builds.answer gone new (dir / "no-claim") (fun _ => do
+    IO.FS.removeFile gone
+    return ("equivalent", [])) (fun line => said.modify (· ++ [line]))
+  let noClaimLines ← said.get
+  let noClaimFiles ← (dir / "no-claim").readDir
+  let reason (name : String) : IO String := do
+    let result ← (Elf.claim gone new name).toBaseIO
+    let why := match result with | .error e => e.toString.replace "\n" "?" | .ok _ => "a claim was made"
+    return s!"changed, no claim           {name}: {why}"
+  let noParse ← reason "parse"
+  let noSum ← reason "sum"
+  return .all [
+    check "streamed lines and call order" (code == 1 && lines == expected),
+    check "written claim content" (saved == expectedClaim),
+    check "error exit and lines" (errorCode == 3 && errorLines == expectedFor (dir / "errors") errorWords),
+    check "unknown exit and lines" (unknownCode == 2 && unknownLines == expectedFor (dir / "unknown") unknownWords),
+    check "difference takes precedence" (priorityCode == 1 &&
+      priorityLines == expectedFor (dir / "priority") priorityWords),
+    check "same build exit and lines" (zero == 0 && zeroLines ==
+      ["same code                   add_table", "data is the same"]),
+    check "nonempty folder refused before output" (fullError && contents == "unchanged"),
+    check "file refused before output" (fileError && fileContents == "unchanged"),
+    check "an unreadable program is named and no folder is made" (badNamed && !badMade),
+    check "a new file is never overwritten" (raceRefused && raceContents == "keep"),
+    check "unwritable folder refused before output" permissions,
+    check "claim failure continues without a file" (noClaimCode == 2 && noClaimFiles.size == 1 &&
+      noClaimLines.contains noParse && noClaimLines.contains noSum)]
+
 def suite : Suite := ⟨"builds", fun _ => do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
   let newBytes ← IO.FS.readBinFile "Tests/data/elf-builds-new.elf"
@@ -120,7 +232,36 @@ def suite : Suite := ⟨"builds", fun _ => do
           let symbol := number (header + 16) 4 + 16 * j
           if number (symbol + 12) 1 % 16 == 2 then bytes := bytes.set! (symbol + 8) 0
     return bytes
+  let clean : Builds.Comparison := ⟨[("a", .same), ("b", .changed)], .ok [], []⟩
+  let nasty := ["", ".", "..", "A", "a", "a-2", "A", "CON", "con.txt", "prn", "aux", "nul",
+    "com1", "com9.x", "lpt1", "LPT9.foo", "com0", "lpt10", "x/y", "x\\y", "x:y", "x*y",
+    "x?y", "x\"y", "x<y", "x>y", "x|y", "é", "_", "-", ".hidden", "a b", "a\nb"]
+  let filenames := Builds.fileNames nasty
+  let code := Builds.exitCode clean
+  let runs ← claimRuns
   return .all [
+    runs,
+    check "portable filenames" (Builds.fileNames ["abc-Z_09.txt", ".hidden", "", "a/b", "é"] ==
+      ["abc-Z_09.txt.json", "_hidden.json", "_.json", "a_b.json", "_-2.json"]),
+    check "filename collisions include generated names" (Builds.fileNames ["a", "A", "a-2", "a"] ==
+      ["a.json", "A-2.json", "a-2-2.json", "a-3.json"]),
+    check "windows device names" (Builds.fileNames ["CON", "prn.txt", "Aux", "nul", "com1", "COM9.x",
+      "lpt1", "LPT9.foo", "com0", "lpt10"] ==
+      ["_CON.json", "_prn.txt.json", "_Aux.json", "_nul.json", "_com1.json", "_COM9.x.json",
+       "_lpt1.json", "_LPT9.foo.json", "com0.json", "lpt10.json"]),
+    check "filename length" (Builds.fileNames [String.ofList (List.replicate 101 'a')] ==
+      [String.ofList (List.replicate 100 'a') ++ ".json"]),
+    check "nasty filenames are unique ignoring case" (filenames.length == nasty.length &&
+      (filenames.map String.toLower).eraseDups.length == nasty.length),
+    check "equivalent changed function" (code [("b", .equivalent)] == 0),
+    check "missing answer" (code [] == 2),
+    check "unknown and no claim" (code [("b", .unknown)] == 2 && code [("b", .noClaim)] == 2),
+    check "error and difference precedence" (code [("b", .error)] == 3 &&
+      code [("b", .error), ("c", .different)] == 1),
+    check "other function states" ([Builds.State.onlyOld, .onlyNew, .duplicate, .uncovered "x",
+      .unreadable "x"].all fun state => Builds.exitCode ⟨[("a", state)], .ok [], []⟩ [] == 2),
+    check "data and outside affect exit" (Builds.exitCode ⟨[], .ok ["x"], []⟩ [] == 2 &&
+      Builds.exitCode ⟨[], .error "x", []⟩ [] == 2 && Builds.exitCode ⟨[], .ok [], ["x"]⟩ [] == 2),
     check "entry address changed" (textOf tableBytes otherEntry ==
       some (2, "same code                   add_table\ndata is the same\nentry address differs\n")),
     check "code past a symbol changed" ((textOf shortSymbol changedTail).any fun (code, out) =>

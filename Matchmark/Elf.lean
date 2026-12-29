@@ -198,7 +198,7 @@ def whyNotReadable (b : ByteArray) : Parse String := do
   let mut msg := s!"this file is for {name}"
   unless elfClass == 1 do msg := msg ++ "; it is 64-bit"
   unless data == 1 do msg := msg ++ "; it stores the highest byte of a number first"
-  return msg ++ "; matchmark claim reads 32-bit little-endian RISC-V files; see " ++
+  return msg ++ "; Matchmark reads 32-bit little-endian RISC-V files; see " ++
     s!"{processorGuide} to add your processor"
 
 /-- A supported ELF file and its sections. -/
