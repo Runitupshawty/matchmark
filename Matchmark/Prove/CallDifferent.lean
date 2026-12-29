@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.CallRuns
+import Matchmark.Prove.Input
 import Matchmark.Prove.Workshop
 import Matchmark.Trusted.ClaimFile
 import Matchmark.Show
@@ -12,10 +13,12 @@ import Matchmark.Show
 
 The search tries inputs and answers of the named functions in trial runs (`Matchmark/Prove/CallRuns.lean`). An
 example is the registers and memory at the start, the stack, and one answer for each call, the same on both sides.
-The numbers come from a small set: zero, one, numbers at the ends of the ranges of signed and unsigned words, and the
-constants in the code. When the runs show a difference that counts, the search evaluates `CallCheck.check` for the
-example. If that holds, it makes the example simpler while the check still holds, and writes a proof that applies
-`CallCheck.different_of_check` to it. The judge decides whether the proof holds.
+The numbers come from a small set: zero, one, numbers at the ends of the ranges of signed and unsigned words, the
+constants in the code, and the ends of the ranges in the conditions. Registers get numbers at the start that meet the
+conditions on the compared function, and an example that still does not meet them is not tried. When the
+runs show a difference that counts, the search evaluates `CallCheck.check` for the example. If that holds, it makes the
+example simpler while the check still holds, and writes a proof that applies `CallCheck.different_of_check` to it. The
+judge decides whether the proof holds.
 
 Nothing here is trusted.
 -/
@@ -54,10 +57,14 @@ def Example.input (e : Example) : CallRuns.Input where
     let byte (k : Nat) := (e.bytes.lookup (place + .ofNat 32 k)).getD 0#8
     byte 3 ++ byte 2 ++ byte 1 ++ byte 0
 
+/-- Whether the claim says something about this input: the description of the compared function covers it. -/
+def Example.ready (c : Calls.Claim) (e : Example) : Bool :=
+  decide (c.function.Ready e.stack e.state.regs)
+
 /-- Whether the check that the proof makes holds, evaluated here -/
 def Example.holds (c : Calls.Claim) (e : Example) : Bool :=
   let s := e.state
-  decide (c.function.Ready e.stack s.regs) &&
+  e.ready c &&
     check c e.stack s steps e.answers (.at c.function.left [] s) (.at c.function.right [] s)
 
 /-! ## Numbers to try -/
@@ -88,10 +95,19 @@ private def constants (pieces : List Piece) : List Word :=
       | _ => none
     (single ++ sums).flatMap fun v => [v, v + 1#32, v - 1#32]
 
-/-- Numbers at the ends of the ranges, and the constants of the code -/
+/-- The numbers at the ends of what a condition allows -/
+private def limits : Cond → List Word
+  | .eq _ v => [v]
+  | .below _ v => [v - 1#32]
+  | .multipleOf _ n => [.ofNat 32 n]
+  | .signed _ bits => let top : Word := 1#32 <<< (bits - 1); [top - 1#32, -top]
+  | .apart .. => []
+
+/-- Numbers at the ends of the ranges, the constants of the code, and the limits in the conditions -/
 def numbers (c : Calls.Claim) : Array Word :=
   (#[0#32, 1#32, 2#32, 0xffffffff#32, 0x7fffffff#32, 0x80000000#32, 0xff#32, 0x80#32, 0xffff#32, 0x8000#32] ++
-    (constants c.left ++ constants c.right).toArray).toList.eraseDups.toArray
+    (constants c.left ++ constants c.right ++
+      (c.function :: c.calls).flatMap (·.assume.flatMap limits)).toArray).toList.eraseDups.toArray
 
 /-- One of the numbers, or zero for most choices of a sparse kind -/
 private def pick (pool : Array Word) (dense : Bool) (key : List Nat) : Word :=
@@ -131,9 +147,11 @@ def Example.ofSeed (c : Calls.Claim) (pool : Array Word) (seed : Nat) : Example 
   let value (key : List Nat) : Word := if zero then 0#32 else pick pool dense (seed :: key)
   let mut registers : List (Reg × Word) := free.map fun i => (i, value [1, i.toNat])
   registers := (1#5, returnAddress) :: (2#5, stackPointer) :: registers
-  -- conditions that fix a register
+  -- numbers that meet the conditions, if the search finds some
+  registers := registers.map fun (i, v) => (i, fitted c.function.assume i v)
   for cond in c.function.assume do
     if let .eq i v := cond then registers := registers.map fun (j, w) => if i == j then (j, v) else (j, w)
+  if let some moved := ({ registers } : Prove.Input).moved c.function.assume then registers := moved.registers
   let r : Regs := fun i => if i = 0#5 then 0#32 else (registers.lookup i).getD 0#32
   let S := stackFor c r
   let byteOf (key : List Nat) : BitVec 8 := (value key).setWidth 8
@@ -202,7 +220,7 @@ def simplify (c : Calls.Claim) (e : Example) : Example := simplifyWhile (·.hold
 /-- The example with as few numbers as a difference at the same place needs, which perhaps does not count -/
 def simplifyPerhaps (c : Calls.Claim) (e : Example) (d : Difference) : Example × Difference :=
   let same (e : Example) := match compare c e.input e.answer with
-    | some d' => d'.place == d.place && d'.call == d.call && !e.holds c
+    | some d' => d'.place == d.place && d'.call == d.call && e.ready c && !e.holds c
     | none => false
   let e := simplifyWhile same e
   (e, (compare c e.input e.answer).getD d)
@@ -298,7 +316,7 @@ structure Found where
   shown : Option Example := none
   /-- the first difference that perhaps does not count, and the example that showed it -/
   perhaps : Option (Example × Difference) := none
-  /-- how many examples were tried -/
+  /-- how many examples were tried, all with an input that the claim says something about -/
   tried : Nat := 0
 
 /-- Tries examples until the check holds for one or the time in milliseconds runs out. -/
@@ -309,7 +327,8 @@ def find (c : Calls.Claim) (milliseconds : Nat) (trials : Nat := 2000) : IO Foun
   for seed in [:trials] do
     if (← IO.monoMsNow) > deadline && seed > 0 then break
     let e := Example.ofSeed c pool seed
-    found := { found with tried := seed + 1 }
+    if !e.ready c then continue
+    found := { found with tried := found.tried + 1 }
     match compare c e.input e.answer with
     | some d =>
       if d.counts && e.holds c then return { found with shown := some e }
