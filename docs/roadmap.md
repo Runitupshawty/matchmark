@@ -116,7 +116,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
   [proofs](../tasks/prove-calls.md), and [claims from compiled programs](../tasks/calls-from-elf.md)
 - [ ] Code whose [global variables moved](../tasks/moved-variables.md) to other addresses
 - [x] List [which functions differ](../tasks/compare-builds.md) between two builds of a program
-- [ ] [Answer for each of them](../tasks/builds-claims.md)
+- [x] [Answer for each of them](../tasks/builds-claims.md)
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree

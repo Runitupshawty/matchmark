@@ -246,7 +246,7 @@ def suite : Suite := ⟨"Elf", fun _ => do
       "this file is for an unknown processor (ELF machine 250);"),
     check "says what claim reads and links the guide" (aarch64 ==
       ("this file is for AArch64 (ELF machine 183); it is 64-bit; " ++
-       "matchmark claim reads 32-bit little-endian RISC-V files; see " ++
+       "Matchmark reads 32-bit little-endian RISC-V files; see " ++
        "https://github.com/Runitupshawty/matchmark/blob/main/docs/adding-a-processor.md to add your processor")),
     check "damaged class bytes" damagedClass,
     check "damaged byte order bytes" damagedData,
