@@ -114,6 +114,7 @@ matches hardware.
 | [`Trusted/ArmClaim.lean`](../Matchmark/Trusted/ArmClaim.lean) | Arm verdicts mean something else than this page says |
 | [`Trusted/Claim.lean`](../Matchmark/Trusted/Claim.lean) | `equivalent` and `different` mean something else than this page says |
 | [`Trusted/Calls.lean`](../Matchmark/Trusted/Calls.lean) | Verdicts about [code with calls](design/calls.md) mean something else than that page says |
+| [`Trusted/Variables.lean`](../Matchmark/Trusted/Variables.lean) | Verdicts about [code whose variables moved](design/moved-variables.md) mean something else than that page says |
 | [`Trusted/ClaimFile.lean`](../Matchmark/Trusted/ClaimFile.lean) | Another question is answered than the one in your file |
 | [`Trusted/Challenge.lean`](../Matchmark/Trusted/Challenge.lean) | Another statement is proved than the one for your question |
 | [`Trusted/Project.lean`](../Matchmark/Trusted/Project.lean) | The judge works with other files or tools than it should |

@@ -2,7 +2,7 @@
 title: Name the stack frame in claims from compiled files
 milestone: 5
 order: 89
-status: open
+status: done
 needs: builds-claims
 size: medium
 touches: Matchmark/Elf.lean, Matchmark/Builds.lean, docs/claim-file.md, Tests/Elf.lean, Tests/Cli.lean
