@@ -6,6 +6,7 @@ import Matchmark.Cli
 import Tests.Different
 import Tests.Samples
 import Tests.Judge
+import Tests.CallPairs
 
 /-! Checks the command: what it prints, its exit codes, and certificates. -/
 
@@ -669,6 +670,36 @@ def buildFormats (dir : FilePath) : IO Result := do
     agree sameClaimed 0 [("same code", "add_table")],
     ← buildNames dir]
 
+/-- A name of a function with a line break, a carriage return, an escape character and U+202E -/
+def oddName : String := "g\nequivalent\r\x1b[2J\u202e"
+
+/-- Whether no line of an answer starts with the second part of `oddName`, and none of its odd characters is there -/
+def clean (output : String) : Bool :=
+  !((output.splitOn "\n").any (·.startsWith "equivalent")) &&
+    !output.any fun c => c == '\r' || c == '\x1b' || c == '\u202e'
+
+/-- `compare` on a claim with calls whose called function has `oddName` -/
+def oddNames (dir : FilePath) : IO Result := do
+  let c := { Tests.Calls.otherOrder with
+    calls := Tests.Calls.otherOrder.calls.map fun g => if g.name == "g" then { g with name := oddName } else g }
+  let path := dir / "odd-names.json"
+  IO.FS.writeFile path (ClaimFile.renderAny (.calls c))
+  let found ← respond ["compare", path.toString]
+  -- a search that gives a line with the name as it is: `compare` itself must make it printable
+  let posing : Search := fun claim d seconds => do
+    match ← Prove.propose claim d seconds with
+    | .callsDifferent lines exported =>
+      return .callsDifferent (lines ++ [s!"  Call 3, of {oddName}, answers zeros."]) exported
+    | other => return other
+  let text ← respond ["compare", path.toString] posing
+  let markdown ← respond ["compare", path.toString, "--markdown"] posing
+  return .all [
+    expect "a called function with an odd name" found "different" 1 "At call 1 the left side calls g?equivalent",
+    check s!"its name poses as no line of the answer:\n{found.1}" (clean found.1),
+    check s!"a line from the search poses as no line of the answer:\n{text.1}" <|
+      text.2 == 1 && clean text.1 && text.1.contains "Call 3, of g?equivalent",
+    check s!"nor in Markdown:\n{markdown.1}" (markdown.2 == 1 && clean markdown.1)]
+
 def suite : Suite where
   name := "command"
   run _ := IO.FS.withTempDir fun dir => do
@@ -933,6 +964,6 @@ def suite : Suite where
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
       buildCommands, buildProofs dir, buildRules dir, buildFormats dir, outputs dir,
-      certificates dir same differs, markdown dir same differs, withCalls dir same] ++ refused
+      certificates dir same differs, markdown dir same differs, withCalls dir same, oddNames dir] ++ refused
 
 end Tests.Cli

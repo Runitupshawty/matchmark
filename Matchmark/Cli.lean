@@ -307,7 +307,7 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
         | .ok (c, checkers, exported) =>
           answers.forM (Prove.Kept.keep · c checkers exported)
           -- what the search says that the inputs and answers of a proof about calls show; the proof says the rest
-          let shown := match proposal with | .callsDifferent shown _ => shown | _ => []
+          let shown := match proposal with | .callsDifferent shown _ => shown.map Show.printable | _ => []
           pure (c, checkers, exported, false, shown)
     let answer := Answer.verdict c checkers
     let answer := { answer with

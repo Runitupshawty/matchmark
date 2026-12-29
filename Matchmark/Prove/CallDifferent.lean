@@ -257,7 +257,7 @@ def differenceText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
       | _, _ => none
   let text := match d.place, values with
     | .function l r, _ =>
-      let side (name : Option String) := match name with | some g => s!"calls {g}" | none => "returns"
+      let side (name : Option String) := match name with | some g => s!"calls {Show.printable g}" | none => "returns"
       s!"{at'} the left side {side l} and the right side {side r}."
     | .register i, some (l, r, _, _) =>
       s!"{at'}, {regText i} is {hex (Fast.get l i)} on the left and {hex (Fast.get r i)} on the right."
@@ -281,7 +281,7 @@ def differenceText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
 def Example.lines (c : Calls.Claim) (e : Example) : List String :=
   let calls := e.replies.zipIdx.map fun (r, k) =>
     let name := match (runs c e.input e.answer).left.calls[k]? with
-      | some event => event.function.name
+      | some event => Show.named event.function
       | none => "the function"
     s!"  Call {k + 1}, of {name}, answers " ++ (replyText e.stack r).getD "zeros" ++ "."
   let difference := match compare c e.input e.answer with
@@ -343,7 +343,7 @@ private def uncovered (S : Stack) (k : Option Nat) (left right : Run) : Option S
     |>.mergeSort (fun a b => a.1.2 ≤ b.1.2) |>.head?
   match call with
   | some ((event, n), side) =>
-    some (s!"At call {n + 1} on the {side} side, the description of {event.function.name} does not cover the " ++
+    some (s!"At call {n + 1} on the {side} side, the description of {Show.named event.function} does not cover the " ++
       s!"call: {notReady event.function S event.values}. Only calls that the descriptions cover count.")
   | none =>
     let misaligned (side : String) : Stop → Option String
@@ -378,7 +378,7 @@ private def movedText (S T : Stack) (d : Difference) (called : Option Calls.Func
       let field := if i ∈ g.args then some "arguments" else if i ∈ g.mayRead then some "mayRead" else none
       match field with
       | some field => s!"{regText i} holds an address in the stack, {another}, so it cannot be in `{field}` " ++
-          s!"of {g.name}: leave it out of `{field}`, and name the memory at that address in `memory`."
+          s!"of {Show.named g}: leave it out of `{field}`, and name the memory at that address in `memory`."
       | none => s!"{regText i} holds an address in the stack, {another}. {notShown}"
   | .register i, none =>
     if address i then s!"{regText i} holds an address in the stack, {another}. {notShown}"
@@ -392,9 +392,9 @@ def perhapsText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
   let called : Option Calls.Function := d.call.bind fun k => (left.calls[k - 1]?).map (·.function)
   let other := match d.place, called with
     | .register i, some g =>
-      if i ∈ g.mayRead then s!"{g.name} perhaps reads {regText i}: only a register that it reads for certain counts."
-      else s!"Only registers that {g.name} reads for certain count at the call."
-    | .byte .., some g => s!"Only bytes of the parts that {g.name} reads count at the call, and only while both " ++
+      if i ∈ g.mayRead then s!"{Show.named g} perhaps reads {regText i}: only a register that it reads for certain counts."
+      else s!"Only registers that {Show.named g} reads for certain count at the call."
+    | .byte .., some g => s!"Only bytes of the parts that {Show.named g} reads count at the call, and only while both " ++
       "stacks are at the same place."
     | .function .., _ => "A description does not cover the call, or the side that returns does not return to a " ++
       "multiple of four."

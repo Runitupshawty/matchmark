@@ -161,6 +161,17 @@ def constantOfTwo : Calls.Claim := claim { f with results := [10#5] }
   [0xff010113#32, 0x00112623#32, 0x7f9010ef#32, 0x00000513#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
   [{ g with results := [10#5] }]
 
+/-- The claim with `Tests.Cli.oddName` for each called function -/
+def oddlyNamed (c : Calls.Claim) : Calls.Claim :=
+  { c with calls := c.calls.map ({ · with name := Tests.Cli.oddName }) }
+
+/-- Whether the lines of the simplest example that the search finds hold no odd character of the name -/
+def plainLines (c : Calls.Claim) : IO (Bool × List String) := do
+  let some e := (← find c 5000).shown | return (false, [])
+  let lines := (simplify c e).lines c
+  let plain := lines.all fun line => !line.any fun ch => ch == '\n' || ch == '\r' || ch == '\x1b' || ch == '\u202e'
+  return (plain && lines.any (·.contains "g?equivalent"), lines)
+
 /-- Whether the search finds an example for which the check of the proof holds -/
 def found (c : Calls.Claim) : IO Bool := do
   let result ← find c 5000
@@ -200,6 +211,11 @@ def compared (dir : FilePath) : IO Result := do
       "At call 1 the left side calls g and the right side returns."
   let kept ← if ← answers.pathExists then
       pure ((← answers.readDir).toList.map (·.fileName) |>.filter (· ≠ "lock")) else pure []
+  let odd ← [("a register that the called function perhaps reads", perhapsRead),
+    ("an address in the stack among the arguments", addressArgument)].mapM fun (label, c) => do
+      let answer ← respond ["compare", ← file s!"odd-{label}.json" (oddlyNamed c)]
+      return check s!"{label}, with an odd name: the reason holds the name only printable\n{answer.1}" <|
+        answer.2 == 2 && Tests.Cli.clean answer.1 && answer.1.contains "g?equivalent"
   return .all ([
     Tests.Cli.expect "a difference in a register that the function perhaps reads" (← respond ["compare", perhapsFile])
       "unknown" 2 "At call 1, a1 is 0x00000001 on the left and 0x00000002 on the right.",
@@ -221,7 +237,7 @@ def compared (dir : FilePath) : IO Result := do
         "Code that shows such an address is not equivalent"),
     Tests.Cli.expect "a constant of lui and addi" (← respond ["compare", ← file "constant.json" constantOfTwo])
       "different" 1 "Call 1, of g, answers a0 = 0x12345678.",
-    check s!"a proof about calls is not kept: {kept}" kept.isEmpty] ++ keptTwice)
+    check s!"a proof about calls is not kept: {kept}" kept.isEmpty] ++ keptTwice ++ odd)
 
 def suite : Suite where
   name := "find call differences"
@@ -242,7 +258,11 @@ def suite : Suite where
       ("an address in the stack only in the memory of g", addressInMemory)].mapM fun (label, c) => do
         return check s!"{label}: no trial run differs" (← quiet c)
     let constant ← finds "a constant of lui and addi" constantOfTwo true
+    let named ← [("a call that is left out", leftOut), ("a constant of lui and addi", constantOfTwo)].mapM
+      fun (label, c) => do
+        let (ok, lines) ← plainLines (oddlyNamed c)
+        return check s!"{label}, with an odd name: the example lines hold the name only printable\n{lines}" ok
     let simple := check "a difference that perhaps does not count is shown with few numbers" perhapsSimplified
-    return .all (pairs ++ alike ++ same ++ [constant, simple, ← compared dir])
+    return .all (pairs ++ alike ++ same ++ named ++ [constant, simple, ← compared dir])
 
 end Tests.CallDifferent
