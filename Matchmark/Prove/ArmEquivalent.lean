@@ -80,7 +80,8 @@ def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : I
     | .input rows =>
       -- the conditions may say themselves that `lr` is even, or that `sp` is not a multiple of four
       if !odd rows then
-        return .failed "The conditions rule out that the lowest bit of `lr` is one at the end, so nothing returns."
+        return .failed <| "No permitted input leaves the lowest bit of `lr` one at the end of both sides, " ++
+          "so they never both return."
       if aligned rows then return .refuted (fromRows rows)
       match ← solve { problem with known := oddKnown ++ alignedKnown ++ problem.known } with
       | .failed reason => return .failed reason
