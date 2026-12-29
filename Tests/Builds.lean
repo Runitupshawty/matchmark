@@ -121,6 +121,137 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
     check "claim failure continues without a file" (noClaimCode == 2 && noClaimFiles.size == 1 &&
       noClaimLines.contains noParse && noClaimLines.contains noSum)]
 
+/-- What a run with these rules writes for each changed function, or the message and whether it did anything. -/
+private def claimsWith (dir : System.FilePath) (tag : String) (rules : Option String) :
+    IO (Except String (List String)) := do
+  let file ← rules.mapM fun text => do
+    let file := dir / s!"{tag}.rules.json"
+    IO.FS.writeFile file text
+    pure file
+  let folder := dir / tag
+  let said ← IO.mkRef false
+  let result ← (Builds.answer "Tests/data/elf-claims-old.elf" "Tests/data/elf-claims-new.elf" folder
+    (fun _ => do said.set true; return ("unknown", [])) (fun _ => said.set true) file).toBaseIO
+  match result with
+  | .ok _ => return .ok (← ["clear", "parse", "sum"].mapM fun name => IO.FS.readFile (folder / s!"{name}.json"))
+  | .error e =>
+    let quiet := !(← said.get) && !(← folder.pathExists)
+    return .error (if quiet then e.toString else "something was done before: " ++ e.toString)
+
+/-- The claims that rules give, in full, and the rules that are refused. -/
+private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
+  let old : System.FilePath := "Tests/data/elf-claims-old.elf"
+  let new : System.FilePath := "Tests/data/elf-claims-new.elf"
+  let standard ← ["clear", "parse", "sum"].mapM (Elf.claim old new)
+  -- the claims as `matchmark claim` writes them, with the lines from `mayDiffer` on replaced
+  let claim (left right : List String) (format : Nat) (assume mayDiffer memory : Option (List String)) :=
+    let list (key : String) (items : List String) :=
+      if items.isEmpty then s!"\"{key}\": []" else s!"\"{key}\": [{", ".intercalate items}]"
+    let fields := [("assume", assume), ("format", some [toString format]), ("left", some (left.map (s!"\"{·}\""))),
+      ("mayDiffer", mayDiffer), ("memory", memory), ("processor", some ["\"rv32i\""]),
+      ("right", some (right.map (s!"\"{·}\"")))]
+    let j := "{" ++ ",".intercalate (fields.filterMap fun (key, items) => items.map fun items =>
+      if key == "format" || key == "processor" then s!"\"{key}\": {items.head!}" else list key items) ++ "}"
+    (Lean.Json.parse j).map (·.pretty ++ "\n") |>.toOption.getD j
+  let clear := claim ["00150513", "00008067"] ["00150513", "00050513", "00008067"]
+  let parse := claim ["00052503", "00008067"] ["00052503", "00150513", "00008067"]
+  let sum := claim ["00150513", "00008067"] ["00250513", "00008067"]
+  let usual := ["\"a1-a7\"", "\"t0-t6\""]
+  let a0 := "{\"register\": \"a0\", \"below\": \"0x00000010\"}"
+  let a1 := "{\"register\": \"a1\", \"equals\": \"0x00000007\"}"
+  let aligned := "{\"register\": \"a0\", \"multipleOf\": 4}"
+  let part (name reg : String) (size : Nat) (access : String) (offset : Int) := "{\"name\": \"" ++ name ++
+    "\", \"at\": \"" ++ reg ++ "\", \"bytes\": " ++ toString size ++ ", \"access\": \"" ++ access ++
+    "\", \"offset\": " ++ toString offset ++ "}"
+  -- global fields; `sum` replaces two of them and takes the third; `parse` replaces the third
+  let global ← claimsWith dir "global" (some
+    "{\"all\": {\"mayDiffer\": [\"t0\"], \"assume\": [{\"register\": \"a0\", \"below\": \"16\"}]}}")
+  let mixed ← claimsWith dir "mixed" (some ("{\"all\": {\"mayDiffer\": [\"t0\"], " ++
+    "\"assume\": [{\"register\": \"a0\", \"below\": \"16\"}]}, \"functions\": {" ++
+    "\"sum\": {\"mayDiffer\": [\"a0-a1\"], \"assume\": [{\"register\": \"x11\", \"equals\": \"7\"}]}, " ++
+    "\"parse\": {\"memory\": [{\"name\": \"in\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}]}, " ++
+    "\"main\": {\"mayDiffer\": []}, \"extra\": {}}}"))
+  -- an empty list replaces; fields that no rule gives stay as `matchmark claim` writes them
+  let omitted ← claimsWith dir "omitted" (some ("{\"functions\": {" ++
+    "\"clear\": {\"mayDiffer\": []}, \"sum\": {\"assume\": [{\"register\": \"a0\", \"multipleOf\": 4}]}}}"))
+  let apart ← claimsWith dir "apart" (some ("{\"all\": {\"memory\": [" ++
+    "{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}, " ++
+    "{\"name\": \"y\", \"at\": \"sp\", \"bytes\": 8, \"access\": \"scratch\", \"offset\": -8}], " ++
+    "\"assume\": [{\"apart\": [\"x\", \"y\"]}]}, \"functions\": {\"sum\": {\"memory\": [], \"assume\": []}, \"parse\": {\"mayDiffer\": []}}}"))
+  let parts := [part "part1" "a0" 4 "read" 0, part "part2" "sp" 8 "scratch" (-8)]
+  let apartRule := ["{\"apart\": [\"part1\", \"part2\"]}"]
+  let none ← claimsWith dir "none" Option.none
+  let empty ← claimsWith dir "empty" (some "{}")
+  let emptyObjects ← claimsWith dir "empty-objects" (some "{\"all\": {}, \"functions\": {\"sum\": {}}}")
+  let refusals : List (String × String) := [
+    ("{", "this is not valid JSON: "),
+    ("[]", "an object is needed here"),
+    ("{\"every\": {}}", "unknown key 'every'"),
+    ("{\"all\": [], \"functions\": {}}", "all: an object is needed here"),
+    ("{\"functions\": []}", "functions: an object is needed here"),
+    ("{\"all\": {\"left\": []}}", "all: unknown key 'left'"),
+    ("{\"all\": {\"mayDiffer\": \"a0\"}}", "all: mayDiffer: a list is needed here"),
+    ("{\"all\": {\"mayDiffer\": [\"q0\"]}}", "all: mayDiffer: entry 1: unknown register 'q0'"),
+    ("{\"all\": {\"assume\": [{\"register\": \"a0\"}]}}",
+      "all: assume: entry 1: exactly one of the keys 'equals' and 'below' is needed"),
+    ("{\"all\": {\"memory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 0, \"access\": \"read\"}]}}",
+      "all: memory: entry 1: bytes must be a whole number from 1 to 4294967296"),
+    ("{\"all\": {\"assume\": [{\"apart\": [\"x\", \"y\"]}]}}", "all: assume: entry 1: unknown part 'x'"),
+    ("{\"functions\": {\"nope\": {}}}", "functions: nope: neither program has a function of this name"),
+    ("{\"functions\": {\"sum\": 1}}", "functions: sum: an object is needed here"),
+    ("{\"functions\": {\"sum\": {\"compareFlags\": true}}}", "functions: sum: unknown key 'compareFlags'"),
+    ("{\"functions\": {\"main\": {\"assume\": 1}}}", "functions: main: assume: a list is needed here"),
+    ("{\"functions\": {\"sum\": {}, \"sum\": {}}}", "duplicate object key \"sum\""),
+    ("{\"all\": {\"memory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}, " ++
+      "{\"name\": \"y\", \"at\": \"a1\", \"bytes\": 4, \"access\": \"read\"}], " ++
+      "\"assume\": [{\"apart\": [\"x\", \"y\"]}]}, \"functions\": {\"sum\": {\"memory\": []}}}",
+      "functions: sum: with `assume` of `all`: assume: entry 1: unknown part 'x'")]
+  let refused ← refusals.zipIdx.mapM fun ((rules, message), i) => do
+    let tag := s!"refused-{i}"
+    let got ← claimsWith dir tag (some rules)
+    let file := s!"{dir / s!"{tag}.rules.json"}: "
+    return check s!"refused {rules}: {repr got}" (match got with
+      | .error e => e.startsWith file && ((e.drop file.length).startsWith message || e.contains message)
+      | .ok _ => false)
+  let missing ← (Builds.answer old new (dir / "missing") (fun _ => pure ("unknown", [])) (fun _ => pure ())
+    (some (dir / "no-rules.json"))).toBaseIO
+  let is (label : String) (got : Except String (List String)) (want : List String) :=
+    check s!"{label}: {repr got}" (got.toOption == some want)
+  -- the processor of these files has more than the code of the claim shows, and it stays
+  let multiplying : System.FilePath := "Tests/data/elf-m.o"
+  let compressed : System.FilePath := "Tests/data/elf-mac.o"
+  IO.FS.writeFile (dir / "processor.rules.json") "{\"all\": {\"mayDiffer\": []}}"
+  let _ ← Builds.answer multiplying compressed (dir / "processor") (fun _ => pure ("unknown", [])) (fun _ => pure ())
+    (some (dir / "processor.rules.json"))
+  let kept ← IO.FS.readFile (dir / "processor" / "example.json")
+  let plain ← Elf.claim multiplying compressed "example"
+  let but := (Lean.Json.parse plain).map fun j => (j.setObjVal! "mayDiffer" (Lean.Json.arr #[])).pretty ++ "\n"
+  return .all <| refused ++ [
+    check s!"rules keep the processor and the code\n{kept}" (but.toOption == some kept &&
+      plain.contains "\"rv32imc\""),
+    is "claims without rules are those of `matchmark claim`" none standard,
+    is "empty rules change nothing" empty standard,
+    is "empty objects change nothing" emptyObjects standard,
+    is "global rules" global [
+      clear 1 (some [a0]) (some ["\"t0\""]) Option.none,
+      parse 1 (some [a0]) (some ["\"t0\""]) Option.none,
+      sum 1 (some [a0]) (some ["\"t0\""]) Option.none],
+    is "a field of a function replaces that of all" mixed [
+      clear 1 (some [a0]) (some ["\"t0\""]) Option.none,
+      parse 2 (some [a0]) (some ["\"t0\""]) (some [part "part1" "a0" 4 "read" 0]),
+      sum 1 (some [a1]) (some ["\"a0\"", "\"a1\""]) Option.none],
+    is "what no rule gives stays" omitted [
+      clear 1 Option.none (some []) Option.none,
+      parse 1 Option.none (some usual) Option.none,
+      sum 2 (some [aligned]) (some usual) Option.none],
+    is "memory and apart" apart [
+      clear 2 (some apartRule) (some usual) (some parts),
+      parse 2 (some apartRule) (some []) (some parts),
+      sum 1 (some []) (some usual) Option.none],
+    check "a missing rules file is named and no folder is made" ((match missing with
+      | .error e => e.toString.startsWith s!"{dir / "no-rules.json"}: "
+      | .ok _ => false) && !(← (dir / "missing").pathExists))]
+
 def suite : Suite := ⟨"builds", fun _ => do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
   let newBytes ← IO.FS.readBinFile "Tests/data/elf-builds-new.elf"
@@ -240,8 +371,9 @@ def suite : Suite := ⟨"builds", fun _ => do
   let filenames := Builds.fileNames nasty
   let code := Builds.exitCode clean
   let runs ← claimRuns
+  let rules ← rulesRuns
   return .all [
-    runs,
+    runs, rules,
     check "portable filenames" (Builds.fileNames ["abc-Z_09.txt", ".hidden", "", "a/b", "é"] ==
       ["abc-Z_09.txt.json", "_hidden.json", "_.json", "a_b.json", "_-2.json"]),
     check "filename collisions include generated names" (Builds.fileNames ["a", "A", "a-2", "a"] ==
