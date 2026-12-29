@@ -49,6 +49,7 @@ private def judged (c : Claim) (seconds : Nat := 120) :
     | .equivalent exported _ => pure (Verdict.equivalent, none, exported)
     | .different input exported => pure (.different, some input, exported)
     | .armDifferent .. => return .error "a proof about Arm code"
+    | .callsDifferent .. => return .error "a proof about calls"
     | .none reason => return .error reason
   -- the folder goes away, so the proof is kept elsewhere
   let kept ← IO.FS.createTempFile

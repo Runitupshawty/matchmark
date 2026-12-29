@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Calls
+import Matchmark.Prove.CallCheck
 import Matchmark.Prove.Memory
 import Matchmark.Prove.Loops
 import Matchmark.Prove.ArmRun
@@ -40,6 +41,7 @@ open System (FilePath)
 def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Memory.lean", include_str "Memory.lean"),
   ("Matchmark/Prove/Calls.lean", include_str "Calls.lean"),
+  ("Matchmark/Prove/CallCheck.lean", include_str "CallCheck.lean"),
   ("Matchmark/Prove/Loops.lean", include_str "Loops.lean"),
   ("Matchmark/Prove/Joined.lean", include_str "Joined.lean"),
   ("Matchmark/Prove/ArmRun.lean", include_str "ArmRun.lean"),

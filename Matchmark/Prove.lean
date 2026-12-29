@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Different
 import Matchmark.Prove.ArmDifferent
+import Matchmark.Prove.CallDifferent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
 import Matchmark.Prove.InStep
@@ -29,6 +30,8 @@ inductive Proposal
   /-- with an input on which the two pieces of code disagree -/
   | different (input : Input) (exported : FilePath)
   | armDifferent (input : ArmDifferent.Input) (exported : FilePath)
+  /-- for a claim with calls, with lines that say what the inputs and answers of the proof show -/
+  | callsDifferent (shown : List String) (exported : FilePath)
   /-- no proof, and why -/
   | none (reason : String)
 
@@ -128,6 +131,30 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   if let some v := trials.input then return ← different v
   return .none <| s!"{ArmDifferent.text trials} There is no proof that the results are always the same.\n{reason}"
 
+/--
+The same for code with calls. The search looks only for a difference: there is no search for proofs that both
+sides do the same.
+-/
+def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+  let deadline := (← IO.monoMsNow) + 1000 * seconds
+  let left : IO Nat := return deadline - (← IO.monoMsNow)
+  let found ← CallDifferent.find claim ((← left) / 2)
+  match found.shown with
+  | some e =>
+    let e := CallDifferent.simplify claim e
+    let workshop ← Workshop.setUpCalls dir claim
+    match ← CallDifferent.prove workshop claim e (max 10 ((← left) / 1000)) with
+    | .ok exported => return .callsDifferent (e.lines claim) exported
+    | .error messages =>
+      return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
+  | none =>
+    let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
+    match found.perhaps with
+    | some (e, d) =>
+      let (e, d) := CallDifferent.simplifyPerhaps claim e d
+      return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
+    | none => return .none (tried ++ "both sides did the same. Matchmark has no proofs that they always do.")
+
 /-- What the trial runs before an `equivalent` got to, if the search made some. -/
 def Proposal.reached : Proposal → Option Search.Reached
   | .equivalent _ reached => reached
@@ -137,6 +164,6 @@ def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO P
   match claim with
   | .rv32 c => proposeRv c dir seconds
   | .armv6m c => proposeArm c dir seconds
-  | .calls _ => return .none "Matchmark has no search for proofs about calls."
+  | .calls c => proposeCalls c dir seconds
 
 end Matchmark.Prove

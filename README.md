@@ -141,7 +141,8 @@ from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all op
 | Branches and loops | Up to 4,096 steps for each input | Matchmark finds differences, with up to 4,096 steps for each input, but does not prove that there are none |
 | Jumps to an address in a register | Only `ret` | Only returns with `bx`; proofs only with `bx lr` |
 | Memory | In the [parts of it that the claim names](docs/claim-file.md#memory): differences with every load and store, proofs where each address is a register's first value plus a constant, as in a stack frame, an array of fixed length or a copy from one buffer to another, or in a [table of up to 256 numbers](docs/how-it-works.md#tables) | Not covered |
-| Calls, interrupts, system instructions, floating point | Not covered | Not covered |
+| Calls | `jal` to functions that the [claim describes](docs/design/calls.md): differences, with what each call answers, but no proofs that there are none | Not covered |
+| Interrupts, system instructions, floating point | Not covered | Not covered |
 
 An input that gets to something that is not covered rules out `equivalent`, and the answer names the reason.
 
