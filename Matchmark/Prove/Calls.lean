@@ -17,6 +17,8 @@ They show that the definitions in `Matchmark/Trusted/Calls.lean` fit together:
 * `Claim.Equivalent.meets`: what the answer `equivalent` says about runs in which the named functions run too.
 
 `Side.stops_at_call` and `Side.stops_at_exit` follow a run by evaluation, when all values at its start are known.
+`stops_plain`, `stops_store`, `stops_load`, `stops_call` and `stops_ret` follow it one instruction at a time when
+they are not.
 -/
 
 namespace Matchmark.Calls
@@ -534,5 +536,78 @@ theorem Claim.Equivalent.meets {c : Claim} (h : c.Equivalent) {left right : Func
   refine ⟨⟨⟨a.regs, a.mem⟩, ?_⟩, ⟨⟨b.regs, b.mem⟩, ?_⟩, fun s' t' hs ht => (all _ _ hs ht).2.2⟩
   · unfold Claim.leftRun; rw [← backLeft]; exact ha
   · unfold Claim.rightRun; rw [← backRight]; exact hb
+
+/-- Instructions that only calculate. -/
+def calculates : Instr → Bool
+  | .reg .. | .imm .. | .lui .. => true
+  | _ => false
+
+section Steps
+
+/-! Single steps, for following a run whose values at the start are not all known. -/
+
+variable {side : Side} {pc pc' : Word} {back : List Word} {s : State} {p : Point} {w : Word}
+
+/-- One instruction that calculates, and then the rest. -/
+theorem stops_plain (i : Instr) (fetched : fetch side.code pc = some (.word w))
+    (here : callOffset (.word w) = none) (decoded : decode w = some i) (only : calculates i = true)
+    (there : ∀ s, side.goTo (pc + 4#32) back s = .at pc' back s)
+    (rest : side.Stops (.at pc' back ⟨exec s.regs i, s.mem⟩) p) : side.Stops (.at pc back s) p := by
+  refine .next ?_
+  rw [← there] at rest
+  unfold Side.next
+  rw [fetched]
+  cases i <;> first | (cases only; done) | simpa [here, Encoded.decode, decoded, step, Encoded.size] using rest
+
+/-- One store, and then the rest. -/
+theorem stops_store {op : Store} {base source : Reg} {offset : Word}
+    (fetched : fetch side.code pc = some (.word w)) (here : callOffset (.word w) = none)
+    (decoded : decode w = some (.store op base source offset))
+    (there : ∀ s, side.goTo (pc + 4#32) back s = .at pc' back s)
+    (ok : allowed side.memory (RV32.read s.regs base + offset) op.size true = true)
+    (rest : side.Stops (.at pc' back
+      ⟨s.regs, writeMem s.mem (RV32.read s.regs base + offset) (RV32.read s.regs source) op.size⟩) p) :
+    side.Stops (.at pc back s) p := by
+  refine .next ?_
+  rw [← there] at rest
+  unfold Side.next
+  rw [fetched]
+  simpa [here, Encoded.decode, decoded, step, ok, Encoded.size] using rest
+
+/-- One load, and then the rest. -/
+theorem stops_load {op : Load} {base rd : Reg} {offset : Word}
+    (fetched : fetch side.code pc = some (.word w)) (here : callOffset (.word w) = none)
+    (decoded : decode w = some (.load op rd base offset))
+    (there : ∀ s, side.goTo (pc + 4#32) back s = .at pc' back s)
+    (ok : allowed side.memory (RV32.read s.regs base + offset) op.size false = true)
+    (rest : side.Stops (.at pc' back
+      ⟨write s.regs rd (op.extend (readMem s.mem (RV32.read s.regs base + offset) op.size)), s.mem⟩) p) :
+    side.Stops (.at pc back s) p := by
+  refine .next ?_
+  rw [← there] at rest
+  unfold Side.next
+  rw [fetched]
+  simpa [here, Encoded.decode, decoded, step, ok, Encoded.size] using rest
+
+/-- The call of a function that is only named. -/
+theorem stops_call {offset : Word} {f : Function} (fetched : fetch side.code pc = some (.word w))
+    (here : callOffset (.word w) = some offset)
+    (there : ∀ s, side.goTo (pc + offset) [pc + 4#32] s = .call f [pc'] s) :
+    side.Stops (.at pc [] s) (.call f [pc'] ⟨write s.regs 1#5 (pc + 4#32), s.mem⟩) := by
+  refine .next ?_
+  unfold Side.next
+  rw [fetched]
+  simpa [here, Encoded.size, there] using Side.Stops.call
+
+/-- A return, which ends the run. -/
+theorem stops_ret (fetched : fetch side.code pc = some (.word w)) (here : callOffset (.word w) = none)
+    (decoded : decode w = some .ret) :
+    side.Stops (.at pc [] s) (.exit ⟨RV32.read s.regs 1#5 &&& 0xfffffffe#32, s.regs, s.mem⟩) := by
+  refine .next ?_
+  unfold Side.next
+  rw [fetched]
+  simpa [here, Encoded.decode, decoded, Side.comeBack] using Side.Stops.exit
+
+end Steps
 
 end Matchmark.Calls

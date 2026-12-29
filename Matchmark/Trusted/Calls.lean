@@ -16,7 +16,7 @@ Each side has a stack of its own. The two stacks can be at any two places, so an
 number on each side, and code that shows such an address to others is not `Equivalent`.
 
 In this file `S` and `s` belong to the first side, called left, and `T` and `t` to the second, called right.
-`docs/design/calls.md` explains the definitions with examples. No answer of Matchmark uses them.
+`docs/design/calls.md` explains the definitions with examples.
 -/
 
 set_option autoImplicit false

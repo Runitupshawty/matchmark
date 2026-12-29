@@ -18,7 +18,7 @@ def readFrom (file : System.FilePath) : IO (Except String Claim) := do
   match ← (loadAny file).toBaseIO with
   | .ok ⟨_, some reason⟩ => return .error s!"no verdict: {reason}"
   | .ok ⟨.rv32 c, none⟩ => return .ok c
-  | .ok ⟨.armv6m _, none⟩ => return .error "this is a claim about other code"
+  | .ok ⟨.armv6m _, none⟩ | .ok ⟨.calls _, none⟩ => return .error "this is a claim about other code"
   | .error e => return .error e.toString
 
 /-- Reads a claim file with this text, in which `'` stands for `"`. -/
@@ -423,11 +423,18 @@ def calls (dir : System.FilePath) : IO Result := do
     match ← load text with
     | .ok _ => return check s!"{text} is refused" false
     | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
-  -- all that reads claims without calls refuses one with them
+  -- a claim with calls is written so that it is read again as the same claim, with names that JSON escapes
+  let named := { fullClaim with function.name := "f \"q\" \\ \n\u0000\u0085\u2028é𝄞" }
+  let again (c : Calls.Claim) : IO Bool := do
+    IO.FS.writeFile path (ClaimFile.renderAny (.calls c))
+    match ← (loadAny path).toBaseIO with
+    | .ok ⟨.calls d, none⟩ => return c == d && (← IO.FS.readFile path) == ClaimFile.renderAny (.calls d)
+    | _ => return false
+  let written ← [fullClaim, named].allM again
   IO.FS.writeFile path (fullFile.replace "'" "\"")
-  let without_ := match ← (loadAny path).toBaseIO with
-    | .ok _ => false
-    | .error e => e.toString.contains "the claim has calls"
+  let readAny := match ← (loadAny path).toBaseIO with
+    | .ok ⟨.calls c, none⟩ => c == fullClaim
+    | _ => false
   let shownAs (text : String) : IO String := do
     let .ok asked ← load text | return "not read"
     return Matchmark.Show.asked asked
@@ -475,7 +482,8 @@ Right:
     check "a claim with calls may name no function" none_,
     check "rv32i gets the reason against a multiplication in a claim with calls" lacks,
     check "rv32im has multiplications in a claim with calls" has,
-    check "a claim with calls is not read as one without" without_,
+    check "loadAny reads a claim with calls as one" readAny,
+    check "a claim with calls is written so that it is read again as the same" written,
     check s!"a claim with calls is shown:\n{shown}" (shown.startsWith expected)] ++
     mentions.map (fun text => check s!"show prints {text}:\n{fullShown}" (fullShown.contains text))
 
