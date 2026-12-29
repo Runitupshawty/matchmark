@@ -2,7 +2,7 @@
 title: Compare two builds of a real firmware
 milestone: 5
 order: 86
-status: open
+status: done
 needs: builds-claims
 size: medium
 touches: docs, tasks

@@ -63,6 +63,12 @@ every part and bytes shared by scratch and read or write parts. The judge can ch
 also where [the searches](claim-file.md#memory) find none. Memory is plain memory: devices, other threads,
 interrupts, and code that changes itself are outside these verdicts.
 
+A claim can give the numbers that bytes of memory hold when the code is entered (`holds` in the
+[claim file](claim-file.md#given-numbers)). `Claim.Allows` takes the whole state at the start: the registers meet
+the conditions, and each given byte holds its number. Byte `i` of a list is at the register's value at entry, plus
+the offset, plus `i`. A word is stored with its lowest byte first. Without `holds` the list is empty, and the
+statement is the same as for a claim that cannot give numbers.
+
 The model covers conditional branches and jumps without a link. The search for a difference follows them
 for a limited number of steps. The search for a proof that both do the same unrolls loops, also for a limited
 number of steps. If some input needs more, there is no `equivalent`.

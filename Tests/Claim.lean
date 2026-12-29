@@ -17,7 +17,7 @@ example : ¬ (part.region regs).Has 112#32 1 := by decide
 example : (Part.region ⟨0#5, 0xfffffffe#32, 4, .scratch⟩ regs).Has 1#32 1 := by decide
 example : ¬ (Part.region ⟨0#5, 0#32, 0, .write⟩ regs).Has 0#32 1 := by decide
 
-private def claim (parts : List Part) : Claim := ⟨[], [], [], [], parts⟩
+private def claim (parts : List Part) : Claim := ⟨[], [], [], [], parts, []⟩
 private def w : Part := ⟨0#5, 4#32, 4, .write⟩
 private def r : Part := ⟨0#5, 4#32, 4, .read⟩
 private def s : Part := ⟨0#5, 4#32, 4, .scratch⟩
@@ -48,11 +48,11 @@ private theorem stuck {code : List Encoded} {parts : List Region} {index : Nat}
 
 private theorem leftStuck {c : Claim} (h : ∀ e state, ¬ Returns c.left (c.parts state.regs) e 0 state) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ ha,
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same r hr; h _ _ ha,
     fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
 
 private def storeClaim (p : Part) : Claim :=
-  ⟨[store, ret], [ret], [], [], [p]⟩
+  ⟨[store, ret], [ret], [], [], [p], []⟩
 
 set_option maxRecDepth 4096 in
 private theorem noStore (p : Part)
@@ -105,7 +105,7 @@ example : (Part.region ⟨0#5, 4#32, 4, .write⟩ (fun _ => 100#32)).base = 4#32
   "  memory := [⟨2#5, 0x00000008#32, 4, .read⟩, ⟨31#5, 0x00000000#32, 2, .write⟩, ⟨0#5, 0x00000004#32, 4, .scratch⟩]"
 
 /-- Both runs use the parts fixed by the registers on entry. -/
-example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows initial.regs) :
+example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows initial) :
     ∃ a b, Returns c.left (c.parts initial.regs) a 0 initial ∧
       Returns c.right (c.parts initial.regs) b 0 initial ∧ c.Agree initial.regs a b :=
   h.sameResult initial allowed
@@ -113,7 +113,7 @@ example (c : Claim) (h : c.Equivalent) (initial : State) (allowed : c.Allows ini
 /-- Changing a base register does not move a part after entry. -/
 private def movingCode : List Encoded := [0x00000113#32, 0x40b02023#32, 0x00008067#32]
 private def initial : State := ⟨fun i => if i = 2#5 then 1024#32 else 0#32, fun _ => 0#8⟩
-private def movingClaim : Claim := ⟨movingCode, movingCode, [], [], [⟨2#5, 0#32, 4, .write⟩]⟩
+private def movingClaim : Claim := ⟨movingCode, movingCode, [], [], [⟨2#5, 0#32, 4, .write⟩], []⟩
 private def changed : State := ⟨write initial.regs 2#5 0#32, initial.mem⟩
 example : step movingCode (movingClaim.parts initial.regs) 0 initial = some (.at 1 changed) := by rfl
 example : step movingCode (movingClaim.parts initial.regs) 1 changed ≠ none := by
@@ -163,7 +163,7 @@ example : ¬ (Cond.multipleOf 2#5 8).Holds regs := by
 example : (Cond.multipleOf 0#5 4).Holds (fun _ => 1#32) := by
   simp [Cond.Holds, RV32.read]
 
-#guard (Challenge.header ⟨[], [], [.multipleOf 10#5 4], [], []⟩).contains ".multipleOf 10#5 4"
+#guard (Challenge.header ⟨[], [], [.multipleOf 10#5 4], [], [], []⟩).contains ".multipleOf 10#5 4"
 
 -- Swapping two stores is observable when their addresses can coincide.
 private def storeA : Word := 0x00c52023#32
@@ -171,7 +171,7 @@ private def storeB : Word := 0x00d5a023#32
 private def pa : Part := ⟨10#5, 0#32, 4, .write⟩
 private def pb : Part := ⟨11#5, 0#32, 4, .write⟩
 private def ordered (conditions : List Cond) : Claim :=
-  ⟨[storeA, storeB, ret], [storeB, storeA, ret], conditions, [], [pa, pb]⟩
+  ⟨[storeA, storeB, ret], [storeB, storeA, ret], conditions, [], [pa, pb], []⟩
 
 example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4]).Different := by
   let r : Regs := fun i => if i = 12#5 then 1#32 else if i = 13#5 then 2#32 else 0#32
@@ -209,8 +209,9 @@ private def misaligned : State := ⟨misalignedRegs, fun _ => 0#8⟩
 
 example : ¬ (ordered [.multipleOf 11#5 4, .apart pa pb]).Equivalent := by
   intro equivalent
-  have permitted : (ordered [.multipleOf 11#5 4, .apart pa pb]).Allows misaligned.regs := by
-    simp only [Claim.Allows, ordered, List.mem_cons, List.not_mem_nil, or_false]
+  have permitted : (ordered [.multipleOf 11#5 4, .apart pa pb]).Allows misaligned := by
+    refine ⟨?_, by simp [ordered]⟩
+    simp only [ordered, List.mem_cons, List.not_mem_nil, or_false]
     intro cond member
     rcases member with rfl | rfl
     · simp [Cond.Holds, RV32.read, misaligned, misalignedRegs]
@@ -274,8 +275,8 @@ private theorem storesCommute (r : Regs) (m : Mem) (h : (Cond.apart pa pb).Holds
 example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equivalent := by
   constructor
   · let r : Regs := fun i => if i = 11#5 then 4#32 else 0#32
-    refine ⟨r, ?_⟩
-    simp only [Claim.Allows, ordered, List.mem_cons, List.not_mem_nil, or_false]
+    refine ⟨⟨r, fun _ => 0#8⟩, ?_, by simp [ordered]⟩
+    simp only [ordered, List.mem_cons, List.not_mem_nil, or_false]
     intro c member
     rcases member with rfl | rfl | rfl
     · decide
@@ -284,10 +285,10 @@ example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equiv
       decide
   · intro ⟨r, m⟩ allows
     have ha : (read r 10#5).toNat % 4 = 0 := by
-      simpa [Cond.Holds] using allows (.multipleOf 10#5 4) (by simp [ordered])
+      simpa [Cond.Holds] using allows.1 (.multipleOf 10#5 4) (by simp [ordered])
     have hb : (read r 11#5).toNat % 4 = 0 := by
-      simpa [Cond.Holds] using allows (.multipleOf 11#5 4) (by simp [ordered])
-    have apart : (Cond.apart pa pb).Holds r := allows _ (by simp [ordered])
+      simpa [Cond.Holds] using allows.1 (.multipleOf 11#5 4) (by simp [ordered])
+    have apart : (Cond.apart pa pb).Holds r := allows.1 _ (by simp [ordered])
     have selfA : (4294967296 - (read r 10#5).toNat + (read r 10#5).toNat) % 4294967296 = 0 := by
       have bound := (read r 10#5).isLt
       omega
@@ -322,3 +323,51 @@ example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equiv
     · refine ⟨rfl, (fun _ _ => rfl), ?_⟩
       intro address _
       exact congrFun same address
+
+-- A claim without given numbers has no `known` line in its statement.
+#guard Challenge.header (claim [w]) ==
+  "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n  left := []\n" ++
+    "  right := []\n  assume := []\n  mayDiffer := []\n  memory := [⟨0#5, 0x00000004#32, 4, .write⟩]\n\n"
+
+-- Given numbers come behind the parts, one byte each, from the first address on.
+#guard (Challenge.header { claim [r] with known := [⟨2#5, 4#32, [0x01#8, 0xff#8, 0#8, 0#8]⟩] }).endsWith
+  "  memory := [⟨0#5, 0x00000004#32, 4, .read⟩]\n  known := [⟨2#5, 0x00000004#32, [0x01#8, 0xff#8, 0x00#8, 0x00#8]⟩]\n\n"
+
+-- Every part with given numbers is in the statement.
+#guard (Challenge.header { claim [r] with known := [⟨2#5, 4#32, [1#8]⟩, ⟨0#5, 8#32, [2#8]⟩] }).endsWith
+  "  known := [⟨2#5, 0x00000004#32, [0x01#8]⟩, ⟨0#5, 0x00000008#32, [0x02#8]⟩]\n\n"
+
+-- Byte `i` of given numbers is at the register's value plus the offset plus `i`.
+private def given : Known := ⟨2#5, 4#32, [1#8, 2#8]⟩
+private def givenMem : Mem := fun a => if a = 104#32 then 1#8 else if a = 105#32 then 2#8 else 0#8
+private theorem givenHolds : given.Holds ⟨regs, givenMem⟩ := by
+  simp [Known.Holds, given, givenMem, RV32.read, regs]
+private theorem givenFails : ¬ given.Holds ⟨regs, fun _ => 0#8⟩ := by
+  simp [Known.Holds, given]
+example : ¬ given.Holds ⟨regs, fun a => if a = 104#32 then 2#8 else if a = 105#32 then 1#8 else 0#8⟩ := by
+  simp [Known.Holds, given, RV32.read, regs]
+example : ¬ given.Holds ⟨fun _ => 0#32, givenMem⟩ := by
+  simp [Known.Holds, given, givenMem, RV32.read]
+
+-- Given numbers at x0 are at the offset, whatever the register file holds for x0.
+example : (⟨0#5, 104#32, [1#8]⟩ : Known).Holds ⟨fun _ => 4#32, givenMem⟩ := by
+  simp [Known.Holds, givenMem, RV32.read]
+
+-- An input counts only if its memory holds the given numbers.
+private def withGiven : Claim := { claim [r] with known := [given] }
+example : withGiven.Allows ⟨regs, givenMem⟩ :=
+  ⟨by simp [withGiven, claim], by simpa [withGiven] using givenHolds⟩
+example : ¬ withGiven.Allows ⟨regs, fun _ => 0#8⟩ :=
+  fun ⟨_, h⟩ => givenFails (h given (by simp [withGiven]))
+
+-- Two given numbers for one byte leave no input that counts, so neither verdict holds.
+private def clash : Claim := { claim [] with known := [⟨0#5, 0#32, [1#8]⟩, ⟨0#5, 0#32, [2#8]⟩] }
+private theorem noneCounts (s : State) : ¬ clash.Allows s := by
+  intro ⟨_, h⟩
+  have a := h ⟨0#5, 0#32, [1#8]⟩ (by simp [clash]) (1#8, 0) (by simp)
+  have b := h ⟨0#5, 0#32, [2#8]⟩ (by simp [clash]) (2#8, 0) (by simp)
+  simp at a b
+  rw [a] at b
+  exact absurd b (by decide)
+example : ¬ clash.Equivalent := fun ⟨⟨s, h⟩, _⟩ => noneCounts s h
+example : ¬ clash.Different := fun ⟨s, _, _, h, _⟩ => noneCounts s h

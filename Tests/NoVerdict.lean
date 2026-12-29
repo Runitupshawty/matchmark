@@ -56,16 +56,16 @@ theorem endless (e : Exit) (r : State) : ¬ Returns [0x0000006f#32] [] e 0 r := 
 /-- Both verdicts need both sides to return. -/
 theorem leftStuck {c : Claim} (h : ∀ e r, ¬ Returns c.left (c.parts r.regs) e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, ha, _⟩ := same r hr; h _ _ ha, fun ⟨_, _, _, _, ha, _⟩ => h _ _ ha⟩
 
 theorem rightStuck {c : Claim} (h : ∀ e r, ¬ Returns c.right (c.parts r.regs) e 0 r) :
     ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same ⟨r, fun _ => 0#8⟩ hr; h _ _ hb,
+  ⟨fun ⟨⟨r, hr⟩, same⟩ => have ⟨_, _, _, hb, _⟩ := same r hr; h _ _ hb,
     fun ⟨_, _, _, _, _, hb, _⟩ => h _ _ hb⟩
 
 /-- Both verdicts need an input that counts. -/
 theorem noInput {c : Claim} (h : ∀ r, ¬ c.Allows r) : ¬ c.Equivalent ∧ ¬ c.Different :=
-  ⟨fun ⟨⟨r, hr⟩, _⟩ => h r hr, fun ⟨r, _, _, hr, _⟩ => h r.regs hr⟩
+  ⟨fun ⟨⟨r, hr⟩, _⟩ => h r hr, fun ⟨r, _, _, hr, _⟩ => h r hr⟩
 
 /-- `different` needs an input for which the return address is a multiple of four. -/
 theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.Different := by
@@ -79,7 +79,7 @@ theorem misaligned : ¬ Samples.misaligned.Equivalent ∧ ¬ Samples.misaligned.
     .step (s' := ⟨exec r _, m⟩) rfl (.ret rfl)
   constructor
   · intro same
-    obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult ⟨fun _ => 2#32, fun _ => 0#8⟩ (by intro _ h; cases h)
+    obtain ⟨a, b, ha, hb, _, agree⟩ := same.sameResult ⟨fun _ => 2#32, fun _ => 0#8⟩ ⟨(by intro _ h; cases h), (by intro _ h; cases h)⟩
     cases ha.unique (left _ _)
     cases hb.unique (right _ _)
     exact absurd (agree.1 10#5 (by intro h; cases h)) (by decide +kernel)
@@ -126,7 +126,7 @@ theorem onceEndless_no_verdict : ¬ onceEndless.Equivalent ∧ ¬ onceEndless.Di
       · simp_all
   constructor
   · intro same
-    obtain ⟨_, _, ha, _⟩ := same.sameResult ⟨fun _ => 0x123#32, fun _ => 0#8⟩ (by intro _ h; cases h)
+    obtain ⟨_, _, ha, _⟩ := same.sameResult ⟨fun _ => 0x123#32, fun _ => 0#8⟩ ⟨(by intro _ h; cases h), (by intro _ h; cases h)⟩
     change Returns onceEndless.left [] _ 0 _ at ha
     cases ha with
     | ret h => rw [start] at h; cases h
@@ -153,8 +153,8 @@ theorem onceEndless_no_verdict : ¬ onceEndless.Equivalent ∧ ¬ onceEndless.Di
 /-- A word store to address 1024. -/
 def store : Word := 0x40b02023#32
 
-private def unnamed : Claim := ⟨[store, ret], [ret], [], [], []⟩
-private def halfNamed : Claim := ⟨[store, ret], [ret], [], [], [⟨0#5, 1024#32, 2, .write⟩]⟩
+private def unnamed : Claim := ⟨[store, ret], [ret], [], [], [], []⟩
+private def halfNamed : Claim := ⟨[store, ret], [ret], [], [], [⟨0#5, 1024#32, 2, .write⟩], []⟩
 private def selfStore : Claim := { unnamed with right := [store, ret] }
 private def halfSelf : Claim := { halfNamed with right := [store, ret] }
 
@@ -176,7 +176,7 @@ def intoMiddle : Claim where
 theorem sometimesStuck : ¬ intoMiddle.Equivalent ∧ ¬ intoMiddle.Different := by
   constructor
   · intro same
-    obtain ⟨a, _, ha, _⟩ := same.sameResult ⟨fun _ => 0#32, fun _ => 0#8⟩ (by intro _ h; cases h)
+    obtain ⟨a, _, ha, _⟩ := same.sameResult ⟨fun _ => 0#32, fun _ => 0#8⟩ ⟨(by intro _ h; cases h), (by intro _ h; cases h)⟩
     change Returns intoMiddle.left [] _ 0 _ at ha
     have never : step intoMiddle.left [] 0 ⟨fun _ => 0#32, fun _ => 0#8⟩ = none := rfl
     cases ha with
@@ -223,7 +223,7 @@ def cases : List Case := [
     proof := onceEndless_no_verdict },
   { label := "a condition that nothing meets"
     claim := { left := [ret], right := [add, ret], assume := [.below 10#5 0#32], mayDiffer := [] }
-    proof := noInput fun _ h => Nat.not_lt_zero _ (h _ (.head _)) },
+    proof := noInput fun _ h => Nat.not_lt_zero _ (h.1 _ (.head _)) },
   { label := "a difference only where the return address is not a multiple of four"
     claim := Samples.misaligned
     proof := misaligned },

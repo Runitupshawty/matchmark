@@ -2,7 +2,7 @@
 title: Let a claim say what a part of memory holds
 milestone: 3
 order: 131
-status: open
+status: done
 needs: calculated-addresses
 size: medium
 touches: Matchmark/Trusted/Claim.lean, Matchmark/Trusted/ClaimFile.lean, Matchmark/Trusted/Challenge.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, docs/claim-file.md, docs/trusted-base.md

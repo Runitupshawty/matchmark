@@ -36,7 +36,7 @@ def everyField : Calls.Claim where
       memory := [⟨10#5, 0#32, 4, .read⟩], assume := [.multipleOf 10#5 2], stack := 16, returns := false }]
 
 /-- The claim without calls from the statement that the judge has always been given. -/
-def plain : Claim := ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5], []⟩
+def plain : Claim := ⟨[0x00000013#32], [0x00000013#32], [.eq 1#5 2#32], [3#5], [], []⟩
 
 /-- The statement of a claim without calls stays as it is, and names come out as Lean strings. -/
 def written : Result := .all [
