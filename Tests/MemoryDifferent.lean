@@ -161,7 +161,13 @@ private def soon : List (String × Claim × Nat) := [
   -- 80 loads from 40 addresses, and one more unless the last word is zero
   ("a word after many loads of others", inMemory [⟨a0, 0, 164, .read⟩]
     (fortyTwice ++ [addi a3 zero 0, beq a2 zero 20, lw a4 160 a0, addi a5 zero 77, bne a4 a5 8, addi a3 zero 1])
-    (fortyTwice ++ [addi a3 zero 0]) [a4, a5], 20000)]
+    (fortyTwice ++ [addi a3 zero 0]) [a4, a5], 20000),
+  -- no run with 0 in `a2` comes to a load, and 1 is not allowed
+  ("a copy between parts that overlap, behind an even number", inMemory
+    [⟨a0, 0, 8, .read⟩, ⟨a1, 0, 8, .write⟩]
+    [beq a2 zero 20, lw a5 0 a0, sw a5 0 a1, lw a4 4 a0, sw a4 4 a1]
+    [beq a2 zero 20, lw a5 0 a0, lw a4 4 a0, sw a5 0 a1, sw a4 4 a1] []
+    [fourAt a0, fourAt a1, .multipleOf a2 2], 1000)]
 
 /-- Claims, an input that shows a difference, and what it becomes -/
 private def simpler : List (String × Claim × Input × Input) := [
@@ -217,6 +223,12 @@ private def misfits : List String :=
       let fitted := MemoryDifferent.fit limited reg value
       if meets fitted && (fitted == value || !meets value) then none
       else some s!"{reg.toNat}: {value.toNat} becomes {fitted.toNat}"
+
+/-- Registers whose first number is not the least one above 0 that the conditions allow, or 0 if they allow no other -/
+private def notLeast : List String :=
+  [(a1, 48), (a2, 1), (a3, 4), (a4, 0), (a5, 1)].filterMap fun (reg, right) =>
+    let least := MemoryDifferent.least limited reg
+    if least = .ofNat 32 right then none else some s!"{reg.toNat}: {least.toNat}"
 
 /-! ## Parts of memory far from each other -/
 
@@ -424,6 +436,7 @@ def suite : Suite where
     return .all <| [
       check s!"the bytes that a run stores to: {bytes}" (bytes == [0x1001#32, 0x1002#32, 0x1003#32]),
       check s!"numbers that do not meet the conditions, or need no change: {misfits}" misfits.isEmpty,
+      check s!"first numbers that are not the least above 0: {notLeast}" notLeast.isEmpty,
       check s!"parts far from each other: {places}" <|
         decide (places.Pairwise fun one other => one.2 ≤ other.1 ∨ other.2 ≤ one.1) && places.all (0x1000 ≤ ·.1) &&
           decide (manyParts.Meets far.regs) && [a0, a1, a2].all fun reg => (far.regs reg).toNat % 16 == 0,

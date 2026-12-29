@@ -752,28 +752,56 @@ CALLS_MISTAKES = [
 
 
 ROUND = Path('Matchmark/Prove/Sat/Round.lean')
-STEP = '    | _ => (s.step code at\' emptyLayout order).map (·, reads)'
+STORES = Path('Matchmark/Prove/Sat/Stores.lean')
+STEP = "    | _ => (s.step code at' emptyLayout order).map (·, seen)"
 # The problems for the solver have lemmas that say what a contradiction means. A lemma has to fail for each mistake.
 ROUND_MISTAKES = [
-    ('round starts from the registers of the input',
-     's.leg c.left c.memory leftHead leftHead leftHead 0 limit (Rows.of lzs) []',
-     's.leg c.left c.memory leftHead leftHead leftHead 0 limit base []'),
-    ('round leaves out a side of a branch', STEP,
-     '    | _ => (s.step code at\' emptyLayout order).map fun s => ({ s with places := s.places.take 1 }, reads)'),
-    ('round forgets a store', STEP,
-     '    | some (.store ..) => some ({ s with places := { p with index := p.index + 1 } :: rest }, reads)\n' + STEP),
-    ('round has no rounds left', '(s.knowing below 1#32).side', '(s.knowing below 0#32).side'),
-    ('round keeps the counter', 's.rowsBy (Paths.factRow st base k1)', 's.rowsBy (Paths.factRow st base kRow)'),
-    ('round allows every load', 'let (miss, s) := s.both p.guard hit.flip\n          some',
-     'let (miss, s) := s.both p.guard (never row)\n          some'),
-    ('loads from different addresses have the same number',
-     '(s.calc base .sltu ew ea).map fun (z, s) => s.knowing z 0#32',
-     '(s.calc base .sltu ew ea).map fun (_, s) => s.knowing ew 1#32'),
+    ('round starts from the registers of the input', ROUND,
+     'Paths.legs c.left c.memory leftHead limit st.leftRounds (Rows.of lzs)',
+     'Paths.legs c.left c.memory leftHead limit st.leftRounds base'),
+    ('round leaves out a side of a branch', ROUND, STEP,
+     "    | _ => (s.step code at' emptyLayout order).map fun s => ({ s with places := s.places.take 1 }, seen)"),
+    ('round forgets a store', ROUND, '{ seen with writes := ⟨there, a, p.row rs2.toNat, op⟩ :: seen.writes }', 'seen'),
+    ('round stores the address', ROUND, '⟨there, a, p.row rs2.toNat, op⟩', '⟨there, a, p.row rs1.toNat, op⟩'),
+    ('round stores in runs that are not there', ROUND, '⟨there, a, p.row rs2.toNat, op⟩',
+     '⟨hit, a, p.row rs2.toNat, op⟩'),
+    ('runs that are elsewhere miss a store', ROUND, 'let (others, s) := s.unless there rest', 'let others := rest'),
+    ('round allows a store where the claim says read', ROUND, '(memory.filter (·.access != .read))', 'memory'),
+    ('a load takes what was there before a store', ROUND, '(s.behindAll row a op.size w seen.writes)',
+     '(s.behindAll row a op.size w [])'),
+    ('the right side starts behind the stores of the left', ROUND, '(Rows.of rzs) seenL.again s with',
+     '(Rows.of rzs) seenL s with'),
+    ('the words of the input are those in memory now', ROUND,
+     '{ reads := bif st.sameMemory then [] else counts.reads } s with', '{ reads := counts.reads } s with'),
+    ('a statement about the memory of the input may store', ROUND,
+     'bif st.sameMemory || (legs.leftWrites.isEmpty && legs.rightWrites.isEmpty) then', 'bif true then'),
+    ('round compares the memory of one side', ROUND, '(s.memories base legs.leftWrites legs.rightWrites)',
+     '(s.memories base legs.leftWrites legs.leftWrites)'),
+    ('finish leaves out memory', ROUND, 'compare 33 (counts c [])', 'compare 32 (counts c [])'),
+    ('round has no rounds left', ROUND, '((s.knowing below 1#32).multiple', '((s.knowing below 0#32).multiple'),
+    ('round allows every load', ROUND, 'let (miss, s) := s.both p.guard hit.flip\n          some ((s.leave',
+     'let (miss, s) := s.both p.guard (never p.row)\n          some ((s.leave'),
+    ('a load of another size gets the number stored', STORES, 'bif x.op.size.beq size then', 'bif true then'),
+    ('a load gets a store that did not happen', STORES, 'let (near, s) := s.both x.on ⟨far, 0, false⟩',
+     'let near : Lit := ⟨far, 0, false⟩'),
+    ('a store beside a load is far from it', STORES, '.sltu e (.ofNat 32 (2 ^ 32 + 1 - x',
+     '.sltu e (.ofNat 32 (2 ^ 32 + 2 - x'),
+    ('parts that touch are not apart', STORES, '.sltu e (.ofNat 32 (2 ^ 32 + 1 - a',
+     '.sltu e (.ofNat 32 (2 ^ 32 - a'),
+    ('parts are apart without room for the first', STORES, '.add d (0#32 - .ofNat 32 a.size)',
+     '.add d (0#32 - .ofNat 32 b.size)'),
+    ('parts without bytes are apart from others', STORES, 'bif Nat.blt 0 a.size && Nat.blt 0 b.size &&',
+     'bif Nat.ble 0 a.size && Nat.ble 0 b.size &&'),
+    ('a byte stored is not cut to a byte', STORES, '| .byte => s.calcImm base .and x.number 0xff#32',
+     '| .byte => some (x.number, s)'),
+    ('bytes of a number the wrong way round', STORES, '(s.calc base .srl x.number shift)',
+     '(s.calc base .sll x.number shift)'),
+    ('memory differs before the stores', STORES, '(s.byteBehind base z before right)', '(s.byteBehind base z x right)'),
 ]
 
 def run_rounds(selected):
     """Compile the lemmas about two loops in step after each mistake. The mistake itself has to compile."""
-    original = (ROOT / ROUND).read_text()
+    originals = {path: (ROOT / path).read_text() for path in (ROUND, STORES)}
     command = ['lake', 'build', 'Matchmark.Prove.Sat.Round']
     with tempfile.TemporaryDirectory(prefix='matchmark-round-mistakes-') as tmp:
         folder = Path(tmp)
@@ -783,17 +811,19 @@ def run_rounds(selected):
         if baseline.returncode:
             raise RuntimeError('baseline build failed:\n' + baseline.stdout)
         missed = []
-        for name, old, new in selected:
-            if original.count(old) != 1:
+        for name, path, old, new in selected:
+            if originals[path].count(old) != 1:
                 raise RuntimeError(f'{name}: expected exactly one matching place')
-            text = original.replace(old, new, 1)
-            (folder / ROUND).write_text(text)
+            for original_path, original in originals.items():
+                (folder / original_path).write_text(original)
+            text = originals[path].replace(old, new, 1)
+            (folder / path).write_text(text)
             build = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    timeout=3600)
             starts = [(number, *found.groups()) for number, line in enumerate(text.splitlines(), 1)
                       if (found := re.match(r'(theorem|def|structure|inductive) (\S+)', line))]
             noticed = []
-            for line in re.findall(rf'error: {re.escape(str(ROUND))}:(\d+):', build.stdout):
+            for line in re.findall(rf'error: {re.escape(str(path))}:(\d+):', build.stdout):
                 _, kind, where = [start for start in starts if start[0] <= int(line)][-1]
                 if kind != 'theorem':
                     raise RuntimeError(f'{name}: the mistake does not compile\n{build.stdout}')

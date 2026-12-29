@@ -45,13 +45,18 @@ def found (dir : FilePath) (c : Claim) : IO String := do
 def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfwords", "double-sum", "given-numbers",
   "two-by-four", "pointers-apart", "taken-away"]
 
+/-- Pairs with stores, which the solver proves from the statement found. -/
+def storePairs : List String := ["copy", "copy-two", "copy-positive", "copy-loads-first", "load-behind-store",
+  "fill-by-bytes"]
+
 /-- The proofs the judge has to accept: a name, and what the judge says. -/
 def proofs (dir : FilePath) : List (String × IO String) :=
   [("registers only, the statement given", do
       judged (dir / "given") (← Tests.InStep.pairClaim "registers-only") registersOnly { left := 2, right := 2 }),
     ("in step, the statement found", found (dir / "in-step") Tests.Loops.inStep),
     ("forward and backward, the statement found", found (dir / "forward-backward") Tests.Loops.forwardBackward)] ++
-  loadPairs.map fun name => (s!"{name}, the statement found", do found (dir / name) (← Tests.InStep.pairClaim name))
+  (loadPairs ++ storePairs).map fun name =>
+    (s!"{name}, the statement found", do found (dir / name) (← Tests.InStep.pairClaim name))
 
 /--
 Proofs that must not come about, with what stops each. The claims and statements are those of `registers-only` and
@@ -154,6 +159,43 @@ def refusedBehind (dir : FilePath) : IO (List (String × String × IO String)) :
     one "no check in the proof" (mayFail "start") c st { at' with behind := none },
     one "any number of words" (mayFail "round")
       { c with assume := c.assume.filter fun | .below .. => false | _ => true } st at']
+
+/--
+Proofs that must not come about for loops that write memory, with what stops each. The claims and statements are those
+of `copy`, `copy-two`, `copy-loads-first` and `load-behind-store` with one thing changed.
+-/
+def refusedStores (dir : FilePath) : IO (List (String × String × IO String)) := do
+  let mayFail (part : String) := s!"the SAT solver found that the statement may not hold for the {part}"
+  let changed (pair : String) : IO (Claim × ((name why : String) → Claim → (Statement → Statement) →
+      String × String × IO String)) := do
+    let c ← Tests.InStep.pairClaim pair
+    let (left, right) ← IO.ofExcept (loops c)
+    let st ← IO.ofExcept (Statement.find c left right)
+    return (c, fun name why c change => (name, why, judged (dir / name) c (change st) (.of st left right)))
+  let (copy, one) ← changed "copy"
+  let (first, loads) ← changed "copy-loads-first"
+  let (behind, sums) ← changed "load-behind-store"
+  let right (c : Claim) (index : Nat) (word : Word) : Claim := { c with right := c.right.set index (.word word) }
+  return [
+    -- `sw a4, 0(a1)`
+    one "another value stored" (mayFail "round") (right copy 4 0x00e5a023#32) id,
+    -- `sw a6, 4(a1)`
+    one "a store to another address" (mayFail "round") (right copy 4 0x0105a223#32) id,
+    -- `nop`
+    one "a store on one side" (mayFail "round") (right copy 4 0x00000013#32) id,
+    -- `sh a6, 0(a1)`
+    one "half of the word stored" (mayFail "round") (right copy 4 0x01059023#32) id,
+    one "a store where the claim says read" (mayFail "round")
+      { copy with memory := copy.memory.map fun part => { part with access := .read } } id,
+    one "a store outside the memory of the claim" (mayFail "round")
+      { copy with memory := copy.memory.map fun part => if part.access = .read then part else { part with size := 4 } }
+      id,
+    one "a statement about the memory of the input" "the round has no clauses: a side does not get there" copy
+      ({ · with sameMemory := false }),
+    loads "buffers that may overlap" (mayFail "round")
+      { first with assume := first.assume.filter fun | .apart .. => false | _ => true } id,
+    -- `add a5, a5, a6`
+    sums "the old word in place of the one stored" (mayFail "round") (right behind 7 0x010787b3#32) id]
 
 /-- Where the sides of loops behind a check meet, and what is found out about their rounds. -/
 def behindCheck : IO (List Result) := do
@@ -260,6 +302,7 @@ def suite : Suite where
       return check s!"{name}: {got}" (got == s!"no proof: {why}")
     let refused ← (← refused dir).mapM one
     let behind ← (← refusedBehind dir).mapM one
-    return .all (accepted :: refused ++ behind ++ (← dropped dir) ++ (← steps) ++ (← behindCheck))
+    let stores ← (← refusedStores dir).mapM one
+    return .all (accepted :: refused ++ behind ++ stores ++ (← dropped dir) ++ (← steps) ++ (← behindCheck))
 
 end Tests.Rounds

@@ -2,7 +2,7 @@
 title: Prove rounds with stores with the SAT solver
 milestone: 3
 order: 148
-status: open
+status: done
 needs: rounds-from-the-solver
 size: medium
 touches: Matchmark/Prove/Sat/Round.lean, Matchmark/Prove/Rounds.lean, Matchmark/Prove/Statement.lean, Tests/Rounds.lean, Tests/data/loops-in-step, docs/design/beyond-straight-line.md, docs/how-it-works.md

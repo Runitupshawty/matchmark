@@ -43,11 +43,14 @@ def pairs : List (String × String) := [
   ("two-by-four", "equivalent"), ("copy-two", "equivalent"), ("absolute-two", "equivalent"),
   ("rare-word", "equivalent"), ("pointers-apart", "equivalent"), ("taken-away", "equivalent"),
   ("check-and-test-first", "equivalent"), ("check-backward", "equivalent"), ("check-two", "equivalent"),
-  ("check-counts-sevens", "equivalent"),
+  ("check-counts-sevens", "equivalent"), ("copy-positive", "equivalent"), ("copy-loads-first", "equivalent"),
+  ("load-behind-store", "equivalent"), ("fill-by-bytes", "equivalent"), ("check-copy", "equivalent"),
+  ("check-fill", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
   ("only-zero", "different"), ("absolute-wrong-way", "different"), ("odd-length", "different"),
   ("second-word-twice", "different"), ("rare-word-counts", "different"), ("check-returns-one", "different"),
-  ("check-first-left-out", "different"), ("check-left-out", "the loops are not in step")]
+  ("check-first-left-out", "different"), ("copy-may-overlap", "different"), ("old-word", "different"),
+  ("check-left-out", "the loops are not in step")]
 
 /-- The claim of a pair. -/
 def pairClaim (name : String) : IO Claim := do

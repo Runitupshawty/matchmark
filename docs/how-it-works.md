@@ -68,6 +68,7 @@ The search files divide the work this way:
 | `Prove/CallLook.lean` | Decides which ways through code with calls a proof follows, and says why one fails |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |
 | `Prove/Rounds.lean`, `Prove/Sat/Round.lean` | The same with the SAT solver, for loops with branches inside |
+| `Prove/Sat/Values.lean`, `Prove/Sat/Stores.lean` | The values and the stores in such a round |
 | `Prove/Loops.lean` | The lemmas that proofs about loops use: runs between two places, and both loops round by round |
 | `Prove/Joined.lean`, `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
 | `Prove/Workshop.lean` | Compiles and exports a proposed proof |
@@ -196,13 +197,14 @@ solver has to show that no input takes it. A branch that can lead out of the cod
 out is given up at once. If a test run or an input that the solver names leaves the code there, the answer is
 `unknown` and says so.
 
-There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
+There are three limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
-through one side together may take four times as many steps.
+through one side together may take four times as many steps. The third limit is on what they change on the way: a loop
+that writes one more word in each round may go some hundred rounds, because the clauses follow every word in each.
 
 ### Loops in step
 
-When a test run does not return within the limit and no input shows a difference, the search tries one more kind of
+When a test run gets to one of these limits and no input shows a difference, the search tries one more kind of
 proof, for two loops that go round together. A loop that counts up to a limit and one that moves a pointer to an end
 address are such a pair. So are a loop that adds up one word in a round and one that adds up two
 ([example](../examples/loops-two-to-one/README.md)): two rounds on one side go with one on the other. The proof counts
@@ -213,8 +215,7 @@ statement about both loops:
   loop, one loop with one way back to its start and one way out, and code without branches from there to `ret`.
 - *With the SAT solver*, in [`Rounds.lean`](../Matchmark/Prove/Rounds.lean). Each side has one loop, and there may be
   branches inside it and around it, as long as every way round goes through the same start. The loop may be entered
-  at a test at its end. A side with a store is not covered. Only this way covers sums of words and loops behind a check
-  (both below).
+  at a test at its end. Only this way covers sums of words and loops behind a check (both below).
 
 The tactics go first, with half the time. Where both ways work, the tactic proof is found and judged two to four times
 as fast. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
@@ -348,7 +349,8 @@ loads and stores of every size, at every address that the claim allows. It learn
 1. It puts the parts of memory that the claim names far from each other, runs both sides and notes each load and
    store. The bytes at these places are now values that it can change, like registers.
 2. It tries zeros, small numbers, the numbers in the code and what the code calculates in its first steps, in
-   registers and in these bytes, then random numbers.
+   registers and in these bytes, then random numbers. A register that has to hold a multiple of a number starts at
+   that number, not at zero, so a loop that goes round so many times comes to its loads and stores.
 3. It also moves a register so that a load or store through it falls on one through another register. This finds
    what is only wrong if two parts overlap. All inputs meet the conditions of the claim, so an `apart` condition
    rules these out.
