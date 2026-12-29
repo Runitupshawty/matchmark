@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build isolated copies of the model with one deliberate error at a time."""
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -279,7 +280,7 @@ ARM_MODEL_MISTAKES = [
     ('arm bics encoding', '0x10e#10', '0x102#10'),
     ('arm mvns encoding', '0x10f#10', '0x102#10'),
     ('arm lsrs encoding', '0x103#10', '0x102#10'),
-    ('arm bx encoding', 'w = 0x4770#16', 'w = 0x4771#16'),
+    ('arm bx encoding', '0x08e#9', '0x08f#9'),
     ('arm adds execution', '| .adds d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false', '| .adds d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) true'),
     ('arm subs execution', '| .subs d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) true', '| .subs d n m =>\n    let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false'),
     ('arm movs execution', 'let v := i.setWidth 32', 'let v := i.setWidth 32 + 1'),
@@ -289,7 +290,7 @@ ARM_MODEL_MISTAKES = [
     ('arm bics execution', 'let v := s.regs (low d) &&& ~~~(s.regs (low m))', 'let v := s.regs (low d) &&& (s.regs (low m))'),
     ('arm mvns execution', 'let v := ~~~(s.regs (low m))', 'let v := (s.regs (low m))'),
     ('arm lsrs execution', '| .right => value >>> n', '| .right => value <<< n'),
-    ('arm bx execution', 'if lr.getLsbD 0 then some (.exit', 'if !lr.getLsbD 0 then some (.exit'),
+    ('arm bx execution', 'if address.getLsbD 0 then some (.exit', 'if !address.getLsbD 0 then some (.exit'),
     ('arm rd field', "let rd := w.extractLsb' 0 3", "let rd := w.extractLsb' 1 3"),
     ('arm rn field', "let rn := w.extractLsb' 3 3", "let rn := w.extractLsb' 4 3"),
     ('arm rm field', "let rm := w.extractLsb' 6 3", "let rm := w.extractLsb' 7 3"),
@@ -317,8 +318,35 @@ ARM_MODEL_MISTAKES = [
     ('arm write register', 'if j = i then v else r j', 'if j = i + 1 then v else r j'),
     ('arm low register', '⟨r.toNat, by have := r.isLt; omega⟩', '⟨(r.toNat + 1) % 15, by omega⟩'),
     ('arm step index', 'some (.at (index + 1) (exec s i))', 'some (.at (index + 2) (exec s i))'),
-    ('arm return mask', 'lr &&& 0xfffffffe#32', 'lr &&& 0xfffffffc#32'),
-    ('arm even return', 'else none\n  | some i', 'else some (.exit ⟨lr, s⟩)\n  | some i'),
+    ('arm return mask', 'address &&& 0xfffffffe#32', 'address &&& 0xfffffffc#32'),
+    ('arm even return', 's⟩) else none\n  | some (.branch', 's⟩) else some (.exit ⟨address, s⟩)\n  | some (.branch'),
+    ('arm bx returns through lr', 'let address := s.regs m', 'let address := s.regs 14'),
+    ('arm bx with pc', 'if h : m < 15 then some (.bx ⟨m, h⟩)', 'if h : m % 15 < 15 then some (.bx ⟨m % 15, h⟩)'),
+    ('arm bx ignores reserved bits', '0x08e#9 ∧ rd = 0#3', '0x08e#9'),
+    ('arm bhi and bls swapped', '| .hi => f.c && !f.z\n  | .ls => !f.c || f.z', '| .ls => f.c && !f.z\n  | .hi => !f.c || f.z'),
+    ('arm bge as N = 0', '| .ge => f.n == f.v', '| .ge => !f.n'),
+    ('arm blt as N = 1', '| .lt => f.n != f.v', '| .lt => f.n'),
+    ('arm bgt without Z', '| .gt => !f.z && (f.n == f.v)', '| .gt => f.n == f.v'),
+    ('arm ble without Z', '| .le => f.z || (f.n != f.v)', '| .le => f.n != f.v'),
+    ('arm bcs and bcc swapped', '.cs, .cc, .mi', '.cc, .cs, .mi'),
+    ('arm condition 1110 as always', "(Condition.decode (w.extractLsb' 8 4)).map",
+     "if w.extractLsb' 8 4 = 14#4 then some (.jump ((w.extractLsb' 0 8).signExtend 11)) else\n"
+     "    (Condition.decode (w.extractLsb' 8 4)).map"),
+    ('arm branch condition inverted', 'if c.holds s.flags then (target', 'if !c.holds s.flags then (target'),
+    ('arm branch counted from k + 1', 'let place := (index : Int) + 2 + offset', 'let place := (index : Int) + 1 + offset'),
+    ('arm branch offset without sign', 'then (target code index offset.toInt).map', 'then (target code index offset.toNat).map'),
+    ('arm b offset without sign', '| some (.jump offset) => (target code index offset.toInt).map',
+     '| some (.jump offset) => (target code index offset.toNat).map'),
+    ('arm branch not taken stays', 'else some (.at (index + 1) s)\n', 'else some (.at index s)\n'),
+    ('arm branch before the code', 'if 0 ≤ place ∧ place.toNat', 'if place.toNat'),
+    ('arm branch behind the code', 'place.toNat < code.length', 'place.toNat ≤ code.length'),
+    ('arm branch into an instruction', ' ∧ !secondHalf code place.toNat then', ' then'),
+    ('arm every halfword behind a wide one', '(code[place]?.any wide) && !secondHalf code place', 'code[place]?.any wide'),
+    ('arm wide from f000', '(0xe800#16).ule w', '(0xf000#16).ule w'),
+    ('arm branch encoding', '0xd#4', '0xc#4'),
+    ('arm branch condition field', "Condition.decode (w.extractLsb' 8 4)", "Condition.decode (w.extractLsb' 7 4)"),
+    ('arm b encoding', '0x1c#5', '0x1d#5'),
+    ('arm b offset field', "some (.jump (w.extractLsb' 0 11))", "some (.jump ((w.extractLsb' 0 10).setWidth 11))"),
     ('arm sxth encoding', '0x2c8#10', '0x2d8#10'),
     ('arm sxtb encoding', '0x2c9#10', '0x2d9#10'),
     ('arm uxth encoding', '0x2ca#10', '0x2da#10'),
@@ -664,6 +692,65 @@ CALLS_MISTAKES = [
 ]
 
 
+ROUND = Path('Matchmark/Prove/Sat/Round.lean')
+STEP = '    | _ => (s.step code at\' emptyLayout order).map (·, reads)'
+# The problems for the solver have lemmas that say what a contradiction means. A lemma has to fail for each mistake.
+ROUND_MISTAKES = [
+    ('round starts from the registers of the input',
+     's.leg c.left c.memory leftHead leftHead leftHead 0 limit (Rows.of lzs) []',
+     's.leg c.left c.memory leftHead leftHead leftHead 0 limit base []'),
+    ('round leaves out a side of a branch', STEP,
+     '    | _ => (s.step code at\' emptyLayout order).map fun s => ({ s with places := s.places.take 1 }, reads)'),
+    ('round forgets a store', STEP,
+     '    | some (.store ..) => some ({ s with places := { p with index := p.index + 1 } :: rest }, reads)\n' + STEP),
+    ('round has no rounds left', '(s.knowing below 1#32).side', '(s.knowing below 0#32).side'),
+    ('round keeps the counter', 's.rowsBy (Paths.factRow st base k1)', 's.rowsBy (Paths.factRow st base kRow)'),
+    ('round allows every load', 'let (miss, s) := s.both p.guard hit.flip\n          some',
+     'let (miss, s) := s.both p.guard (never row)\n          some'),
+    ('loads from different addresses have the same number',
+     '(s.calc base .sltu ew ea).map fun (z, s) => s.knowing z 0#32',
+     '(s.calc base .sltu ew ea).map fun (_, s) => s.knowing ew 1#32'),
+]
+
+def run_rounds(selected):
+    """Compile the lemmas about two loops in step after each mistake. The mistake itself has to compile."""
+    original = (ROOT / ROUND).read_text()
+    command = ['lake', 'build', 'Matchmark.Prove.Sat.Round']
+    with tempfile.TemporaryDirectory(prefix='matchmark-round-mistakes-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        baseline = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=3600)
+        if baseline.returncode:
+            raise RuntimeError('baseline build failed:\n' + baseline.stdout)
+        missed = []
+        for name, old, new in selected:
+            if original.count(old) != 1:
+                raise RuntimeError(f'{name}: expected exactly one matching place')
+            text = original.replace(old, new, 1)
+            (folder / ROUND).write_text(text)
+            build = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   timeout=3600)
+            starts = [(number, *found.groups()) for number, line in enumerate(text.splitlines(), 1)
+                      if (found := re.match(r'(theorem|def|structure|inductive) (\S+)', line))]
+            noticed = []
+            for line in re.findall(rf'error: {re.escape(str(ROUND))}:(\d+):', build.stdout):
+                _, kind, where = [start for start in starts if start[0] <= int(line)][-1]
+                if kind != 'theorem':
+                    raise RuntimeError(f'{name}: the mistake does not compile\n{build.stdout}')
+                if where not in noticed:
+                    noticed.append(where)
+            if build.returncode and not noticed:
+                raise RuntimeError(f'{name}: build failed, not counted as noticed\n{build.stdout}')
+            if noticed:
+                print(f"{name}: noticed by {', '.join(noticed[:3])}", flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
+        return 1 if missed else 0
+
+
 def run(command, cwd):
     return subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=300)
@@ -965,7 +1052,7 @@ def main():
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
     known = {m[0] for group in (MISTAKES, ARM_MISTAKES, FILE_MISTAKES, MEMORY_CLAIM_MISTAKES, ARM_MODEL_MISTAKES,
-                                BUILDS_MISTAKES, CALLS_MISTAKES) for m in group}
+                                BUILDS_MISTAKES, CALLS_MISTAKES, ROUND_MISTAKES) for m in group}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
@@ -989,7 +1076,14 @@ def main():
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr)
         calls_result = 2
-    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result, calls_result)
+    rounds_selected = [m for m in ROUND_MISTAKES if not args.only or m[0] in args.only]
+    try:
+        rounds_result = run_rounds(rounds_selected) if rounds_selected else 0
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(str(error), file=sys.stderr)
+        rounds_result = 2
+    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result, calls_result,
+                       rounds_result)
     if other_result == 2 or not selected:
         return other_result
     source = (ROOT / MODEL).read_text()

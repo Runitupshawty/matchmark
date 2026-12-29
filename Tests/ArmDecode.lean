@@ -11,13 +11,23 @@ set_option autoImplicit false
 namespace Tests.ArmDecode
 open Matchmark.Armv6M
 
+/-- The conditions in the order in which the record counts them. -/
+def conditions : List Condition := [.eq, .ne, .cs, .cc, .mi, .pl, .vs, .vc, .hi, .ls, .ge, .lt, .gt, .le]
+
+/-- The offset of the branch `w` that goes to `target`. The recorded halfword `w` stands at address `4 * w`, and the
+offset counts halfwords from there plus 4. `none` if it does not fit in `bits` bits. -/
+def offset (bits w target : Nat) : Option (BitVec bits) :=
+  let bytes := (target : Int) - (4 * w + 4 : Nat)
+  let offset := BitVec.ofInt bits (bytes / 2)
+  if offset.toInt * 2 = bytes then some offset else none
+
 def recorded : List Nat → Option (Nat × Instr)
   | [w, 1, d, n, m] => some (w, .adds (.ofNat 3 d) (.ofNat 3 n) (.ofNat 3 m))
   | [w, 2, d, n, m] => some (w, .subs (.ofNat 3 d) (.ofNat 3 n) (.ofNat 3 m))
   | [w, 3, d, i] => some (w, .movs (.ofNat 3 d) (.ofNat 8 i))
   | [w, 4, d, m] => some (w, .ands (.ofNat 3 d) (.ofNat 3 m))
   | [w, 5, d, m] => some (w, .lsrs (.ofNat 3 d) (.ofNat 3 m))
-  | [w, 6] => some (w, .bxLr)
+  | [w, 6] => some (w, .bx 14)
   | [w, 7, d, m] => some (w, .eors (.ofNat 3 d) (.ofNat 3 m))
   | [w, 8, d, m] => some (w, .orrs (.ofNat 3 d) (.ofNat 3 m))
   | [w, 9, d, m] => some (w, .bics (.ofNat 3 d) (.ofNat 3 m))
@@ -50,12 +60,14 @@ def recorded : List Nat → Option (Nat × Instr)
   | [w, 36, d, m] => some (w, .add (.ofNat 15 d) (.ofNat 15 m))
   | [w, 37] => some (w, .nop)
   | [w, 38, t, i] => if i % 4 == 0 then some (w, .ldrPc (.ofNat 3 t) (.ofNat 8 (i / 4))) else none
+  | [w, 39, c, target] => return (w, .branch (← conditions[c]?) (← offset 8 w target))
+  | [w, 40, target] => return (w, .jump (← offset 11 w target))
+  | [w, 41, m] => some (w, .bx (.ofNat 15 m))
   | _ => none
 
-/-- Objdump accepts reserved BX encodings and CMP T2 with two low registers. -/
+/-- Objdump accepts BX with one of its lowest three bits set, and CMP T2 with two low registers. -/
 def reserved (w : Nat) : Bool :=
-  (0x4500 ≤ w && w ≤ 0x453f) || w = 0x4771 || w = 0x4772 || w = 0x4773 ||
-  w = 0x4775 || w = 0x4776 || w = 0x4777
+  (0x4500 ≤ w && w ≤ 0x453f) || (0x4700 ≤ w && w ≤ 0x477f && w % 8 != 0)
 
 def suite : Suite where
   name := "Arm decode against objdump"
@@ -63,8 +75,8 @@ def suite : Suite where
     let lines ← IO.FS.lines "Tests/data/arm-decode.txt"
     let mut expected : Array (Option Instr) := Array.replicate 65536 none
     let mut failures : List String := []
-    if lines.size != 20523 then
-      failures := [s!"record has {lines.size} lines, expected 20523"]
+    if lines.size != 26253 then
+      failures := [s!"record has {lines.size} lines, expected 26253"]
     for line in lines do
       match (line.splitOn " ").mapM String.toNat? >>= recorded with
       | none => failures := s!"unreadable line {line}" :: failures
@@ -75,7 +87,7 @@ def suite : Suite where
           if w ≥ 0x4500 && w ≤ 0x453f then
             if !(match instr with | .cmp .. => true | _ => false) then
               failures := s!"unexpected reserved comparison {w}" :: failures
-          else if instr != .bxLr then failures := s!"unexpected nonzero low bits {w}" :: failures
+          else if !(match instr with | .bx _ => true | _ => false) then failures := s!"unexpected nonzero low bits {w}" :: failures
         else if expected[w]! != none then
           failures := s!"duplicate halfword {w}" :: failures
         else

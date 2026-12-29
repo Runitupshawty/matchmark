@@ -41,21 +41,19 @@ private def writesRv (c : Claim) : Bool :=
       -- the return address is compared even if `ra` may differ
       reg == 1#5 || reg != 0#5 && !c.mayDiffer.contains reg
 
+/-- The instructions that some way through the code gets to, with their places. -/
+private def reachedArm (code : List (BitVec 16)) : List (Armv6M.Instr × Nat) :=
+  let reached := Show.armReached code
+  code.zipIdx.filterMap fun (w, i) => if reached[i]? == some true then (Armv6M.decode w).map (·, i) else none
+
 private def writesArm (c : Armv6M.Claim) : Bool :=
-  let upToReturn (code : List (BitVec 16)) := (code.map Armv6M.decode).takeWhile (· != some .bxLr)
-  (upToReturn c.left ++ upToReturn c.right).filterMap id |>.any fun i =>
-    let (register, flags) : Option Nat × Bool := match i with
-      | .bytes _ d _ => (some d.toNat, false)
-      | .ldrPc t _ => (some t.toNat, false)
-      | .cmpConst .. | .cmp .. | .cmn .. | .tst .. => (none, true)
-      | .bxLr | .nop => (none, false)
-      | .mov d _ | .add d _ => (some d.val, false)
-      | .adds d .. | .subs d .. | .movs d _ | .ands d _ | .eors d _ | .orrs d _ | .bics d _ | .mvns d _
-      | .lsls d _ | .lsrs d _ | .asrs d _ | .rors d _ | .adcs d _ | .sbcs d _ | .addsConst d .. | .subsConst d ..
-      | .rsbs d _ | .lslsConst d .. | .lsrsConst d .. | .asrsConst d .. => (some d.toNat, true)
+  (reachedArm c.left ++ reachedArm c.right).any fun (i, _) =>
+    let flags := match i with
+      | .bytes .. | .ldrPc .. | .mov .. | .add .. | .nop | .branch .. | .jump .. | .bx .. => false
+      | _ => true
     flags && c.compareFlags ||
       -- the return address is compared even if `lr` may differ
-      register.any fun r => r == 14 || !c.mayDiffer.any (·.val == r)
+      (armWritten i).any fun r => r.val == 14 || !c.mayDiffer.contains r
 
 /-- Whether neither side writes anything that is compared. -/
 def writesNothing : Challenge.AnyClaim → Bool
@@ -69,20 +67,21 @@ private def missed (length : Nat) (reached : Array Bool) (data : List Nat := [])
   (List.range length).filterMap fun i => if reached.getD i false || data.contains i then none else some (i + 1)
 
 /--
-The places behind the code that hold no instructions: the words that `ldr` instructions before the first return
-load, and a halfword of padding (`0000`, `nop` or `mov r8, r8`) that puts the first of them at a multiple of four.
+The places that hold no instructions: the words that `ldr` instructions load, unless some way through the code
+gets there as well, and a halfword of padding (`0000`, `nop` or `mov r8, r8`) that puts the first of them at a
+multiple of four.
 -/
 private def loaded (code : List (BitVec 16)) : List Nat :=
-  let upToReturn := (code.map Armv6M.decode).takeWhile (· != some .bxLr)
-  let words := upToReturn.zipIdx.flatMap fun
-    | (some (.ldrPc _ offset), i) =>
+  let reached := Show.armReached code
+  let words := ((reachedArm code).flatMap fun
+    | (.ldrPc _ offset, i) =>
       let first := (2 * i + 4) / 4 * 2 + 2 * offset.toNat
       [first, first + 1]
-    | _ => []
+    | _ => []).filter (reached[·]? != some true)
   match words.min? with
   | some first =>
     let before := first - 1
-    let padding := before % 2 == 1 && upToReturn.length < before &&
+    let padding := before % 2 == 1 && reached[before]? == some false &&
       [0x0000#16, 0xbf00#16, 0x46c0#16].contains (code.getD before 0xffff#16)
     if padding then before :: words else words
   | none => []

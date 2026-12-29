@@ -71,6 +71,74 @@ private def loading (before : List (BitVec 16) := []) (words : List (BitVec 16) 
     List (BitVec 16) :=
   before ++ [0x4800, 0x4770] ++ words
 
+/-- `cmp r0, r1` and a branch: r0 ends as 1 if it is taken and as 0 if not. -/
+private def which (left right : BitVec 8) : Armv6M.Claim :=
+  let code (c : BitVec 8) := [0x4288, c ++ 0x01#8, 0x2000, 0x4770, 0x2001, 0x4770]
+  ⟨code left, code right, [], [], false, false⟩
+
+/-- `cmp r0, r1`, a branch over the next instruction, `mov r0, r1`: r0 ends as the larger number. -/
+private def greater (left right : BitVec 8) : Armv6M.Claim :=
+  claim [0x4288, left ++ 0x00#8, 0x4608] [0x4288, right ++ 0x00#8, 0x4608]
+
+/-- `movs r1, #n`, then `adds r0, #1; subs r1, #1; bne` back to the addition, and `bx lr` -/
+private def rounds (n : BitVec 8) : List (BitVec 16) := [0x21#8 ++ n, 0x3001, 0x3901, 0xd1fc, 0x4770]
+
+/--
+Runs the code with the model's own `step`, each step from the registers that the one before left. The first number
+is how many steps are left.
+-/
+private def runModel (code : List (BitVec 16)) : Nat → Nat → State → Option Exit
+  | 0, _, _ => none
+  | n + 1, index, s =>
+    match step code false index s with
+    | some (.exit e) => some e
+    | some (.at next s) =>
+      -- the registers as a list of numbers, or each step would ask all steps before it
+      let regs := (List.ofFn s.regs).toArray
+      runModel code n next ⟨fun r => regs[r.val]!, s.flags⟩
+    | none => none
+
+/--
+Compare the fast runner and the one that proofs use with the model on made-up code with branches. A branch can lead
+to every place in the code, to the halfword behind it and to the one before it.
+-/
+private def madeUpBranches (count : Nat) : Result := Id.run do
+  let ops : Array (BitVec 16) := #[0x1840, 0x1a40, 0x2000, 0x2003, 0x3001, 0x3801, 0x3901, 0x4288, 0x4281, 0x2800,
+    0x4208, 0x42c8, 0x4148, 0x40c8, 0x4601, 0x4673, 0xbf00, 0x4348, 0xf000]
+  let mut seed : UInt64 := 23
+  let mut checks := []
+  let mut returned := 0
+  for _ in [:count] do
+    let mut sides : List (List (BitVec 16)) := []
+    for _ in [:2] do
+      let mut code := []
+      for place in [:7] do
+        seed := seed * 6364136223846793005 + 1442695040888963407
+        let choice := (seed >>> 32).toNat
+        -- the places from -1 to 8, for a list of eight halfwords
+        let offset : Int := (choice / 256 % 10 : Nat) - 1 - (place + 2 : Nat)
+        code := code ++ [match choice % 8 with
+          | 0 | 1 | 2 => 0xd#4 ++ BitVec.ofNat 4 (choice / 4096 % 14) ++ BitVec.ofInt 8 offset
+          | 3 => 0x1c#5 ++ BitVec.ofInt 11 offset
+          | 4 => if choice / 256 % 4 = 0 then 0x4718 else 0x4770
+          | _ => ops[choice / 256 % ops.size]!]
+      sides := sides ++ [code ++ [0x4770]]
+    seed := seed * 6364136223846793005 + 1442695040888963407
+    let small (shift : UInt64) := BitVec.ofNat 32 ((seed >>> shift).toNat % 8) - 3#32
+    let mut v := (((initial.set! 0 (small 32)).set! 1 (small 36)).set! 2 (small 40)).set! 3 (small 44)
+    for i in [15, 16, 17, 18] do v := v.set! i (BitVec.ofNat 32 ((seed >>> (33 + i).toUInt64).toNat % 2))
+    let c : Armv6M.Claim := ⟨sides[0]!, sides[1]!, [], [], true, false⟩
+    let limit := ArmDifferent.stepLimit c
+    let s := ArmDifferent.state v
+    let ends := (runModel c.left limit 0 s, runModel c.right limit 0 s)
+    let expected := match ends with
+      | (some a, some b) => decide (c.Allows s ∧ ¬ c.Agree a b)
+      | _ => false
+    if ends.1.isSome && ends.2.isSome then returned := returned + 1
+    checks := check s!"runs agree on {repr c.left} and {repr c.right} from {repr v}"
+      (ArmDifferent.showsFast c v == expected && armShows c s limit == expected) :: checks
+  return .all (check s!"{returned} of {count} made-up pairs return on both sides" (5 * returned > count) :: checks)
+
 private def shouldFind : List (String × Armv6M.Claim) := [
   ("loads of different words", ⟨loading, loading (words := [0x5679, 0x1234]), [], [], false, true⟩),
   ("a word that differs in its upper half", ⟨loading, loading (words := [0x5678, 0x1235]), [], [], false, true⟩),
@@ -98,7 +166,21 @@ private def shouldFind : List (String × Armv6M.Claim) := [
   ("initial carry", claim [0x40c8] [0x1882] true allRegs [.eq 0 0, .eq 1 0]),
   ("bit condition", claim [0x4008] [0x2000] false [] [.eq 1 1, .bit 0 0 true]),
   ("below condition", claim [0x4008] [0x2000] false [] [.eq 1 1, .below 0 2]),
-  ("flag condition", claim [0x40c8] [0x1882] true allRegs [.eq 0 0, .eq 1 0, .flag .c true])]
+  ("flag condition", claim [0x40c8] [0x1882] true allRegs [.eq 0 0, .eq 1 0, .flag .c true]),
+  ("a comparison that counts equal numbers in", which 0xda 0xdc),
+  ("a signed and an unsigned comparison", greater 0xda 0xd2),
+  -- in the smaller number of rounds, r0 ends one lower
+  ("a loop of 100 rounds and one of 99", ⟨rounds 100, rounds 99, [], [], false, false⟩),
+  ("a loop of 255 rounds, and one more step behind it",
+    ⟨rounds 255, (rounds 255).dropLast ++ [0x3001, 0x4770], [], [], false, false⟩),
+  -- `cmp r0, #0; beq .; adds r0, #1` and the same with `#2`: no end if r0 is 0
+  ("a loop without an end for one input", claim [0x2800, 0xd0fe, 0x3001] [0x2800, 0xd0fe, 0x3002]),
+  -- `movs r0, #1; bx r3` and `movs r0, #2; bx r3`
+  ("a return through r3", ⟨[0x2001, 0x4718], [0x2002, 0x4718], [], [], false, false⟩),
+  ("returns through two registers", ⟨[0x4718], [0x4770], [], [], false, false⟩),
+  -- `ldr r0, [pc, #0]; b` to the second halfword of the loaded word, which is `bx lr`
+  ("a jump into a word that is also loaded",
+    ⟨[0x4800, 0xe000, 0x2001, 0x4770], [0x4800, 0xe000, 0x2002, 0x4770], [], [], false, true⟩)]
 
 private def shouldNotFind : List (String × Armv6M.Claim) := [
   -- `add sp, r1` with r1 zero changes only a value of `sp` that no processor holds
@@ -113,6 +195,10 @@ private def shouldNotFind : List (String × Armv6M.Claim) := [
   ("impossible condition", claim [0x2000] [0x2001] false [] [.eq 0 1, .eq 0 2]),
   ("no return", ⟨[0x2000], [0x2001], [], [], false, false⟩),
   ("the same word loaded", ⟨loading, loading [0xbf00, 0xbf00] [0x5678, 0x1234], [], [], false, true⟩),
+  ("the larger number in two ways", greater 0xda 0xdc),
+  ("the same loop", ⟨rounds 100, rounds 100, [], [], false, false⟩),
+  ("a loop without an end", ⟨[0xe7fe, 0x4770], [0x4770], [], [], false, false⟩),
+  ("the same return through r3", ⟨[0x4718], [0x4718], [], [], false, false⟩),
   ("a load without align", ⟨loading, loading (words := [0x5679, 0x1234]), [], [], false, false⟩)]
 
 /-- Claims that no search is started for, and why. -/
@@ -139,7 +225,22 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
   (⟨loading, loading (words := [0x5678]), [], [], false, true⟩,
     some "instruction 1 of the right code, 4800, loads a word that is not in the listed code"),
   (⟨loading, [0x4801, 0x4770, 0x5678, 0x1234], [], [], false, true⟩,
-    some "instruction 1 of the right code, 4801, loads a word that is not in the listed code")]
+    some "instruction 1 of the right code, 4801, loads a word that is not in the listed code"),
+  (⟨[0xe7fe, 0x4770], [0x4770], [], [], false, false⟩, some <| "the left code does not get to a `bx`. Its " ++
+    "instruction 1, e7fe, is `b .+0` (to instruction 1)."),
+  (⟨[0x4770], [0x2000, 0xe001, 0x4770], [], [], false, false⟩, some <| "the right code does not get to a `bx`. " ++
+    "Its instruction 2, e001, is `b .+6` (leads out of the listed code or into the middle of an instruction)."),
+  -- `bl` is two halfwords, and the branch leads to the second
+  (⟨[0xe001, 0xbf00, 0xf000, 0xf802, 0x4770], [0x4770], [], [], false, false⟩, some <| "the left code does not " ++
+    "get to a `bx`. Its instruction 1, e001, is `b .+6` (leads out of the listed code or into the middle of an " ++
+    "instruction)."),
+  -- one way through the code that returns is enough, with what is not covered on the other
+  (⟨[0x2800, 0xd000, 0x4770, 0x4348, 0x4770], [0x4770], [], [], false, false⟩, none),
+  -- `bx r3` returns with an even `lr`
+  (⟨[0x4718], [0x4718], [.eq 14 4], [], false, false⟩, none),
+  -- a branch to the last halfword of the list, and one from there to the first
+  (⟨[0xe000, 0x2000, 0x4770], [0xe001, 0x4770, 0x2000, 0xe7fb], [], [], false, false⟩, some <| "the right code " ++
+    "does not get to a `bx`. Its instruction 1, e001, is `b .+6` (to instruction 4).")]
 
 def suite : Suite where
   name := "Arm difference search"
@@ -151,7 +252,7 @@ def suite : Suite where
         let w ← Workshop.setUpArm dir c
         let proof ← ArmDifferent.prove w c v 120
         return check s!"{name} is found and proved: {repr proof}" <|
-          armShows c (ArmDifferent.state v) (max c.left.length c.right.length) && proof.isOk
+          armShows c (ArmDifferent.state v) (ArmDifferent.stepLimit c) && proof.isOk
     let absent ← shouldNotFind.mapM fun (name, c) => do
       let t ← ArmDifferent.find c 100
       return check s!"{name} is not reported" t.input.isNone
@@ -168,7 +269,7 @@ def suite : Suite where
     let obstacles := obstacles.map fun (c, reason) =>
       check s!"obstacle: {repr (ArmDifferent.obstacle c)}" (ArmDifferent.obstacle c == reason)
     let even := initial.set! 14 0
-    return .all (madeUp 500 :: madeUpLoads ::
+    return .all (madeUp 500 :: madeUpLoads :: madeUpBranches 500 ::
       check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
       shifts ++ highBitShifts ++ found ++ absent ++ obstacles)
 end Tests.ArmDifferent

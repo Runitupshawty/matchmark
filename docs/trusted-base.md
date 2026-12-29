@@ -97,13 +97,13 @@ Conditions can give an exact register value, an unsigned upper bound, one regist
 `equivalent` requires at least one permitted initial state and, for every permitted state, both
 runs must return to the same target and agree on the selected registers and flags. `different`
 requires one permitted state where both return and their results disagree. The target is always
-compared, even if the return register is excluded. The model does not return when the low bit of
-`lr` is zero; the claim must state any condition on that bit itself.
+compared, even if the return register is excluded. The model does not return when the low bit of the
+register that `bx` names, usually `lr`, is zero; the claim must state any condition on that bit itself.
 
-The [Arm model](../Matchmark/Trusted/Armv6M.lean) covers only its listed calculation instructions and `bx lr`.
-Memory, branches, calls, interrupts, faults, timing, and exception return are not modeled. The claim-file
-reader, `show`, the search and certificate recheck accept Arm claims. Testing the model is not a proof that it
-matches hardware.
+The [Arm model](../Matchmark/Trusted/Armv6M.lean) covers only its listed calculation instructions, `b`,
+`b<c>`, `bx Rm` and loads of words behind the code. Other memory, calls, interrupts, faults, timing, and exception
+return are not modeled. The claim-file reader, `show`, the search and certificate recheck accept Arm claims. Testing
+the model is not a proof that it matches hardware.
 
 ## The files and lines
 

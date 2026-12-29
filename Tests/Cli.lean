@@ -165,6 +165,27 @@ def armSearch (dir : FilePath) : IO Result := do
   let loadNoAlign := dir / "arm-search-load-no-align.json"
   IO.FS.writeFile loadNoAlign (ClaimFile.renderAny (.armv6m { loaded with align := false }))
   let noAlign ← respond ["compare", loadNoAlign.toString, "--seconds", "5"]
+  -- the larger of two numbers with `bge` and with `bcs`, and then with `bge` and with `bgt`
+  let larger (branch : BitVec 16) : List (BitVec 16) := [0x4288, branch, 0x4608, 0x4770]
+  let branches : Armv6M.Claim := ⟨larger 0xda00, larger 0xd200, [.bit 14 0 true], [], false, false⟩
+  let branch := dir / "arm-search-branch.json"
+  IO.FS.writeFile branch (ClaimFile.renderAny (.armv6m branches))
+  let branchCertificate := dir / "arm-search-branch-certificate"
+  let branchDiffers ← respond ["compare", branch.toString, "--seconds", "5", "--certificate", branchCertificate.toString]
+  let branchAgain ← respond ["recheck", branchCertificate.toString]
+  let changedBranch := dir / "arm-search-branch-changed"
+  tamper branchCertificate changedBranch "claim.json" (swap "d200" "da00")
+  let badBranch ← respond ["recheck", changedBranch.toString]
+  let branchSame := dir / "arm-search-branch-same.json"
+  IO.FS.writeFile branchSame (ClaimFile.renderAny (.armv6m { branches with right := larger 0xdc00 }))
+  let branchUnknown ← respond ["compare", branchSame.toString, "--seconds", "5"]
+  -- `movs r0, #0`, `movs r1, #n`, then `adds r0, #1`, `subs r1, #1` and `bne` back to the sum: 100 and 99 rounds
+  let rounds (n : BitVec 16) : List (BitVec 16) := [0x2000, 0x2100 ||| n, 0x3001, 0x3901, 0xd1fc, 0x4770]
+  let loop := dir / "arm-search-loop.json"
+  IO.FS.writeFile loop (ClaimFile.renderAny (.armv6m { branches with left := rounds 100, right := rounds 99 }))
+  let loopCertificate := dir / "arm-search-loop-certificate"
+  let loopDiffers ← respond ["compare", loop.toString, "--seconds", "5", "--certificate", loopCertificate.toString]
+  let loopAgain ← respond ["recheck", loopCertificate.toString]
   -- proofs that are good, but not for what the search says about them
   let proof := certificate / "proof.export"
   let flags : Armv6M.Flags := ⟨false, false, false, false⟩
@@ -201,7 +222,13 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "another loaded word" loadDiffers "different" 1 "Proof accepted",
     expect "another loaded word again" loadDiffersAgain "different" 1 "Proof accepted",
     expect "a load in a claim without align" noAlign "unknown" 2
-      "Add \"align\": 4 to the claim only if both functions really start at a multiple of four."]
+      "Add \"align\": 4 to the claim only if both functions really start at a multiple of four.",
+    expect "a signed and an unsigned branch" branchDiffers "different" 1 "Proof accepted",
+    expect "a signed and an unsigned branch again" branchAgain "different" 1 "Proof accepted",
+    expect "a changed branch" badBranch "rejected" 2,
+    expect "branches with the same results" branchUnknown "unknown" 2 "bge",
+    expect "loops of 100 and 99 rounds" loopDiffers "different" 1 "Proof accepted",
+    expect "loops of 100 and 99 rounds again" loopAgain "different" 1 "Proof accepted"]
 
 /-- Text that would be a title, a link, a table and HTML if it got out of its block of code. -/
 def breakout : String := "```\n# title\n<b>x</b> [y](https://example.com) | z |"

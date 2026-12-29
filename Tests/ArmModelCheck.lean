@@ -61,6 +61,57 @@ def checkReturn : List Nat → Option String
     | _ => some s!"return {lr}: unexpected step"
   | line => some s!"unreadable return line {line}"
 
+/-- The flags and r0 to r14 at the start of a list, and the rest of the list. -/
+def state : List Nat → Option (State × List Nat)
+  | f :: rest =>
+    if rest.length < 15 then none
+    else some (⟨fun r => .ofNat 32 (rest[r.val]?.getD 0), flags f⟩, rest.drop 15)
+  | [] => none
+
+def sameState (a b : State) : Bool := a.flags == b.flags && (List.finRange 15).all fun r => a.regs r == b.regs r
+
+/--
+A line holds a branch, its place in the code, the number of halfwords of code, the flags, r0 to r14 before, then
+the place where QEMU went on, the flags and r0 to r14 after. The other halfwords are `udf`.
+-/
+def checkBranch (line : List Nat) : Option String := do
+  let w :: index :: length :: rest := line | some s!"unreadable line {line}"
+  let some (before, place :: rest) := state rest | some s!"unreadable line {line}"
+  let some (after, []) := state rest | some s!"unreadable line {line}"
+  let code := (List.replicate length 0xde00#16).set index (.ofNat 16 w)
+  match step code false index before with
+  | some (.at next result) =>
+    if next != place then some s!"{w}, flags {repr before.flags}: goes to {next}, in QEMU to {place}"
+    else if sameState result after then none else some s!"{w}: changes registers or flags"
+  | _ => some s!"{w}, flags {repr before.flags}: unexpected step"
+
+/--
+A line holds a `bx`, the flags, r0 to r14 before, 1 for a return or 2 for a fault, the address where the run went
+on, then the flags and r0 to r14 after.
+-/
+def checkBx (line : List Nat) : Option String := do
+  let w :: rest := line | some s!"unreadable line {line}"
+  let some (before, status :: target :: rest) := state rest | some s!"unreadable line {line}"
+  let some (after, []) := state rest | some s!"unreadable line {line}"
+  match step [.ofNat 16 w] false 0 before with
+  | some (.exit e) =>
+    if status == 1 && e.target == .ofNat 32 target && sameState e.state after then none
+    else some s!"{w}: the return disagrees with QEMU"
+  | none => if status == 2 then none else some s!"{w}: QEMU returns"
+  | _ => some s!"{w}: unexpected step"
+
+/-- Every condition is recorded with all sixteen flags, and `bx` with an odd and an even address in each register
+except `sp`, which is always even. -/
+def branchRuns : IO Result := do
+  let read (name : String) := do
+    return (← IO.FS.lines s!"Tests/data/{name}").toList.map fun line => (line.splitOn " ").filterMap String.toNat?
+  let branches ← read "arm-branch.txt"
+  let returns ← read "arm-bx.txt"
+  let conditions := (branches.filter (·[0]! < 0xe000)).map fun l => (l[0]! / 256 % 16, l[3]!)
+  let registers := returns.map fun l => (l[0]! / 8 % 16, l[17]!)
+  return .all [check "every condition is recorded with all flags" (conditions.eraseDups.length == 14 * 16),
+    check "every register is recorded with odd and even addresses" (registers.eraseDups.length == 14 * 2 + 1)]
+
 /-- Some mistakes show only with the smallest and the largest numbers. -/
 def extremes : List Nat := [0, 1, 0xffffffff, 0x80000000, 0x7fffffff]
 
@@ -79,8 +130,8 @@ inductive Inputs
   /-- Only a constant. -/
   | only (name : String) (value : Nat)
   | one (name : String) (x : Reg)
-  /-- No number from a register: `nop`, the load of a word behind the code and the return, which have records of
-  their own. -/
+  /-- No number from a register: `nop`, and the load of a word behind the code, the branches and the returns, which
+  have records of their own. -/
   | nothing
 
 /-- Encodings with a register from r8 up count as operations of their own. -/
@@ -120,7 +171,7 @@ def inputs : Instr → Inputs
   | .asrsConst _ m a => .constant "asrs constant" (low m) a.toNat false
   | .movs _ i => .only "movs" i.toNat
   | .rsbs _ n => .one "rsbs" (low n)
-  | .nop | .ldrPc .. | .bxLr => .nothing
+  | .nop | .ldrPc .. | .branch .. | .jump _ | .bx _ => .nothing
 
 /-- One run that has to be there. `carry` is `none` where C does not matter. -/
 structure Run where
@@ -197,5 +248,7 @@ def suite : Suite where
   run _ := return .all [← extremeRuns, ← Tests.ModelCheck.file "Tests/data/arm-execute.txt" 8988 checkExecute,
     ← Tests.ModelCheck.file "Tests/data/arm-return.txt" 2 checkReturn,
     ← Tests.ModelCheck.file "Tests/data/arm-load.txt" 256 checkLoad,
+    ← branchRuns, ← Tests.ModelCheck.file "Tests/data/arm-branch.txt" 256 checkBranch,
+    ← Tests.ModelCheck.file "Tests/data/arm-bx.txt" 60 checkBx,
     check "return keeps address bit 1" ((checkReturn [3, 1, 2]).isNone)]
 end Tests.ArmModelCheck

@@ -33,7 +33,7 @@ The *judge* is the part that has a proposed proof checked. If the same claim got
       difference, and such an input is then proved as in the first step. If there is no solution, the
       solver writes down why, and Lean can [check that](#proofs-from-a-sat-solver).
    3. If a test run did not return within the step limit, it tries a proof for [loops in step](#loops-in-step)
-      (`Prove/InStep.lean`).
+      (`Prove/InStep.lean`, `Prove/Rounds.lean`).
 
    Arm claims go the same way, with `Prove/ArmDifferent.lean` for the first step and
    `Prove/ArmEquivalent.lean` for the second. Both check conditions, registers and any flags the claim
@@ -66,8 +66,9 @@ The search files divide the work this way:
 | `Prove/CallDifferent.lean` | Finds inputs and answers of called functions that show a difference in RISC-V code with calls |
 | `Prove/CallEquivalent.lean` | Looks for a proof that two pieces of RISC-V code with calls do the same |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |
+| `Prove/Rounds.lean`, `Prove/Sat/Round.lean` | The same with the SAT solver, for loops with branches inside |
 | `Prove/Loops.lean` | The lemmas that proofs about loops use: runs between two places, and both loops round by round |
-| `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
+| `Prove/Joined.lean`, `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
 | `Prove/Workshop.lean` | Compiles and exports a proposed proof |
 
 ## The statement
@@ -199,10 +200,17 @@ through one side together may take four times as many steps.
 ### Loops in step
 
 When a test run does not return within the limit and no input shows a difference, the search tries one more kind of
-proof, in [`InStep.lean`](../Matchmark/Prove/InStep.lean). It covers two loops that go round together: each side has
-code without branches up to its loop, one loop with one way back to its start and one way out, and code without
-branches from there to `ret`. A loop that counts up to a limit and one that moves a pointer to an end address are
-such a pair. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
+proof, for two loops that go round together. A loop that counts up to a limit and one that moves a pointer to an end
+address are such a pair. There are two ways to prove it, from the same statement about both loops:
+
+- *With tactics*, in [`InStep.lean`](../Matchmark/Prove/InStep.lean). Each side has code without branches up to its
+  loop, one loop with one way back to its start and one way out, and code without branches from there to `ret`.
+- *With the SAT solver*, in [`Rounds.lean`](../Matchmark/Prove/Rounds.lean). Each side has one loop, and there may be
+  branches inside it and around it, as long as every way round goes through the same start. The loop may be entered
+  at a test at its end. A side with a store is not covered.
+
+The tactics go first, with half the time. Where both ways work, the tactic proof is found and judged two to four times
+as fast. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
 
 The proof rests on a *connecting statement*: what is true each time both sides are at the start of their loops after
 `k` rounds. The search takes it from test runs. It records the registers at both starts in each round, and keeps:
@@ -214,10 +222,11 @@ The proof rests on a *connecting statement*: what is true each time both sides a
 - memory as at the start on both sides, or the same on both if one of them stores.
 
 Then it starts both loops from states in which the statement holds, with any values in the registers that it does not
-fix, and drops each part that one round breaks. The proof has a `start`, a `round` and a `finish` lemma, which follow
-the instructions with the step lemmas of [`Loops.lean`](../Matchmark/Prove/Loops.lean) and close each goal with
-`simp` and `bv_omega`, and the verdict joins them with `Returns.together`. If Lean refuses a part of the statement,
-the search drops it and tries again. [The design](design/beyond-straight-line.md#loops-without-a-known-limit) says
+fix, and drops each part that one round breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
+verdict joins them with `Returns.together`. The tactic proof follows the instructions with the step lemmas of
+[`Loops.lean`](../Matchmark/Prove/Loops.lean) and closes each goal with `simp` and `bv_omega`. If Lean refuses a part
+of the statement, the search drops it and tries again. The other proof asks the solver three questions, one for each
+lemma, and Lean checks the three answers. [The design](design/beyond-straight-line.md#loops-without-a-known-limit) says
 more.
 
 ### Using decisions again
@@ -352,7 +361,8 @@ not a multiple of four, it is asked again with bits 0 and 1 of `sp` fixed to zer
 contradict each other, the answer is `unknown` and names the two conditions that the claim is missing.
 
 Covered are the instructions of the [Arm model](../Matchmark/Trusted/Armv6M.lean), up to the first `bx lr`.
-There are no branches among them.
+Code with a branch, or that returns through another register, has no clauses. If the search for a difference finds
+none there, the answer is `unknown` and names that instruction.
 
 ### From the solver's answer to a proof
 
