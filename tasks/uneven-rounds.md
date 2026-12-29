@@ -52,5 +52,5 @@ values. The place with the smaller pointer comes first, or the same rounds are f
 The plan says which register or cell to look at, as it says how many steps to follow. Whether two places are joined
 changes nothing in what is true, so such a hint needs no proof of its own.
 
-Not covered: a pointer that goes on by a number calculated without a branch, as in `p += (c == '\\')`. Its address is
-like that of a table lookup, which [calculated-addresses](calculated-addresses.md) covers.
+Not covered: a pointer that goes on by a number calculated without a branch, as in `p += (c == '\\')`.
+[steps-without-a-branch](steps-without-a-branch.md) covers that.

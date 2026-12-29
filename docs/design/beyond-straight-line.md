@@ -164,8 +164,8 @@ known, it goes back to the first meeting of two ways on which the number was kno
 to the instruction that needs the address, or in the whole loop if the way there leads through its start, and the
 search follows this side again. A proof is right with any list of such parts too.
 
-Not covered is a step that is calculated without a branch, as in `p += (c == '\\')`. There the pointer has several
-values on one and the same way, like the address of a [table lookup](#calculated-addresses).
+A pointer can also go on by a number calculated without a branch, as in `p += (c == '\\')`. Then it has several
+values on one and the same way. Proofs for such code are [planned](../../tasks/steps-without-a-branch.md).
 
 ## Proofs for code with memory
 

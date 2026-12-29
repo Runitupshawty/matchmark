@@ -32,8 +32,5 @@ A load chooses between the cells of its part, with one condition for each: the a
 gives each cell a choice between what it held and the new number. A place at the index `code.length + 1` gets the case
 that the address is none of them, and the solver has to show that no run is there.
 
-A pointer that goes on by a number calculated without a branch has such an address too. For `if (c == '\\') p++;` a
-compiler can add the result of the comparison to `p`.
-
 A claim cannot say what a table holds. Two versions of a checksum, one with a table and one without, are the same
 only because the table has the right numbers. [whole-function-examples](whole-function-examples.md) covers that.
