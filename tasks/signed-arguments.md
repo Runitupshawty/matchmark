@@ -2,7 +2,7 @@
 title: Add a condition for small signed numbers in registers
 milestone: 5
 order: 65
-status: open
+status: done
 needs: conditions-about-addresses
 size: medium
 touches: Matchmark/Trusted, Matchmark/Show.lean, Matchmark/Prove, Tests, tools/plant_mistakes.py, examples, docs/claim-file.md, tasks

@@ -76,6 +76,8 @@ def refused : List (String × String) := [
   (file (format := "2") (more := ", 'align': 4"), "the key 'align' is only for armv6-m claims"),
   (file (format := "2") (processor := "'armv6-m'"), "format 2 is not supported for armv6-m"),
   (assuming "{'register':'a0','multipleOf':4}", "unknown key 'multipleOf'"),
+  (assuming "{'register':'a0','signed':8}", "unknown key 'signed'"),
+  (file (processor := "'armv6-m'") (more := ", 'assume': [{'register':'r0','signed':8}]"), "unknown key 'signed'"),
   (assuming "{'apart':['x','y']}", "unknown key 'apart'"),
   (assuming "{'flag': 'C', 'equals': 1}", "unknown key 'flag'"),
   (assuming "{'register': 'a0', 'bit': 0, 'equals': 1}", "unknown key 'bit'"),
@@ -363,7 +365,7 @@ def fullFile : String := "{'format': 3, 'processor': 'rv32imc',
     {'name': 'g', 'left': '0x3000', 'right': '0x4000', 'arguments': ['a0'], 'results': ['a0', 'a1'], 'stack': 32,
       'memory': [{'name': 'value', 'at': 'a1', 'offset': '0x10', 'bytes': 4, 'access': 'fill'},
         {'name': 'more', 'at': 'sp', 'bytes': 8, 'access': 'scratch'}],
-      'assume': [{'register': 'a0', 'equals': '1'}]},
+      'assume': [{'register': 'a0', 'equals': '1'}, {'register': 'a1', 'signed': 16}]},
     {'name': 'abort', 'left': '0x1010', 'right': '0x200a', 'arguments': [], 'results': [], 'returns': false}]}"
 
 /-- What `fullFile` means. -/
@@ -377,7 +379,7 @@ def fullClaim : Calls.Claim where
   right := [⟨0x2100#32, [0x8082#16]⟩, ⟨0x2000#32, [0x02b50533#32, 0x7fd010ef#32, 0x8082#16]⟩]
   calls := [
     { name := "g", left := 0x3000#32, right := 0x4000#32, args := [10], results := [10, 11], stack := 32
-      memory := [⟨11, 0x10#32, 4, .fill⟩, ⟨2, 0#32, 8, .scratch⟩], assume := [.eq 10 1#32] },
+      memory := [⟨11, 0x10#32, 4, .fill⟩, ⟨2, 0#32, 8, .scratch⟩], assume := [.eq 10 1#32, .signed 11 16] },
     { name := "abort", left := 0x1010#32, right := 0x200a#32, args := [], results := [], returns := false }]
 
 /-- What `matchmark show` prints for a claim with every way to get to another function. -/
@@ -478,7 +480,7 @@ Right:
     "  at each call: a0 a multiple of 4, no byte in both the 8 bytes from a0 and the 4 bytes from a1 - 4, " ++
       "a2 below 0x00000009 (unsigned)\n  stack: 64 bytes",
     "  memory: 4 bytes from a1 + 16 (written in full, not read), 8 bytes from sp (read, what is left there does " ++
-      "not count)\n  at each call: a0 = 0x00000001\n",
+      "not count)\n  at each call: a0 = 0x00000001, a1 from -32768 to 32767 (signed)\n",
     "  stack: 0 bytes below the stack pointer\n  never returns\nLeft:\n",
     "  0x0000100c  00008067  ret\nRight:\n  0x00002100  8082      ret\n  0x00002000  02b50533  mul a0, a0, a1\n"]
   return .all <| refusals ++ old ++ [
@@ -779,6 +781,18 @@ def suite : Suite where
       (", 'assume':[{'multipleOf':4}]", "the key 'register' is missing"),
       (", 'assume':[{'register':'a0','multipleOf':4,'equals':'0'}]", "exactly one of"),
       (", 'assume':[{'register':'a0','multipleOf':4,'below':'8'}]", "exactly one of"),
+      (", 'assume':[{'register':'a0','signed':7}]", "signed must be 8 or 16"),
+      (", 'assume':[{'register':'a0','signed':0}]", "signed must be 8 or 16"),
+      (", 'assume':[{'register':'a0','signed':32}]", "signed must be 8 or 16"),
+      (", 'assume':[{'register':'a0','signed':-8}]", "signed must be 8 or 16"),
+      (", 'assume':[{'register':'a0','signed':'8'}]", "signed must be 8 or 16"),
+      (", 'assume':[{'register':'a0','signed':true}]", "signed must be 8 or 16"),
+      (", 'assume':[{'signed':8}]", "the key 'register' is missing"),
+      (", 'assume':[{'register':8,'signed':8}]", "a string is needed here"),
+      (", 'assume':[{'register':'a0','signed':8,'equals':'0'}]", "exactly one of equals, below, multipleOf, signed or apart"),
+      (", 'assume':[{'register':'a0','signed':8,'below':'8'}]", "exactly one of"),
+      (", 'assume':[{'register':'a0','signed':8,'multipleOf':4}]", "exactly one of"),
+      (", 'assume':[{'register':'a0','signed':8,'apart':['x','y']}]", "exactly one of"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'},{'name':'y','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','y']}]", "apart from itself"),
       (", 'assume':[{'apart':['x']}]", "exactly two"),
       (", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'read'}], 'assume':[{'apart':['x','x']}]", "apart from itself"),
@@ -794,6 +808,11 @@ def suite : Suite where
     let limitsCorrect := match limits with
       | .ok c => c.memory == [⟨0#5, 0x80000000#32, 4294967296, .read⟩, ⟨0#5, 0xffffffff#32, 1, .write⟩]
       | .error _ => false
+    let signedRead ← read dir (memoryFile
+      ", 'assume':[{'register':'a0','signed':8},{'register':'x11','signed':16}]")
+    let signedClaim : Claim :=
+      ⟨[0x00008067#32], [0x00008067#32], [.signed 10#5 8, .signed 11#5 16], [], [], []⟩
+    let signedAgain ← read dir (render signedClaim)
     let unlisted := { expectedMemory with assume := [.apart ⟨3#5, 0#32, 1, .read⟩ ⟨4#5, 0#32, 1, .read⟩] }
     let missingPart ← read dir (render unlisted)
     let missingPartRejected := match missingPart with | .error e => e.contains "unknown part" | .ok _ => false
@@ -947,6 +966,9 @@ def suite : Suite where
       check "rendered unlisted parts are rejected" missingPartRejected,
       check "format 1 rejects memory" oldMemoryRejected,
       check "format 2 understands memory and conditions" (memoryClaim.toOption == some expectedMemory),
+      check "format 2 reads signed ranges" (signedRead.toOption == some signedClaim),
+      check "signed ranges are written in format 2" (signedAgain.toOption == some signedClaim &&
+        (render signedClaim).contains "\"format\": 2"),
       check "Arm flag N is N" (flagN.toOption == some (.flag .n true)),
       check "Arm flag V is V" (flagV.toOption == some (.flag .v true)),
       check "Arm optional fields add no assumptions" minimalCorrect,

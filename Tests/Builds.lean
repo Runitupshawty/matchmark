@@ -180,6 +180,8 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
     "\"assume\": [{\"apart\": [\"x\", \"y\"]}]}, \"functions\": {\"sum\": {\"memory\": [], \"assume\": []}, \"parse\": {\"mayDiffer\": []}}}"))
   let parts := [part "part1" "a0" 4 "read" 0, part "part2" "sp" 8 "scratch" (-8)]
   let apartRule := ["{\"apart\": [\"part1\", \"part2\"]}"]
+  let narrow ← claimsWith dir "narrow" (some
+    "{\"functions\": {\"sum\": {\"assume\": [{\"register\": \"a0\", \"signed\": 8}]}}}")
   let none ← claimsWith dir "none" Option.none
   let empty ← claimsWith dir "empty" (some "{}")
   let emptyObjects ← claimsWith dir "empty-objects" (some "{\"all\": {}, \"functions\": {\"sum\": {}}}")
@@ -244,6 +246,10 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       clear 1 Option.none (some []) Option.none,
       parse 1 Option.none (some usual) Option.none,
       sum 2 (some [aligned]) (some usual) Option.none],
+    is "a small signed number" narrow [
+      clear 1 Option.none (some usual) Option.none,
+      parse 1 Option.none (some usual) Option.none,
+      sum 2 (some ["{\"register\": \"a0\", \"signed\": 8}"]) (some usual) Option.none],
     is "memory and apart" apart [
       clear 2 (some apartRule) (some usual) (some parts),
       parse 2 (some apartRule) (some []) (some parts),

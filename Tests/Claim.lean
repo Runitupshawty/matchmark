@@ -165,6 +165,25 @@ example : (Cond.multipleOf 0#5 4).Holds (fun _ => 1#32) := by
 
 #guard (Challenge.header ⟨[], [], [.multipleOf 10#5 4], [], [], []⟩).contains ".multipleOf 10#5 4"
 
+-- A signed range: both ends count, and the number next to each end does not.
+private def inBits (bits : Nat) (value : Word) : Prop := (Cond.signed 1#5 bits).Holds (fun _ => value)
+
+example : inBits 8 0x7f ∧ inBits 8 0xffffff80 ∧ inBits 8 0 ∧ inBits 8 0xffffffff := by
+  simp [inBits, Cond.Holds, RV32.read]
+example : ¬ inBits 8 0x80 := by simp [inBits, Cond.Holds, RV32.read]
+example : ¬ inBits 8 0xffffff7f := by simp [inBits, Cond.Holds, RV32.read]
+example : inBits 16 0x7fff ∧ inBits 16 0xffff8000 ∧ inBits 16 0x80 := by
+  simp [inBits, Cond.Holds, RV32.read]
+example : ¬ inBits 16 0x8000 := by simp [inBits, Cond.Holds, RV32.read]
+example : ¬ inBits 16 0xffff7fff := by simp [inBits, Cond.Holds, RV32.read]
+-- `x0` is zero, whatever a state says about it.
+example : (Cond.signed 0#5 8).Holds (fun _ => 0x80#32) := by
+  simp [Cond.Holds, RV32.read]
+
+#guard Challenge.cond (.signed 10#5 8) == ".signed 10#5 8"
+#guard Challenge.cond (.signed 11#5 16) == ".signed 11#5 16"
+#guard (Challenge.header ⟨[], [], [.signed 10#5 8], [], [], []⟩).contains ".signed 10#5 8"
+
 -- Swapping two stores is observable when their addresses can coincide.
 private def storeA : Word := 0x00c52023#32
 private def storeB : Word := 0x00d5a023#32

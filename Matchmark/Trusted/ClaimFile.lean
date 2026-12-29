@@ -230,7 +230,16 @@ def partNames (names : List String) : Except String Unit := do
       throw s!"memory: entry {i + 1}: part name '{name}' is used twice"
 
 def conditionV2 (parts : List (String × Part)) (j : Json) : Except String Cond := do
-  let get ← object ["register", "equals", "below", "multipleOf", "apart"] j
+  let get ← object ["register", "equals", "below", "multipleOf", "signed", "apart"] j
+  let oneOf := "a condition needs exactly one of equals, below, multipleOf, signed or apart"
+  if let some bits := get "signed" then
+    if ["equals", "below", "multipleOf", "apart"].any (get · |>.isSome) then throw oneOf
+    let some r := get "register" | throw "the key 'register' is missing"
+    let reg ← text register r
+    let width := "signed must be 8 or 16"
+    let bits ← bits.getNat?.mapError fun _ => width
+    unless bits = 8 || bits = 16 do throw width
+    return .signed reg bits
   match get "apart", get "register", get "equals", get "below", get "multipleOf" with
   | some names, none, none, none, none =>
     let names ← list (text pure) names
@@ -247,7 +256,7 @@ def conditionV2 (parts : List (String × Part)) (j : Json) : Except String Cond 
     return .multipleOf reg n
   | none, none, none, none, some _ => throw "the key 'register' is missing"
   | none, _, _, _, none => condition j
-  | _, _, _, _, _ => throw "a condition needs exactly one of equals, below, multipleOf or apart"
+  | _, _, _, _, _ => throw oneOf
 
 /-- Code: a list of instructions, or the path of a binary file, seen from `dir`. -/
 def code {α : Type} (one : String → Except String α) (all : ByteArray → Except String (List α))
@@ -313,6 +322,7 @@ def render (c : Claim) : String :=
     | .eq reg value => cond reg "equals" value
     | .below reg value => cond reg "below" value
     | .multipleOf reg n => s!"\{\"register\": {quote (regName reg)}, \"multipleOf\": {n}}"
+    | .signed reg bits => s!"\{\"register\": {quote (regName reg)}, \"signed\": {bits}}"
     | .apart a b => s!"\{\"apart\": [{quote (partName a)}, {quote (partName b)}]}"
   -- the known bytes go with the parts in their order; those that fit no part are written where loading refuses them
   let (memory, unwritten) := c.memory.zipIdx.foldl (init := ([], c.known)) fun (written, known) (p, i) =>
@@ -329,7 +339,7 @@ def render (c : Claim) : String :=
     let at_ := quote (regName p.reg)
     (written ++ [s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {at_}, \"bytes\": {p.size}, " ++
       s!"\"access\": {quote access}, \"offset\": {p.offset.toInt}{holds}}"], known)
-  let format2 := !c.memory.isEmpty || c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false)
+  let format2 := !c.memory.isEmpty || c.assume.any (fun | .multipleOf .. | .signed .. | .apart .. => true | _ => false)
   let processor := "rv32i" ++ (if (firstM c).isSome then "m" else "") ++
     (if (c.left ++ c.right).any (·.size == 2) then "c" else "")
   "{\n" ++
@@ -569,6 +579,7 @@ def renderFormat3 (c : Calls.Claim) (more : Nat → String) (last : String) : St
       | .eq reg value => cond reg "equals" value
       | .below reg value => cond reg "below" value
       | .multipleOf reg n => s!"\{\"register\": {quote (regName reg)}, \"multipleOf\": {n}}"
+      | .signed reg bits => s!"\{\"register\": {quote (regName reg)}, \"signed\": {bits}}"
       | .apart a b => s!"\{\"apart\": {list [quote (partName a), quote (partName b)]}}"
     let memory := f.memory.zipIdx.map fun (p, i) =>
       let use := match p.use with | .read => "read" | .write => "write" | .fill => "fill" | .scratch => "scratch"

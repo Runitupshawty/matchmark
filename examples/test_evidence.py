@@ -250,7 +250,9 @@ class RiscVEvidenceTest(unittest.TestCase):
         cases = [({'below': '7'}, [0, 6], [7, 0x80000000]), ({'equals': '7'}, [7], [0, 6, 8]),
                  ({'multipleOf': 1}, [0, 1, 0xffffffff], []),
                  ({'multipleOf': 4}, [0, 4, 0xfffffffc], [1, 2, 3, 0xffffffff]),
-                 ({'multipleOf': 0x80000000}, [0, 0x80000000], [0x40000000, 0x80000001])]
+                 ({'multipleOf': 0x80000000}, [0, 0x80000000], [0x40000000, 0x80000001]),
+                 ({'signed': 8}, [0, 127, 0xffffff80, 0xffffffff], [128, 0xffffff7f, 0x100, 0x80000000]),
+                 ({'signed': 16}, [128, 32767, 0xffff8000, 0xffffffff], [32768, 0xffff7fff, 0x80000000])]
         for name, register in evidence.NAMES.items():
             for condition, meeting, breaking in cases:
                 for value in meeting + breaking:
@@ -361,7 +363,10 @@ class RiscVEvidenceTest(unittest.TestCase):
                                    ([multiple('a0', 8), below('a0', '17'), multiple('a0', 2)], [0, 8, 16])]:
             allowed = exhaustive.allowed({'assume': conditions})
             self.assertEqual((len(allowed), allowed[0], allowed[-1]), (len(inputs), inputs[0], inputs[-1]))
-        for condition in (below('a1', '7'), multiple('a1', 4), {'register': 'a0', 'equals': '7'},
+        small = lambda bits: {'register': 'a0', 'signed': bits}
+        for conditions, inputs in [([small(8)], range(-128, 128)), ([small(16), small(8)], range(-128, 128))]:
+            self.assertEqual(exhaustive.allowed({'assume': conditions}), inputs)
+        for condition in (below('a1', '7'), {'register': 'a1', 'signed': 8}, multiple('a1', 4), {'register': 'a0', 'equals': '7'},
                           {'apart': ['p', 'q']}):
             with self.assertRaisesRegex(ValueError, 'unsupported condition'):
                 exhaustive.allowed({'assume': [condition]})
