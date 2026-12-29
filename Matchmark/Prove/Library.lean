@@ -11,6 +11,7 @@ import Matchmark.Prove.Sat.Arm
 import Matchmark.Prove.Sat.ArmCheck
 import Matchmark.Prove.Sat.Check
 import Matchmark.Prove.Sat.Bytes
+import Matchmark.Prove.Sat.CallProblem
 import Matchmark.Prove.Sat.Choice
 import Matchmark.Prove.Sat.Index
 import Matchmark.Prove.Sat.Memory
@@ -63,6 +64,10 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/Lookup.lean", include_str "Sat/Lookup.lean"),
   ("Matchmark/Prove/Sat/Paths.lean", include_str "Sat/Paths.lean"),
   ("Matchmark/Prove/Sat/Check.lean", include_str "Sat/Check.lean"),
+  ("Matchmark/Prove/Sat/Half.lean", include_str "Sat/Half.lean"),
+  ("Matchmark/Prove/Sat/CallRun.lean", include_str "Sat/CallRun.lean"),
+  ("Matchmark/Prove/Sat/CallWalk.lean", include_str "Sat/CallWalk.lean"),
+  ("Matchmark/Prove/Sat/CallProblem.lean", include_str "Sat/CallProblem.lean"),
   ("Matchmark/Prove/Sat/Arm.lean", include_str "Sat/Arm.lean"),
   ("Matchmark/Prove/Sat/ArmCheck.lean", include_str "Sat/ArmCheck.lean"),
   ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean")]

@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.Different
 import Matchmark.Prove.ArmDifferent
 import Matchmark.Prove.CallDifferent
+import Matchmark.Prove.CallEquivalent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
 import Matchmark.Prove.InStep
@@ -133,28 +134,32 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
     s!"There is no proof that they always do.\n{reason}"
 
 /--
-The same for code with calls. The search looks only for a difference: there is no search for proofs that both
-sides do the same.
+The same for code with calls. A few trial runs come first, because they find most differences at once. Then comes the
+search for a proof that both sides do the same, and the time that is left goes to more trial runs.
 -/
 def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
-  let found ← CallDifferent.find claim ((← left) / 2)
-  match found.shown with
-  | some e =>
+  let workshop ← Workshop.setUpCalls dir claim
+  let different (e : CallDifferent.Example) : IO Proposal := do
     let e := CallDifferent.simplify claim e
-    let workshop ← Workshop.setUpCalls dir claim
     match ← CallDifferent.prove workshop claim e (max 10 ((← left) / 1000)) with
     | .ok exported => return .callsDifferent (e.lines claim) exported
-    | .error messages =>
-      return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
+    | .error messages => return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
+  let first ← CallDifferent.find claim ((← left) / 4) (trials := 100)
+  if let some e := first.shown then return ← different e
+  let reason ← match ← CallEquivalent.prove workshop claim ((← left) * 2 / 3000) with
+    | .proved exported => return .equivalent exported
+    | .failed reason => pure reason
+  let found ← CallDifferent.find claim ((← left) / 2)
+  if let some e := found.shown then return ← different e
+  let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
+  match found.perhaps with
+  | some (e, d) =>
+    let (e, d) := CallDifferent.simplifyPerhaps claim e d
+    return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
   | none =>
-    let tried := s!"In {found.tried} trial runs with made-up answers of the called functions, "
-    match found.perhaps with
-    | some (e, d) =>
-      let (e, d) := CallDifferent.simplifyPerhaps claim e d
-      return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
-    | none => return .none (tried ++ "both sides did the same. Matchmark has no proofs that they always do.")
+    return .none (tried ++ s!"both sides did the same. There is no proof that they always do.\n{reason}")
 
 /-- What the trial runs before an `equivalent` got to, if the search made some. -/
 def Proposal.reached : Proposal → Option Search.Reached
