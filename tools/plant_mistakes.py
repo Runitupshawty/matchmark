@@ -225,10 +225,11 @@ ARM_MODEL_MISTAKES = [
     ('arm cmp high accepts pc',
      'if h : n < 15 ∧ m < 15 ∧ ¬ (n < 8 ∧ m < 8) then some (.cmp ⟨n, h.1⟩ ⟨m, h.2.1⟩) else none',
      'if n < 16 ∧ m < 16 ∧ ¬ (n < 8 ∧ m < 8) then some (.cmp ⟨n % 15, by omega⟩ ⟨m % 15, by omega⟩) else none'),
-    ('arm cmp high first register bit', "w.extractLsb' 7 1 ++ w.extractLsb' 0 3",
-     "w.extractLsb' 6 1 ++ w.extractLsb' 0 3"),
-    ('arm cmp high second register bit', "let m := (w.extractLsb' 3 4).toNat",
-     "let m := (w.extractLsb' 3 3).toNat"),
+    ('arm cmp high first register bit', "let n := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3)",
+     "let n := (w.extractLsb' 6 1 ++ w.extractLsb' 0 3)"),
+    ('arm cmp high second register bit',
+     "let n := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat\n    let m := (w.extractLsb' 3 4).toNat",
+     "let n := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat\n    let m := (w.extractLsb' 3 3).toNat"),
     ('arm cmp registers swapped', 'arithmetic s.flags (s.regs n) (s.regs m) true',
      'arithmetic s.flags (s.regs m) (s.regs n) true'),
     ('arm cmn subtracts', 'arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false).2',
@@ -332,6 +333,54 @@ ARM_MODEL_MISTAKES = [
     ('arm revsh keeps the order', "| .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).signExtend 32", "| .revsh => (x.extractLsb' 8 8 ++ x.extractLsb' 0 8).signExtend 32"),
     ('arm byte instructions read the destination', 'op.eval (s.regs (low m))', 'op.eval (s.regs (low d))'),
     ('arm byte instructions set N and Z', '(op.eval (s.regs (low m))), s.flags⟩', '(op.eval (s.regs (low m))), nz s.flags (op.eval (s.regs (low m)))⟩'),
+    ('arm add destination high bit dropped', "0x44#8 then\n    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat",
+     "0x44#8 then\n    let d := (w.extractLsb' 0 3).toNat"),
+    ('arm mov destination high bit dropped', "0x46#8 then\n    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat",
+     "0x46#8 then\n    let d := (w.extractLsb' 0 3).toNat"),
+    ('arm add source high bit dropped',
+     "0x44#8 then\n    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat\n"
+     "    let m := (w.extractLsb' 3 4).toNat",
+     "0x44#8 then\n    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat\n"
+     "    let m := (w.extractLsb' 3 3).toNat"),
+    ('arm mov source high bit dropped',
+     "0x46#8 then\n    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat\n"
+     "    let m := (w.extractLsb' 3 4).toNat",
+     "0x46#8 then\n    let d := (w.extractLsb' 7 1 ++ w.extractLsb' 0 3).toNat\n"
+     "    let m := (w.extractLsb' 3 3).toNat"),
+    ('arm mov source and destination exchanged', 'some (.mov ⟨d, h.1⟩ ⟨m, h.2⟩)',
+     'some (.mov ⟨m, h.2⟩ ⟨d, h.1⟩)'),
+    ('arm add source and destination exchanged', 'some (.add ⟨d, h.1⟩ ⟨m, h.2⟩)',
+     'some (.add ⟨m, h.2⟩ ⟨d, h.1⟩)'),
+    ('arm add decoded as mov', 'some (.add ⟨d, h.1⟩ ⟨m, h.2⟩)',
+     'some (.mov ⟨d, h.1⟩ ⟨m, h.2⟩)'),
+    ('arm add executed as mov', 'put s.regs d (s.regs d + s.regs m)',
+     'put s.regs d (s.regs m)'),
+    ('arm add adds the carry', 'put s.regs d (s.regs d + s.regs m)',
+     'put s.regs d (s.regs d + s.regs m + BitVec.ofNat 32 s.flags.c.toNat)'),
+    ('arm mov sets N and Z', '| .mov d m => ⟨put s.regs d (s.regs m), s.flags⟩',
+     '| .mov d m => ⟨put s.regs d (s.regs m), nz s.flags (s.regs m)⟩'),
+    ('arm add sets the flags', '⟨put s.regs d (s.regs d + s.regs m), s.flags⟩',
+     '⟨put s.regs d (s.regs d + s.regs m), (addWithCarry { s.flags with c := false } (s.regs d) (s.regs m)).2⟩'),
+    ('arm sp not aligned after a write', 'if i.val = 13 then v &&& 0xfffffffc#32 else v',
+     'v'),
+    ('arm sp aligned to eight', 'v &&& 0xfffffffc#32 else v',
+     'v &&& 0xfffffff8#32 else v'),
+    ('arm sp keeps bit one', 'v &&& 0xfffffffc#32 else v',
+     'v &&& 0xfffffffe#32 else v'),
+    ('arm lr aligned instead of sp', 'if i.val = 13 then v &&& 0xfffffffc#32',
+     'if i.val = 14 then v &&& 0xfffffffc#32'),
+    ('arm mov lets pc in', 'if h : d < 15 ∧ m < 15 then some (.mov ⟨d, h.1⟩ ⟨m, h.2⟩)',
+     'if d < 16 ∧ m < 16 then some (.mov ⟨d % 15, by omega⟩ ⟨m % 15, by omega⟩)'),
+    ('arm add lets pc in', 'if h : d < 15 ∧ m < 15 then some (.add ⟨d, h.1⟩ ⟨m, h.2⟩)',
+     'if d < 16 ∧ m < 16 then some (.add ⟨d % 15, by omega⟩ ⟨m % 15, by omega⟩)'),
+    ('arm nop encoding', 'w = 0xbf00#16',
+     'w = 0xbf10#16'),
+    ('arm other hints are nop', 'w = 0xbf00#16',
+     'w &&& 0xff0f#16 = 0xbf00#16'),
+    ('arm nop changes flags', '| .nop => s',
+     '| .nop => ⟨s.regs, { s.flags with c := !s.flags.c }⟩'),
+    ('arm nop writes a register', '| .nop => s',
+     '| .nop => ⟨put s.regs ⟨8, by decide⟩ 0#32, s.flags⟩'),
 ]
 
 # These mistakes target the Arm statement and its Lean-text writer.
@@ -410,8 +459,8 @@ FILE_MISTAKES = [
     ('memory zero size accepted', 'size > 0 && size ≤ 2 ^ 32', 'size ≤ 2 ^ 32'),
     ('format one accepts memory', 'if format == 2 then ["memory"] else []', '["memory"]'),
     ('render memory omitted', 'list memory},\\n" else', 'list []},\\n" else'),
-    ('render offset omitted', '{p.offset.toInt}', '{p.offset.toInt * 0}'),
-    ('render apart names wrong part', 'quote (partName b)', 'quote (partName a)'),
+    ('render offset omitted', '{p.offset.toInt}}', '{p.offset.toInt * 0}}'),
+    ('render apart names wrong part', '{quote (partName b)}', '{quote (partName a)}'),
     ('arm halfword byte order', 'bytes[2 * i + 1]!.toBitVec ++ bytes[2 * i]!.toBitVec',
      'bytes[2 * i]!.toBitVec ++ bytes[2 * i + 1]!.toBitVec'),
     ('compressed halves of a word swapped', '.word (high ++ low)', '.word (low ++ high)'),
@@ -421,7 +470,7 @@ FILE_MISTAKES = [
     ('rv32i reads halfwords', 'let compressed := processor == .str "rv32ic" ||', 'let compressed := true ||'),
     ('rv32imc reads no halfwords', 'let compressed := processor == .str "rv32ic" || processor == .str "rv32imc"',
      'let compressed := processor == .str "rv32ic"'),
-    ('rv32ic is written as rv32i', '.any (·.size == 2)', '.any (·.size == 3)'),
+    ('rv32ic is written as rv32i', '(c.left ++ c.right).any (·.size == 2)', '(c.left ++ c.right).any (·.size == 3)'),
     ('arm flag N and V mixed', '| "N" => .ok .n', '| "N" => .ok .v'),
     ('arm bit index too high', '⟨index, h⟩ (← bitValue v)', '⟨(index + 1) % 32, Nat.mod_lt _ (by decide)⟩ (← bitValue v)'),
     ('arm silently assumes lr', 'assume, mayDiffer := mayDiffer.flatten, compareFlags',
@@ -473,8 +522,9 @@ FILE_MISTAKES = [
      'unless c.right.any (·.start == f.right)',
      'unless c.right.any (·.start ≤ f.right)'),
     ('calls loadAny takes the calls claim as plain',
-     '| .calls .. => throw <| IO.userError s!"{path}: the claim has calls, which only show and compare read"',
-     '| .calls c _ => return { claim := .rv32 { left := c.left.flatMap (·.code), right := c.right.flatMap (·.code), assume := [], mayDiffer := [] } }'),
+     '| .calls claim refused => return { claim := .calls claim, refused }',
+     '| .calls c refused => return { claim := .rv32 { left := c.left.flatMap (·.code), '
+     'right := c.right.flatMap (·.code), assume := [], mayDiffer := [] }, refused }'),
     ('calls pieces need no alignment',
      'aligned compressed "at: the address" p.start', 'pure ()'),
     ('calls named functions need no alignment',
@@ -495,6 +545,44 @@ BUILDS_MISTAKES = [
     ('rules keep the old format', '["format"] ++', '[] ++'),
     ('rules leave out a condition', '(if f.assume.isSome then ["assume"] else [])', '[]'),
     ('rules rename the processor', '["format"] ++', '["format", "processor"] ++'),
+]
+
+
+PROJECT = Path('Matchmark/Trusted/Project.lean')
+CERTIFICATE = Path('Matchmark/Certificate.lean')
+CLI = Path('Matchmark/Cli.lean')
+# Mistakes in what the judge gets for a claim with calls, and in certificates of such claims. The judge-calls
+# and claim files groups run for each of them.
+CALLS_MISTAKES = [
+    ('calls statement leaves out the stack', CHALLENGE, 'assume := {list cond f.assume}, stack := {f.stack}, ',
+     'assume := {list cond f.assume}, '),
+    ('calls statement exchanges left and right', CHALLENGE,
+     's!"  left := {list piece c.left}\\n"',
+     's!"  left := {list piece c.right}\\n"'),
+    ('calls statement cuts the list of calls short', CHALLENGE, '{list function c.calls}',
+     '{list function (c.calls.take 1)}'),
+    ('calls statement does not escape a quote', CHALLENGE, 'then "\\\\" ++ c.toString', 'then c.toString'),
+    ('calls statement escapes with three digits', CHALLENGE, '(n + 0x10000)).drop 1', '(n + 0x10000)).drop 2'),
+    ('calls statement says that every function returns', CHALLENGE, 'returns := {f.returns} }',
+     'returns := true }'),
+    ('calls statement writes fill as write', CHALLENGE, '| .fill => ".fill"', '| .fill => ".write"'),
+    ('calls statement leaves out the offset of memory', CHALLENGE,
+     's!", {word p.offset}, {p.size}, {use p.use}⟩"', 's!", 0#32, {p.size}, {use p.use}⟩"'),
+    ('calls statement leaves out conditions', CHALLENGE, 'assume := {list cond f.assume}', 'assume := []'),
+    ('calls statement writes mayRead as args', CHALLENGE, 'mayRead := {list reg f.mayRead}',
+     'mayRead := {list reg f.args}'),
+    ('calls definitions left out of the judge', PROJECT, '  ("Matchmark/Trusted/Calls.lean", include_str "Calls.lean"),\n',
+     ''),
+    ('calls claim file does not escape a name', CLAIM_FILE, 's!"\\{\\"name\\": {quote f.name}, ',
+     's!"\\{\\"name\\": \\"{f.name}\\", '),
+    ('calls claim file says that every function returns', CLAIM_FILE, '\\"returns\\": {f.returns}}"',
+     '\\"returns\\": true}"'),
+    ('calls claim file exchanges left and right', CLAIM_FILE,
+     's!"  \\"left\\": {pieces c.left},\\n"', 's!"  \\"left\\": {pieces c.right},\\n"'),
+    ('calls certificate takes an input', CERTIFICATE, '| .ok _, .calls _ => throw "a claim with calls has no input"',
+     '| .ok _, .calls _ => pure (none, none)'),
+    ('calls claim not compared on recheck', CLI,
+     'if ClaimFile.renderAny claim != ClaimFile.renderAny c.claim then', 'if false then'),
 ]
 
 
@@ -700,6 +788,52 @@ def main : IO UInt32 := do
         return 1 if missed else 0
 
 
+def run_calls(selected):
+    """Run the groups about claims with calls after each mistake. Each run compiles Matchmark's lemmas again."""
+    with tempfile.TemporaryDirectory(prefix='matchmark-calls-mistakes-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        (folder / 'CallsPlant.lean').write_text('''import Tests.JudgeCalls
+import Tests.ClaimFile
+def main : IO Unit := do
+  let judged ← Tests.JudgeCalls.suite.run ()
+  let files ← Tests.ClaimFile.suite.run ()
+  for failure in judged.failures do IO.println s!"NOTICED: judge-calls: {(failure.splitOn "\\n").head!}"
+  for failure in files.failures do IO.println s!"NOTICED: claim files: {(failure.splitOn "\\n").head!}"
+  IO.println "CHECK COMPLETED"
+''')
+        paths = {path for _, path, _, _ in selected}
+        originals = {path: (ROOT / path).read_text() for path in paths}
+        def check():
+            built = subprocess.run(['lake', 'build', 'Tests.JudgeCalls', 'Tests.ClaimFile'], cwd=folder, text=True,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3600)
+            if built.returncode:
+                raise RuntimeError('build failed, not counted as noticed:\n' + built.stdout)
+            result = subprocess.run(['lake', 'env', 'lean', '--run', 'CallsPlant.lean'], cwd=folder, text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=3600)
+            if result.returncode or 'CHECK COMPLETED' not in result.stdout:
+                raise RuntimeError('the checks failed to run:\n' + result.stdout)
+            return [line.removeprefix('NOTICED: ') for line in result.stdout.splitlines()
+                    if line.startswith('NOTICED: ')]
+        if check():
+            raise RuntimeError('baseline checks about calls failed')
+        missed = []
+        for name, path, old, new in selected:
+            for original_path, original in originals.items():
+                (folder / original_path).write_text(original)
+            if originals[path].count(old) != 1:
+                raise RuntimeError(f'{name}: expected exactly one matching place')
+            (folder / path).write_text(originals[path].replace(old, new, 1))
+            noticed = check()
+            if noticed:
+                print(f"{name}: noticed by {'; '.join(noticed[:3])}", flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
+        return 1 if missed else 0
+
+
 def run_arm_model(selected):
     """Check Arm decoding and execution separately after a successful build."""
     with tempfile.TemporaryDirectory(prefix='matchmark-arm-model-') as tmp:
@@ -745,7 +879,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
-    known = {m[0] for m in MISTAKES} | {m[0] for m in ARM_MISTAKES} | {m[0] for m in FILE_MISTAKES} | {m[0] for m in MEMORY_CLAIM_MISTAKES} | {m[0] for m in ARM_MODEL_MISTAKES} | {m[0] for m in BUILDS_MISTAKES}
+    known = {m[0] for group in (MISTAKES, ARM_MISTAKES, FILE_MISTAKES, MEMORY_CLAIM_MISTAKES, ARM_MODEL_MISTAKES,
+                                BUILDS_MISTAKES, CALLS_MISTAKES) for m in group}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
@@ -753,6 +888,7 @@ def main():
     file_selected = [m for m in FILE_MISTAKES if not args.only or m[0] in args.only]
     memory_selected = [m for m in MEMORY_CLAIM_MISTAKES if not args.only or m[0] in args.only]
     arm_model_selected = [m for m in ARM_MODEL_MISTAKES if not args.only or m[0] in args.only]
+    calls_selected = [m for m in CALLS_MISTAKES if not args.only or m[0] in args.only]
     try:
         arm_model_result = run_arm_model(arm_model_selected) if arm_model_selected else 0
     except (RuntimeError, subprocess.TimeoutExpired) as error:
@@ -763,7 +899,12 @@ def main():
     memory_result = run_memory_claim(memory_selected) if memory_selected else 0
     file_result = run_file(file_selected) if file_selected else 0
     arm_result = run_arm(arm_selected) if arm_selected else 0
-    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result)
+    try:
+        calls_result = run_calls(calls_selected) if calls_selected else 0
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(str(error), file=sys.stderr)
+        calls_result = 2
+    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result, calls_result)
     if other_result == 2 or not selected:
         return other_result
     source = (ROOT / MODEL).read_text()
