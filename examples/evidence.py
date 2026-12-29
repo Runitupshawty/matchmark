@@ -180,6 +180,22 @@ def calculate(w, regs):
     return v
 
 
+def branch_test(w, x, y):
+    """When a conditional branch of RV32I is taken."""
+    return {0: x == y, 1: x != y, 4: x < y, 5: x >= y, 6: z3.ULT(x, y), 7: z3.UGE(x, y)}[(w >> 12) & 7]
+
+
+def possible(conditions, seconds):
+    """Whether some input meets all the conditions."""
+    solver = z3.Solver()
+    solver.set(timeout=seconds * 1000)
+    solver.add(*conditions)
+    result = solver.check()
+    if result == z3.unknown:
+        raise ValueError('Z3 could not decide whether a path is feasible')
+    return result == z3.sat
+
+
 def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True), constants=()):
     """For each way through the code its condition and what the registers hold at the end.
 
@@ -207,20 +223,11 @@ def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True), const
         opcode, rd, f3, rs1, rs2, f7 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31, w >> 25
         x = regs[rs1]
         if opcode == 0x63:
-            y = regs[rs2]
-            tests = {0: x == y, 1: x != y, 4: x < y, 5: x >= y,
-                     6: z3.ULT(x, y), 7: z3.UGE(x, y)}
-            test = tests[f3]
+            test = branch_test(w, x, regs[rs2])
             for dest, guard in [(destination(starts, index, branch_offset(w)), test), (index + 1, z3.Not(test))]:
-                possible = z3.simplify(z3.And(condition, guard))
-                solver = z3.Solver()
-                solver.set(timeout=seconds * 1000)
-                solver.add(possible)
-                result = solver.check()
-                if result == z3.unknown:
-                    raise ValueError('Z3 could not decide whether a path is feasible')
-                if result == z3.sat:
-                    paths.append((dest, regs[:], possible, steps + 1))
+                both = z3.simplify(z3.And(condition, guard))
+                if possible([both], seconds):
+                    paths.append((dest, regs[:], both, steps + 1))
             continue
         if opcode == 0x6f and rd == 0:
             paths.append((destination(starts, index, jump_offset(w)), regs, condition, steps + 1))
@@ -627,11 +634,12 @@ def places(part):
     return [(NAMES[part['at']], place_of(part) + i) for i in range(part['bytes'])]
 
 
-def symbolic_side(claim, side, initial, answers):
+def symbolic_side(claim, side, initial, answers, taken):
     """
-    Like `run_side`, for all inputs at once: the calls as (function, registers, where its parts are, memory), and the
-    registers and memory at the end. Only for code without branches. A byte of memory is named by a register and how far
-    it is behind the register's first value.
+    Like `run_side`, for all inputs that take one way through the code: the calls as (function, registers, where its
+    parts are, memory), and the registers and memory at the end. `taken` says for the condition of a branch whether
+    this way takes it. `answers` has what a call answers, by its number and the name of the function. A byte of memory is
+    named by a register and how far it is behind the register's first value.
     """
     function = claim['function']
     words = {int(piece['at'], 0) + 4 * i: int(word, 16) for piece in claim[side] for i, word in enumerate(piece['code'])}
@@ -683,11 +691,12 @@ def symbolic_side(claim, side, initial, answers):
             for place in everything:
                 memory.setdefault(place, unknown(8))
             events.append((g, regs[:], parts, dict(memory)))
-            if len(events) > len(answers):
-                answers.append(([z3.FreshConst(z3.BitVecSort(32), 'answer') for _ in range(32)],
-                                [[z3.FreshConst(z3.BitVecSort(8), 'answer') for _ in part] for part in parts]))
+            call = len(events), g['name']
+            if call not in answers:
+                answers[call] = ([z3.FreshConst(z3.BitVecSort(32), 'answer') for _ in range(32)],
+                                 [[z3.FreshConst(z3.BitVecSort(8), 'answer') for _ in part] for part in parts])
             results, pc = registers(g['results']), regs[1]
-            numbers, contents = answers[len(events) - 1]
+            numbers, contents = answers[call]
             regs = [num(0)] + [numbers[r] if r in results else regs[r] if r in KEPT else unknown(32)
                                for r in range(1, 32)]
             # The bytes below the stack pointer are gone, and a byte that is perhaps outside of the stack can change.
@@ -703,8 +712,11 @@ def symbolic_side(claim, side, initial, answers):
         w = words[at]
         opcode, rd, f3, rs1, rs2 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31
         validate(w if opcode not in (0x67, 0x6f) else 0x8067, memory=True)
-        assert opcode != 0x63, 'a branch'
         pc = num(at + 4)
+        if opcode == 0x63:
+            if taken(branch_test(w, regs[rs1], regs[rs2])):
+                pc = num(at + branch_offset(w))
+            continue
         if opcode == 0x6f:
             value, pc = pc, num(at + jump_offset(w))
         elif opcode == 0x67:
@@ -734,23 +746,55 @@ def symbolic_side(claim, side, initial, answers):
     raise ValueError('a run of more than 10000 steps')
 
 
+def ways(claim, side, initial, answers, given, seconds):
+    """Each way through a side that an input takes for which `given` holds: its conditions, and `symbolic_side`."""
+    prefixes = [[]]
+    while prefixes:
+        choices, conditions, passed = prefixes.pop(), [*given], []
+
+        def taken(test):
+            test = z3.simplify(test)
+            if z3.is_true(test) or z3.is_false(test):
+                return z3.is_true(test)
+            if len(passed) < len(choices):
+                way = choices[len(passed)]
+            else:
+                way = possible([*conditions, test], seconds)
+                if way and possible([*conditions, z3.Not(test)], seconds):
+                    prefixes.append([*passed, False])
+            passed.append(way)
+            conditions.append(test if way else z3.Not(test))
+            return way
+
+        end = symbolic_side(claim, side, initial, answers, taken)
+        yield conditions, end
+
+
 def same_calls(claim, seconds):
     """Whether Z3 finds no way in which the two sides differ, whatever the called functions answer."""
-    function, given = claim['function'], claim['function'].get('memory', [])
+    function, parts = claim['function'], claim['function'].get('memory', [])
     shared = set(registers(function['arguments'] + function.get('mayRead', []))) | {3, 4}
-    assert all(part['at'] == 'sp' or NAMES[part['at']] in shared for part in given), 'memory at two addresses'
-    assert sum(part['bytes'] for part in given) <= 4096, 'more memory than the evidence covers'
-    for i, one in enumerate(given):  # a byte has only one name if no two parts with a store share it
-        for other in given[:i]:
+    assert all(part['at'] == 'sp' or NAMES[part['at']] in shared for part in parts), 'memory at two addresses'
+    assert sum(part['bytes'] for part in parts) <= 4096, 'more memory than the evidence covers'
+    for i, one in enumerate(parts):  # a byte has only one name if no two parts with a store share it
+        for other in parts[:i]:
             assert one['at'] == other['at'] or one['access'] == other['access'] == 'read' or any(
                 set(c.get('apart', [])) == {one['name'], other['name']} for c in function.get('assume', [])), \
                 'parts that perhaps share a byte'
     sides = [[num(0)] + [z3.BitVec(f'x{r}' if r in shared else f'x{r}-{side}', 32) for r in range(1, 32)]
              for side in ('left', 'right')]
-    answers = []
-    (left_events, left, left_memory), (right_events, right, right_memory) = [
-        symbolic_side(claim, side, initial, answers) for side, initial in zip(('left', 'right'), sides)]
-    assert [g['name'] for g, *_ in left_events] == [g['name'] for g, *_ in right_events]
+    given = [meets(condition, regs, parts) for condition in function.get('assume', []) for regs in sides]
+    answers = {}
+    return all(same_ends(claim, sides, left, right, conditions, seconds)
+               for guard, left in ways(claim, 'left', sides[0], answers, given, seconds)
+               for conditions, right in ways(claim, 'right', sides[1], answers, guard, seconds))
+
+
+def same_ends(claim, sides, left_way, right_way, conditions, seconds):
+    """Whether one way through each side has the same calls and the same end for all inputs with these conditions."""
+    function, (left_events, left, left_memory), (right_events, right, right_memory) = claim['function'], left_way, right_way
+    if [g['name'] for g, *_ in left_events] != [g['name'] for g, *_ in right_events]:
+        return False
     wrong = []
 
     def compare(places, others, memory, other):
@@ -770,14 +814,9 @@ def same_calls(claim, seconds):
     results = set(registers(function['results']))
     wrong += [left[r] != right[r] for r in results]
     wrong += [end[r] != initial[r] for end, initial in zip((left, right), sides) for r in KEPT - results]
-    counted = [place for part in given if part['access'] != 'scratch' for place in places(part)]
+    counted = [place for part in function.get('memory', []) if part['access'] != 'scratch' for place in places(part)]
     compare(counted, counted, left_memory, right_memory)
-    solver = z3.Solver()
-    solver.set(timeout=seconds * 1000)
-    solver.add(*[meets(condition, regs, given) for condition in function.get('assume', []) for regs in sides], z3.Or(*wrong))
-    result = solver.check()
-    assert result != z3.unknown, solver.reason_unknown()
-    return result == z3.unsat
+    return not possible([*conditions, z3.Or(*wrong)], seconds)
 
 
 def calls_evidence(claim, expected, seconds):

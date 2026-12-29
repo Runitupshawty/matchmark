@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete run of each side, with the stack from 0x00007000 up to 0x00008000, sp=0x00007f00, ra=0x00000100 (all other registers and memory zero), and each call answering 0x00000000 in every register that it may change and in the parts of memory that the compared function gets: at call 10 the left side calls ready and the right side returns. Reproduce with examples/evidence.py.",
+  "description": "The loop of `calls-in-a-loop` with at most ten calls and with at most nine."
+}
