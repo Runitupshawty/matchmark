@@ -2,7 +2,7 @@
 title: Turn Armv6-M code into RISC-V code that does the same
 milestone: 4
 order: 210
-status: open
+status: done
 needs: arm-branches-in-the-model
 size: medium
 touches: Matchmark/Prove/ArmImage.lean, Matchmark/Prove/Sat/Arm.lean, Tests/ArmImage.lean, docs/design/cortex-m.md
@@ -37,8 +37,8 @@ back to a run of the Arm code, as [the design](../docs/design/cortex-m.md#what-a
 `Sat/Arm.lean` already writes RISC-V calculations for each Arm instruction and proves them in `calculations_run`;
 the image encodes these calculations. The RISC-V model in `Matchmark/Trusted/RV32.lean` decodes and does not
 encode; the image needs an encoder from `RV32.Instr` to `Encoded` and a lemma that `decode` gives each instruction
-back. A constant wider than 12 bits takes `lui` and `addi`. A `b<c>` on two flags, such as `bhi`, takes two RISC-V
-branches.
+back. A constant wider than 12 bits takes `lui` and `addi`. A `b<c>` on two flags, such as `bhi`, first works out one bit
+from both, and one RISC-V branch looks at it.
 
 The map of registers moves r0 to `x2`, one place up from `Sat/Arm.lean`, because `x1` holds the target. Use one map
 for both, so that `calculations_run` serves the image.

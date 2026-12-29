@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Tests.Apart
 import Tests.ArmDifferent
 import Tests.ArmEquivalent
+import Tests.ArmImage
 import Tests.ArmClaim
 import Tests.ArmModelCheck
 import Tests.ArmDecode
@@ -56,6 +57,7 @@ namespace Tests
 def suites : List Suite := [
   ArmDifferent.suite,
   ArmEquivalent.suite,
+  ArmImage.suite,
   ArmModelCheck.suite,
   ArmDecode.suite,
   ArmStep.suite,
