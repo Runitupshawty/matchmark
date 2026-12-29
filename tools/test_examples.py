@@ -71,6 +71,29 @@ class ExamplesTest(unittest.TestCase):
         self.assertEqual(invoke.call_args_list[0].args[0][:3],
                          ['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb'])
 
+    def test_code_with_calls_is_linked(self):
+        claim = {'format': 3, 'processor': 'rv32i', 'left': [{'at': '0x00001000', 'code': ['7f9010ef', '00008067']}],
+                 'right': [{'at': '0x00002000', 'code': ['00008067']}],
+                 'calls': [{'name': 'g', 'left': '0x00003000', 'right': '0x00004000'}]}
+        (self.root / 'sample/claim.json').write_text(json.dumps(claim), encoding='utf-8')
+        (self.root / 'sample/build.json').write_text(
+            json.dumps({'left': {'source': 'left.c'}, 'right': {'source': 'right.c'}}), encoding='utf-8')
+        code = {'-Ttext=0x00001000': bytes.fromhex('ef10907f' '67800000'), '-Ttext=0x00002000': bytes.fromhex('67800000')}
+        linked = []
+        def run(command, **kwargs):
+            if command[0] == 'riscv64-elf-ld':
+                linked.append(command)
+            if command[0] == 'riscv64-elf-objcopy':
+                Path(command[-1]).write_bytes(code[linked[-1][3]])
+        with mock.patch.object(examples.subprocess, 'run', side_effect=run), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(examples.rebuild(), 0)
+        self.assertIn('0 programs differ', out.getvalue())
+        self.assertEqual([command[3:6] for command in linked],
+                         [['-Ttext=0x00001000', '-e', '0'], ['-Ttext=0x00002000', '-e', '0']])
+        self.assertIn('--defsym=g=0x00003000', linked[0])
+        self.assertIn('--defsym=g=0x00004000', linked[1])
+
     def test_risc_v_code_of_both_sizes(self):
         (self.root / 'sample/claim.json').write_text('{"processor": "rv32imc"}', encoding='utf-8')
         self.assertIn('| [sample](sample/) | RV32IMC |', examples.table())

@@ -63,6 +63,7 @@ private def Question.trace (q : Question) (limit : Nat) (input : Values) (reache
     | .eq reg value => get input reg = value
     | .below reg value => (get input reg).toNat < value.toNat
     | .multipleOf reg n => (get input reg).toNat % n = 0
+    | c@(.signed ..) => decide (c.Holds (fun r => get input r))
     | .apart a b => decide ((Cond.apart a b).Holds (fun r => get input r))
   if !counts then (.nothing, reached)
   else
@@ -93,12 +94,15 @@ private def Question.steps (q : Question) (limit : Nat) (input : Values) : Optio
 
 private def Question.searchQuestion (q : Question) (start : Values) : Search.Question :=
   let conditions := q.claim.assume
-  let fixed := conditions.filterMap fun | .eq reg _ => some reg | .below .. | .multipleOf .. | .apart .. => none
+  let fixed := conditions.filterMap fun
+    | .eq reg _ => some reg
+    | .below .. | .multipleOf .. | .signed .. | .apart .. => none
   let steps := (Array.range 32).map fun i => multipleOf conditions (.ofNat 5 i)
   { candidates := Fast.numbers q.claim q.left q.right start
     sources := q.sources.map (·.toNat)
     ranges := (q.sources.filter (· ∉ fixed)).map fun reg => (reg.toNat, limitOf conditions reg)
     multipleOf := fun i => steps[i]!
+    inRange := fun i => inRange conditions (.ofNat 5 i)
     outcome := q.trace
     blank := (.replicate q.claim.left.length false, .replicate q.claim.right.length false)
     steps := q.steps

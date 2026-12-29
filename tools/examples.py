@@ -3,7 +3,7 @@
 
   check     fails if an answer is wrong or differs from the recorded one
   record    writes down the answers, unless one of them is wrong
-  rebuild   builds the machine code from the sources again (needs riscv64-elf-gcc and -objcopy)
+  rebuild   builds the machine code from the sources again (needs riscv64-elf-gcc, -ld and -objcopy)
 """
 import argparse
 import concurrent.futures
@@ -30,8 +30,9 @@ Pairs of small programs for which the right answer is known. **Truth** is that a
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
-that have only one, and all buffers of `crc32-table` (needs a C compiler). `python3 tools/examples.py rebuild` builds the machine code
-from the sources again (needs riscv64-elf-gcc and -objcopy, and arm-none-eabi-as and -objcopy).
+that have only one, and all buffers of `crc32-table` (needs a C compiler). For code with calls, `evidence.py` runs both
+sides with a few inputs and answers of the called functions until they differ. `python3 tools/examples.py rebuild` builds
+the machine code from the sources again (needs riscv64-elf-gcc, -ld and -objcopy, and arm-none-eabi-as and -objcopy).
 
 RV32I is 32-bit RISC-V without extensions. RV32IC also has the 16-bit instructions (the C extension), and RV32IM the
 ones that multiply and divide (the M extension). Armv6-M is the instruction set of the Cortex-M0 and M0+.
@@ -133,8 +134,12 @@ def split(data, processor):
     return code
 
 
-def build(folder, side, processor):
-    """The machine code of one side, as the claim file writes it."""
+def build(folder, side, processor, at=None, symbols=()):
+    """The machine code of one side, as the claim file writes it.
+
+    With `at`, the code is linked to begin at that address, and each of `symbols`, a name and an address, is a
+    function there.
+    """
     with tempfile.TemporaryDirectory() as work:
         compiled, code = Path(work) / 'code.o', Path(work) / 'code.bin'
         if processor == 'armv6-m':
@@ -146,6 +151,12 @@ def build(folder, side, processor):
         else:
             raise ValueError(f'unsupported processor: {processor}')
         subprocess.run([*assembler, str(folder / side['source']), '-o', str(compiled)], check=True)
+        if at is not None:
+            linked = Path(work) / 'code.elf'
+            subprocess.run(['riscv64-elf-ld', '-m', 'elf32lriscv', f'-Ttext={at}', '-e', '0',
+                            *[f'--defsym={name}={address}' for name, address in symbols],
+                            str(compiled), '-o', str(linked)], check=True)
+            compiled = linked
         subprocess.run([objcopy, '-O', 'binary', '-j', '.text', str(compiled), str(code)], check=True)
         return split(code.read_bytes(), processor)
 
@@ -155,7 +166,12 @@ def rebuild():
     for path in examples():
         claim, sides = read(path / 'claim.json'), read(path / 'build.json')
         for side in ('left', 'right'):
-            code = build(path, sides[side], claim['processor'])
+            if claim['format'] == 3:  # one piece, linked to its address, which calls the named functions
+                [piece] = claim[side]
+                symbols = [(call['name'], call[side]) for call in claim['calls']]
+                code = [{'at': piece['at'], 'code': build(path, sides[side], claim['processor'], piece['at'], symbols)}]
+            else:
+                code = build(path, sides[side], claim['processor'])
             if code != claim[side]:
                 print(f'{path.name}, {side}: the claim has {claim[side]}, the source gives {code}')
                 differing += 1

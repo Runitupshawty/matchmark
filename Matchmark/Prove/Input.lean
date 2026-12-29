@@ -57,17 +57,35 @@ def Input.withRegisters (input : Input) (c : Claim) (registers : List (Reg × Wo
 def limitOf (conditions : List Cond) (reg : Reg) : Nat :=
   conditions.foldl (init := 2 ^ 32) fun
     | limit, .below r value => if r = reg then min limit value.toNat else limit
-    | limit, .eq .. | limit, .multipleOf .. | limit, .apart .. => limit
+    | limit, .eq .. | limit, .multipleOf .. | limit, .signed .. | limit, .apart .. => limit
 
 /-- What the value of a register has to be a multiple of. -/
 def multipleOf (conditions : List Cond) (reg : Reg) : Nat :=
   conditions.foldl (init := 1) fun
     | step, .multipleOf r n => if r = reg then step.lcm n else step
-    | step, .eq .. | step, .below .. | step, .apart .. => step
+    | step, .eq .. | step, .below .. | step, .signed .. | step, .apart .. => step
+
+/--
+A value of this register that is in the signed ranges that the conditions ask for, and below what they ask for.
+That is this one if it is. Another one keeps its lowest bits, if that gives a number below the limit.
+-/
+def inRange (conditions : List Cond) (reg : Reg) (value : Word) : Word :=
+  conditions.foldl (init := value) fun
+    | v, .signed r bits =>
+      if r ≠ reg then v else
+        let extended := (v.setWidth bits).signExtend 32
+        let limit := limitOf conditions reg
+        if extended.toNat < limit then extended else .ofNat 32 (v.toNat % min limit (2 ^ (bits - 1)))
+    | v, .eq .. | v, .below .. | v, .multipleOf .. | v, .apart .. => v
+
+/-- A number that meets the conditions about this register alone, if one does. That is this one if it meets them. -/
+def fitted (conditions : List Cond) (reg : Reg) (value : Word) : Word :=
+  let v := (inRange conditions reg (.ofNat 32 (value.toNat % limitOf conditions reg))).toNat
+  .ofNat 32 (v - v % multipleOf conditions reg)
 
 /-- Whether a condition is about this register. -/
 private def mentions (reg : Reg) : Cond → Bool
-  | .eq r _ | .below r _ | .multipleOf r _ => r = reg
+  | .eq r _ | .below r _ | .multipleOf r _ | .signed r _ => r = reg
   | .apart a b => a.reg = reg || b.reg = reg
 
 /--
@@ -81,7 +99,7 @@ private def places (conditions : List Cond) (regs : Regs) (waiting : List Reg) (
       if own.reg = reg && other.reg ≠ reg && other.reg ∉ waiting then
         some (read regs other.reg + other.offset + .ofNat 32 other.size - own.offset)
       else none
-    | .eq .. | .below .. | .multipleOf .. => []
+    | .eq .. | .below .. | .multipleOf .. | .signed .. => []
   let step := multipleOf conditions reg
   ((read regs reg :: 0#32 :: behind).map fun v => .ofNat 32 ((v.toNat + step - 1) / step * step)).eraseDups
 
@@ -107,7 +125,7 @@ private def settle (conditions : List Cond) : (count : Nat) → (waiting : List 
 private def fixed (conditions : List Cond) : List Reg :=
   0#5 :: conditions.filterMap fun
     | .eq reg _ => some reg
-    | .below .. | .multipleOf .. | .apart .. => none
+    | .below .. | .multipleOf .. | .signed .. | .apart .. => none
 
 /--
 An input that meets all the conditions. It is this one if that does, and otherwise one in which some parts
@@ -116,7 +134,7 @@ that have to be `apart` are at other places. The search for them can end without
 def Input.moved (input : Input) (conditions : List Cond) : Option Input :=
   let waiting := (conditions.flatMap fun
     | .apart a b => [a.reg, b.reg]
-    | .eq .. | .below .. | .multipleOf .. => []).eraseDups.filter (· ∉ fixed conditions)
+    | .eq .. | .below .. | .multipleOf .. | .signed .. => []).eraseDups.filter (· ∉ fixed conditions)
   let broken := conditions.filter fun c => !decide (c.Holds input.regs)
   if broken.isEmpty then some input
   else if broken.any fun c => !waiting.any (mentions · c) then none
@@ -130,11 +148,11 @@ two parts at different registers, which have to be `apart`, can need other value
 def Input.meeting (conditions : List Cond) : Except String Input :=
   let input : Input := { registers := conditions.filterMap fun
     | .eq reg value => some (reg, value)
-    | .below .. | .multipleOf .. | .apart .. => none }
+    | .below .. | .multipleOf .. | .signed .. | .apart .. => none }
   -- whether this condition says the same about every input in which each register has the value it has to equal
   let settled : Cond → Bool
     | .apart a b => a.reg = b.reg || (a.reg ∈ fixed conditions && b.reg ∈ fixed conditions)
-    | .eq .. | .below .. | .multipleOf .. => true
+    | .eq .. | .below .. | .multipleOf .. | .signed .. => true
   if conditions.any fun c => settled c && !decide (c.Holds input.regs) then .error "no input meets the conditions"
   else match input.moved conditions with
     | some input => .ok input

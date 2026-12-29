@@ -17,7 +17,7 @@ description: Use when adding or changing a Matchmark example and independently c
 
 | File | Contents |
 |---|---|
-| `left.s`, `right.s` | The two assembler sources. |
+| `left.s`, `right.s` | The two assembler sources, or `left.c`, `right.c` for compiled code. |
 | `build.json` | How the sources are built. |
 | `claim.json` | Assembled words, processor, assumptions and compared registers. |
 | `expected.json` | `truth`, `answer`, `description` and independent `evidence`. |
@@ -25,12 +25,15 @@ description: Use when adding or changing a Matchmark example and independently c
 
 - Let only registers used as scratch differ.
 - For Arm, assume `lr` is odd; use `compareFlags` only when the example concerns flags.
+- For code with calls, write a claim of format 3 with one piece on each side. `rebuild` links it to the `at` of the
+  piece, with each named function at its address on that side.
 - Run `python3 tools/examples.py rebuild`; it prints the assembled words only when they differ from the claim.
 - Copy those words into `claim.json` and run `rebuild` again.
 
 ## 3. Establish truth independently
 
-- Run `python3 examples/evidence.py <name>`; its Z3 result is evidence independent of Matchmark.
+- Run `python3 examples/evidence.py <name>`; its Z3 result is evidence independent of Matchmark. For code with calls
+  it runs both sides with a few inputs and answers instead, and finds only differences.
 - For RV32I with one input, also run `python3 examples/exhaustive.py <name>`.
 - Run `python3 tools/examples.py record` to update `answer` and the table.
 - Keep `unknown` if that is Matchmark's answer; it can show missing support.

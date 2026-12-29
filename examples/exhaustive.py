@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent
 CASES = ['assumed-nonnegative', 'absolute', 'absolute-branch', 'bit-count', 'bit-count-loop', 'byte-argument',
          'byte-swap', 'clear-low-bit', 'complement', 'compressed-bit-count', 'crc32-loop', 'double', 'early-return',
          'isolate-low-bit', 'leading-zeros', 'multiple-of-four', 'negate', 'nonzero', 'round-power-two', 'same-branch',
-         'sign', 'zero']
+         'sign', 'signed-byte-argument', 'zero']
 # a0 holds the address of a buffer, a1 its length and a2 the address of a table of given words
 BUFFERS = ['crc32-table']
 DATA, TABLE = 0x1000, 0x2000
@@ -188,9 +188,15 @@ def translate(code, name, memory=False):
 
 def allowed(claim):
     """The inputs that the claim allows. Its only conditions may be that a0 is below a number or a multiple of
-    a power of two."""
+    a power of two, or else that a0 is a small signed number: then the range starts below zero, and its negative
+    numbers stand for the upper end of the 32-bit words."""
+    conditions = claim.get('assume', [])
+    signed = [c['signed'] for c in conditions if set(c) == {'register', 'signed'} and c['register'] == 'a0']
+    if signed and len(signed) == len(conditions):
+        half = 1 << (min(signed) - 1)
+        return range(-half, half)
     below, step = 2**32, 1
-    for condition in claim.get('assume', []):
+    for condition in conditions:
         kind = set(condition) - {'register'}
         if condition.get('register') != 'a0' or kind not in ({'below'}, {'multipleOf'}):
             raise ValueError(f'unsupported condition {condition}')
@@ -270,10 +276,13 @@ def main():
                 assert w & 127 == 0x63 or (w >> 7) & 31 in (0, 5, 6, 7, 10, 28, 29, 30, 31)
             code.append(translate(claim[side], '{}{}'.format(side, i)))
     code.append('int main(void) { uint32_t diff[%d] = {0};' % len(cases))
-    most = max(values.stop for values in inputs)
+    most = max(2**32 if values.start < 0 else values.stop for values in inputs)
     code.append('for (uint64_t i=0; i<UINT64_C(%d); ++i) { input=(uint32_t)i; uint32_t x=input;' % most)
     for i, values in enumerate(inputs):
-        guard = '' if values.stop == most else 'if (i < UINT64_C({})) '.format(values.stop)
+        if values.start < 0:
+            guard = 'if ((uint32_t)(x + UINT32_C({})) < UINT32_C({})) '.format(-values.start, len(values))
+        else:
+            guard = '' if values.stop == most else 'if (i < UINT64_C({})) '.format(values.stop)
         guard += '' if values.step == 1 else 'if (i % {} == 0) '.format(values.step)
         code.append(guard + 'diff[{0}] |= left{0}(x) ^ right{0}(x);'.format(i))
     code.append('} int failed=0;')

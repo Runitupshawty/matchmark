@@ -44,6 +44,12 @@ this code and `li a2, 0`.
 def twoRounds (sums : List RV32.Word) : Claim :=
   claim [0x167d#16, 0x00b50533#32, 0xfe6d#16] (sums ++ [0x00000613#32]) [.eq 12 2]
 
+/-- `slti a0, a0, 10; xori a0, a0, 1; ret` -/
+def greaterThanNine : List RV32.Word := [0x00a52513#32, 0x00154513#32, ret]
+
+/-- The same behind `slli a0, a0, 24; srai a0, a0, 24`, which extends the sign of the lowest byte. -/
+def extendedFirst : List RV32.Word := [0x01851513#32, 0x41855513#32] ++ greaterThanNine
+
 /-- Claims with a difference, and what they are about. -/
 def different : List (String × Claim) := [
   ("another result", claim [0x00150513#32] []),
@@ -80,6 +86,11 @@ def different : List (String × Claim) := [
   -- `slli a0, a0, 4; or a0, a0, a1; slli a0, a0, 4; or a0, a0, a2; or a0, a0, a3; lui t0, 0xa0001;`
   -- `addi t0, t0, -1171; xor a0, a0, t0; sltiu a0, a0, 1` against `li a0, 0`. Only 11, 6, 13 and 0xa0000000 show
   -- it, which is one of 65,536 inputs that meet the conditions.
+  -- `slti a0, a0, 10; xori a0, a0, 1`, which is `x > 9`, against the same after `slli a0, a0, 24; srai a0, a0, 24`
+  ("a sign extension that no condition makes needless", claim greaterThanNine extendedFirst),
+  -- `slti a0, a0, 0` after `slli a0, a0, 24; srai a0, a0, 24` against without, for numbers of 16 bits
+  ("a shorter extension than the signed range",
+    claim (extendedFirst.take 2 ++ greaterThanNine) greaterThanNine [.signed 10 16]),
   ("a single input that meets the conditions", claim [0x00451513#32, 0x00b56533#32, 0x00451513#32,
       0x00c56533#32, 0x00d56533#32, 0xa00012b7#32, 0xb6d28293#32, 0x00554533#32, 0x00153513#32]
     [0x00000513#32] [.below 10 16, .below 11 16, .below 12 16, .multipleOf 13 (2 ^ 28)] [5]),
@@ -120,6 +131,14 @@ def same : List (String × Claim × (Search.Trials Input → Bool)) := [
   -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
   ("two words that are apart do not start at one place", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]
     [.apart ⟨10, 0, 4, .read⟩ ⟨11, 0, 4, .read⟩], fun t => t.same > 1000),
+  ("a sign extension that a signed range makes needless", claim greaterThanNine extendedFirst [.signed 10 8],
+    fun t => t.same > 1000 && t.late == 0),
+  -- `slli a0, a0, 16; srai a0, a0, 16` against nothing
+  ("a longer signed range", claim [0x01051513#32, 0x41055513#32] [] [.signed 10 16], fun t => t.same > 1000),
+  ("a signed range and a multiple", claim greaterThanNine extendedFirst [.signed 10 8, .multipleOf 10 16],
+    fun t => t.same > 1000),
+  ("a signed range and a limit", claim greaterThanNine extendedFirst [.below 10 100, .signed 10 8],
+    fun t => t.same > 100),
   ("a register that may differ", claim [0x00128293#32] [] [] [5], fun t => t.same == 1),
   -- `addi x0, x0, 1`
   ("a write to `x0`", claim [0x00100013#32] [], fun t => t.same == 1),

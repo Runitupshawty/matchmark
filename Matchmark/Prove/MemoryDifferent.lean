@@ -49,7 +49,7 @@ private def Question.of (c : Claim) : Question :=
   let right := Side.of c.right
   let fixed := 0#5 :: c.assume.filterMap fun
     | .eq reg _ => some reg
-    | .below .. | .multipleOf .. | .apart .. => none
+    | .below .. | .multipleOf .. | .signed .. | .apart .. => none
   let bases := (c.memory.map (·.reg)).eraseDups.filter (· ∉ fixed)
   let watched := Fast.watched c left right
   -- one way through the code may write a register that another way leaves as it was
@@ -228,8 +228,7 @@ def allowed (c : Claim) : Option Input := do
 
 /-- A number that meets the conditions about this register alone. That is this one if it meets them. -/
 def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
-  let v := value.toNat % limitOf c.assume reg
-  .ofNat 32 (v - v % multipleOf c.assume reg)
+  fitted c.assume reg value
 
 /-- The most cells that the search knows by name. -/
 private def mostCells : Nat := 64

@@ -108,6 +108,7 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
   [whole compiled functions](../tasks/arm-whole-functions.md) and
   [addresses in the code](../tasks/arm-code-addresses.md)
 - [ ] [Calls](../tasks/arm-calls.md), after [the one statement](../tasks/one-frame.md) for all processors
+- [ ] A condition that says that an argument is a [small signed number](../tasks/arm-signed-arguments.md)
 
 **Done when**
 

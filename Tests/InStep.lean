@@ -110,7 +110,11 @@ def suite : Suite where
       let d := (found.draft c start left right).draft
       IO.eprintln (d.lemmas ++ "\n" ++ d.proof)
     let searched ← judged (dir / "found") c (found.draft c start left right).draft
+    let narrow := { c with assume := .signed 11#5 16 :: c.assume }
+    let again ← IO.ofExcept (Statement.find narrow left right)
+    let narrowed ← judged (dir / "narrow") narrow (again.draft narrow start left right).draft
     return .all [
+      check s!"the proof with a count of 16 signed bits: {narrowed}" (narrowed.startsWith accepted),
       check s!"loop starts: {left.head}, {right.head}" (left.head == 2 && right.head == 3),
       check "code without a loop" (notCovered [0x00000613#32, 0x00008067#32] == "it has no loop"),
       check "a jump to the test at the end of the loop"

@@ -49,6 +49,7 @@ instance (r : Regs) (c : Cond) : Decidable (c.Holds r) := by
   | eq _ _ => unfold Cond.Holds; infer_instance
   | below _ _ => unfold Cond.Holds; infer_instance
   | multipleOf _ _ => unfold Cond.Holds; infer_instance
+  | signed _ _ => unfold Cond.Holds; infer_instance
   | apart a b =>
     unfold Cond.Holds
     exact decidable_of_iff _ (apart_iff (a.region r) (b.region r)).symm

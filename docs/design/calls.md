@@ -3,10 +3,12 @@
 What the answers mean for a function that calls others ([milestone 5](../roadmap.md#5-everyday-use)). The
 definitions are in [`Matchmark/Trusted/Calls.lean`](../../Matchmark/Trusted/Calls.lean), next to [the
 statement](../../Matchmark/Trusted/Claim.lean) for code without calls. [Claim
-files](../claim-file.md#claims-with-calls) hold such claims. The search has no proofs about calls, so `matchmark
-compare` answers `unknown` for such a claim. The judge decides a proof made elsewhere: it writes the claim as Lean
-source next to the statement, and a [certificate](../certificate.md) with such a claim goes through `matchmark
-recheck` like any other. The judge builds `Calls.lean` only for a claim with calls.
+files](../claim-file.md#claims-with-calls) hold such claims. The search finds and proves differences, as
+[below](#how-the-search-finds-a-difference) says, and has no proofs that there are none: `matchmark compare` answers
+`different` or `unknown` for such a claim. The judge
+decides a proof made elsewhere too: it writes the claim as Lean source next to the statement, and a
+[certificate](../certificate.md) with such a claim goes through `matchmark recheck` like any other. The judge builds
+`Calls.lean` only for a claim with calls.
 
 The two versions of the code are called the left and the right side.
 
@@ -159,7 +161,10 @@ the answer does not say when. The answer also does not check `returns` of the co
 
 [`Tests/CallPairs.lean`](../../Tests/CallPairs.lean) has the machine code of the first two pairs and proves their
 answers; [`Tests/JudgeCalls.lean`](../../Tests/JudgeCalls.lean) has the judge accept both proofs.
-[`Tests/Calls.lean`](../../Tests/Calls.lean) proves the others.
+[`Tests/Calls.lean`](../../Tests/Calls.lean) proves the others. `matchmark compare` answers `different` for each pair
+with that answer, and `unknown` for the other two ([`Tests/CallDifferent.lean`](../../Tests/CallDifferent.lean)). The
+examples [`call-too-many`](../../examples/call-too-many/) and [`read-before-call`](../../examples/read-before-call/)
+are two such pairs from a compiler.
 
 | Left | Right | Answer |
 |---|---|---|
@@ -172,6 +177,47 @@ answers; [`Tests/JudgeCalls.lean`](../../Tests/JudgeCalls.lean) has the judge ac
 | A number stays in the stack frame during `g();` | It stays below the stack pointer | `different` |
 | `return g(1);` with the code of `g`, which adds 1 | `g` adds 2 | `different` |
 | A stack pointer that is no multiple of 16 at the call | The same code | Not `equivalent` |
+
+## How the search finds a difference
+
+[`Matchmark/Prove/CallDifferent.lean`](../../Matchmark/Prove/CallDifferent.lean) makes up inputs and answers, and
+[`Matchmark/Prove/CallRuns.lean`](../../Matchmark/Prove/CallRuns.lean) runs both sides with them:
+
+- The first trial has all registers and memory 0, and each named function answers 0. The others take numbers from 0,
+  1, 2, `0x7fffffff`, `0x80000000`, `0xffffffff`, `0xff`, `0x80`, `0xffff`, `0x8000`, and the constants of the code and
+  their neighbours. A `lui` followed by an `addi` on the same register gives one constant, their sum. In most trials,
+  most numbers are 0.
+- The stack pointer is a multiple of 16 with room below it for the compared function and the deepest called one. The
+  stack goes from there up past the parts that the compared function gets on the stack.
+- The first call of each side gets the same answer, and so does the second, and so on: the registers, the bytes
+  outside of the stack, and the bytes of the parts that the function writes, by their place in the part.
+
+A difference counts only if [`Matchmark/Prove/CallCheck.lean`](../../Matchmark/Prove/CallCheck.lean) agrees: it checks
+the conditions at each call, that each call cannot tell the sides apart before the difference, that each answer fits
+the description, and the difference itself, and it is the same check that the proof evaluates. The search then leaves
+out each number of the input and of the answers that is not needed for the difference, and the proof is
+`different_of_check` with the simplest example and `decide +kernel`. The answer shows the input, what each call answers,
+and where the sides differ. These lines come from the search; the judge checks the proof, which holds the same
+numbers:
+
+```text
+different
+With ra = 0x00000100, sp = 0x00007f00, all other registers 0, all memory 0, and the stack from 0x00007ec0 up to 0x00007f00:
+  Call 1, of g, answers zeros.
+  At call 2 the left side returns and the right side calls g.
+```
+
+The trial runs start only with registers that meet the `assume` of the compared function. If they only differ in a way
+that perhaps does not count, the answer is `unknown`, and the reason names the call and the register or the byte, and
+says why it does not count:
+
+- `g` perhaps reads the register (`mayRead`), or the byte is not in a part that `g` reads.
+- A description does not cover a call: the reason names the call and what fails, such as `sp` not a multiple of 16 or
+  a condition of `assume`.
+- The difference shows up only with the two stacks at different places. Then a register or a byte holds an address in
+  the stack. An address in `arguments` is better left out, with the memory at it named in `memory`.
+
+Two sides that call the same functions in another order always differ.
 
 ## How a claim names a function
 
