@@ -115,7 +115,8 @@ private def wrongInOrder (code : List Word) : Option String :=
     if !(leadsTo ways (fun index => first ≤ index && index ≤ last) first).contains last then
       some s!"{first} does not lead to {last}"
     else (leadsTo ways (first ≤ ·) first).findSome? fun other =>
-      if last < other && (leadsTo ways (first ≤ ·) other).contains first then some s!"{other} is behind {last}" else none
+      let inside := (leadsTo ways (first ≤ ·) other).contains first
+      if last < other && inside then some s!"{other} is behind {last}" else none
 
 /-- Loops are followed to their end, although only the counter or the address says how many rounds there are. -/
 private def rounds : Result :=
