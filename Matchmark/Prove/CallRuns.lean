@@ -86,6 +86,8 @@ inductive Stop where
 structure Run where
   calls : List Event
   stop : Stop
+  /-- for each conditional branch that it came to, the first one first, whether it was taken -/
+  branches : List Bool
 
 private inductive Position where
   | at (pc : Word) (back : List Word)
@@ -114,15 +116,16 @@ def run (side : Side) (S : Stack) (answers : Nat → Answer) (entry : Word) (inp
   let mut values := input
   let mut memory := start
   let mut calls : Array Event := #[]
+  let mut branches : Array Bool := #[]
   for _ in [:limit] do
     match position with
-    | .exit target => return ⟨calls.toList, .returned target values memory⟩
-    | .stuck => return ⟨calls.toList, .stuck⟩
+    | .exit target => return ⟨calls.toList, .returned target values memory, branches.toList⟩
+    | .stuck => return ⟨calls.toList, .stuck, branches.toList⟩
     | .call f back =>
       let regs := regsOf values
       let answer := answers calls.size
       calls := calls.push ⟨f, values, memory, decide (f.Ready S regs)⟩
-      unless f.returns do return ⟨calls.toList, .noReturn⟩
+      unless f.returns do return ⟨calls.toList, .noReturn, branches.toList⟩
       let ra := Fast.get values 1#5
       values := .ofFn (n := 32) fun i => answer.registerAfter f regs (.ofNat 5 i.val)
       memory := afterCall answer f S regs memory
@@ -138,7 +141,9 @@ def run (side : Side) (S : Stack) (answers : Nat → Answer) (entry : Word) (inp
           position := goTo side (pc + offset) (after :: back)
         | none, none => position := .stuck
         | none, some (.branch c a b offset) =>
-          position := goTo side (if c.eval (Fast.get values a) (Fast.get values b) then pc + offset else after) back
+          let taken := c.eval (Fast.get values a) (Fast.get values b)
+          branches := branches.push taken
+          position := goTo side (if taken then pc + offset else after) back
         | none, some (.jump offset) => position := goTo side (pc + offset) back
         | none, some .ret => position := comeBack side (Fast.get values 1#5) back
         | none, some (.load op rd base offset) =>
@@ -157,9 +162,9 @@ def run (side : Side) (S : Stack) (answers : Nat → Answer) (entry : Word) (inp
           values := Fast.step values instruction
           position := goTo side after back
   match position with
-  | .exit target => return ⟨calls.toList, .returned target values memory⟩
-  | .stuck => return ⟨calls.toList, .stuck⟩
-  | _ => return ⟨calls.toList, .late⟩
+  | .exit target => return ⟨calls.toList, .returned target values memory, branches.toList⟩
+  | .stuck => return ⟨calls.toList, .stuck, branches.toList⟩
+  | _ => return ⟨calls.toList, .late, branches.toList⟩
 
 /-! ## Both sides of a claim -/
 

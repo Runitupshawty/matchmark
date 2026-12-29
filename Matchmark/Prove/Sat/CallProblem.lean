@@ -9,8 +9,8 @@ import Matchmark.Prove.Sat.Check
 # Equivalence of code with calls
 
 `callProblem` turns a claim with calls into one problem for the solver, and `equivalent_of_calls` says what a
-contradiction in it means. The kernel evaluates the walk along both sides itself, so a proof only names the number of
-instructions and of calls and brings the steps of the solver.
+contradiction in it means. The kernel evaluates the walk along both sides itself, so a proof only names how far it goes
+and which ways no run takes, and brings the steps of the solver.
 -/
 
 set_option autoImplicit false
@@ -37,9 +37,10 @@ def begin (f : Function) : Two :=
       ⟨keyOf p.reg.toNat p.offset, keyOf p.reg.toNat p.offset, p.size⟩ }
 
 /-- What contradicts itself if the two sides do the same. -/
-def callProblem (c : Calls.Claim) (n events : Nat) : Option Problem :=
+def callProblem (c : Calls.Claim) (n events : Nat) (plan : List Follow) : Option Problem :=
   bif c.function.memory.all fun p => p.reg.toNat.beq 2 || shared c.function p.reg.toNat then
-    (walk c n events (.at c.function.left []) (.at c.function.right []) (begin c.function) []).bind fun (goals, s) =>
+    (walk c n events false (.at c.function.left []) (.at c.function.right []) (begin c.function) {} [] plan).bind
+      fun ⟨goals, s, _⟩ =>
       bif goals.all fun g => g.1.blt s.next && g.2.blt s.next then
         some (compare goals.length (fun _ => true) [] (fun i => (goals.getD i (0, 0)).1)
           (fun i => (goals.getD i (0, 0)).2) s.next s.families s.known)
@@ -111,19 +112,20 @@ theorem begin_holds (alike : f.Alike S T s₀ t₀) :
 
 /-- A claim with calls is proved by a contradiction in its problem. -/
 theorem equivalent_of_calls (c : Calls.Claim) (S : Stack) (input : RV32.State)
-    (ready : c.function.Ready S input.regs) (n events room : Nat)
-    (last : Derived (clauses (callProblem c n events) room) (knownFalse (callProblem c n events)))
+    (ready : c.function.Ready S input.regs) (n events : Nat) (plan : List Follow) (room : Nat)
+    (last : Derived (clauses (callProblem c n events plan) room) (knownFalse (callProblem c n events plan)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
   refine ⟨⟨S, S, input, input, ready.alike⟩, fun S T s₀ t₀ alike => ?_⟩
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   unfold callProblem at hp
   obtain ⟨known, hp⟩ := of_bif hp
-  obtain ⟨⟨goals, s⟩, run, hp⟩ := Option.bind_eq_some_iff.1 hp
+  obtain ⟨⟨goals, s, _⟩, run, hp⟩ := Option.bind_eq_some_iff.1 hp
   obtain ⟨small, rfl⟩ := some_of_bif hp
   obtain ⟨vs, between⟩ := begin_holds alike
   have known := shared_holds (fun p hp => (Bool.or_eq_true_iff.1 (List.all_eq_true.1 known p hp)).imp
     (fun h => BitVec.eq_of_toNat_eq (Nat.eq_of_beq_eq_true h)) id) alike
-  refine walk_same alike known between .at .at (fun vs sound g mem v v' hv hv' => ?_) run
+  refine (walk_shows alike known .at .at).1 List.prefix_rfl between (way := {}) (by constructor <;> intro _ h <;> cases h) run
+    fun vs _ sound g mem v v' hv hv' => ?_
   have short (g : Nat × Nat) (mem : g ∈ goals) : g.1 < vs.length ∧ g.2 < vs.length := by
     have := List.all_eq_true.1 small g mem
     rw [← sound.next]
