@@ -37,6 +37,12 @@ statement down itself and has the proof judged again.
 For a claim with memory, `claim.json` includes its parts and conditions, and `takesForGranted`
 records that memory is plain memory without devices, other threads, interrupts or self-modifying code.
 
+A [claim with calls](claim-file.md#claims-with-calls) has no `input`, also with `different`: the proof shows the
+difference. Its `takesForGranted` adds that nothing but the named functions changes the state of a side, that whoever
+calls the function relies only on what its description names, and one line for each named function: that it meets
+its description under `calls` in `claim.json`. [What the answer takes for
+granted](design/calls.md#what-the-answer-takes-for-granted) says more.
+
 Arm certificates name the Arm processor model and assume entry in Thumb state, the only instruction set
 state that Arm Cortex-M processors have. Exception return is not modeled; see [State and
 results](design/cortex-m.md#state-and-results).

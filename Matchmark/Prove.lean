@@ -121,5 +121,6 @@ def propose (claim : Challenge.AnyClaim) (dir : FilePath) (seconds : Nat) : IO P
   match claim with
   | .rv32 c => proposeRv c dir seconds
   | .armv6m c => proposeArm c dir seconds
+  | .calls _ => return .none "Matchmark has no search for proofs about calls."
 
 end Matchmark.Prove

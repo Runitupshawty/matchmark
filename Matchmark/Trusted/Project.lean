@@ -34,6 +34,7 @@ def files : List (String × String) := [
     " \"name\": \"judged\", \"lakeDir\": \".lake\", \"fixedToolchain\": false}\n"),
   ("Matchmark/Trusted/RV32.lean", include_str "RV32.lean"),
   ("Matchmark/Trusted/Claim.lean", include_str "Claim.lean"),
+  ("Matchmark/Trusted/Calls.lean", include_str "Calls.lean"),
   ("Matchmark/Trusted/Armv6M.lean", include_str "Armv6M.lean"),
   ("Matchmark/Trusted/ArmClaim.lean", include_str "ArmClaim.lean")]
 
