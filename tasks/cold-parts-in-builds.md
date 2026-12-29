@@ -2,7 +2,7 @@
 title: Answer for a function and its split-off part together
 milestone: 5
 order: 95
-status: open
+status: done
 needs: calls-from-elf
 size: small
 touches: Matchmark/Builds.lean, docs/claim-file.md, Tests/Builds.lean
