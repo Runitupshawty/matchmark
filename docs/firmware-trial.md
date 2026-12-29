@@ -119,7 +119,7 @@ the code of the two sides, and one function can be counted in several of its lin
 |---|---|
 | Stack frames (1881 functions) | `matchmark` [names the stack frame](claim-file.md#the-stack-frame) in claims from compiled files |
 | Memory behind other registers (1586) | A user names it with [`--rules`](claim-file.md#rules-for-the-claims) |
-| Calls, and jumps to another function (1496 and 507) | [Claims about functions with calls from compiled files](../tasks/calls-from-elf.md), [proofs](../tasks/prove-calls.md), and [proofs with branches and loops](../tasks/prove-calls-in-loops.md) |
+| Calls, and jumps to another function (1496 and 507) | `matchmark` [names the functions that are called](claim-file.md#functions-with-calls) in claims from compiled files. There are tasks for [proofs](../tasks/prove-calls.md), and for [proofs with branches and loops](../tasks/prove-calls-in-loops.md) |
 | Addresses of variables and constants that moved | [Code whose global variables moved](../tasks/moved-variables.md) |
 | System, fence and atomic instructions | The model does not cover them |
 
@@ -160,11 +160,36 @@ A linker may put these at any place. The claim lacks that the two addresses name
 right about the claim and does not show a fault in either build. The claim also takes `gp` to be the same on both
 sides, and the two programs set it to different numbers.
 
+## With calls
+
+`matchmark` compares calls by the function that they lead to, and writes claims about functions with calls. On the same
+two programs, `matchmark builds` without `--claims` then counts
+
+```text
+categories: 2443
+  1747  changed
+   307  only in new
+   288  same code
+    44  only in old
+    36  same words but not covered
+    21  duplicate
+```
+
+So 142 of the functions that were `changed` differ only in how far away the functions are that they call.
+`matchmark claim` writes a claim for each of the 1747: 1566 with calls and 181 without. In 637 of them, the
+code of a function that one of the programs lacks, or of a part that the compiler split off, belongs to the claim.
+
+For 40 of them, taken evenly from the list, `matchmark compare --seconds 3` gives 30 times `unknown` and 10 times
+`different`. In nine of the ten, the two sides pass or return the address of a variable or a text, which lies at another
+place in the other program. In the tenth, `term_out_printf`, one build calls `term_out_vprintf` and the other has the code
+of that function in its place.
+
 ## What is not compared
 
 - 307 functions are only in the `-Os` build and 44 only in the `-O2` build.
 - 21 names stand for more than one function.
-- 142 functions have the same code in both builds. No proof is made about them.
+- 142 functions have the same code in both builds, or 288 if calls of the same function count as the same. No proof
+  is made about them.
 - 40 functions have the same words, and their meaning is not covered.
 - The data and the code outside the functions differ, as the last two lines of the counts say. `matchmark builds`
   names the parts and does not compare what they mean.
