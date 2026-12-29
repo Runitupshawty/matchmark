@@ -2,7 +2,7 @@
 title: Cover the Armv6-M instructions that extend and reverse bytes
 milestone: 4
 order: 150
-status: open
+status: done
 needs: arm-model-mistakes
 size: small
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs

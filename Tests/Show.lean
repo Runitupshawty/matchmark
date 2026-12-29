@@ -205,6 +205,13 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 25, d, m] => some (w, s!"rors r{d}, r{m}")
   | [w, 26, d, m] => some (w, s!"adcs r{d}, r{m}")
   | [w, 27, d, m] => some (w, s!"sbcs r{d}, r{m}")
+  | [w, 28, d, m] => some (w, s!"sxtb r{d}, r{m}")
+  | [w, 29, d, m] => some (w, s!"sxth r{d}, r{m}")
+  | [w, 30, d, m] => some (w, s!"uxtb r{d}, r{m}")
+  | [w, 31, d, m] => some (w, s!"uxth r{d}, r{m}")
+  | [w, 32, d, m] => some (w, s!"rev r{d}, r{m}")
+  | [w, 33, d, m] => some (w, s!"rev16 r{d}, r{m}")
+  | [w, 34, d, m] => some (w, s!"revsh r{d}, r{m}")
   | _ => none
 
 def suite : Suite where
@@ -223,6 +230,8 @@ def suite : Suite where
     check "Arm ands" (Show.armWord 0x4008#16 == "ands r0, r1"),
     check "Arm adcs" (Show.armWord 0x4148#16 == "adcs r0, r1"),
     check "Arm sbcs" (Show.armWord 0x4188#16 == "sbcs r0, r1"),
+    check "Arm sxtb" (Show.armWord 0xb248#16 == "sxtb r0, r1"),
+    check "Arm revsh" (Show.armWord 0xbac8#16 == "revsh r0, r1"),
     check "Arm lsrs" (Show.armWord 0x40c8#16 == "lsrs r0, r1"),
     check "Arm return" (Show.armWord 0x4770#16 == "bx lr"),
     check "an Arm claim" (Show.claimAny (.armv6m armSample) == armText),
