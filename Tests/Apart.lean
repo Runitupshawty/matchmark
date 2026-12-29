@@ -63,7 +63,7 @@ private def examples : List Example := [
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     -- the loop up to `beqz` and the instruction behind that for each index from 0 to 3, the rest of it for 1 to 5
     steps := [1 + 4 * 6 + 5 * 3 + 2]
-    apart := [{ first := 6, last := 9, reg := 11 }] },
+    apart := [{ first := 1, last := 9, reg := 11 }] },
   /-
   The same from the last byte to the first one.
   `li a1, 4; 1: add a4, a0, a1; lbu a2, -1(a4); addi a1, a1, -1; andi t0, a2, 1; beqz t0, 2f; addi a1, a1, -1;`
@@ -75,7 +75,7 @@ private def examples : List Example := [
       addi a1 a1 (-1), add a3 a3 a2, blt zero a1 (-28), addi a0 a3 0, ret]
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [1 + 4 * 6 + 5 * 2 + 2]
-    apart := [{ first := 6, last := 8, reg := 11, down := true }] },
+    apart := [{ first := 1, last := 8, reg := 11, down := true }] },
   /-
   The first one with the index on the stack. The code uses another cell before that one, which comes first in the plan.
   `lbu a3, 0(a0); sw zero, -4(sp); 1: lw a1, -4(sp); add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; sw a1, -4(sp);`
@@ -120,7 +120,7 @@ private def examples : List Example := [
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [1 + 2 * (1 + 2 * 6 + 3 * 3 + 2) + 2]
     -- the start of the inner loop has its turn after the rest of it
-    apart := [{ first := 6, last := 9, reg := 11 }] },
+    apart := [{ first := 1, last := 9, reg := 11 }] },
   /-
   A sum that takes each byte twice, and leaves out the byte behind an odd one.
   `li a1, 0; 1: addi a1, a1, 2; li a5, 2; 2: add a4, a0, a1; lbu a2, -2(a4); add a3, a3, a2; addi a5, a5, -1;`
@@ -324,7 +324,7 @@ private def examples : List Example := [
       addi t1 zero 4, blt a1 t1 (-28), addi a0 a3 0, ret]
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [1 + 4 * (3 + 2 * 2) + 5 * 3 + 2]
-    apart := [{ first := 5, last := 8, reg := 11 }, { first := 3, last := 4, reg := 5 }]
+    apart := [{ first := 1, last := 8, reg := 11 }, { first := 3, last := 4, reg := 5 }]
     split := [3] }]
 
 private def claim (memory : List Part) (assume : List Cond) (left right : List Word) : Claim :=

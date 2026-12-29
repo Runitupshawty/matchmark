@@ -19,12 +19,11 @@ the others wait for it, and rounds that have come equally far still become one.
 
 Here the search finds out which register that is. From an address that is not known it goes back to the first meeting
 of two ways on which the number was known. The places then stay apart from there to the instruction that needs the
-address. If the way there leads through the start of a loop, they stay apart in the whole loop, or only until the
-number has moved on to another register in the same round.
+address, or in the whole loop if the way there leads through its start.
 
 An address can also depend on the result of a comparison, as in `p += (c == 92)`. If there is no such meeting, the
 search looks for an instruction with the result 0 or 1. Behind it one place becomes two, which stay apart like those
-of two ways.
+of two ways, but only until the number has moved on to another register if that is in the same round of a loop.
 
 Nothing here is trusted, and nothing is proved about it: with a bad choice there is just no proof.
 -/
@@ -100,9 +99,10 @@ structure Meeting where
   /-- its row on the one way and on the other one, or nothing if the instruction before has set it to 0 or 1 -/
   rows : Option (Nat × Nat)
   /--
-  the last instruction that needs the register, if the number is in another one before the loop begins its next round
+  the last instruction that needs the 0 or 1, if the number is in another register before the loop begins its next
+  round
   -/
-  last : Option Nat
+  last : Option Nat := none
 
 /--
 The last instruction that needs what is in register `reg` at the instruction `index`, where it is `row`. The rows of
@@ -151,7 +151,7 @@ def Trace.meeting (t : Trace) (s : Paths) (turn : Nat → Nat) (split : List Nat
   let needed := there.filter fun (_, _, reg) => seen.contains (p.row reg)
   let last := (if needed.isEmpty then there else needed).foldl (init := none) fun best (_, index, reg) =>
     if best.any fun (m : Nat × Nat) => reg ≤ m.2 then best else some (index, reg)
-  return last.map fun (index, reg) => { index, reg, rows := some rows, last := t.last turn seen index reg row }
+  return last.map fun (index, reg) => { index, reg, rows := some rows }
 
 /-- These turns, and all those of each loop that has some of them. A loop that has all of them does not count. -/
 def wholeLoops (loops : List Loop) (turns : Loop) : Loop :=
