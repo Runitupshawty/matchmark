@@ -163,7 +163,8 @@ all of them every week. `--only NAME` selects one mistake and can be repeated.
 The RISC-V list covers all eighteen operations, 16-bit instructions, where branches lead, the special cases
 of division, memory access rules, instruction fields, decoding constants, sign extension, registers,
 stepping, and the return address. The Arm model list covers each supported instruction's encoding and
-execution, operand fields, flags, shifts, register writes, stepping and returns. The Arm decode and
+execution, operand fields including the high bit of a register number, flags, shifts, register writes, the
+clearing of the lowest two bits of `sp`, stepping and returns. The Arm decode and
 execution groups run separately; the execution comparison also decodes its recorded instructions. Swapping
 the operands of a commutative operation such as addition does not change its meaning and is not a mistake.
 Nothing is planted in `Returns`, which puts the steps of a run together: it cannot be run, so it has to be
@@ -179,8 +180,10 @@ one of the forms that the model covers, which the [table of the Arm design](desi
 marks `covered`. The padding prevents a
 32-bit prefix from consuming the next candidate. The test compares operation and operands on all
 recorded forms and checks that every other halfword is refused. It covers every low-register
-combination, every 8-bit constant, every encoded constant shift amount and each covered high-register
-comparison. The record has 18,024 lines, including the reserved encodings described below.
+combination, every 8-bit constant, every encoded constant shift amount, each covered high-register
+comparison, and `mov` and `add` with every pair of registers from r0 to r14. The record has 18,475 lines,
+including the reserved encodings described below. Objdump prints `46c0` as `nop @ (mov r8, r8)`; the
+record keeps it as `mov r8, r8`.
 
 Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
 these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
@@ -199,7 +202,9 @@ Arm binutils 2.47.20260726.
 The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs`, `eors`, `orrs`,
 `bics` and `mvns`, of each of the five sums with a constant, and of each of the three shifts with a
 constant, each of the five comparison forms, each of `lsls`, `asrs` and `rors` by a register, each of
-`adcs` and `sbcs`, and each of `sxtb`, `sxth`, `uxtb`, `uxth`, `rev`, `rev16` and `revsh`: 7,072 runs in all. Register shifts cover boundary amounts, random high amount bits and register aliases.
+`adcs` and `sbcs`, and each of `sxtb`, `sxth`, `uxtb`, `uxth`, `rev`, `rev16` and `revsh`. `mov`, `add` and
+`add` with numbers whose sum carries each run once with every pair of registers from r0 to r14, and `nop` 16
+times: 7,763 runs in all. Register shifts cover boundary amounts, random high amount bits and register aliases.
 The comparisons include all 161
 covered high-register pairs, equal values, borrows, carries and signed overflow. The sums with a constant
 include numbers around each constant. The shifts with a
@@ -210,8 +215,10 @@ extreme numbers, the same register twice, and sums and differences on the edge w
 instructions that extend or reverse bytes get numbers around the sign bits of a byte and of a halfword, numbers
 whose bytes differ and every single bit, half of the runs with one register as source and destination. The inputs include zero, one, the
 signed and unsigned extremes, shift amounts 31, 32, 33, 255, 256 and 257, random values, and overlapping
-source and destination registers. The harness records all fifteen registers and the four flags immediately after
-each instruction. The Lean test reads the results without QEMU or the Arm tools.
+source and destination registers. Each run gives r8 to r12 and `lr` their own values, random or extreme, and
+records all fifteen registers and the four flags before and after the instruction. `sp` holds a multiple of
+four before each instruction, as on every processor; the values that `mov` and `add` write to it are often not
+one, so the runs check that the lowest two bits are cleared. The Lean test reads the results without QEMU or the Arm tools.
 
 Two further runs exercise `bx lr`. One reaches an odd return address with its low bit cleared; the
 other enters the hard fault handler for an even return address. The target in these cases is a

@@ -244,6 +244,7 @@ def refuted : List (String × Armv6M.Claim) := [
   -- one claim for each instruction with high registers that changes something
   ("mov r8, r1 changes r8", flags [0x4688] []),
   ("mov lr, r0 returns elsewhere", flags [0x4686] []),
+  ("mov lr, r0 returns elsewhere, also with lr under mayDiffer", flags [0x4686] [] [] [14]),
   ("add lr, r1 returns elsewhere", flags [0x448e] [] [.eq 1 2]),
   ("mov sp, r0 changes sp", flags [0x4685] []),
   ("add r8, r9 changes r8", flags [0x44c8] []),

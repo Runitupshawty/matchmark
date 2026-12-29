@@ -53,6 +53,8 @@ private def shouldFind : List (String × Armv6M.Claim) := [
   ("a move to a high register", claim [0x4688] []),
   -- `mov lr, r0`: a return to another address
   ("another return address", claim [0x4686] []),
+  -- the return address counts even when `lr` may differ
+  ("another return address, with lr under mayDiffer", claim [0x4686] [] false [14]),
   -- `add sp, r1` and `add sp, r2`
   ("a sum into sp", claim [0x448d] [0x4495]),
   ("left shift differs from rotation", claim [0x4088] [0x41c8]),
