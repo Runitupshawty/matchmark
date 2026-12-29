@@ -459,25 +459,52 @@ memory it uses to its claim. Inspect and edit each saved claim before using it f
 
 `--rules FILE`, together with `--claims`, sets `mayDiffer`, `assume` and `memory` of the claims. The file is
 a JSON object with `all`, for every function, and `functions`, for single functions by name. Both are optional.
+This file says that every function may write a byte behind `a0`, in addition to its stack frame, and that `parse`
+reads a word behind `a1` too:
 
 ```json
 {
-  "all": {"mayDiffer": ["a1-a7", "t0-t6"]},
+  "all": {"addMemory": [{"name": "out", "at": "a0", "bytes": 1, "access": "write"}]},
   "functions": {
     "parse": {
-      "assume": [{"register": "a0", "multipleOf": 4}],
-      "memory": [{"name": "input", "at": "a0", "bytes": 4, "access": "read"}]
+      "assume": [{"register": "a1", "multipleOf": 4}],
+      "addMemory": [
+        {"name": "out", "at": "a0", "bytes": 1, "access": "write"},
+        {"name": "input", "at": "a1", "bytes": 4, "access": "read"}
+      ]
     }
   }
 }
 ```
 
-The three fields mean what they mean in a claim file, as [above](#the-keys) and under [memory](#memory), with
-the conditions of format 2. A field of a function replaces the whole field of `all`, so `[]` removes it. A
-field that the function does not have comes from `all`. A field that neither has is as `matchmark claim` writes
-it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of the
-[stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
+| Key | Meaning |
+|---|---|
+| `mayDiffer` | As in a claim file ([above](#the-keys)) |
+| `assume` | As in a claim file, with the conditions of [format 2](#memory) |
+| `memory` | [Parts of memory](#memory) that take the place of those of the default claim, which are the stack frame |
+| `addMemory` | Parts of memory in addition to those of `memory`, or to the stack frame if there is no `memory` |
+
+A part of the rules cannot say which numbers it `holds` under `addMemory`. A key of a function replaces the whole
+key of `all`, so `[]` removes it. A key that the function does not have comes from `all`. A key that neither has is
+as `matchmark claim` writes it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of
+the [stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
 condition on `sp` unless the rules give `assume` too.
+
+If `addMemory` has parts and there is no `memory`, the claim of a function with a stack frame has
+
+- the frame, and after it the parts of `addMemory`,
+- the condition on `sp` of the frame, also if the rules give `assume`, even `[]`. A condition of the rules on `sp`
+  counts in addition. If no value of `sp` meets both, the answer is `unknown`.
+- an `apart` condition between the frame and each added part that is at another register than `sp`. The frame is
+  memory that [nothing else uses](#the-stack-frame), so a buffer of the caller has no byte in it.
+
+A part at `sp` has no such condition: its `offset` says where it is. If it shares bytes with the frame, those bytes
+are compared unless both parts are `scratch`. To allow a part behind another register to share bytes with the
+frame, give all parts under `memory`, with the frame among them. A function without a frame gets the parts of
+`addMemory` and no further condition.
+
+The `apart` conditions of the rules name parts of the rules, from `memory` and `addMemory` together, so no two of
+these can have one name. The frame has no name there.
 
 A claim has the code and the processor that it would have without rules. The fields that rules give are written
 out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
@@ -486,9 +513,9 @@ under the names `part1`, `part2` and so on. The format is `2` if the claim has m
 Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
 is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim
 file would not take, a name that neither program has, or a file that is missing or is not JSON. `all` has to be
-valid by itself, and the rules of a function together with the fields that it takes from `all`. So an `apart`
-condition of `all` needs its two parts in the `memory` of `all`, and in that of every function that has its own
-`memory` and takes the conditions of `all`.
+valid by itself, and the rules of a function together with the keys that it takes from `all`. So an `apart`
+condition of `all` needs its two parts in the `memory` or `addMemory` of `all`, and in those of every function that
+has its own and takes the conditions of `all`.
 
 `--json` and `--markdown` write the whole result when it is complete, with or without `--claims`. They say
 what the text says, and the exit code is the same. The two cannot be used together.

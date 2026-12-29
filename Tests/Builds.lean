@@ -206,6 +206,23 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       "{\"name\": \"y\", \"at\": \"a1\", \"bytes\": 4, \"access\": \"read\"}], " ++
       "\"assume\": [{\"apart\": [\"x\", \"y\"]}]}, \"functions\": {\"sum\": {\"memory\": []}}}",
       "functions: sum: with `assume` of `all`: assume: entry 1: unknown part 'x'")]
+  -- mistakes with `addMemory`
+  let x := "{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}"
+  let refusals := refusals ++ [
+    ("{\"all\": {\"addMemroy\": []}}", "all: unknown key 'addMemroy'"),
+    ("{\"all\": {\"addMemory\": {}}}", "all: addMemory: a list is needed here"),
+    ("{\"all\": {\"addMemory\": [{\"name\": \"x\", \"at\": \"a0\", \"byte\": 4, \"access\": \"read\"}]}}",
+      "all: addMemory: entry 1: unknown key 'byte'"),
+    ("{\"all\": {\"addMemory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\", " ++
+      "\"holds\": [\"1\"]}]}}", "all: addMemory: entry 1: rules do not take `holds`"),
+    (s!"\{\"all\": \{\"addMemory\": [{x}, {x}]}}", "all: addMemory: entry 2: part name 'x' is used twice"),
+    (s!"\{\"all\": \{\"memory\": [{x}], \"addMemory\": [{x}]}}",
+      "all: addMemory: entry 1: part name 'x' is used twice"),
+    (s!"\{\"all\": \{\"addMemory\": [{x}]}, \"functions\": \{\"sum\": \{\"memory\": [{x}]}}}",
+      "functions: sum: addMemory: entry 1: part name 'x' is used twice"),
+    -- the frame has no name in the rules
+    (s!"\{\"all\": \{\"addMemory\": [{x}], \"assume\": [\{\"apart\": [\"x\", \"stack\"]}]}}",
+      "all: assume: entry 1: unknown part 'stack'")]
   let refused ← refusals.zipIdx.mapM fun ((rules, message), i) => do
     let tag := s!"refused-{i}"
     let got ← claimsWith dir tag (some rules)
@@ -251,6 +268,72 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
     check "a missing rules file is named and no folder is made" ((match missing with
       | .error e => e.toString.startsWith s!"{dir / "no-rules.json"}: "
       | .ok _ => false) && !(← (dir / "missing").pathExists))]
+
+/-- What `addMemory` gives: `kept` has a stack frame, and `leaf` has none. -/
+private def addedRuns : IO Result := IO.FS.withTempDir fun dir => do
+  let old : System.FilePath := "Tests/data/elf-rules-old.elf"
+  let new : System.FilePath := "Tests/data/elf-rules-new.elf"
+  -- format, memory and conditions of the two claims; a part is its name, register, offset, size and access
+  let run (tag rules : String) : IO (List (String × String × String)) := do
+    IO.FS.writeFile (dir / s!"{tag}.rules.json") rules
+    discard <| Builds.answer old new (dir / tag) (fun _ => pure ("unknown", [])) (fun _ => pure ())
+      (some (dir / s!"{tag}.rules.json"))
+    ["kept", "leaf"].mapM fun name => do
+      let path := dir / tag / s!"{name}.json"
+      discard <| ClaimFile.loadAny path
+      let written ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile path))
+      let field (key : String) := (written.getObjVal? key).toOption.elim "none" (·.compress)
+      return (field "format", field "memory", field "assume")
+  let part (name reg : String) (offset : Int) (bytes : Nat) (access : String) :=
+    s!"\{\"access\":\"{access}\",\"at\":\"{reg}\",\"bytes\":{bytes},\"name\":\"{name}\",\"offset\":{offset}}"
+  let list (items : List String) := "[" ++ ",".intercalate items ++ "]"
+  let frame := part "part1" "sp" (-16) 16 "scratch"
+  let sp (n : Nat) := s!"\{\"multipleOf\":{n},\"register\":\"sp\"}"
+  let apart (a b : Nat) := s!"\{\"apart\":[\"part{a}\",\"part{b}\"]}"
+  let buffer := "{\"name\": \"buffer\", \"at\": \"a0\", \"bytes\": 1, \"access\": \"write\"}"
+  let other := "{\"name\": \"other\", \"at\": \"a1\", \"bytes\": 1, \"access\": \"read\"}"
+  let kept (assume : List String) : String × String × String :=
+    ("2", list [frame, part "part2" "a0" 0 1 "write"], list assume)
+  let leaf (assume : List String) : String × String × String :=
+    ("2", list [part "part1" "a0" 0 1 "write"], list assume)
+  -- `leaf` has no condition of its own, so without one in the rules its claim has none
+  let bare : String × String × String := ("2", list [part "part1" "a0" 0 1 "write"], "none")
+  let same (label : String) (rules : String) (want : List (String × String × String)) : IO Result := do
+    let got ← run label rules
+    return check s!"{label}: {repr got}" (got == want)
+  let added := s!"\"addMemory\": [{buffer}]"
+  let a0 := "{\"register\": \"a0\", \"multipleOf\": 4}"
+  let a0Written := "{\"multipleOf\":4,\"register\":\"a0\"}"
+  let plain ← ["kept", "leaf"].mapM (Elf.claim old new)
+  let untouched ← run "empty" "{\"all\": {\"addMemory\": []}}"
+  let written ← ["kept", "leaf"].mapM fun name => IO.FS.readFile (dir / "empty" / s!"{name}.json")
+  return .all [
+    check s!"an empty list adds nothing: {repr untouched}" (written == plain),
+    ← same "parts" s!"\{\"all\": \{{added}}}" [kept [sp 16, apart 1 2], bare],
+    ← same "conditions" s!"\{\"all\": \{{added}, \"assume\": [{a0}]}}"
+      [kept [a0Written, sp 16, apart 1 2], leaf [a0Written]],
+    ← same "no-conditions" s!"\{\"all\": \{{added}, \"assume\": []}}" [kept [sp 16, apart 1 2], leaf []],
+    ← same "weaker-sp" s!"\{\"all\": \{{added}, \"assume\": [\{\"register\": \"sp\", \"multipleOf\": 4}]}}"
+      [kept [sp 4, sp 16, apart 1 2], leaf [sp 4]],
+    ← same "same-sp" s!"\{\"all\": \{{added}, \"assume\": [\{\"register\": \"sp\", \"multipleOf\": 16}]}}"
+      [kept [sp 16, apart 1 2], leaf [sp 16]],
+    ← same "apart" (s!"\{\"all\": \{\"addMemory\": [{buffer}, {other}], " ++
+        "\"assume\": [{\"apart\": [\"other\", \"buffer\"]}]}}") [
+      ("2", list [frame, part "part2" "a0" 0 1 "write", part "part3" "a1" 0 1 "read"],
+        list [apart 3 2, sp 16, apart 1 2, apart 1 3]),
+      ("2", list [part "part1" "a0" 0 1 "write", part "part2" "a1" 0 1 "read"], list [apart 2 1])],
+    -- a part of the rules may have the name of the frame's part, and may share bytes with the frame
+    ← same "in-frame" ("{\"all\": {\"addMemory\": [{\"name\": \"stack\", \"at\": \"x2\", \"offset\": -16, " ++
+        "\"bytes\": 16, \"access\": \"scratch\"}]}}") [
+      ("2", list [frame, part "part2" "sp" (-16) 16 "scratch"], list [sp 16]),
+      ("2", list [part "part1" "sp" (-16) 16 "scratch"], "none")],
+    ← same "replaced" s!"\{\"all\": \{{added}}, \"functions\": \{\"kept\": \{\"addMemory\": [{other}]}}}" [
+      ("2", list [frame, part "part2" "a1" 0 1 "read"], list [sp 16, apart 1 2]), bare],
+    ← same "removed" s!"\{\"all\": \{{added}}, \"functions\": \{\"kept\": \{\"addMemory\": []}}}" [
+      ("2", list [part "stack" "sp" (-16) 16 "scratch"], list [sp 16]), bare],
+    -- `memory` takes the place of the frame, and its condition on `sp` stays as without `addMemory`
+    ← same "with-memory" s!"\{\"all\": \{{added}}, \"functions\": \{\"kept\": \{\"memory\": [{other}]}}}" [
+      ("2", list [part "part1" "a1" 0 1 "read", part "part2" "a0" 0 1 "write"], list [sp 16]), bare]]
 
 def suite : Suite := ⟨"builds", fun _ => do
   let oldBytes ← IO.FS.readBinFile "Tests/data/elf-builds-old.elf"
@@ -372,8 +455,9 @@ def suite : Suite := ⟨"builds", fun _ => do
   let code := Builds.exitCode clean
   let runs ← claimRuns
   let rules ← rulesRuns
+  let added ← addedRuns
   return .all [
-    runs, rules,
+    runs, rules, added,
     check "portable filenames" (Builds.fileNames ["abc-Z_09.txt", ".hidden", "", "a/b", "é"] ==
       ["abc-Z_09.txt.json", "_hidden.json", "_.json", "a_b.json", "_-2.json"]),
     check "filename collisions include generated names" (Builds.fileNames ["a", "A", "a-2", "a"] ==
