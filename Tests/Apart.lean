@@ -114,6 +114,46 @@ private def examples : List Example := [
     -- the start of the inner loop has its turn after the rest of it
     apart := [{ first := 1, last := 9, reg := 11 }] },
   /-
+  A sum that takes each byte twice, and leaves out the byte behind an odd one.
+  `li a1, 0; 1: addi a1, a1, 2; li a5, 2; 2: add a4, a0, a1; lbu a2, -2(a4); add a3, a3, a2; addi a5, a5, -1;`
+  `bnez a5, 2b; andi t0, a2, 1; bnez t0, 3f; addi a1, a1, -1; 3: li t1, 3; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "an index that changes behind an inner loop"
+    memory := [four]
+    code := [addi a1 zero 0, addi a1 a1 2, addi a5 zero 2, add a4 a0 a1, lbu a2 (-2) a4, add a3 a3 a2,
+      addi a5 a5 (-1), bne a5 zero (-16), andi t0 a2 1, bne t0 zero 8, addi a1 a1 (-1), addi t1 zero 3,
+      blt a1 t1 (-44), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    -- for each index from 0 to 2 a round with its end on both ways, and the first instruction for 2 a second time
+    steps := [1 + 3 * (2 + 2 * 5 + 3 + 2 * 2) + 1 + 2]
+    apart := [{ first := 1, last := 12, reg := 11 }] },
+  /-
+  Two rounds, and only the load in each of them needs the number.
+  `li a5, 2; 1: mv a4, a0; beqz a2, 2f; mv a4, a1; 2: lw a2, 0(a4); addi a5, a5, -1; bnez a5, 1b; mv a0, a2; ret`
+  -/
+  { name := "one of two parts of memory in each round"
+    memory := [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩]
+    code := [addi a5 zero 2, addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lw a2 0 a4, addi a5 a5 (-1),
+      bne a5 zero (-20), addi a0 a2 0, ret]
+    bytes := [[]]
+    steps := [1 + 2 * (3 + 2 + 2) + 2]
+    -- the start of the loop has its turn after the rest of it, and the load the third one
+    apart := [{ first := 3, last := 3, reg := 14 }] },
+  /-
+  Two lists from the end to the start: behind a zero in the first one, the second one goes on.
+  `li a5, 3; 1: lbu a2, 2(a0); addi a0, a0, -1; addi a1, a1, -1; addi a5, a5, -1; bnez a2, 2f; mv a0, a1;`
+  `2: bnez a5, 1b; mv a0, a2; ret`
+  -/
+  { name := "a pointer that changes to another list"
+    memory := [⟨a0, 0, 3, .read⟩, ⟨a1, 0, 3, .read⟩]
+    code := [addi a5 zero 3, lbu a2 2 a0, addi a0 a0 (-1), addi a1 a1 (-1), addi a5 a5 (-1), bne a2 zero 8,
+      addi a0 a1 0, bne a5 zero (-24), addi a0 a2 0, ret]
+    bytes := [[1, 1, 1], [0, 0, 0], [0, 0, 1], [0, 1, 1]]
+    -- one place in the first round up to the end of the `if`, and from there on one for each list
+    steps := [1 + 6 + 2 + 2 * (2 * 7) + 2]
+    -- from the end of the loop to its start, which has its turn after the rest of it
+    apart := [{ first := 6, last := 7, reg := 10, down := true }] },
+  /-
   `beqz a2, 1f; mv a0, a1; 1: lw a3, 0(a0); lw a4, 4(a0); add a0, a3, a4; ret`
   -/
   { name := "one of two parts of memory"

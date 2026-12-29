@@ -121,15 +121,14 @@ def Trace.apart (t : Trace) (s : Paths) (turns : List Nat) (loops : List Loop) (
   let loop := loops.foldl (init := none) fun (best : Option Loop) loop =>
     if loop.first ≤ min met needed && max met needed ≤ loop.last &&
       best.all (fun best => loop.last - loop.first < best.last - best.first) then some loop else best
-  let part := if met < needed then ⟨met, needed⟩ else loop.getD ⟨needed, met⟩
+  let part := if met ≤ needed then ⟨met, needed⟩ else loop.getD ⟨needed, met⟩
   -- whether the number gets smaller from round to round
   let start := loop.bind fun loop => t.starts.find? fun (index, _) => turn index == loop.last
   let down := start.any fun (_, rows) =>
     let (base, plus) := Total.origin s.sums (rows m.reg)
-    let before (row : Nat) : Bool :=
-      let (base', plus') := Total.origin s.sums row
-      base' == base && (plus' - plus).toInt ≤ 0
-    base < 32 && before m.rows.1 && before m.rows.2
+    let moved (row : Nat) : Int := ((Total.origin s.sums row).2 - plus).toInt
+    let (one, other) := (moved m.rows.1, moved m.rows.2)
+    base < 32 && one ≤ 0 && other ≤ 0 && (one < 0 || other < 0)
   let (same, others) := apart.partition fun a =>
     a.reg == m.reg && a.first ≤ part.last + 1 && part.first ≤ a.last + 1
   let part := same.foldl (init := part) fun part a => ⟨min part.first a.first, max part.last a.last⟩
