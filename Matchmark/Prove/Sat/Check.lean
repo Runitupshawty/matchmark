@@ -454,7 +454,8 @@ theorem side_fits {code : List Encoded} {parts : List Region} {cells : List (Wor
   split at h
   · cases h
   · rename_i hs
-    exact Paths.along_fits (layout := { layout with tables := plan.tables }) (Paths.start_fits hs next fits row holds)
+    exact Paths.along_fits (layout := { layout with tables := plan.tables }) Course.of_follows
+      (Paths.start_fits hs next fits row holds)
       ⟨began.row, began.layout.width, began.layout.slots⟩ h
 
 /--

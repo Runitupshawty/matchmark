@@ -169,6 +169,8 @@ word outside the listed code, `align`, stepping and returns. The Arm claim list 
 statement, in the claim file and in the written statement. The Arm decode and
 execution groups run separately; the execution comparison also decodes its recorded instructions. Swapping
 the operands of a commutative operation such as addition does not change its meaning and is not a mistake.
+The list for [rounds of two loops](design/beyond-straight-line.md#clauses-for-a-round) changes the problems for the SAT
+solver, which are not trusted: each mistake has to compile, and a lemma about the problem has to fail for it.
 Nothing is planted in `Returns`, which puts the steps of a run together: it cannot be run, so it has to be
 read. Finding these deliberate mistakes gives evidence that the checks exercise the affected behaviour; it
 does not prove the model correct or rule out other errors.
