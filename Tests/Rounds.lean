@@ -112,7 +112,7 @@ def dropped (dir : FilePath) : IO (List Result) := do
   -- a step from a state with this word, as the solver names it
   let word : State := ⟨fun i => if i = 10#5 then 0x1000#32 else if i = 11#5 then 2#32 else 0#32,
     fun a => if a = 0x1001#32 then 0x50#8 else if a = 0x1002#32 then 0x34#8 else if a = 0x1003#32 then 0x12#8 else 0#8⟩
-  let trial : Trial := ⟨word, some (0#32, word.regs, word.regs)⟩
+  let trial : Trial := ⟨word, some (fun _ => 0#32, word.regs, word.regs)⟩
   let kept := (st.prune c left right [trial]).toOption.map (·.facts)
   return [
     check s!"the proof without a part that is false for one word: {says}" (says.startsWith "accepted: [Lean default, "),
