@@ -203,7 +203,8 @@ def Example.inputText (e : Example) : String :=
 def replyText (S : Stack) (r : Reply) : Option String :=
   let regs := (r.registers.filter (·.2 != 0#32)).map fun (i, v) => s!"{regText i} = {hex v}"
   let bytes := (r.bytes.filter (·.2 != 0#8)).map fun (a, b) =>
-    if a.toNat < S.high - S.low then s!"the byte at {hex a} in the stack or above it = {byteHex b}"
+    if a.toNat < S.high - S.low then
+      s!"the byte at {hex a}, and at {hex (a + .ofNat 32 S.low)} where the stack is free or scratch, = {byteHex b}"
     else s!"the byte at {hex a} = {byteHex b}"
   let parts := (r.parts.filter (·.2 != 0#8)).map fun ((j, n), b) =>
     s!"byte {n} of the part number {j + 1} = {byteHex b}"
@@ -283,17 +284,25 @@ def find (c : Calls.Claim) (milliseconds : Nat) (trials : Nat := 2000) : IO Foun
 
 /-- Why a difference that the trials found perhaps does not count, in words -/
 def perhapsText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
-  let why := match d.place with
-    | .function .. => "a description does not cover the call, or the side that returns does not return to a " ++
-      "multiple of four"
-    | .register i => s!"{regText i} may differ there, or an answer breaks a description"
-    | .byte .. => "that byte may differ there, or an answer breaks a description"
-    | .target => "a side does not return to a multiple of four"
-    | .conditions => "the descriptions have to cover both calls"
-    | .overlap .. => "a function can tell the two calls apart only by where its parts are"
-    | .unfinished => "a side that does not end shows no difference"
-  s!"With {e.inputText}, the trial runs differ, but that perhaps does not count: {differenceText c e d} " ++
-    s!"The difference counts only if {why}."
+  let called : Option Calls.Function := d.call.bind fun k =>
+    ((runs c e.input e.answer).left.calls[k - 1]?).map (·.function)
+  let elsewhere := "It shows up only with the stack of the right side at another place, or after a call that a " ++
+    "description does not cover."
+  let why := match d.place, called with
+    | .register i, some g =>
+      if i ∈ g.mayRead then s!"{g.name} perhaps reads {regText i}: only a register that it reads for certain counts."
+      else elsewhere
+    | .byte .., some g => s!"Only bytes of the parts that {g.name} reads count at the call, and only while both " ++
+      "stacks are at the same place."
+    | .function .., _ => "A description does not cover the call, or the side that returns does not return to a " ++
+      "multiple of four."
+    | .target, _ => "A side does not return to a multiple of four."
+    | .conditions, _ => "Only calls that the descriptions cover count."
+    | .overlap .., _ => "The called function can tell the two calls apart only by where its parts are."
+    | .unfinished, _ => "A side that does not get to a call or to its end shows no difference."
+    | _, _ => elsewhere
+  s!"With {e.inputText}, the trial runs differ, and the difference perhaps does not count. " ++
+    s!"{differenceText c e d} {why}"
 
 /-- The proof of `Different` for an example -/
 def Example.proof (e : Example) : String :=
