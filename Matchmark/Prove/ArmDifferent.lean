@@ -31,8 +31,14 @@ def input (v : Values) : Input :=
 def values (i : Input) : Values :=
   putFlags (i.1.foldl (fun a (r, w) => a.set! r.val w) (.replicate 19 0)) i.2
 
-/-- An input meeting all conditions and having a return address the model can use. -/
-def meeting (conditions : List Armv6M.Cond) : Option Values := Id.run do
+/-- Whether the code writes `lr`, so that it can return even if `lr` is even at the start. -/
+def writesLr (c : Armv6M.Claim) : Bool :=
+  (c.left ++ c.right).any fun w => match decode w with
+    | some (.mov d _) | some (.add d _) => d.val == 14
+    | _ => false
+
+/-- An input meeting all conditions. Unless `even` allows it, `lr` is odd, so that `bx lr` returns. -/
+def meeting (conditions : List Armv6M.Cond) (even : Bool := false) : Option Values := Id.run do
   let mut v : Values := (Array.replicate 19 0#32).set! 14 1
   for cond in conditions do
     match cond with
@@ -41,7 +47,7 @@ def meeting (conditions : List Armv6M.Cond) : Option Values := Id.run do
     | .flag f true => v := v.set! (flagIndex f) 1
     | _ => pure ()
   let s := state v
-  if !(v[14]!).getLsbD 0 || !conditions.all (fun c => decide (c.Holds s)) then return none
+  if (!even && !(v[14]!).getLsbD 0) || !conditions.all (fun c => decide (c.Holds s)) then return none
   return some v
 
 private def step (v : Values) (i : Instr) : Values := Id.run do
@@ -169,7 +175,7 @@ def showsFast (c : Armv6M.Claim) (v : Values) : Bool :=
 
 /-- Search only when both sides return and some starting state can count. -/
 def find (c : Armv6M.Claim) (milliseconds : Nat) : IO (Search.Trials Search.Values) := do
-  let some start := meeting c.assume | return {}
+  let some start := meeting c.assume (writesLr c) | return {}
   let some left := prepare c.left | return {}
   let some right := prepare c.right | return {}
   (question c left right start).find start milliseconds
@@ -189,7 +195,9 @@ private def codeObstacle (side : String) (code : List (BitVec 16)) : Option Stri
 /-- Why the search cannot return a verdict for this claim. -/
 def obstacle (c : Armv6M.Claim) : Option String :=
   codeObstacle "left" c.left <|> codeObstacle "right" c.right <|>
-    if (meeting c.assume).isNone then some "no input with an odd `lr` meets the conditions" else none
+    if (meeting c.assume (writesLr c)).isSome then none
+    else if writesLr c then some "no input meets the conditions"
+    else some "no input with an odd `lr` meets the conditions"
 
 /-- Source for the state that the proof checks. -/
 def Input.source (i : Input) : String :=

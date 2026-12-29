@@ -51,7 +51,10 @@ def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : I
     | return .failed "the code does not return, or has an instruction that the model does not cover"
   let began ← IO.monoMsNow
   let left : IO Nat := return max 1 (seconds - ((← IO.monoMsNow) - began) / 1000)
-  let solve (problem : Sat.Problem) := do Sat.solve w.dir (w.programs / "cadical") problem (← left)
+  -- the rows for the registers, and those that hold `lr` at the end of each side
+  let ends := (Sat.Arm.endRows c).getD (0, 0)
+  let count := max 32 (max ends.1 ends.2 + 1)
+  let solve (problem : Sat.Problem) := do Sat.solve w.dir (w.programs / "cadical") problem (← left) count
   match ← solve problem with
   | .failed reason => return .failed reason
   | .contradiction steps =>
@@ -61,8 +64,7 @@ def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : I
   | .input rows =>
     -- An input shows something only if both sides end with an odd `lr`, so that both return, and if `sp` is a
     -- multiple of four, as it always is on a processor. If not, the solver looks again with that known.
-    let some (ra, rb) := Sat.Arm.endRows c
-      | return .failed "the code does not return, or has an instruction that the model does not cover"
+    let (ra, rb) := ends
     let row (rows : List RV32.Word) (i : Nat) := rows.getD i 0#32
     let odd (rows : List RV32.Word) := (row rows ra).getLsbD 0 && (row rows rb).getLsbD 0
     let aligned (rows : List RV32.Word) := (fromRows rows)[13]!.toNat % 4 == 0
