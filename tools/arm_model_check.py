@@ -417,6 +417,128 @@ name: .asciz "{destination}"
             rows.append([lr, status, target])
     return ''.join(' '.join(map(str, row)) + '\n' for row in rows)
 
+# A branch stands in a block of `udf`, so that the place where the run goes on shows in the fault that follows.
+UDF = 0xde00
+BLOCKS, BLOCK_SIZE = 0x8000, 0x1400
+
+
+def jumps(all_cases):
+    """Run one halfword at place `index` of a block of `udf` for each case, and give what the fault after it says:
+    whether the processor was still in the Thumb state, the address, the flags, and r0 to r14."""
+    out = []
+    for start in range(0, len(all_cases), 32):
+        batch = all_cases[start:start+32]
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            destination = folder / 'out.bin'
+            lines = ['.syntax unified', '.cpu cortex-m0', '.thumb', '.section .vectors,"a"',
+                     '.word 0x20004000, start + 1, 0, fault + 1', '.text', '.thumb_func', 'start:',
+                     'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]',
+                     'ldr r0, =0x20000010', 'str r0, [r1, #4]', 'movs r0, #68', 'str r0, [r1, #8]',
+                     'movs r0, #0', 'str r0, [r1, #12]', 'b case0', '.thumb_func', 'fault:',
+                     # r4 to r11, then what the fault left on the stack: r0 to r3, r12, lr, the address and the
+                     # flags; then where that ended
+                     'mov r0, sp', 'ldr r1, =0x20000010', 'stmia r1!, {r4-r7}',
+                     'mov r4, r8', 'mov r5, r9', 'mov r6, r10', 'mov r7, r11', 'stmia r1!, {r4-r7}',
+                     'ldmia r0!, {r4-r7}', 'stmia r1!, {r4-r7}', 'ldmia r0!, {r4-r7}', 'stmia r1!, {r4-r7}',
+                     'str r0, [r1]', 'ldr r0, =0x20004000', 'mov sp, r0',
+                     'ldr r1, =0x20000000', 'movs r0, #5', 'bkpt 0xab',
+                     # return from the fault to the next case
+                     'ldr r1, =0x20000000', 'ldr r2, [r1, #12]', 'adds r2, #4', 'str r2, [r1, #12]',
+                     'ldr r3, =table', 'ldr r4, [r3, r2]', 'sub sp, #32', 'str r4, [sp, #24]',
+                     'ldr r4, =0x01000000', 'str r4, [sp, #28]', 'ldr r0, =0xfffffff9', 'bx r0', '.ltorg']
+            blocks = ['.section .blocks,"a"']
+            for i, (word, index, flags, regs) in enumerate(batch):
+                lines.append(f'case{i}:')
+                for r in range(8, 13): lines += [f'ldr r0, ={regs[r]}', f'mov r{r}, r0']
+                lines += [f'ldr r0, ={regs[14]}', 'mov lr, r0', f'ldr r0, ={regs[13] - 8}', 'mov sp, r0']
+                # `pop` sets r0 and goes to the block without touching the flags
+                lines += [f'ldr r1, ={regs[0]}', 'str r1, [r0]', f'ldr r1, ={BLOCKS + i * BLOCK_SIZE + 2 * index + 1}',
+                          'str r1, [r0, #4]', f'ldr r0, ={flags << 28}', 'msr APSR_nzcvq, r0']
+                for r in range(1, 8): lines += [f'ldr r{r}, ={regs[r]}']
+                lines += ['pop {r0, pc}', '.ltorg']
+                blocks += [f'.fill {index}, 2, {UDF}', f'.hword {word}', f'.fill {BLOCK_SIZE // 2 - index - 1}, 2, {UDF}']
+            lines += [f'case{len(batch)}:', 'ldr r0, =0x18', 'ldr r1, =0x20026', 'bkpt 0xab', 'b .', '.ltorg',
+                      '.align 2', *(f'table{"" if i == 0 else i}: .word case{i}' for i in range(len(batch) + 1)),
+                      f'open_args: .word name, 4, {len(str(destination))}', f'name: .asciz "{destination}"']
+            source, obj, elf, script = (folder / n for n in ('test.s', 'test.o', 'test.elf', 'link.ld'))
+            source.write_text('\n'.join(lines + blocks) + '\n')
+            script.write_text('SECTIONS { . = 0; .vectors : { *(.vectors) } .text : { *(.text) } '
+                              f'. = {BLOCKS}; .blocks : {{ *(.blocks) }} }}')
+            output(['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', '-o', str(obj), str(source)])
+            output(['arm-none-eabi-ld', '-T', str(script), '-o', str(elf), str(obj)])
+            output(['qemu-system-arm', '-M', 'microbit', '-nographic', '-monitor', 'none',
+                    '-semihosting', '-kernel', str(elf)])
+            sent = destination.read_bytes()
+            if len(sent) != 68 * len(batch):
+                raise RuntimeError(f'QEMU sent {len(sent)} bytes for {len(batch)} cases')
+            for i in range(len(batch)):
+                w = struct.unpack_from('<17I', sent, i * 68)
+                # the stack was moved by four more if it did not end at a multiple of eight
+                stack = w[16] + (w[15] >> 9 & 1) * 4
+                out.append((w[15] >> 24 & 1, w[14], w[15] >> 28, [*w[8:12], *w[:8], w[12], stack, w[13]]))
+    return out
+
+
+def jump_registers(rng):
+    return [rng.getrandbits(32) for _ in range(13)] + [rng.randrange(RAM_LOW, RAM_HIGH, 4), rng.getrandbits(32)]
+
+
+def branch_cases():
+    """`b<c>` with every condition and all sixteen flags, and `b`: the halfword, its place in the code, the number
+    of halfwords of code, the flags and the registers. A branch to itself does not end, so it is left out."""
+    rng = random.Random(SEED + 4)
+    out = []
+
+    def run(word, offset, flags):
+        # sometimes the code begins or ends with the place that the branch goes to
+        index = max(0, -(offset + 2)) + rng.choice([0, 0, 1, 2])
+        length = max(index + 2, index + offset + 3) + rng.choice([0, 0, 1, 2])
+        out.append((word, index, length, flags, jump_registers(rng)))
+
+    offsets = [0, 1, 2, 63, 64, 126, 127, -3, -4, -5, -64, -65, -127, -128]
+    for condition in range(14):
+        for flags in range(16):
+            offset = offsets[(condition + flags) % len(offsets)]
+            run(0xd000 | condition << 8 | offset & 0xff, offset, flags)
+    for i, offset in enumerate([-1, 0, 1, 2, 127, 128, 511, 512, 1022, 1023, -3, -4, -128, -129, -512, -513, -1023,
+                                -1024, *(rng.choice([-1, 1]) * rng.randrange(3, 1023) for _ in range(14))]):
+        run(0xe000 | offset & 0x7ff, offset, i % 16)
+    return out
+
+
+def bx_cases():
+    """`bx` with each register from r0 to r14, with odd and even addresses. `sp` cannot hold an odd one."""
+    rng = random.Random(SEED + 5)
+    out = []
+    for m in range(15):
+        for low_bits in range(4):
+            regs = jump_registers(rng)
+            if m != 13:
+                regs[m] = BLOCKS + (rng.randrange(8, BLOCK_SIZE) & ~3) + low_bits
+            out.append((0x4700 | m << 3, 0, rng.randrange(16), regs))
+    return out
+
+
+def branch_records():
+    cases = branch_cases()
+    rows = []
+    for i, ((word, index, length, flags, regs), (thumb, address, after, final)) in enumerate(
+            zip(cases, jumps([(w, i, f, r) for w, i, _, f, r in cases]))):
+        place, odd = divmod(address - BLOCKS - i % 32 * BLOCK_SIZE, 2)
+        if not thumb or odd:
+            raise RuntimeError(f'{word:#x} went to {address:#x}')
+        rows.append([word, index, length, flags, *regs, place, after, *final])
+    return ''.join(' '.join(map(str, row)) + '\n' for row in rows)
+
+
+def bx_records():
+    cases = bx_cases()
+    # 1 for a return and 2 for a fault, as in the records of `bx lr`
+    return ''.join(' '.join(map(str, [word, flags, *regs, 1 if thumb else 2, address, after, *final])) + '\n'
+                   for (word, _, flags, regs), (thumb, address, after, final) in zip(cases, jumps(cases)))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('mode', choices=['record', 'verify'])
@@ -428,15 +550,14 @@ def main():
     loads = execute(load_cases(),
                     lambda word: ['b 2f', '.ltorg', '.balign 4', '2:', *(f'.hword {w}' for w in word[1])],
                     lambda word: [word[0], len(word[1]), *word[1]])
-    return_data = DATA.with_name('arm-return.txt')
-    load_data = DATA.with_name('arm-load.txt')
-    if mode == 'record':
-        DATA.write_text(result)
-        return_data.write_text(returns)
-        load_data.write_text(loads)
-    elif DATA.read_text() != result or return_data.read_text() != returns or load_data.read_text() != loads:
-        raise SystemExit('QEMU results differ from the recording')
-    print(f'{len(cases()) + len(load_cases())} QEMU executions')
+    records = {'arm-execute.txt': result, 'arm-return.txt': returns, 'arm-load.txt': loads,
+               'arm-branch.txt': branch_records(), 'arm-bx.txt': bx_records()}
+    for name, text in records.items():
+        if mode == 'record':
+            DATA.with_name(name).write_text(text)
+        elif DATA.with_name(name).read_text() != text:
+            raise SystemExit(f'QEMU results differ from the recording {name}')
+    print(f'{sum(text.count(chr(10)) for text in records.values())} QEMU executions')
 
 
 if __name__ == '__main__': main()

@@ -45,10 +45,27 @@ private def fromRows (rows : List RV32.Word) : Values :=
     if (row (Sat.Arm.flagPlace f)).getLsbD (Sat.Arm.flagBit f) then 1#32 else 0#32
   ((List.finRange 15).map (fun i => row (Sat.Arm.place i)) ++ flags).toArray
 
+/-- Why the search for a proof does not start: the first instruction of a side that it cannot take. -/
+private def notStraight (c : Armv6M.Claim) : String :=
+  let first (side : String) (code : List (BitVec 16)) : Option String :=
+    let reached := Show.armReached code
+    code.zipIdx.findSome? fun (w, index) => do
+      unless reached[index]? == some true do none
+      let text := s!"Instruction {index + 1} of the {side} code, {w.toHex}, is `{Show.armWord w}`"
+      match Armv6M.decode w with
+      | some (.branch ..) | some (.jump ..) => some s!"{text}, a branch."
+      | some (.bx m) => if m.val = 14 then none else some s!"{text}, a return through another register."
+      | _ => none
+  let named := first "left" c.left <|> first "right" c.right
+  let missing := ArmDifferent.notCovered "left" c.left c.align <|> ArmDifferent.notCovered "right" c.right c.align
+  "The search for a proof covers only code without branches that returns with `bx lr`. " ++
+    " ".intercalate (named.toList ++ (missing.map fun reason =>
+      s!"A way through the code is not covered: {reason}" ++ if reason.endsWith "." then "" else ".").toList)
+
 /-- Looks for a proof for about this long at most. The input `start` has to meet the conditions. -/
 def prove (w : Workshop) (c : Armv6M.Claim) (start : Values) (seconds : Nat) : IO Outcome := do
   let some problem := Sat.Arm.problem c
-    | return .failed "the code does not return, or has an instruction that the model does not cover"
+    | return .failed (notStraight c)
   let began ← IO.monoMsNow
   let left : IO Nat := return max 1 (seconds - ((← IO.monoMsNow) - began) / 1000)
   -- the rows for the registers, and those that hold `lr` at the end of each side

@@ -62,7 +62,18 @@ private def unreached : List (String × Challenge.AnyClaim × List Nat × List N
   ("code between `bx lr` and a word", constant [0x4801, 0x4770, 0x1840, 0x4770, 0x0001, 0x0000] [0x4770],
     [3, 4], []),
   -- `bx lr`, padding, and the word
-  ("padding before a word", constant [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000] [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000], [], [])]
+  ("padding before a word", constant [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000]
+    [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000], [], []),
+  ("Arm code that a jump passes over", arm [0xe000, 0x1840, 0x4770] [0x4770], [2], []),
+  ("both ways of an Arm branch", arm [0x2800, 0xd000, 0x1840, 0x4770] [0x4770], [], []),
+  -- `movs r0, #0` and `beq`, and `movs r1, #1` and `beq`: the branch goes one way only
+  ("an Arm branch that is always taken", arm [0x2000, 0xd000, 0x1840, 0x4770] [0x2101, 0xd000, 0x4770, 0x4770],
+    [3], [4]),
+  ("an Arm loop", arm [0x2003, 0x3801, 0xd1fd, 0x4770] [0x4770], [], []),
+  ("Arm code behind `bx r3`", arm [0x4718, 0x1840] [0x4718], [2], []),
+  -- the loaded word is the halfwords 3 and 4: the jump passes over both, or leads to the first of them
+  ("a word that the code jumps over", constant [0x4800, 0xe001, 0x2001, 0x4770, 0x4770] [0x4770], [], []),
+  ("a word that is also run", constant [0x4800, 0xe7ff, 0x2001, 0x4770] [0x4770], [], [])]
 
 private def memory (mayDiffer : List RV32.Reg) (parts : List Part) (assume : List Cond := []) : Challenge.AnyClaim :=
   -- `sw a1, 0(a0)`
@@ -109,7 +120,12 @@ private def written : List (String × Challenge.AnyClaim × Bool) := [
   ("a `mov` into a register that is compared", arm [0x4680, 0x4770] [0x4770], false),
   ("an `add` into a register that is compared", arm [0x4480, 0x4770] [0x4770], false),
   ("`nop` alone", arm [0xbf00, 0x4770] [0x4770], true),
-  ("a loaded word into a register that is compared", constant [0x4800, 0x4770, 0x0001, 0x0000] [0x4770], false)]
+  ("a loaded word into a register that is compared", constant [0x4800, 0x4770, 0x0001, 0x0000] [0x4770], false),
+  -- `b` over `adds r0, r0, r1`, `beq` over it, and `bx r3` before it
+  ("an Arm register behind a jump", arm [0xe000, 0x1840, 0x4770] [0x4770], true),
+  ("an Arm register on one way of a branch", arm [0xd000, 0x1840, 0x4770] [0x4770], false),
+  ("an Arm register behind `bx r3`", arm [0x4718, 0x1840] [0x4718], true),
+  ("Arm branches alone, with the flags", arm [0xd000, 0xe7ff, 0x4770] [0x4770] [] true, true)]
 
 private def facts : IO Result := do
   sideBySide <| unreached.map fun (label, claim, left, right) => do

@@ -44,6 +44,103 @@ def loads (label : String) (code : List (BitVec 16)) (index : Nat) (t : Nat) (ex
   | none, none => check label true
   | _, _ => check label false
 
+/-- A step at `index` of `code` goes to `expected` and changes nothing. `none` says that it is not covered. -/
+def goes (label : String) (code : List (BitVec 16)) (index : Nat) (f : Flags) (expected : Option Nat) : Result :=
+  let s := distinct f
+  match step code false index s, expected with
+  | some (.at next u), some place => check label (next == place && u.flags == f &&
+      (List.finRange 15).all fun i => u.regs i == s.regs i)
+  | none, none => check label true
+  | _, _ => check label false
+
+/-- The 16 combinations of flags: N is bit 3 of the number, Z bit 2, C bit 1 and V bit 0. -/
+def combination (n : Nat) : Flags := flags (n / 8 % 2 == 1) (n / 4 % 2 == 1) (n / 2 % 2 == 1) (n % 2 == 1)
+
+/-- Each branch with a condition, with offset 2, and the combinations of flags for which it is taken. They are
+written out from table A6-1 of the manual. -/
+def conditions : List (String × BitVec 16 × List Nat) := [
+  ("beq", 0xd002, [4, 5, 6, 7, 12, 13, 14, 15]),
+  ("bne", 0xd102, [0, 1, 2, 3, 8, 9, 10, 11]),
+  ("bcs", 0xd202, [2, 3, 6, 7, 10, 11, 14, 15]),
+  ("bcc", 0xd302, [0, 1, 4, 5, 8, 9, 12, 13]),
+  ("bmi", 0xd402, [8, 9, 10, 11, 12, 13, 14, 15]),
+  ("bpl", 0xd502, [0, 1, 2, 3, 4, 5, 6, 7]),
+  ("bvs", 0xd602, [1, 3, 5, 7, 9, 11, 13, 15]),
+  ("bvc", 0xd702, [0, 2, 4, 6, 8, 10, 12, 14]),
+  ("bhi", 0xd802, [2, 3, 10, 11]),
+  ("bls", 0xd902, [0, 1, 4, 5, 6, 7, 8, 9, 12, 13, 14, 15]),
+  ("bge", 0xda02, [0, 2, 4, 6, 9, 11, 13, 15]),
+  ("blt", 0xdb02, [1, 3, 5, 7, 8, 10, 12, 14]),
+  ("bgt", 0xdc02, [0, 2, 9, 11]),
+  ("ble", 0xdd02, [1, 3, 4, 5, 6, 7, 8, 10, 12, 13, 14, 15])]
+
+/-- `count` times `nop`. -/
+def nops (count : Nat) : List (BitVec 16) := .replicate count 0xbf00
+
+/-- `bx` to the register with this number returns to the value with its lowest bit cleared if the value is odd,
+and is not covered if it is even. -/
+def returns (m : Nat) (value : Word) : Result :=
+  let s := distinct (combination 10)
+  let s : State := ⟨fun r => if r.val = m then value else s.regs r, s.flags⟩
+  check s!"bx to register {m} with {value}" <|
+    match step [0x4700 ||| BitVec.ofNat 16 (8 * m)] false 0 s with
+    | some (.exit e) => value.getLsbD 0 && e.target == value - 1 && e.state.flags == s.flags &&
+        (List.finRange 15).all fun i => e.state.regs i == s.regs i
+    | none => !value.getLsbD 0
+    | _ => false
+
+/-- Branches and returns through a register. -/
+def branches : List Result :=
+  (conditions.flatMap fun (name, w, taken) => (List.range 16).map fun n =>
+    goes s!"{name} with flags {n}" (w :: nops 6) 0 (combination n) (some (if taken.contains n then 4 else 1))) ++
+  [ goes "b forwards" (0xe002 :: nops 6) 0 (combination 0) (some 4),
+    goes "b to the next instruction" (0xe7ff :: nops 6) 0 (combination 0) (some 1),
+    goes "b over one instruction" (0xe000 :: nops 6) 0 (combination 0) (some 2),
+    goes "b to itself" (nops 3 ++ [0xe7fe]) 3 (combination 0) (some 3),
+    goes "beq to itself" (nops 3 ++ [0xd0fe]) 3 (combination 4) (some 3),
+    goes "b back to the first instruction" (nops 3 ++ [0xe7fb]) 3 (combination 0) (some 0),
+    goes "beq back to the first instruction" (nops 3 ++ [0xd0fb]) 3 (combination 4) (some 0),
+    goes "b before the first instruction" (nops 3 ++ [0xe7fa]) 3 (combination 0) none,
+    goes "beq before the first instruction" (nops 3 ++ [0xd0fa]) 3 (combination 4) none,
+    goes "beq before the first instruction, not taken" (nops 3 ++ [0xd0fa] ++ nops 1) 3 (combination 0) (some 4),
+    goes "b to the last instruction" (0xe002 :: nops 4) 0 (combination 0) (some 4),
+    goes "beq to the last instruction" (0xd002 :: nops 4) 0 (combination 4) (some 4),
+    goes "b to the place just behind the list" (0xe002 :: nops 3) 0 (combination 0) none,
+    goes "beq to the place just behind the list" (0xd002 :: nops 3) 0 (combination 4) none,
+    goes "beq to the place just behind the list, not taken" (0xd002 :: nops 3) 0 (combination 0) (some 1),
+    goes "beq as the last instruction, not taken" [0xd0fe] 0 (combination 0) (some 1),
+    goes "the largest offset of beq" (0xd07f :: nops 129) 0 (combination 4) (some 129),
+    goes "the largest offset of beq, one instruction less" (0xd07f :: nops 128) 0 (combination 4) none,
+    goes "the smallest offset of beq" (nops 126 ++ [0xd080]) 126 (combination 4) (some 0),
+    goes "the smallest offset of beq, one instruction earlier" (nops 125 ++ [0xd080]) 125 (combination 4) none,
+    goes "the largest offset of b" (0xe3ff :: nops 1025) 0 (combination 0) (some 1025),
+    goes "the largest offset of b, one instruction less" (0xe3ff :: nops 1024) 0 (combination 0) none,
+    goes "the smallest offset of b" (nops 1022 ++ [0xe400]) 1022 (combination 0) (some 0),
+    goes "the smallest offset of b, one instruction earlier" (nops 1021 ++ [0xe400]) 1021 (combination 0) none,
+    -- `f000 f802` is `bl`; its second half alone would be the first half of another one
+    goes "b to a bl" [0xe000, 0xbf00, 0xf000, 0xf802, 0x4770] 0 (combination 0) (some 2),
+    goes "b into the second half of a bl" [0xe001, 0xbf00, 0xf000, 0xf802, 0x4770] 0 (combination 0) none,
+    goes "b behind a bl" [0xe002, 0xbf00, 0xf000, 0xf802, 0x4770] 0 (combination 0) (some 4),
+    -- the second half of this `bl`, `d002`, reads as `beq`
+    goes "b into a second half that reads as a branch" [0xe001, 0xbf00, 0xf000, 0xd002, 0x4770] 0 (combination 0)
+      none,
+    goes "beq into the second half of a bl" [0xd001, 0xbf00, 0xf000, 0xd002, 0x4770] 0 (combination 4) none,
+    goes "b into the second of two bl" [0xe002, 0xf000, 0xf802, 0xf000, 0xf802] 0 (combination 0) none,
+    goes "b to the second of two bl" [0xe001, 0xf000, 0xf802, 0xf000, 0xf802] 0 (combination 0) (some 3),
+    -- `e800` to `efff` also begin instructions of 32 bits, `e7ff` does not
+    goes "b behind a halfword e800" [0xe000, 0xe800, 0xbf00] 0 (combination 0) none,
+    goes "b behind a halfword e7ff" [0xe000, 0xe7ff, 0xbf00] 0 (combination 0) (some 2) ] ++
+  ((List.range 15).flatMap fun m => [returns m 0x00000101#32, returns m 0x00000100#32,
+    returns m 0xffffffff#32, returns m 0x00000003#32, returns m 0x00000002#32]) ++
+  [ check "udf is not covered" ((decode 0xde00#16).isNone),
+    check "svc is not covered" ((decode 0xdf00#16).isNone),
+    check "bx pc is not covered" ((decode 0x4778#16).isNone),
+    check "bx r15 with a low bit set is not covered" ((decode 0x4779#16).isNone),
+    check "bx lr with a low bit set is not covered" ((decode 0x4771#16).isNone),
+    check "bx r3 with a low bit set is not covered" ((decode 0x471c#16).isNone),
+    check "blx r3 is not covered" ((decode 0x4798#16).isNone),
+    check "bl is not covered" ((decode 0xf000#16).isNone) ]
+
 /-- The words behind `bx lr` in the code that the load tests use. -/
 def behind : List (BitVec 16) := [0x4770#16, 0x5678#16, 0x1234#16, 0xcdef#16, 0x89ab#16]
 
@@ -271,5 +368,5 @@ def suite : Suite where
       check "ldr r5, [pc, #1020] decodes" (decode 0x4dff#16 == some (.ldrPc 5#3 0xff#8)),
       check "a load of the lowest halfword first" (literal [0x4800#16, 0x4770#16, 0x0001#16, 0x8000#16] 0 0#8 ==
         some 0x80000001#32)]
-    return Result.all tests
+    return Result.all (tests ++ branches)
 end Tests.ArmStep

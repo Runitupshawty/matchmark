@@ -294,7 +294,7 @@ def suite : Suite where
   run _ := do
     let search (c : Armv6M.Claim) : IO ArmEquivalent.Outcome := IO.FS.withTempDir fun dir => do
       -- if nothing meets the conditions, the search gets an input that does not count
-      let start := (ArmDifferent.meeting c.assume (ArmDifferent.writesLr c)).getD (.replicate 19 1)
+      let start := (ArmDifferent.startOf c).getD (.replicate 19 1)
       ArmEquivalent.prove (← Workshop.setUpArm dir c) c start 120
     let describe : ArmEquivalent.Outcome → String
       | .proved _ => "proved"
@@ -330,6 +330,21 @@ def suite : Suite where
           ("a word partly behind the list", whole loaded [0x4800, ret, 0x5678]),
           ("a word wholly behind the list", whole loaded [0x4801, ret, 0x5678, 0x1234])]
         (fun _ outcome => outcome matches .failed _) ++
+      -- the search for a proof stops at a branch and at a return through another register, and says where
+      ([("a branch", ⟨[0x2800, 0xd000, 0x2001, ret], [0x2800, 0xd000, 0x2001, ret], [odd], [], false, false⟩,
+          ["without branches", "Instruction 2 of the left code, d000, is `beq .+4`, a branch."]),
+        ("a jump on the right", ⟨[ret], [0xe000, 0x2001, ret], [odd], [], false, false⟩,
+          ["Instruction 1 of the right code, e000, is `b .+4`, a branch."]),
+        ("a return through r3", ⟨[0x4673, 0x4718], [ret], [odd], [3], false, false⟩,
+          ["Instruction 2 of the left code, 4718, is `bx r3`, a return through another register."]),
+        ("a way that is not covered", ⟨[0x2800, 0xd000, ret, 0x4348, ret], [ret], [odd], [], false, false⟩,
+          ["Instruction 2 of the left code, d000, is `beq .+4`, a branch.",
+            "the model does not cover instruction 4 of the left code, 4348"])] :
+        List (String × Armv6M.Claim × List String)).map (fun (label, c, texts) => do
+          let outcome ← search c
+          return check s!"{label}: {describe outcome}" <| match outcome with
+            | .failed reason => texts.all fun text => reason.contains text
+            | _ => false) ++
       -- both sides get the same rows, so that one clause is empty and nothing is left for the solver
       [("`adds` swapped", swapped), ("the same shift", flags [0x40c8] [0x40c8])].map fun (label, c) =>
         return check s!"{label}: the solver has something to do" <|

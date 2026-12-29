@@ -123,8 +123,13 @@ with the same results.
 ## Places in the code
 
 The place of an instruction in the code is its number in the list, counted from 0. In RISC-V code an entry has 16 or 32
-bits, and in Arm code 16. The rest of this section is about RISC-V: the Arm model has no branches and only 16-bit
-instructions. To find where a branch leads, the model adds up the sizes of the entries before it.
+bits, and in Arm code 16. What `show` and the answers print counts instructions from 1.
+
+In Arm code a branch counts entries, so the model adds its offset to the place. All covered instructions have one
+entry, and a branch into the second entry of a 32-bit instruction is [refused](cortex-m.md#branches).
+
+The rest of this section is about RISC-V. To find where a branch leads, the model adds up the sizes of the entries
+before it.
 
 - A branch must lead to the start of an entry. Code that gets anywhere else, such as into the middle of a 32-bit
   instruction, gets no verdict.
