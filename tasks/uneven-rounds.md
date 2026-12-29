@@ -2,10 +2,10 @@
 title: Prove claims about loops that read a different amount each round
 milestone: 3
 order: 136
-status: open
+status: done
 needs: loops-by-rounds
 size: medium
-touches: Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Matchmark/Prove/Sat/Turns.lean, Tests/Paths.lean, Tests/Cells.lean, docs/design/beyond-straight-line.md, examples
+touches: Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Matchmark/Prove/Sat/Turns.lean, Matchmark/Prove/Sat/Apart.lean, Tests/Apart.lean, docs/design/beyond-straight-line.md, examples
 check: tools/check.sh
 ---
 
@@ -46,8 +46,11 @@ With GCC 16.2.0, `-O2` makes code whose pointer goes on by one or by two bytes, 
 goes on by one byte each round.
 
 Two places at the same instruction may stay two: `Paths.put` joins them only to save work. If they stay apart while
-their pointers differ, each has an address that the search knows. There are at most as many of them as the buffer has
-bytes. The place with the smaller pointer has to come first, or the same rounds are followed again and again.
+their pointers differ, each has an address that the search knows. There are at most as many of them as the pointer has
+values. The place with the smaller pointer comes first, or the same rounds are followed again and again.
 
-The plan can say which register to look at, as it says how many steps to follow. Whether two places are joined changes
-nothing in what is true, so such a hint needs no proof of its own.
+The plan says which register or cell to look at, as it says how many steps to follow. Whether two places are joined
+changes nothing in what is true, so such a hint needs no proof of its own.
+
+Not covered: a pointer that goes on by a number calculated without a branch, as in `p += (c == '\\')`.
+[steps-without-a-branch](steps-without-a-branch.md) covers that.

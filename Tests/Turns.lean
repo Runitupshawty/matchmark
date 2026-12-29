@@ -91,9 +91,8 @@ private def leadsTo (ways : Array (List Nat)) (allowed : Nat → Bool) (first : 
 What is wrong with the turns. Each instruction has one of its own, before those that it leads to. Only the start of
 a loop comes after them: from its turn back to theirs there are just instructions of the loop.
 -/
-private def wrong (code : List Word) : Option String :=
+private def wrong (code : List Word) (turns : List Nat) : Option String :=
   let ways := Sat.ways code
-  let turns := Sat.turns code
   let turn (index : Nat) := turns.getD index 0
   let all := leadsTo ways (fun _ => true) 0
   if turns.length != code.length then some s!"{turns.length} turns" else
@@ -104,6 +103,27 @@ private def wrong (code : List Word) : Option String :=
       if inside && !(leadsTo ways (turn · ≤ turn start) other).contains start then
         some s!"{other} is between {next} and {start}"
       else none
+
+/--
+What is wrong with the loops. Two of them have nothing in common, or one has all of the other. Each way to an earlier
+turn, or to its own, goes from the start of a loop into this loop, and without leaving it each part leads to the start.
+-/
+private def wrongLoops (code : List Word) : Option String :=
+  let ways := Sat.ways code
+  let (turns, loops) := Sat.allTurns code
+  let turn (index : Nat) := turns.getD index 0
+  let all := leadsTo ways (fun _ => true) 0
+  let inside (loop : Sat.Loop) (index : Nat) : Bool := loop.first ≤ turn index && turn index ≤ loop.last
+  let apart (one other : Sat.Loop) : Bool := other.last < one.first ||
+    one.last < other.last && (one.last < other.first || other.first ≤ one.first)
+  if !loops.Pairwise fun one other => apart one other || apart other one then some s!"the loops {repr loops}" else
+  (all.findSome? fun index => (ways[index]!.filter (turn · ≤ turn index)).findSome? fun next =>
+    if loops.any fun loop => loop.last == turn index && inside loop next then none
+    else some s!"no loop from {index} back to {next}") <|>
+  loops.findSome? fun loop => (all.filter (inside loop)).findSome? fun index =>
+    let start := (leadsTo ways (inside loop) index).find? (turn · == loop.last)
+    if start.any fun start => ways[start]!.any (inside loop) then none
+    else some s!"{index} is not in the loop {repr loop}"
 
 /--
 What is wrong with the order of the indices. A jump back is at the end of a loop, and nothing behind the jump is in
@@ -153,8 +173,11 @@ def suite : Suite where
         let turns := Sat.turns code
         check s!"{name}: {turns}" turns.isEmpty) ++
       (others.map fun (code : List Word) =>
-        let found := wrong code
+        let found := wrong code (Sat.turns code)
         check s!"{code.map (·.toHex)}: {found.getD ""}" found.isNone) ++
+      (made.map fun (code : List Word) =>
+        let found := wrong code (Sat.allTurns code).1 <|> wrongLoops code
+        check s!"{code.map (·.toHex)} with all turns: {found.getD ""}" found.isNone) ++
       (asTheyAre.map fun (code : List Word) =>
         let found := wrongInOrder code
         check s!"{code.map (·.toHex)} without turns: {found.getD ""}" found.isNone) ++

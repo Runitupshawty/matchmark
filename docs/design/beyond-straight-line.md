@@ -150,6 +150,23 @@ round meet at the start before the next round begins, and the code behind the lo
 A proof is right with any list. Nothing has to be proved about this one, and the list is only there if the
 order of the indices will not do.
 
+Two ways can also meet with different addresses. In a loop over a string in which a backslash takes the next
+character along, some rounds go on by one byte and others by two. If two such places became one, the pointer would
+get a new row, and it would not be known which bytes the next round reads. So the plan can name parts of the code in
+which places *stay apart*, each part from one turn to another, and for each a register or a cell of memory. Places in
+which it holds different numbers stay two there, each with an address that is known. The one with the smaller number
+goes first, or the one with the larger number if the numbers get smaller from round to round. So the others wait for
+it, and rounds that have come equally far still become one place. At the start of the loop there are then at most as
+many places as the pointer has values.
+
+[`Apart.lean`](../../Matchmark/Prove/Sat/Apart.lean) finds these parts. When a test run needs an address that is not
+known, it goes back to the first meeting of two ways on which the number was known. The places stay apart from there
+to the instruction that needs the address, or in the whole loop if the way there leads through its start, and the
+search follows this side again. A proof is right with any list of such parts too.
+
+A pointer can also go on by a number calculated without a branch, as in `p += (c == '\\')`. Then it has several
+values on one and the same way. Proofs for such code are [planned](../../tasks/steps-without-a-branch.md).
+
 ## Proofs for code with memory
 
 The code is in [`Memory.lean`](../../Matchmark/Prove/Sat/Memory.lean) and in the files named above. The way

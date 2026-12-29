@@ -29,6 +29,8 @@ open RV32
 structure Place where
   /-- the next instruction -/
   index : Nat
+  /-- when this place goes on: that of all open places with the smallest number is the next one -/
+  turn : Nat := index
   /-- a literal that is true if the run got here -/
   guard : Lit
   /-- the rows that hold the registers and the cells of memory, if the run got here -/
@@ -47,10 +49,8 @@ inductive Fact where
 
 /-- Where things stand when code is followed along all its ways. -/
 structure Paths where
-  /-- the open places in the order of their turns, and no two with the same index -/
+  /-- the open places in the order of their turns, and no two with the same index and the same turn -/
   places : List Place
-  /-- when an instruction has its turn, if that is not in the order of the indices -/
-  turns : Index (Nat × Nat)
   /-- the number of rows so far -/
   next : Nat
   families : List Family

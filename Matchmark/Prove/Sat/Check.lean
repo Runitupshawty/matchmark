@@ -87,14 +87,22 @@ structure Plan where
   steps : List Nat
   /-- when each instruction has its turn, or nothing if that is in the order of the indices -/
   turns : List Nat := []
+  /-- the parts of the code in which places with different numbers in a register stay apart, if there are `turns` -/
+  apart : List Apart := []
   deriving DecidableEq, Repr
+
+/-- The order in which the open places go on. -/
+def Plan.order (plan : Plan) : Option Order :=
+  match plan.turns with
+  | [] => none
+  | turns => some ⟨.ofList 8 turns, plan.apart⟩
 
 /-- Follows one side by a plan, from the rows of `t`. -/
 def side (code : List Encoded) (layout : Layout) (plan : Plan) (t : State) (facts : Index Fact) :
     Option Paths :=
-  match Paths.start code t facts plan.turns with
+  match Paths.start code t facts with
   | none => none
-  | some s => s.along code (lines code) layout plan.steps
+  | some s => s.along code (lines code) layout plan.order plan.steps
 
 /-- The place behind the last instruction, and all others, from which the code still has to go on. -/
 def Paths.ended (code : List Encoded) (s : Paths) : Option (Place × List Place) :=

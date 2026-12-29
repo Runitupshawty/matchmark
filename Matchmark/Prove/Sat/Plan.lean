@@ -4,8 +4,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Std.Data.HashMap
 import Matchmark.Prove.Input
+import Matchmark.Prove.Sat.Apart
 import Matchmark.Prove.Sat.Check
-import Matchmark.Prove.Sat.Turns
 import Matchmark.Show
 
 /-!
@@ -61,6 +61,13 @@ private def Run.next (c : Claim) (code : List Encoded) (run : Run) : Option Run 
   | some (.at index s) => some (at' index s.regs s.mem)
   | some (.exit e) => some (at' code.length e.regs e.mem)
 
+/-- What the register or cell with this number holds. -/
+private def Run.number (run : Run) (cells : List Cell) (reg : Nat) : Word :=
+  if reg < 32 then run.values.getD reg 0#32
+  else match cells[reg - 32]? with
+    | some cell => readMem run.mem (run.input.regs cell.reg + cell.offset) cell.size
+    | none => 0#32
+
 /-- The address of a cell, for people. -/
 def Cell.text (cell : Cell) : String :=
   if cell.reg = 0#5 then s!"0x{cell.offset.toHex}"
@@ -81,6 +88,8 @@ private structure Walk where
   single : List (Nat × Word)
   /-- One of these bytes is also in a cell of four bytes, so the search for the cells has to begin again. -/
   again : Bool := false
+  /-- where the rows come from, those of the other side too, since this one finds the same rows again (`Trace.made`) -/
+  made : List (Nat × List Nat) := []
 
 /-- The address of the load or store that comes next, the number of its bytes, and whether it is a store. -/
 private def Walk.access (w : Walk) (at' : Index (Encoded × Nat)) : Option (Nat × Word × Nat × Bool) := do
@@ -180,38 +189,62 @@ private structure Stop where
   why : String
   /-- the bytes that have to be cells of their own, if the search for the cells has to begin again -/
   single : Option (List (Nat × Word)) := none
+  /-- what has to stay apart for the walk to get further, and how far it is -/
+  apart : Option (List Apart × Walk) := none
+  /-- The walk is too long. -/
+  long : Bool := false
 
 private def Walk.stop (w : Walk) (why : String) : Stop := { why, single := if w.again then some w.single else none }
 
-/--
-The plan for one side, and what comes out of following it. A place where no test run is any more is given up
-if it has come back to the start of a loop, or if a proof does not cover what it does next. With `more`, the
-walk takes further cells.
--/
-private def planFrom (c : Claim) (side : String) (code : List Encoded) (more : Bool) (began : Walk)
+/-- Whether the instruction with this turn is in the part of the code where `a` keeps places apart. -/
+private def Apart.covers (a : Apart) (turn : Nat) : Bool := a.first ≤ turn && turn ≤ a.last
+
+/-- How many steps to follow on one side until each place is given up, and what comes out of that. -/
+private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Plan) (more : Bool) (began : Walk)
     (inputs : List Input) : Except Stop (List Nat × Walk) := do
   let at' := lines code
+  let ways := ways code
   -- every loop has an instruction to which a branch or a jump goes back
-  let heads := (jumpsBack (ways code)).map (·.2)
+  let heads := (jumpsBack ways).map (·.2)
+  let turns := plan.turns.toArray
+  let turn (index : Nat) : Nat := turns.getD index index
   let limit := stepLimit code
   let mut w := began
+  let mut trace : Trace := { made := began.made }
   let mut runs := inputs.map Run.start
-  let mut seen : List Nat := []
-  let mut plan : List Nat := []
+  -- the places that were at the start of a loop, each with its instruction and its turn
+  let mut seen : List (Nat × Nat) := []
+  let mut found : List Nat := []
   -- the steps since a place was given up, and all of them
   let mut count := 0
   let mut steps := 0
   while true do
-    let index := (w.s.places.head?.map (·.index)).getD code.length
+    let some place := w.s.places.head? | break
+    let index := place.index
     if code.length ≤ index then break
-    let (here, others) := runs.partition (·.index == index)
-    let again := here.isEmpty && seen.contains index
+    let covering := plan.apart.filter (·.covers (turn index))
+    let (here, others) := runs.partition fun run =>
+      run.index == index && covering.all fun a =>
+        let (base, plus) := Total.origin w.s.sums (place.row a.reg)
+        32 ≤ base || run.number w.cells a.reg == (if base = 0 then plus else run.input.regs (.ofNat 5 base) + plus)
+    let known := seen.contains (index, place.turn) ||
+      seen.any (·.1 == index) && !covering.any fun a => runs.any fun run => a.covers (turn run.index)
+    let again := here.isEmpty && known
     if more && !again then w := w.widen c at'
-    match if again then none else w.s.step code at' w.layout with
+    match if again then none else w.s.step code at' w.layout plan.order with
     | none =>
-      if let run :: _ := here then throw (w.stop (run.stuck c side code w))
-      plan := count :: plan
-      w := { w with s := w.s.giveUp code }
+      if let run :: _ := here then
+        let stop := w.stop (run.stuck c side code w)
+        let apart := match w.access at' with
+          | none => none
+          | some (row, _) =>
+            if row < 32 || w.again then none
+            else
+              let (turns, loops) := allTurns code
+              trace.apart w.s turns loops plan.apart place row
+        throw { stop with apart := apart.map (·, w) }
+      found := count :: found
+      w := { w with s := w.s.giveUp code plan.order }
       count := 0
     | some after =>
       let moved := here.filterMap (·.next c code)
@@ -220,31 +253,58 @@ private def planFrom (c : Claim) (side : String) (code : List Encoded) (more : B
           "steps, and a proof has to follow every step."
       -- the places go both ways at a branch, so they take more steps than a run
       if max (4 * searchStepLimit) code.length ≤ steps then
-        throw (w.stop s!"The {side} code can take so many ways that Matchmark does not follow all of them.")
-      if heads.contains index then seen := seen.insert index
+        let why := s!"The {side} code can take so many ways that Matchmark does not follow all of them."
+        throw { w.stop why with long := true }
+      if heads.contains index then
+        seen := seen.insert (index, place.turn)
+        trace := trace.start place
+      trace := trace.step ((at'.find index).bind Encoded.decode) (ways.getD index []) w.layout.width w.s after
       w := { w with s := after }
       runs := moved ++ others
       count := count + 1
       steps := steps + 1
-  return ((count :: plan).reverse, w)
+  return ((count :: found).reverse, { w with made := trace.made })
+
+/-- How often the walk along one side begins at most, with more and more places that stay apart. -/
+private def walkLimit : Nat := 16
+
+/--
+The plan for one side, and what comes out of following it. A place where no test run is any more is given up
+if it has come back to the start of a loop, or if a proof does not cover what it does next. With `more`, the
+walk takes further cells. The plan keeps at least `apart` apart.
+-/
+private def planFrom (c : Claim) (side : String) (code : List Encoded) (apart : List Apart) (more : Bool) (began : Walk)
+    (inputs : List Input) : Except Stop (Plan × Walk) := do
+  let mut apart := apart
+  let mut began := began
+  let mut first : Option Stop := none
+  for _ in [0:walkLimit] do
+    let plan : Plan := { steps := [], turns := if apart.isEmpty then turns code else (allTurns code).1, apart }
+    match follow c side code plan more began inputs with
+    | .ok (steps, w) => return ({ plan with steps }, w)
+    | .error stop =>
+      let some (apart', w) := stop.apart | throw (if stop.long then first.getD stop else stop)
+      first := first.or (some stop)
+      apart := apart'
+      -- each cell keeps its number
+      began := { (w.cells.drop began.cells.length).foldl (Walk.add c) began with single := w.single }
+  throw (first.getD { why := "" })
 
 /--
 The plans for these cells, and with `more` for those that the code needs besides. Then the bytes `single` are cells
-of their own.
+of their own. The plans keep at least `apart` apart.
 -/
 private def plansWith (c : Claim) (cells : List Cell) (more : Bool) (inputs : List Input)
-    (single : List (Nat × Word) := []) : Except Stop Plans := do
+    (single : List (Nat × Word) := []) (apart : List Apart × List Apart := ([], [])) : Except Stop Plans := do
   let layout := layout c cells
   let bytes := byteRows 32 cells
   let s := start layout.width c.assume bytes
-  let turns := (turns c.left, turns c.right)
-  let some a := Paths.start c.left s (ownBytes bytes .empty) turns.1 | throw { why := "The left side is empty." }
-  let (left, w) ← planFrom c "left" c.left more { s := a, row := s.row, cells, layout, single } inputs
-  let some b := Paths.start c.right (w.s.state w.row) w.s.facts turns.2 |
-    throw { why := "The right side is empty." }
-  let (right, w) ← planFrom c "right" c.right more { w with s := b } inputs
+  let some a := Paths.start c.left s (ownBytes bytes .empty) | throw { why := "The left side is empty." }
+  let (left, w) ← planFrom c "left" c.left apart.1 more { s := a, row := s.row, cells, layout, single } inputs
+  let some b := Paths.start c.right (w.s.state w.row) w.s.facts | throw { why := "The right side is empty." }
+  let (right, w) ← planFrom c "right" c.right apart.2 more { w with s := b } inputs
   if w.again then throw (w.stop "")
-  return { cells := w.cells, left := ⟨left, turns.1⟩, right := ⟨right, turns.2⟩ }
+  return { cells := w.cells, left, right }
 
 /-- The cells that the code needs, and the plans for them. Each round has more bytes as cells of their own. -/
 private partial def findCells (c : Claim) (inputs : List Input) (single : List (Nat × Word)) : Except String Plans :=
@@ -262,8 +322,12 @@ def plans (c : Claim) (inputs : List Input) : Except String Plans := do
   let cells := found.cells.mergeSort fun a b => a.order ≤ b.order
   let sets := apartSets c cells
   let all := members (fun _ => true) cells
-  if grid 0 cells && (List.range cells.length).all (isApart sets all) then return { found with cells }
+  let sorted (plan : Plan) : Plan := { plan with apart := plan.apart.map fun a =>
+    if a.reg < 32 then a
+    else { a with reg := 32 + (found.cells[a.reg - 32]?.elim 0 fun cell => cells.idxOf cell) } }
+  let (left, right) := (sorted found.left, sorted found.right)
+  if grid 0 cells && (List.range cells.length).all (isApart sets all) then return { cells, left, right }
   -- the layout of these cells does not allow every store, so a place that comes to one of the others does not go on
-  (plansWith c cells false inputs).mapError (·.why)
+  (plansWith c cells false inputs [] (left.apart, right.apart)).mapError (·.why)
 
 end Matchmark.Prove.Sat

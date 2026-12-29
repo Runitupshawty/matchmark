@@ -246,7 +246,7 @@ private def wrong (cells : List Cell) (code : List Encoded) (seed most : Nat) : 
   let l := layout fourWords cells
   let bytes := byteRows 32 cells
   let some after := (Paths.start code (Sat.start l.width fourWords.assume bytes) (ownBytes bytes .empty)).bind
-    (·.follow code (lines code) l 100) | return some "gives up"
+    (·.follow code (lines code) l none 100) | return some "gives up"
   let [p] := after.places | return some "not one place at the end"
   let number (i : Nat) : Nat := (seed + i) * 2654435761 % 2 ^ 32
   let start : List Word := (List.range 32).map fun i =>
@@ -462,8 +462,8 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
       "stores to the four bytes at a1" ++ same "0x40010000"),
     ("a sum of two registers as an address", one [add a5 a0 a1, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
     ("an address from memory", one [lw a5 0 a0, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
-    ("an address that depends on a branch", one [beq a1 zero 8, addi a0 a0 4, lw a2 0 a0], "left", 3, lw a2 0 a0,
-      calculated),
+    ("an address that is known on one of two ways", one [beq a1 zero 8, add a0 a0 a1, lw a2 0 a0], "left", 3,
+      lw a2 0 a0, calculated),
     ("no memory", inMemory [] [lw a2 0 a0] [lw a2 0 a0], "left", 1, lw a2 0 a0,
       "uses memory, and the claim names none"),
     ("a byte behind the part", one [lbu a1 8 a0], "left", 1, lbu a1 8 a0,
@@ -610,7 +610,7 @@ def suite : Suite where
         let found := Sat.plans (inMemory (⟨a0, 0, 2, .write⟩ :: others) (before ++ copyOnce) (before ++ copyOnce) []
           (others.map (.apart ⟨a0, 0, 2, .write⟩ ·))) [{ registers := [(a0, 0x1000), (a2, 0x2000), (a3, 0x2000)] }]
         check s!"a byte that is loaded after a store, behind {before.length} loads: {repr found}" <|
-          found.toOption.map (fun plans => (plans.left, plans.right)) == some (⟨[steps], []⟩, ⟨[steps], []⟩),
+          found.toOption.map (fun plans => (plans.left, plans.right)) == some (⟨[steps], [], []⟩, ⟨[steps], [], []⟩),
       check "a run with a word that is zero has a plan" (withAddress [] == none),
       check s!"a run with another word has a reason: {withAddress [4, 16]}" <| withAddress [4, 16] == some
         ("With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = 04 10, all other memory 0, " ++
