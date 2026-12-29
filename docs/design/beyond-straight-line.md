@@ -330,10 +330,10 @@ them:
 
 For each, a test changes one instruction in the code of the claim and shows that the same proof is refused.
 
-The search writes proofs of the first kind itself, in [`InStep.lean`](../../Matchmark/Prove/InStep.lean) and
-[`Rounds.lean`](../../Matchmark/Prove/Rounds.lean), for loops that go round one to one, with one start each and no
-loop inside. [How it works](../how-it-works.md#loops-in-step)
-says which code that covers and how the connecting statement is found.
+The search writes proofs of both kinds itself, for loops with one start each and no loop inside:
+[`InStep.lean`](../../Matchmark/Prove/InStep.lean) those of the first kind, and
+[`Rounds.lean`](../../Matchmark/Prove/Rounds.lean) both. [How it works](../how-it-works.md#loops-in-step) says which
+code that covers and how the connecting statement is found.
 
 ### What a proof consists of
 
@@ -389,9 +389,12 @@ the size; a run where it is false is one that does not come back.
 A store in a round is not covered: the loads behind it would read what it wrote, and the statement would have to say
 that the memory of both sides is the same after it ([planned](../../tasks/stores-in-rounds.md)).
 
-In the design, a function such as `wordsSum` is a row too. The solver never learns what it means. It gets one row for
-`wordsSum k`, one for `wordsSum (k + 1)`, and the clauses of an addition that join them with the word at `a0 + 4 * k`.
-That is `wordsSum_succ`, and the Lean proof uses it there.
+A sum of words is a row too, and the solver never learns what it means. A statement can name two: the sum of the first
+`k` words and that of the last `k`. The solver gets a row for each at `k` and at `k + 1`, and the clauses of an addition
+that join them with the word at `a0 + 4 * k` for the first, and with the word at `a0 + 4 * (length - (k + 1))` for the
+second. That is `wordsSum_succ`, and the Lean proof uses it there. These two words are loads like those of the code, so
+the clauses above say that a load at the same address reads the same word. At the start both sums are 0. At the finish
+both are the sum of all words, so they are one row.
 
 The number of rounds left, `n`, is not a row. The statement names it only as "`k` + `n` is the length", so a round
 is a problem about `k` and `k + 1`.
@@ -425,8 +428,9 @@ of a loop. It then proposes:
   value divided by a power of two if the claim says that it is a multiple of it.
 - *What is true there.* Every equation that all runs agree on: registers equal across the two sides, a register
   that is its value at the start plus a constant times the counter, a limit, and memory equal to what it was.
-- *A function.* When no sum is equal across the sides, each side's sum is compared with `wordsSum` and with the total
-  less `wordsSum`, at the counter.
+- *A function.* When registers are left over on both sides, they are compared with the sum of the first `k` words and
+  with that of the last `k`, which is the total less a `wordsSum`. The words are those that a load in one of the loops
+  goes through.
 
 `InStep.lean` proposes the equations, starts both loops from states in which the statement holds, and drops each part
 that one step breaks; Lean drops any part it cannot prove as well.

@@ -41,7 +41,7 @@ def pairs : List (String × String) := [
   ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
   ("given-numbers", "equivalent"), ("absolute-sum", "equivalent"), ("test-at-the-end", "equivalent"),
   ("two-by-four", "equivalent"), ("copy-two", "equivalent"), ("absolute-two", "equivalent"),
-  ("rare-word", "equivalent"),
+  ("rare-word", "equivalent"), ("pointers-apart", "equivalent"), ("taken-away", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
   ("only-zero", "different"), ("absolute-wrong-way", "different"), ("odd-length", "different"),
   ("second-word-twice", "different"), ("rare-word-counts", "different")]

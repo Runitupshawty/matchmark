@@ -28,6 +28,10 @@ ROUNDS = {
                          'and add to it until it reaches a0 + 4*a1, which does not wrap because a1 is below '
                          '0x40000000. The right side adds the word at a0 + 4 in the same round and moves by 8, and it '
                          'does not step over the end because a1 is even.'),
+    'sum-forward-backward': ('a1', 12, 'For larger counts both loops add the same words, and a sum does not depend on '
+                             'their order: the left reads a0 + 4*a3 for a3 = 0 to a1 - 1, and the right reads '
+                             'a0 + 4*a1 after taking 1 from a1 until it is 0, which does not wrap because a1 is '
+                             'below 0x40000000.'),
     'crc32-table': ('a1', 2, 'For every length that the claim allows: exhaustive.py runs the machine words '
                     'natively on all buffers of 0 to 4 bytes, with the buffer and the table at fixed addresses.'),
     'crc32-table-wrong': ('a1', 2, ''),
@@ -910,7 +914,7 @@ def main():
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
                       'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18)),
-                      'a1-a6': set(range(11, 17)), 'a2-a5': set(range(12, 16))}
+                      'a1-a5': set(range(11, 16)), 'a1-a6': set(range(11, 17)), 'a2-a5': set(range(12, 16))}
             ignored = set()
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)
@@ -918,10 +922,24 @@ def main():
             alternatives = [(lc, l, rc, r) for lc, l in left for rc, r in right]
             byte = z3.BitVec('byte', 32)  # any address
             compared = z3.BoolVal(False) if uses is None else z3.Not(may_change(claim, regs, byte))
-            solver.add(z3.Or(*[z3.And(lc, rc, z3.Or(*[l[i] != r[i] for i in range(32) if i not in ignored],
+            unequal = z3.Or(*[z3.And(lc, rc, z3.Or(*[l[i] != r[i] for i in range(32) if i not in ignored],
                 *([] if uses is None else [z3.And(compared, l[MEMORY][byte] != r[MEMORY][byte])])))
-                for lc, l, rc, r in alternatives]))
-            result = solver.check()
+                for lc, l, rc, r in alternatives])
+            if path.parent.name in ROUNDS:
+                # One count at a time: with a number in place of the register, both sides have the same addresses.
+                counter, bound, _ = ROUNDS[path.parent.name]
+                count = regs[NAMES[counter]]
+                for number_of_rounds in range(bound):
+                    value = num(number_of_rounds)
+                    solver.push()
+                    solver.add(count == value, z3.simplify(z3.substitute(unequal, (count, value))))
+                    result = solver.check()
+                    if result != z3.unsat:
+                        break
+                    solver.pop()
+            else:
+                solver.add(unequal)
+                result = solver.check()
             assert result != z3.unknown, (path, solver.reason_unknown())
             truth = 'equivalent' if result == z3.unsat else 'different'
             assert truth == expected['truth'], (path, truth)

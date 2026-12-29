@@ -26,6 +26,9 @@ end the clauses compare what the statement says with what the rows hold:
   with `k + 1`;
 - for the finish, `k` is the number of rounds, both sides return, and they agree as the claim says.
 
+If the statement names sums of words, each has a row of its own in a round, with nothing known about it, and the round
+adds one word to it. Those words are like the ones that the code loads: the same address gives the same word.
+
 Each problem also says that no run is anywhere else at the end, such as out of the loop in the middle of a round.
 
 `equivalent_of_rounds` is the theorem behind such a proof. A statement that is wrong only leaves clauses without a
@@ -238,8 +241,8 @@ theorem Paths.numberRow_holds {base : Rows} {r : Regs} {w : Word} {z : Nat} (sou
   have := (fits rows hr).row 3#5
   simpa [exec, read_write] using this
 
-theorem Paths.expr_holds {base : Rows} {r : Regs} {k : Count → Nat} {z : Nat} {now : Now} (e : Expr) (sound : s.Sound vs course)
-    (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (hk : ∀ c, Puts vs (k c) (now c))
+theorem Paths.expr_holds {base : Rows} {r : Regs} {k : Count → Nat} {z : Nat} {now : Now} (e : Expr)
+    (sound : s.Sound vs course) (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (hk : ∀ c, Puts vs (k c) (now c))
     (h : s.expr base k e = some (z, s')) :
     ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' z (e.eval r now) := by
   induction e generalizing s vs z s' with
@@ -359,8 +362,8 @@ def about (right : Bool) (i : Nat) : InStep.Fact → Bool
 
 /--
 The row for register `i` on one side, with each number of `Now` in the row that `k` gives. A register that the side
-does not write is as at the start. One that the statement gives a value gets the rows that calculate it. On the right, one
-that is the same as a register on the left gets its row from `left`. All others get a row of their own.
+does not write is as at the start. One that the statement gives a value gets the rows that calculate it. On the right,
+one that is the same as a register on the left gets its row from `left`. All others get a row of their own.
 -/
 def Paths.sideRow (st : Statement) (right : Bool) (written : List Reg) (base : Rows) (k : Count → Nat)
     (left : Nat → Nat) (s : Paths) (i : Nat) : Option (Nat × Paths) :=
@@ -442,8 +445,8 @@ theorem Paths.sideRow_holds {course : Course} {st : Statement} {right : Bool} {w
     simpa [Nat.mod_eq_of_lt hi] using this
 
 /--
-The rows of a side hold its registers, if the statement holds with the numbers of `Now` in the rows of `k`. On the right, `left` has to hold
-the registers of the left side.
+The rows of a side hold its registers, if the statement holds with the numbers of `Now` in the rows of `k`. On the
+right, `left` has to hold the registers of the left side.
 -/
 theorem Paths.side_holds {course : Course} {st : Statement} {right : Bool} {base : Rows} {k : Count → Nat}
     {left : Nat → Nat} {s s' : Paths} {vs : List Word} {zs : List Nat} {start l r : Regs} {now : Now}
@@ -1663,7 +1666,8 @@ def startLegs (c : Claim) (leftHead rightHead limit : Nat) : Option Legs :=
     match s.leg c.right c.memory rightHead 0 rightHead (if rightHead = 0 then c.right.length + 2 else 0) limit
       base reads with
     | none => none
-    | some (q, rights, reads, s) => some ⟨fun _ => base 0, fun _ => base 0, base, base, p.row, q.row, lefts ++ rights, reads, s⟩
+    | some (q, rights, reads, s) =>
+      some ⟨fun _ => base 0, fun _ => base 0, base, base, p.row, q.row, lefts ++ rights, reads, s⟩
 
 /--
 What contradicts itself if the statement holds when both sides first get to the start of their loops, with no

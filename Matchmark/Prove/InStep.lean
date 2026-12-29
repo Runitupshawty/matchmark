@@ -25,9 +25,8 @@ branches inside. `Loop.of` finds those. The search here has three parts:
    number of steps is the value of a register at the start, or that value divided by a power of two, registers that
    are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. If
    registers are left over on both sides, it compares them with the sum of the first `k` words that a loop reads and
-   with that of the last `k`. Then it
-   starts both loops from states in which the statement holds, with any values in the other registers, and drops each
-   part that is false after one step, until what is left is kept by every step.
+   with that of the last `k`. Then it starts both loops from states in which the statement holds, with any values in
+   the other registers, and drops each part that is false after one step, until what is left is kept by every step.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
    `start`, `round` and `finish` lemmas, and the verdict. Each lemma follows the instructions one by one with the
    step lemmas of `Loops.lean`, and closes every goal with `simp` and `bv_omega`.
@@ -393,7 +392,8 @@ def randomTrials (st : Statement) (c : Claim) : List Trial :=
     if total = 0 then none
     let k : Word := .ofNat 32 ((mix (UInt64.ofNat (n + 7000))).toNat % total)
     let noise (side : Nat) (i : Reg) : Word := .ofNat 32 (mix (UInt64.ofNat (n * 97 + side * 31 + i.toNat))).toNat
-    let sum (i : Nat) : Word := if st.words.isSome then .ofNat 32 (mix (UInt64.ofNat (n * 89 + i + 9000))).toNat else 0#32
+    let sum (i : Nat) : Word :=
+      if st.words.isSome then .ofNat 32 (mix (UInt64.ofNat (n * 89 + i + 9000))).toNat else 0#32
     let now : Now := fun | .done => k | .forward => sum 0 | .backward => sum 1
     return ⟨s, some (now, noise 0, noise 1)⟩
 
@@ -406,9 +406,10 @@ def Statement.prune (st : Statement) (c : Claim) (left right : Loop) (trials : L
     for t in trials do
       let broken ← kept.broken c left right t
       kept := { kept with facts := kept.facts.filter (· ∉ broken) }
-    if kept.facts.length = st.facts.length then return st
+    if kept.facts.length = st.facts.length then break
     st := kept
-  return st
+  let sums := st.facts.any fun | .linear _ _ v => v.sums | .same .. => false
+  return if sums then st else { st with words := none }
 
 /-- How many rounds a side goes in a step at most. -/
 def mostRounds : Nat := 16
