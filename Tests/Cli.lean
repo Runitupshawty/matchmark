@@ -474,6 +474,20 @@ def stackFrames (dir : FilePath) : IO Result := do
       ["ff010113", "01010113", "00008067"],
     ← named "unrestored" 16, ← answered "unrestored" "different" 1 "  sp is 0x"]
 
+/-- A rule that names only the buffer of the caller keeps each frame: proofs for builds that agree. -/
+def addedMemoryRules (dir : FilePath) : IO Result := do
+  let rules := dir / "added.rules.json"
+  IO.FS.writeFile rules <|
+    "{\"all\": {\"addMemory\": [{\"name\": \"out\", \"at\": \"a0\", \"bytes\": 1, \"access\": \"write\"}]}}"
+  let lines ← IO.mkRef ([] : List String)
+  let (_, code) ← respond ["builds", "Tests/data/elf-rules-old.elf", "Tests/data/elf-rules-new.elf",
+    "--claims", (dir / "added").toString, "--rules", rules.toString] (say := fun line => lines.modify (· ++ [line]))
+  let text := "\n".intercalate (← lines.get)
+  return check s!"rules with `addMemory` {code}\n{text}" (code == 1 &&
+    ["kept", "leaf", "swapped"].all (fun name => (text.splitOn "\n").any
+      (·.startsWith s!"changed, equivalent         {name} ")) &&
+    text.contains "changed, different          wrong " && text.contains "is 01 after the left code and 02 after")
+
 /-- Checks build-comparison command outputs and exit codes. -/
 def buildCommands : IO Result := do
   let table := "Tests/data/elf-table.elf"
@@ -1072,7 +1086,8 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, buildProofs dir, buildRules dir, stackFrames dir, buildFormats dir, outputs dir,
+      buildCommands, buildProofs dir, buildRules dir, addedMemoryRules dir,
+      stackFrames dir, buildFormats dir, outputs dir,
       certificates dir same differs, markdown dir same differs, withCalls dir same, oddNames dir] ++ refused
 
 end Tests.Cli
