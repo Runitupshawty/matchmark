@@ -500,12 +500,14 @@ def Program.side (p : Program) (other : Places) (space otherSpace address : Nat)
     if todo.isEmpty then break
   return { code, named }
 
-/-- The results that count for each function that one side calls: those of `a0` and `a1` that are read afterwards. -/
-def Side.results (side : Side) (known : Known) : Std.HashMap Nat RegSet := Id.run do
+/--
+The results that count for each function that one side calls: those of `a0` and `a1` that are read afterwards, or that
+the compared function returns. `returned` are its results.
+-/
+def Side.results (side : Side) (known : Known) (returned : RegSet) : Std.HashMap Nat RegSet := Id.run do
   let lives := side.code.map fun (address, f) => (address, f.body, f.body.live f.offsets known.summary {})
   let mut wanted : Std.HashMap Nat RegSet := {}
-  -- the compared function returns something in `a0`
-  if let some (address, _) := side.code.head? then wanted := wanted.insert address (RegSet.of [10])
+  if let some (address, _) := side.code.head? then wanted := wanted.insert address returned
   for _ in [0:2 * side.code.length + 1] do
     let before := wanted
     for (address, body, live) in lives do
@@ -531,27 +533,28 @@ def Side.stackAddresses (side : Side) (address : Nat) : RegSet := Id.run do
 def stackParts (words : List Nat) : List Calls.Memory :=
   words.eraseDups.mergeSort.map fun word => ⟨2#5, BitVec.ofNat 32 (4 * word), 4, .scratch⟩
 
-/-- Builds the claim about functions with calls. -/
-def claimWithCalls (name : String) (a b : Program) (l r : Symbol) (left right : Side) : Parse Calls.Claim := do
+/-- Builds the claim about functions with calls. `returned` are the registers in which the compared one returns. -/
+def claimWithCalls (name : String) (a b : Program) (l r : Symbol) (left right : Side) (returned : RegSet) :
+    Parse Calls.Claim := do
   let (spaceA, spaceB) := (a.places.file.space l, b.places.file.space r)
   let names := ((left.named ++ right.named).map (·.2)).eraseDups
   let named : List (String × Nat × Nat) := names.filterMap fun name => do
     return (name, ← a.places.address spaceA name, ← b.places.address spaceB name)
   let knownA := a.known spaceA (left.code.map (·.1) ++ named.map (·.2.1))
   let knownB := b.known spaceB (right.code.map (·.1) ++ named.map (·.2.2))
-  let resultsA := left.results knownA
-  let resultsB := right.results knownB
+  let resultsA := left.results knownA returned
+  let resultsB := right.results knownB returned
   let calls : List Calls.Function := named.map fun (name, x, y) =>
     let (one, two) := (knownA.summary x, knownB.summary y)
-    let returned := resultsA[x]?.getD 0 ||| resultsB[y]?.getD 0
+    let wanted := resultsA[x]?.getD 0 ||| resultsB[y]?.getD 0
     let anywhere := left.stackAddresses x ||| right.stackAddresses y
     let args := RegSet.without (one.live.read &&& two.live.read &&& argumentRegs) anywhere
     let may := (one.live.read ||| two.live.read ||| one.live.mayRead ||| two.live.mayRead |||
-      ((one.live.returned ||| two.live.returned) &&& returned)) &&& argumentRegs
+      ((one.live.returned ||| two.live.returned) &&& wanted)) &&& argumentRegs
     { name, left := BitVec.ofNat 32 x, right := BitVec.ofNat 32 y
       args := RegSet.regs args
       mayRead := RegSet.regs (RegSet.without may args)
-      results := RegSet.regs returned
+      results := RegSet.regs wanted
       memory := stackParts (one.words ++ two.words)
       stack := max (knownA.stack x) (knownB.stack y) }
   let need (pick : Nat × Nat → Nat) (address : Nat) : Nat :=
@@ -565,13 +568,14 @@ def claimWithCalls (name : String) (a b : Program) (l r : Symbol) (left right : 
   let (liveA, wordsA, stackA) := start left knownA (·.1)
   let (liveB, wordsB, stackB) := start right knownB (·.2)
   let live := liveA.or liveB
-  let args := (live.read ||| (live.returned &&& RegSet.of [10])) &&& argumentRegs
+  -- only `a0` and `a1` are followed to the end; any other result can be what the caller put there
+  let args := ((live.read ||| (live.returned &&& returned)) &&& argumentRegs) ||| RegSet.without returned resultRegs
   let claim : Calls.Claim := {
     function := {
       name, left := BitVec.ofNat 32 l.address, right := BitVec.ofNat 32 r.address
       args := RegSet.regs args
       mayRead := RegSet.regs (RegSet.without (live.mayRead &&& argumentRegs) args)
-      results := [10#5]
+      results := RegSet.regs returned
       memory := stackParts (wordsA ++ wordsB)
       stack := max stackA stackB }
     left := left.code.flatMap (·.2.body.pieces)
@@ -592,6 +596,19 @@ def Program.symbol (p : Program) (name : String) : Parse Symbol := do
 def Body.leaves (body : Body) : Bool :=
   body.pieces.length > 1 || !body.astray.isEmpty || body.lines.any (!·.calls.isEmpty)
 
+/-- A claim about two functions. -/
+inductive Made
+  /-- about code without calls, as the text of a claim file -/
+  | plain (text : String)
+  | calls (processor : String) (claim : Calls.Claim)
+
+/-- The text of the claim file. A renderer only sees the code, and the processor is that of the files. -/
+def Made.text : Made → Parse String
+  | .plain text => return text
+  | .calls processor claim => do
+    let j ← Lean.Json.parse (ClaimFile.renderCalls claim)
+    return (j.setObjVal! "processor" processor).pretty ++ "\n"
+
 /-- A claim about code without calls. -/
 def claimWithoutCalls (left right : List Encoded) : List (String × Lean.Json) :=
   -- the larger frame of the two sides; none if `sp` of one side cannot be followed
@@ -606,8 +623,10 @@ def claimWithoutCalls (left right : List Encoded) : List (String × Lean.Json) :
 
 /--
 The claim about the function with this name in two programs. An error about one of them begins with the path of its file.
+If the function calls others, `returned` are the registers in which it returns something.
 -/
-def claimOf (left right : System.FilePath) (a b : Program) (name : String) : Parse String := do
+def claimOf (left right : System.FilePath) (a b : Program) (name : String) (returned : RegSet := RegSet.of [10]) :
+    Parse Made := do
   let inFile {α : Type} (path : System.FilePath) (x : Parse α) : Parse α := x.mapError (s!"{path}: " ++ ·)
   let l ← inFile left (a.symbol name)
   let r ← inFile right (b.symbol name)
@@ -617,18 +636,17 @@ def claimOf (left right : System.FilePath) (a b : Program) (name : String) : Par
   let bodyB ← inFile right (b.body (b.places.file.space r) r.address)
   let processor := "rv32i" ++ (if a.multiply || b.multiply then "m" else "") ++
     (if a.places.file.compressed || b.places.file.compressed then "c" else "")
-  let claim ← if bodyA.body.leaves || bodyB.body.leaves then do
-      let sideA ← inFile left (a.side b.places (a.places.file.space l) (b.places.file.space r) l.address)
-      let sideB ← inFile right (b.side a.places (b.places.file.space r) (a.places.file.space l) r.address)
-      Lean.Json.parse (ClaimFile.renderCalls (← claimWithCalls name a b l r sideA sideB))
-    else pure (Lean.Json.mkObj (claimWithoutCalls codeA codeB))
-  return (claim.setObjVal! "processor" processor).pretty ++ "\n"
+  if bodyA.body.leaves || bodyB.body.leaves then
+    let sideA ← inFile left (a.side b.places (a.places.file.space l) (b.places.file.space r) l.address)
+    let sideB ← inFile right (b.side a.places (b.places.file.space r) (a.places.file.space l) r.address)
+    return .calls processor (← claimWithCalls name a b l r sideA sideB returned)
+  return .plain <| (Lean.Json.mkObj (("processor", processor) :: claimWithoutCalls codeA codeB)).pretty ++ "\n"
 
 /-- Reads two files and writes the claim about the function with this name. -/
 def claim (left right : System.FilePath) (name : String) : IO String := do
   let read (path : System.FilePath) : IO Program := do
     let bytes ← IO.FS.readBinFile path
     IO.ofExcept <| (File.read bytes >>= Program.of).mapError fun e => IO.userError s!"{path}: {e}"
-  IO.ofExcept <| (claimOf left right (← read left) (← read right) name).mapError IO.userError
+  IO.ofExcept <| (claimOf left right (← read left) (← read right) name >>= Made.text).mapError IO.userError
 
 end Matchmark.Elf

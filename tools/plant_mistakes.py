@@ -664,6 +664,15 @@ ELF_MISTAKES = [
     ('builds take any place inside of a function as the same', BUILDS_FILE, ' && x - a.address + b.address == y', ''),
     ('builds take jumps to functions as different', BUILDS_FILE, 'let isInside := kind.isSome &&',
      'let isInside := kind.isSome ||'),
+    ('rules leave the results of a function with calls', BUILDS_FILE, 'if f.mayDiffer.isNone then return',
+     'if true then return'),
+    ('rules let a kept register differ', BUILDS_FILE, '!Elf.changedByCalls.has r.toNat then', 'false then'),
+    ('rules for a function with calls keep its memory', BUILDS_FILE,
+     '(if f.memory.isSome then [] else claim.function.memory)', 'claim.function.memory'),
+    ('rules for a function with calls drop its conditions', BUILDS_FILE, 'assume := parts.assume.map',
+     'assume := (parts.assume.take 0).map'),
+    ('call claims leave out an argument that a rule returns', ELF_CLAIM,
+     ' ||| RegSet.without returned resultRegs', ''),
 ]
 
 PROJECT = Path('Matchmark/Trusted/Project.lean')

@@ -511,8 +511,7 @@ does every field for which there is no rule; the others are written as the rende
 If `addMemory` leaves the stack frame in the claim, its condition on `sp` stays as well. The frame is memory
 that nothing else uses, so each part behind a register other than `sp` is also `apart` from it.
 -/
-private def Rules.apply (rules : Rules) (name : String) (claim : String) : Except String String := do
-  let f := (rules.functions.lookup name).getD rules.all
+private def Fields.apply (f : Fields) (claim : String) : Except String String := do
   let adds := !(← f.added).isEmpty
   if f.mayDiffer.isNone && f.assume.isNone && f.memory.isNone && !adds then return claim
   let mut result ← Json.parse claim
@@ -544,6 +543,39 @@ private def Rules.apply (rules : Rules) (name : String) (claim : String) : Excep
   result := result.setObjVal! "format" (toJson (if secondFormat then 2 else 1 : Nat))
   return result.pretty ++ "\n"
 
+/--
+The registers in which a function that calls others returns something: those that a call can change and that the rules
+do not let differ.
+-/
+private def Fields.returned (f : Fields) : Except String Elf.RegSet := do
+  if f.mayDiffer.isNone then return Elf.RegSet.of [10]
+  let differ := Elf.RegSet.of ((← f.parts).mayDiffer.map (·.toNat))
+  return Elf.changedByCalls.without (differ ||| Elf.RegSet.of [1])
+
+/--
+Puts the rules for a function that calls others into its claim. Its frame is a part of `stack`, so `memory` only takes
+the place of the arguments on the stack. What `mayDiffer` says is in the claim already, as its results.
+-/
+private def Fields.applyWithCalls (f : Fields) (claim : Calls.Claim) : Except String Calls.Claim := do
+  let parts ← f.parts
+  if let some reg := parts.mayDiffer.find? fun r => f.mayDiffer.isSome && r != 0#5 && !Elf.changedByCalls.has r.toNat then
+    throw s!"the rules let {ClaimFile.regName reg} differ, and a function that calls others has to keep it"
+  let use : Access → Calls.Use | .read => .read | .write => .write | .scratch => .scratch
+  -- a condition only says where a part is
+  let place (p : Part) : Part := { p with access := .read }
+  return { claim with function := { claim.function with
+    memory := (if f.memory.isSome then [] else claim.function.memory) ++
+      parts.memory.map fun p => ⟨p.reg, p.offset, p.size, use p.access⟩
+    assume := parts.assume.map fun | .apart a b => .apart (place a) (place b) | cond => cond } }
+
+/-- The claim about a changed function, with its rules. -/
+private def Rules.claim (rules : Rules) (old new : System.FilePath) (a b : Elf.Program) (name : String) :
+    Except String String := do
+  let f := (rules.functions.lookup name).getD rules.all
+  match ← Elf.claimOf old new a b name (← f.returned) with
+  | .plain text => f.apply text
+  | .calls processor claim => (Elf.Made.calls processor (← f.applyWithCalls claim)).text
+
 /-- Creates a file only if it does not exist. -/
 private def writeNew (path : System.FilePath) (contents : String) : IO Unit := do
   let handle ← IO.FS.Handle.mk path .writeNew
@@ -572,12 +604,11 @@ def answer (old new dir : System.FilePath) (ask : System.FilePath → IO (String
   for ((name, state), file) in c.functions.zip files do
     let mut row : Row := { name, state }
     if state == .changed then
-      match Elf.claimOf old new oldProgram newProgram name with
+      match rules.claim old new oldProgram newProgram name with
       | .error e =>
         row := { row with answer := some "no claim", details := [e] }
         answers := (name, .noClaim) :: answers
-      | .ok standard =>
-        let contents ← IO.ofExcept (rules.apply name standard)
+      | .ok contents =>
         let path := dir / file
         try writeNew path contents
         catch e => throw <| IO.userError s!"{dir}: {e}"

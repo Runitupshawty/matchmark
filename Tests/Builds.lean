@@ -268,6 +268,72 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       | .error e => e.toString.startsWith s!"{dir / "no-rules.json"}: "
       | .ok _ => false) && !(← (dir / "missing").pathExists))]
 
+/-- What rules do to the claims about functions that call others. -/
+private def rulesWithCalls : IO Result := IO.FS.withTempDir fun dir => do
+  let old : System.FilePath := "Tests/data/elf-calls-old.elf"
+  let new : System.FilePath := "Tests/data/elf-calls-new.elf"
+  -- the claims that a run with these rules writes, and the lines about functions without one
+  let run (tag : String) (rules : Option String) : IO (List (String × Except String Calls.Claim) × List String) := do
+    let file := dir / s!"{tag}.rules.json"
+    if let some text := rules then IO.FS.writeFile file text
+    let lines ← IO.mkRef #[]
+    discard <| Builds.answer old new (dir / tag) (fun _ => pure ("unknown", []))
+      (fun line => lines.modify (·.push line)) (rules.map fun _ => file)
+    let claims ← ["helped", "tail", "uneven"].mapM fun name => do
+      let path := dir / tag / s!"{name}.json"
+      if !(← path.pathExists) then return (name, .error "no claim")
+      match (← ClaimFile.loadAny path).claim with
+      | .calls claim => return (name, .ok claim)
+      | _ => return (name, .error "a claim without calls")
+    return (claims, (← lines.get).toList.filter (·.contains "no claim"))
+  let regs (rs : List RV32.Reg) := " ".intercalate (rs.map ClaimFile.regName)
+  let said (f : Calls.Function) : String :=
+    let parts := f.memory.map fun p => s!"{ClaimFile.regName p.reg}{p.offset.toInt}:{p.size}:" ++
+      (match p.use with | .read => "read" | .write => "write" | .fill => "fill" | .scratch => "scratch")
+    let conds := f.assume.map fun
+      | .apart a b => s!"{ClaimFile.regName a.reg} apart {ClaimFile.regName b.reg}"
+      | cond => Show.condition cond
+    s!"{f.name}({regs f.args}|{regs f.mayRead}) -> {regs f.results}, {f.stack}, {parts}, {conds}"
+  let all (claims : List (String × Except String Calls.Claim)) := claims.map fun (name, claim) =>
+    match claim with | .ok c => said c.function | .error e => s!"{name}: {e}"
+  let is (label rules : String) (want : List String) (without : List String := []) : IO Result := do
+    let (claims, lines) ← run label (some rules)
+    -- `nowhere` never gets a claim
+    let lines := lines.filter (!·.contains "nowhere")
+    return check s!"calls and rules, {label}: {all claims} {lines}" (all claims == want && lines == without)
+  let (plain, _) ← run "none" none
+  let (empty, _) ← run "empty" (some "{\"all\": {}}")
+  let (changed, _) ← run "changed" (some "{\"all\": {\"mayDiffer\": [\"a2-a7\", \"t0-t6\"]}}")
+  let code (claims : List (String × Except String Calls.Claim)) := claims.map fun (_, claim) =>
+    claim.toOption.map fun (c : Calls.Claim) => (c.left, c.right)
+  let called (claims : List (String × Except String Calls.Claim)) := claims.map fun (_, claim) =>
+    claim.toOption.map fun (c : Calls.Claim) => c.calls.map said
+  let b := "{\"name\": \"b\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"write\"}"
+  let c := "{\"name\": \"c\", \"at\": \"a1\", \"bytes\": 8, \"offset\": -8, \"access\": \"read\"}"
+  return .all [
+    check "empty rules change no claim with calls" (all plain == all empty && called plain == called empty &&
+      code plain == code empty),
+    check "rules keep the code of a claim with calls" (code plain == code changed),
+    -- `helped` returns what these two leave in `a1`, which can be what it was before
+    check s!"a result of a called function: {called changed}" ((called changed)[0]? ==
+      some (some ["g(a0|a1) -> a0 a1, 16, [], []", "seven(|a1) -> a0 a1, 0, [], []"])),
+    ← is "results" ("{\"all\": {\"mayDiffer\": [\"a2-a7\", \"t0-t6\"]}, " ++
+        "\"functions\": {\"tail\": {\"mayDiffer\": [\"zero\", \"ra\", \"a0-a7\", \"t0-t5\"]}, " ++
+        "\"uneven\": {\"mayDiffer\": [\"a0-a7\", \"t0-t6\"]}}}") [
+      "helped(a0 a1|) -> a0 a1, 48, [], []", "tail(a0 t6|) -> t6, 16, [], []",
+      "uneven(a0 a1|) -> , 32, [], []"],
+    ← is "kept registers" ("{\"functions\": {\"helped\": {\"mayDiffer\": [\"a1-a7\", \"s1\"]}, " ++
+        "\"tail\": {\"mayDiffer\": [\"sp\"]}}}")
+      ["helped: no claim", "tail: no claim", "uneven(a0 a1|) -> a0, 32, [], []"]
+      ["changed, no claim           helped: the rules let s1 differ, and a function that calls others has to keep it",
+        "changed, no claim           tail: the rules let sp differ, and a function that calls others has to keep it"],
+    ← is "parts" (s!"\{\"all\": \{\"addMemory\": [{b}, {c}], \"assume\": [\{\"apart\": [\"b\", \"c\"]}, " ++
+        "{\"register\": \"a0\", \"multipleOf\": 4}]}, \"functions\": {\"tail\": {\"assume\": []}, " ++
+        s!"\"uneven\": \{\"memory\": [{c}], \"addMemory\": [], \"assume\": []}}}") [
+      "helped(a0|) -> a0, 48, [a00:4:write, a1-8:8:read], [a0 apart a1, a0 a multiple of 4]",
+      "tail(a0|) -> a0, 16, [a00:4:write, a1-8:8:read], []",
+      "uneven(a0 a1|) -> a0, 32, [a1-8:8:read], []"]]
+
 /-- What `addMemory` gives: `kept` has a stack frame, and `leaf` has none. -/
 private def addedRuns : IO Result := IO.FS.withTempDir fun dir => do
   let old : System.FilePath := "Tests/data/elf-rules-old.elf"
@@ -465,9 +531,10 @@ def suite : Suite := ⟨"builds", fun _ => do
   let code := Builds.exitCode clean
   let runs ← claimRuns
   let rules ← rulesRuns
+  let withCalls ← rulesWithCalls
   let added ← addedRuns
   return .all [
-    runs, rules, added,
+    runs, rules, withCalls, added,
     check "portable filenames" (Builds.fileNames ["abc-Z_09.txt", ".hidden", "", "a/b", "é"] ==
       ["abc-Z_09.txt.json", "_hidden.json", "_.json", "a_b.json", "_-2.json"]),
     check "filename collisions include generated names" (Builds.fileNames ["a", "A", "a-2", "a"] ==

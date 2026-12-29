@@ -469,7 +469,7 @@ The descriptions come from the code of both files:
 |---|---|
 | `arguments` | The registers `a0` to `a7` that the function reads before it writes to them, itself or through the functions that it calls. For a named function, in both files |
 | `mayRead` | Those that it perhaps reads: only in one of the files, behind a call to code that the file does not have, or all eight if it is that code. An argument that is an address in the stack of the caller is here too, because [the two stacks can be at different places](design/calls.md) |
-| `results` | `a0` for the compared function. For a named function, `a0` and `a1` if one of the sides reads them after a call |
+| `results` | `a0` for the compared function. For a named function, `a0` and `a1` if one of the sides reads or returns them after a call |
 | `memory` | The words above `sp` that the function uses, with `scratch`: arguments that did not fit into registers |
 | `stack` | For the compared function and for each named one, the most that it can need together with everything that it calls. If that cannot be told, 4096 is counted: for a function that calls itself, one whose `sp` cannot be followed, and one whose code the file does not have |
 
@@ -582,6 +582,17 @@ these can have one name. The frame has no name there.
 A claim has the code and the processor that it would have without rules. The fields that rules give are written
 out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
 under the names `part1`, `part2` and so on. The format is `2` if the claim has memory or conditions of format 2.
+
+In [the claim about a function that calls others](#functions-with-calls) the rules describe the compared function. The
+descriptions of the functions that it calls still come from the code.
+
+- `mayDiffer` gives the `results`: all of `a0-a7` and `t0-t6` that it does not name. A result that the function may
+  leave as it was is also one of the `arguments`. The return address is never compared. The other registers have to be
+  kept, so with one of `sp`, `gp`, `tp` and `s0-s11` in `mayDiffer` there is `no claim`, and the line says why.
+- `memory` takes the place of the arguments on the stack.
+- `addMemory` comes after them. The frame is the `stack` of the claim and no part of memory, so no conditions are
+  added: a call with a part in the free stack does not count.
+- `assume` is the `assume` of the function.
 
 Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
 is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim
