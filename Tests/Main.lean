@@ -41,6 +41,7 @@ import Tests.Show
 import Tests.Step
 import Tests.Tables
 import Tests.Turns
+import Tests.Variables
 
 namespace Tests
 
