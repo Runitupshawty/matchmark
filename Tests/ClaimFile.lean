@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Show
 import Matchmark.Trusted.ClaimFile
 import Tests.Suite
 
@@ -199,6 +200,267 @@ def fromPipe (dir : System.FilePath) : IO Result := do
   discard writer.wait
   return check s!"a claim can come through a pipe: {repr understood}" (understood.toOption == some meaning₁)
 
+/-! Claims with calls, in files of format 3. -/
+
+/-- The compared function of `callsFile`. -/
+def compared : String := "{'name': 'f', 'left': '0x1000', 'right': '0x2000', 'arguments': ['a0'], 'results': ['a0']}"
+
+/-- A function that `callsFile` only names. -/
+def only (name left right : String) : String :=
+  s!"\{'name': '{name}', 'left': '{left}', 'right': '{right}', 'arguments': [], 'results': []}"
+
+/-- `jal ra, .+8188; ret` -/
+def calling (at_ : String) : String := s!"\{'at': '{at_}', 'code': ['7fd010ef', '00008067']}"
+
+/-- A claim with calls, with some of its parts replaced, or with more after them. -/
+def callsFile (function := compared) (left := s!"[{calling "0x1000"}]") (right := s!"[{calling "0x2000"}]")
+    (calls := s!"[{only "g" "0x2ffc" "0x3ffc"}]") (processor := "'rv32i'") (more := "") : String :=
+  s!"\{'format': 3, 'processor': {processor}, 'function': {function}, 'left': {left}, 'right': {right}, " ++
+    s!"'calls': {calls}{more}}"
+
+/-- The compared function with more in its description. -/
+def with_ (more : String) : String := (compared.dropEnd 1).toString ++ ", " ++ more ++ "}"
+
+/-- The compared function without one of its keys. -/
+def without (entry : String) : String := compared.replace entry ""
+
+/-- One part of memory, as the value of `memory`. -/
+def onePart (fields : String) : String := with_ s!"'memory': [\{{fields}}]"
+
+/-- Claim files of format 3 that are refused, and what the message says. -/
+def refusedCalls : List (String × String) := [
+  -- unknown keys
+  (callsFile (more := ", 'assume': []"), "calls.json: unknown key 'assume'"),
+  (callsFile (more := ", 'memory': []"), "unknown key 'memory'"),
+  (callsFile (more := ", 'mayDiffer': []"), "unknown key 'mayDiffer'"),
+  (callsFile (function := with_ "'mayDiffer': []"), "function: unknown key 'mayDiffer'"),
+  (callsFile (left := "[{'at': '0x1000', 'code': ['00008067'], 'size': 4}]"), "left: entry 1: unknown key 'size'"),
+  (callsFile (function := onePart "'name':'x','at':'a0','bytes':1,'access':'read','use':'read'"),
+    "function: memory: entry 1: unknown key 'use'"),
+  (callsFile (calls := "[{'calls': []}]"), "calls: entry 1: unknown key 'calls'"),
+  (callsFile (function := compared) (more := ", 'calls': []"), "duplicate object key \"calls\""),
+  -- missing keys
+  ("{'format': 3}", "the key 'processor' is missing"),
+  ("{'format': 3, 'processor': 'rv32i', 'left': [], 'right': [], 'calls': []}", "the key 'function' is missing"),
+  (s!"\{'format': 3, 'processor': 'rv32i', 'function': {compared}, 'right': [], 'calls': []}",
+    "the key 'left' is missing"),
+  (s!"\{'format': 3, 'processor': 'rv32i', 'function': {compared}, 'left': [], 'calls': []}",
+    "the key 'right' is missing"),
+  (s!"\{'format': 3, 'processor': 'rv32i', 'function': {compared}, 'left': [], 'right': []}",
+    "the key 'calls' is missing"),
+  (callsFile (function := without "'name': 'f', "), "function: the key 'name' is missing"),
+  (callsFile (function := without "'left': '0x1000', "), "function: the key 'left' is missing"),
+  (callsFile (function := without "'right': '0x2000', "), "function: the key 'right' is missing"),
+  (callsFile (function := without "'arguments': ['a0'], "), "function: the key 'arguments' is missing"),
+  (callsFile (function := without ", 'results': ['a0']"), "function: the key 'results' is missing"),
+  (callsFile (left := "[{'code': []}]"), "left: entry 1: the key 'at' is missing"),
+  (callsFile (right := "[{'at': '0x2000'}]"), "right: entry 1: the key 'code' is missing"),
+  (callsFile (function := onePart "'at':'a0','bytes':1,'access':'read'"), "entry 1: the key 'name' is missing"),
+  (callsFile (function := onePart "'name':'x','bytes':1,'access':'read'"), "the key 'at' is missing"),
+  (callsFile (function := onePart "'name':'x','at':'a0','access':'read'"), "the key 'bytes' is missing"),
+  (callsFile (function := onePart "'name':'x','at':'a0','bytes':1"), "the key 'access' is missing"),
+  -- values of the wrong kind
+  (callsFile (function := "7"), "function: an object is needed here"),
+  (callsFile (function := compared.replace "'f'" "7"), "function: name: a string is needed here"),
+  (callsFile (function := compared.replace "'f'" "''"), "function: name: name must not be empty"),
+  (callsFile (function := compared.replace "'0x1000'" "4096"), "function: left: a string is needed here"),
+  (callsFile (function := compared.replace "'0x2000'" "'x'"), "function: right: 'x' is not a number"),
+  (callsFile (function := compared.replace "['a0'], 'res" "'a0', 'res"), "function: arguments: a list is needed"),
+  (callsFile (function := compared.replace "'results': ['a0']" "'results': [7]"),
+    "function: results: entry 1: a string is needed here"),
+  (callsFile (function := with_ "'mayRead': ['a9']"), "function: mayRead: entry 1: unknown register 'a9'"),
+  (callsFile (function := with_ "'memory': {}"), "function: memory: a list is needed here"),
+  (callsFile (function := with_ "'assume': {}"), "function: assume: a list is needed here"),
+  (callsFile (function := with_ "'stack': '32'"), "function: stack: a whole number from 0 to 4294967295"),
+  (callsFile (function := with_ "'stack': -1"), "function: stack: a whole number"),
+  (callsFile (function := with_ "'stack': 4294967296"), "function: stack: a whole number"),
+  (callsFile (function := with_ "'returns': 'false'"), "function: returns: true or false is needed"),
+  (callsFile (left := "{}"), "left: a list is needed here"),
+  (callsFile (right := "[7]"), "right: entry 1: an object is needed here"),
+  (callsFile (left := "[{'at': 4096, 'code': []}]"), "left: entry 1: at: a string is needed here"),
+  (callsFile (left := "[{'at': '0x1000', 'code': 7}]"), "left: entry 1: code: a list is needed here"),
+  (callsFile (left := "[{'at': '0x1000', 'code': 'missing.bin'}]"), "left: entry 1: code: "),
+  (callsFile (calls := "{}"), "calls: a list is needed here"),
+  (callsFile (processor := "'armv6-m'"), "format 3 is not supported for armv6-m"),
+  (callsFile (processor := "'other'"), "processor \"other\" is not supported"),
+  -- parts of memory
+  (callsFile (function := onePart "'name':'x','at':'a0','bytes':0,'access':'read'"),
+    "function: memory: entry 1: bytes must be a whole number from 1"),
+  (callsFile (calls := "[{'name': 'g', 'left': '0x2ffc', 'right': '0x3ffc', 'arguments': [], 'results': []," ++
+    "'memory': [{'name':'x','at':'a0','bytes':0,'access':'read'}]}]"),
+    "calls: entry 1: memory: entry 1: bytes must be a whole number from 1"),
+  (callsFile (function := onePart "'name':'x','at':'a0','bytes':1,'access':'bad'"),
+    "access must be read, write, fill or scratch"),
+  (callsFile (function := with_ ("'memory': [{'name':'x','at':'a0','bytes':1,'access':'read'}," ++
+    "{'name':'x','at':'a1','bytes':1,'access':'read'}]")), "function: memory: entry 2: part name 'x' is used twice"),
+  (callsFile (function := with_ "'assume': [{'apart': ['x', 'y']}]"), "function: assume: entry 1: unknown part 'x'"),
+  -- the function that is compared
+  (callsFile (function := with_ "'returns': false"),
+    "function: returns: the function that is compared cannot be one that never returns"),
+  (callsFile (function := compared.replace "0x1000" "0x1004"), "function: left: no piece of code begins at 0x00001004"),
+  (callsFile (function := compared.replace "0x2000" "0x1000"),
+    "function: right: no piece of code begins at 0x00001000"),
+  (callsFile (left := "[]"), "function: left: no piece of code begins"),
+  -- pieces of code
+  (callsFile (left := "[{'at': '0x1000', 'code': []}]"), "left: entry 1: a piece of code needs at least one"),
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x1009"}]"),
+    "left: entry 2: a piece of code cannot begin at an odd address"),
+  (callsFile (right := s!"[{calling "0x2000"}, {calling "0x2006"}]"),
+    "right: entry 2: the code overlaps that of entry 1"),
+  -- the second piece begins before the first and reaches into it
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x0ffa"}]"),
+    "left: entry 2: the code overlaps that of entry 1"),
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0x1000"}]"), "left: entry 2: the code overlaps"),
+  (callsFile (left := s!"[{calling "0x1000"}, {calling "0xfffffffc"}]"),
+    "left: entry 2: the code goes past the last address"),
+  -- named functions
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x4000"}, {only "g" "0x3004" "0x4004"}]"),
+    "calls: entry 2: the name 'g' is used twice"),
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x4000"}, {only "h" "0x3000" "0x4004"}]"),
+    "calls: entry 2: the left address 0x00003000 is used twice"),
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x4000"}, {only "h" "0x3004" "0x4000"}]"),
+    "calls: entry 2: the right address 0x00004000 is used twice"),
+  (callsFile (calls := s!"[{only "g" "0x1000" "0x4000"}]"),
+    "calls: entry 1: 'g' begins inside of the left code of the claim, at 0x00001000"),
+  (callsFile (calls := s!"[{only "g" "0x1006" "0x4000"}]"), "'g' begins inside of the left code"),
+  (callsFile (calls := s!"[{only "g" "0x3000" "0x2007"}]"),
+    "'g' begins inside of the right code of the claim, at 0x00002007")]
+
+/-- A full claim: two pieces of code on each side, and two named functions with all that can be said. -/
+def fullFile : String := "{'format': 3, 'processor': 'rv32imc',
+  'function': {'name': 'f', 'left': '0x1000', 'right': '8192', 'arguments': ['a0-a1'], 'mayRead': ['a2'],
+    'results': ['a0'], 'stack': 64, 'returns': true,
+    'memory': [{'name': 'in', 'at': 'a0', 'bytes': 8, 'access': 'read'},
+      {'name': 'out', 'at': 'a1', 'offset': -4, 'bytes': 4, 'access': 'write'}],
+    'assume': [{'register': 'a0', 'multipleOf': 4}, {'apart': ['in', 'out']}, {'register': 'a2', 'below': '9'}]},
+  'left': [{'at': '0x1000', 'code': ['ff010113', '7fd010ef', '00008067']},
+    {'at': '0x100c', 'code': 'ret.bin'}],
+  'right': [{'at': '0x2100', 'code': ['8082']}, {'at': '0x2000', 'code': ['02b50533', '7fd010ef', '8082']}],
+  'calls': [
+    {'name': 'g', 'left': '0x3000', 'right': '0x4000', 'arguments': ['a0'], 'results': ['a0', 'a1'], 'stack': 32,
+      'memory': [{'name': 'value', 'at': 'a1', 'offset': '0x10', 'bytes': 4, 'access': 'fill'},
+        {'name': 'more', 'at': 'sp', 'bytes': 8, 'access': 'scratch'}],
+      'assume': [{'register': 'a0', 'equals': '1'}]},
+    {'name': 'abort', 'left': '0x1010', 'right': '0x200a', 'arguments': [], 'results': [], 'returns': false}]}"
+
+/-- What `fullFile` means. -/
+def fullClaim : Calls.Claim where
+  function := {
+    name := "f", left := 0x1000#32, right := 0x2000#32, args := [10, 11], mayRead := [12], results := [10]
+    memory := [⟨10, 0#32, 8, .read⟩, ⟨11, 0xfffffffc#32, 4, .write⟩]
+    assume := [.multipleOf 10 4, .apart ⟨10, 0#32, 8, .read⟩ ⟨11, 0xfffffffc#32, 4, .read⟩, .below 12 9#32]
+    stack := 64 }
+  left := [⟨0x1000#32, [0xff010113#32, 0x7fd010ef#32, 0x00008067#32]⟩, ⟨0x100c#32, [0x00008067#32]⟩]
+  right := [⟨0x2100#32, [0x8082#16]⟩, ⟨0x2000#32, [0x02b50533#32, 0x7fd010ef#32, 0x8082#16]⟩]
+  calls := [
+    { name := "g", left := 0x3000#32, right := 0x4000#32, args := [10], results := [10, 11], stack := 32
+      memory := [⟨11, 0x10#32, 4, .fill⟩, ⟨2, 0#32, 8, .scratch⟩], assume := [.eq 10 1#32] },
+    { name := "abort", left := 0x1010#32, right := 0x200a#32, args := [], results := [], returns := false }]
+
+/-- What `matchmark show` prints for a claim with every way to get to another function. -/
+def shownFile : String := "{'format': 3, 'processor': 'rv32ic',
+  'function': {'name': 'f\\nLeft:', 'left': '0x1000', 'right': '0x2000', 'arguments': [], 'results': []},
+  'left': [{'at': '0x1000', 'code': ['100000ef', '00a000ef', '7fd010ef', '00050763', '00a0006f', '2031', '00000013']},
+    {'at': '0x1100', 'code': ['8082']}],
+  'right': [{'at': '0x2000', 'code': ['00050463', '00008067']}],
+  'calls': [{'name': 'g', 'left': '0x101a', 'right': '0x2008', 'arguments': ['a0'], 'mayRead': ['a1'], 'results': [],
+    'memory': [{'name': 'x', 'at': 'a2', 'bytes': 1, 'access': 'write'}]}]}"
+
+/-- Claims with calls: what is read, what is refused, and what is shown. -/
+def calls (dir : System.FilePath) : IO Result := do
+  let path := dir / "calls.json"
+  let load (text : String) : IO (Except String Matchmark.ClaimFile.Asked) := do
+    IO.FS.writeFile path (text.replace "'" "\"")
+    return (← (Matchmark.ClaimFile.load path).toBaseIO).mapError toString
+  let refusals ← refusedCalls.mapM fun (text, message) => do
+    match ← load text with
+    | .ok _ => return check s!"{text} is refused" false
+    | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
+  let full := match ← load fullFile with
+    | .ok (.calls c none) => check s!"the full claim is read as {repr c}" (c == fullClaim)
+    | _ => check "the full claim is read" false
+  -- right behind the code is not inside of it, and pieces may touch
+  let next := match ← load (callsFile (left := s!"[{calling "0x1000"}, {calling "0x1008"}]")
+      (calls := s!"[{only "g" "0x1010" "0x2008"}]")) with
+    | .ok (.calls ..) => true
+    | _ => false
+  let none_ := match ← load (callsFile (calls := "[]")) with
+    | .ok (.calls c _) => c.calls.isEmpty
+    | _ => false
+  let multiply := callsFile (right := s!"[{calling "0x2000"}, \{'at': '0x2008', 'code': ['00008067', '02b57533']}]")
+  let lacks := match ← load multiply with
+    | .ok (.calls _ (some reason)) => reason.startsWith
+        "rv32i processors do not have instruction 2 of the right code at 0x00002008, 02b57533"
+    | _ => false
+  let has := match ← load (multiply.replace "rv32i" "rv32im") with
+    | .ok (.calls _ none) => true
+    | _ => false
+  let oldKeys := [(file (more := ", 'calls': []"), "unknown key 'calls'"),
+    (file (more := ", 'function': {}"), "unknown key 'function'"),
+    (file (format := "2") (more := ", 'calls': []"), "unknown key 'calls'"),
+    (file (format := "2") (more := ", 'memory':[{'name':'x','at':'a0','bytes':1,'access':'fill'}]"),
+      "memory: entry 1: access must be read, write or scratch"),
+    (file (format := "4"), "format 4 is not supported, only formats 1, 2 and 3")]
+  let old ← oldKeys.mapM fun (text, message) => do
+    match ← load text with
+    | .ok _ => return check s!"{text} is refused" false
+    | .error e => return check s!"{text} is refused with '{message}', not with '{e}'" (e.contains message)
+  -- all that reads claims without calls refuses one with them
+  IO.FS.writeFile path (fullFile.replace "'" "\"")
+  let without_ := match ← (loadAny path).toBaseIO with
+    | .ok _ => false
+    | .error e => e.toString.contains "the claim has calls"
+  let shownAs (text : String) : IO String := do
+    let .ok asked ← load text | return "not read"
+    return Matchmark.Show.asked asked
+  let shown ← shownAs shownFile
+  let expected := "Compared function: f?Left:: left at 0x00001000, right at 0x00002000
+  reads: none
+  may read: none
+  returns something in: none
+  memory: none
+  at each call: none
+  stack: 0 bytes below the stack pointer
+Named function: g: left at 0x0000101a, right at 0x00002008
+  reads: a0
+  may read: a1
+  returns something in: none
+  memory: 1 byte from a2 (read and written)
+  at each call: none
+  stack: 0 bytes below the stack pointer
+Left:
+  0x00001000  100000ef  jal ra, 256  calls the code at 0x00001100
+  0x00001004  00a000ef  jal ra, 10  calls 0x0000100e, where the claim has no code and no function
+  0x00001008  7fd010ef  jal ra, 8188  calls 0x00003004, where the claim has no code and no function
+  0x0000100c  00050763  beq a0, zero, 14  if taken, calls g (registers: a0; may read: a1; memory: 1 byte from a2 (read and written))
+  0x00001010  00a0006f  j 10  calls g (registers: a0; may read: a1; memory: 1 byte from a2 (read and written))
+  0x00001014  2031      jal ra, 12  calls 0x00001020, where the claim has no code and no function
+  0x00001016  00000013  addi zero, zero, 0  then calls g (registers: a0; may read: a1; memory: 1 byte from a2 (read and written))
+  0x00001100  8082      ret
+Right:
+  0x00002000  00050463  beq a0, zero, 8  if taken, calls g (registers: a0; may read: a1; memory: 1 byte from a2 (read and written))
+  0x00002004  00008067  ret
+"
+  let fullShown ← shownAs fullFile
+  let mentions := [
+    "  reads: a0-a1\n  may read: a2\n  returns something in: a0\n",
+    "  memory: 8 bytes from a0 (read), 4 bytes from a1 - 4 (read and written)\n",
+    "  at each call: a0 a multiple of 4, no byte in both the 8 bytes from a0 and the 4 bytes from a1 - 4, " ++
+      "a2 below 0x00000009 (unsigned)\n  stack: 64 bytes",
+    "  memory: 4 bytes from a1 + 16 (written in full, not read), 8 bytes from sp (read, what is left there does " ++
+      "not count)\n  at each call: a0 = 0x00000001\n",
+    "  stack: 0 bytes below the stack pointer\n  never returns\nLeft:\n",
+    "  0x0000100c  00008067  ret\nRight:\n  0x00002100  8082      ret\n  0x00002000  02b50533  mul a0, a0, a1\n"]
+  return .all <| refusals ++ old ++ [
+    full,
+    check "a named function and a piece may begin right behind a piece" next,
+    check "a claim with calls may name no function" none_,
+    check "rv32i gets the reason against a multiplication in a claim with calls" lacks,
+    check "rv32im has multiplications in a claim with calls" has,
+    check "a claim with calls is not read as one without" without_,
+    check s!"a claim with calls is shown:\n{shown}" (shown.startsWith expected)] ++
+    mentions.map (fun text => check s!"show prints {text}:\n{fullShown}" (fullShown.contains text))
+
 def suite : Suite where
   name := "claim files"
   run _ := IO.FS.withTempDir fun dir => do
@@ -369,6 +631,7 @@ def suite : Suite where
     -- Windows has no mkfifo; its named pipes have a different interface.
     let pipe ← if System.Platform.isWindows then pure (check "named pipes need mkfifo" true) else fromPipe dir
     return .all <| [
+      ← calls dir,
       check "offset and size limits are accepted" limitsCorrect,
       check "rendered unlisted parts are rejected" missingPartRejected,
       check "format 1 rejects memory" oldMemoryRejected,
