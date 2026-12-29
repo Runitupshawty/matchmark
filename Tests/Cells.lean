@@ -23,8 +23,8 @@ open Matchmark Matchmark.Prove Matchmark.Prove.Sat RV32 Samples Place Code
 
 /-! ## What is said about cells -/
 
-private def wordAt (reg : Reg) (offset : Word) : Cell := ⟨reg, offset, true⟩
-private def byteAt (reg : Reg) (offset : Word) : Cell := ⟨reg, offset, false⟩
+def wordAt (reg : Reg) (offset : Word) : Cell := ⟨reg, offset, true⟩
+def byteAt (reg : Reg) (offset : Word) : Cell := ⟨reg, offset, false⟩
 
 /-- Around zero, and where a sum of two of them passes 2 ^ 32 -/
 private def offsets : List Word := [-20, -8, -4, -3, -1, 0, 1, 2, 3, 4, 5, 8, 12, 0x7ffffffc, 0x80000000]
@@ -194,7 +194,7 @@ private def texts : List (Cell × String) :=
 /-! ## Made-up code -/
 
 /-- Memory with these numbers in these cells, and something else everywhere around them. -/
-private def memoryWith (r : Regs) (cells : List (Cell × Word)) : Mem :=
+def memoryWith (r : Regs) (cells : List (Cell × Word)) : Mem :=
   cells.foldl (fun m (cell, v) => writeMem m (cell.address r) v cell.size) fun a => a.setWidth 8 ^^^ 0x5a#8
 
 /-- Four words from `a0`. -/
@@ -436,7 +436,8 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
   let four := ", and no condition says that this is a multiple of 4"
   let same (other : String) := s!". Another load or store uses the four bytes at {other}, and no condition keeps " ++
     "the two apart, so Matchmark cannot say what the store changes"
-  let calculated := "loads from an address that is not a register's first value plus a constant"
+  let elsewhere (address : String) := s!"loads from {address}, and the claim names no part of memory that has all of " ++
+    "these bytes"
   [("no condition on the register", inMemory (pair .write) [sw a1 0 a0] [sw a1 0 a0] [] [], "left", 1, sw a1 0 a0,
       "stores to the four bytes at a0" ++ four),
     ("a condition on another register", inMemory (pair .write) [lw a1 0 a0] [lw a1 0 a0] [] [fourAt a1], "left", 1,
@@ -460,10 +461,12 @@ private def refused : List (String × Claim × String × Nat × Word × String) 
     ("a store beside a fixed address", inMemory [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .write⟩] [lw a2 0 a0, sw a2 0 a1]
       [lw a2 0 a0, sw a2 0 a1] [] [.eq a0 0x40010000, fourAt a1], "left", 2, sw a2 0 a1,
       "stores to the four bytes at a1" ++ same "0x40010000"),
-    ("a sum of two registers as an address", one [add a5 a0 a1, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
-    ("an address from memory", one [lw a5 0 a0, lw a2 0 a5], "left", 2, lw a2 0 a5, calculated),
+    ("a sum of two registers as an address", one [add a5 a0 a1, lw a2 0 a5], "left", 2, lw a2 0 a5,
+      elsewhere "0x00000008"),
+    ("an address from memory", one [lw a5 0 a0, lw a2 0 a5], "left", 2, lw a2 0 a5,
+      elsewhere "0x00000000"),
     ("an address that is known on one of two ways", one [beq a1 zero 8, add a0 a0 a1, lw a2 0 a0], "left", 3,
-      lw a2 0 a0, calculated),
+      lw a2 0 a0, elsewhere "0x00000008"),
     ("no memory", inMemory [] [lw a2 0 a0] [lw a2 0 a0], "left", 1, lw a2 0 a0,
       "uses memory, and the claim names none"),
     ("a byte behind the part", one [lbu a1 8 a0], "left", 1, lbu a1 8 a0,
@@ -522,7 +525,7 @@ private def copyOnce : List Word := [lbu t0 0 a0, sb t0 1 a0, lbu t1 1 a0, bne t
 /-- What comes before that, and how many steps all of it takes. The two bytes in the second case may be the same one. -/
 private def beforeCopy : List (List Word × Nat) := [([], 5), ([lbu a2 0 a2, lbu a3 0 a3], 7)]
 
-/-- Code that loads from the address in a word, if that is not zero. No proof of equivalence follows that load. -/
+/-- Code that loads from the address in a word, if that is not zero. No proof follows that load to other memory. -/
 private def loadsThere : Claim :=
   let code := [lw a1 0 a0, beq a1 zero 8, lw a1 0 a1]
   inMemory (pair .read) code code
@@ -613,10 +616,14 @@ def suite : Suite where
           found.toOption.map (fun plans => (plans.left, plans.right)) ==
             some ({ steps := [steps] }, { steps := [steps] }),
       check "a run with a word that is zero has a plan" (withAddress [] == none),
-      check s!"a run with another word has a reason: {withAddress [4, 16]}" <| withAddress [4, 16] == some
-        ("With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = 04 10, all other memory 0, " ++
-          "the left code gets to instruction 3, 0005a583, which loads from an address that is not a register's " ++
-          "first value plus a constant."),
+      check "a run with the address of the next word has a plan" (withAddress [4, 16] == none),
+      .all <| [([0, 32], "00 20", "loads from 0x00002000, and the claim names no part of memory that has all of these bytes"),
+          ([5, 16], "05 10", "loads from 0x00001005, and the claim names no part of memory that has all of these bytes"),
+          ([1, 16], "01 10", "loads from the four bytes at a0 + 1, and no condition says that this is a multiple of 4")].map
+        fun (bytes, shown, why) =>
+          check s!"a run with another word has a reason: {withAddress bytes}" <| withAddress bytes == some
+            (s!"With a0 = 0x00001000, all other registers 0, memory at 0x00001000 = {shown}, all other memory 0, " ++
+              s!"the left code gets to instruction 3, 0005a583, which {why}."),
       .all <| settled.map fun (label, c) => check s!"{label}: the solver has something to do" <|
         (question c).any (·.cnf.clauses.any (·.isEmpty)),
       .all <| proved.map fun (label, c) => check s!"{label}: the solver has nothing to do" <|

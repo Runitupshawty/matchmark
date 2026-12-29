@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0x00001000 (all other registers zero), 01 in memory at 0x00001004 and zero everywhere else; x10 is 0x00000000 on the left and 0x00000001 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "One side reads the element of a table of 16 words behind the one that the other side reads."
+}

@@ -71,7 +71,7 @@ outside of what the claim names gets no verdict.
 - [x] Parts of memory in the model and in claim files
 - [x] Proofs about loads and stores at a register's first value plus a constant
 - [x] Stores to several buffers that the claim keeps apart
-- [ ] Proofs about [calculated addresses](../tasks/calculated-addresses.md)
+- [x] Proofs about addresses that depend on the input, as in a [table lookup](how-it-works.md#tables)
 - [x] Loads and stores in the [search for differences](how-it-works.md#differences-in-memory)
 - [ ] Loops without a known limit
 

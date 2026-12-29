@@ -2,7 +2,7 @@
 title: Prove claims about table lookups
 milestone: 3
 order: 135
-status: open
+status: done
 needs: prove-memory, branches-out-of-the-code
 size: medium
 touches: Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/design/beyond-straight-line.md, examples

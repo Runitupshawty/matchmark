@@ -46,7 +46,8 @@ private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :
   let room := Sat.depthFor families
   let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32, {cell.word}⟩"
   let part (a : Sat.Apart) := s!"⟨{a.first}, {a.last}, {a.reg}, {a.down}⟩"
-  let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}, {p.apart.map part}, {p.split}⟩"
+  let table (t : Sat.Table) := s!"⟨{t.index}, {t.reg.toNat}#5, {t.first.toNat}#32, {t.count}⟩"
+  let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}, {p.apart.map part}, {p.split}, {p.tables.map table}⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
     lemmas :=

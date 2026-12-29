@@ -18,6 +18,7 @@ Read [Proofs from a SAT solver](../../../../../docs/how-it-works.md#proofs-from-
 | Reused comparison or choice | `Paths.equal`, `Paths.choose` in [Place.lean](../../../Sat/Place.lean) | `Paths.equal_holds`, `Paths.choose_holds` | [Place.lean](../../../../../Tests/Place.lean) |
 | Another path | `Paths.along` in [Paths.lean](../../../Sat/Paths.lean) | `Paths.along_fits` | [Paths.lean](../../../../../Tests/Paths.lean) |
 | What code may do with a cell of memory | `layout` in [Memory.lean](../../../Sat/Memory.lean) | `layout_holds` | [Cells.lean](../../../../../Tests/Cells.lean) |
+| Loads and stores in a table | `Paths.lookup` in [Lookup.lean](../../../Sat/Lookup.lean) | `Paths.lookup_holds` | [Tables.lean](../../../../../Tests/Tables.lean) |
 | Loop plan and list of cells | [Plan.lean](../../../Sat/Plan.lean) | no proof there | [Plan.lean](../../../../../Tests/Plan.lean) |
 | Order in which places are followed | `turns` in [Turns.lean](../../../Sat/Turns.lean) | no proof there | [Turns.lean](../../../../../Tests/Turns.lean) |
 | Results that make two places | `bit?` in [Paths.lean](../../../Sat/Paths.lean) | `bit_holds` | [Paths.lean](../../../../../Tests/Paths.lean), [Apart.lean](../../../../../Tests/Apart.lean) |

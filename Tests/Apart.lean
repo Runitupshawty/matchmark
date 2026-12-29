@@ -397,8 +397,8 @@ private def otherSide : Result :=
   | .error why => check s!"an address that the other side has as a number: {why}" false
 
 /--
-With too many addresses of this kind or too many places there is no plan, and neither if the address depends on a
-number that is not 0 or 1. The reason names the first address.
+With too many addresses of this kind or too many places there is no plan, and the reason names the first address. If
+the address depends on a number that is not 0 or 1, nothing stays apart, but the load has a table.
 -/
 private def noPlan : Result :=
   let one := [addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lw a3 0 a4]
@@ -411,7 +411,10 @@ private def noPlan : Result :=
     | .ok _ => check name false
     | .error why => check s!"{name}: {why}" (why.contains reason)
   .all [none "17 addresses" (plans addresses [[]]) "the left code gets to instruction 4,",
-    none "a number that is 0 or 2" (plans twoOrNone [[]]) "the left code gets to instruction 3,",
+    match plans twoOrNone [[]] with
+    | .ok { left, .. } => check s!"a number that is 0 or 2: {repr left}" <|
+      left.apart == [] && left.split == [] && left.tables == [{ index := 2, reg := a0, first := 0, count := 4 }]
+    | .error why => check s!"a number that is 0 or 2: {why}" false,
     none lists.name (plans places lists.bytes) "the left code gets to instruction 5,"]
 
 /-- Sums for the order of the places: row `48 + n` holds the number `n`. -/
