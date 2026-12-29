@@ -207,7 +207,8 @@ The fixed-seed sample has 208 runs each of `adds`, `subs`, `movs`, `ands`, `lsrs
 constant, each of the five comparison forms, each of `lsls`, `asrs` and `rors` by a register, each of
 `adcs` and `sbcs`, and each of `sxtb`, `sxth`, `uxtb`, `uxth`, `rev`, `rev16` and `revsh`. `mov`, `add` and
 `add` with numbers whose sum carries each run once with every pair of registers from r0 to r14, and `nop` 16
-times. With the 1,225 runs with extreme numbers below, `arm-execute.txt` holds 8,988 runs. Register shifts cover boundary amounts, random high amount bits and register aliases.
+times. With the 1,225 runs with extreme numbers below, `arm-execute.txt` holds 8,988 runs. Register shifts cover
+boundary amounts, random high amount bits and register aliases.
 The comparisons include all 161
 covered high-register pairs, equal values, borrows, carries and signed overflow. The sums with a constant
 include numbers around each constant. The shifts with a
