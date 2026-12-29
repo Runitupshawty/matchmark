@@ -2,9 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Calls
-import Matchmark.Prove.CallCheck
-import Matchmark.Prove.Sat.Half
+import Matchmark.Prove.Sat.Keys
 import Matchmark.Prove.Sat.Paths
 
 /-!
@@ -35,32 +33,65 @@ def Half.key (h : Half) (f : Function) (s : Paths) (reg : Reg) (offset : Word) :
   (Total.ofRow s.sums (h.row reg.toNat)).bind fun t => (Total.alone 12 t).bind fun y =>
     ready (y % 32) fun i => bif (startRow f h.shift i).beq y then some (keyOf i (.ofNat 32 t + offset)) else none
 
-/-- Whether these `n` bytes are in the highest `stack` bytes below the first value of the stack pointer. -/
-def inFrame (stack k n : Nat) : Bool :=
-  (k / 4294967296).beq 2 && (4294967296 - stack).ble (k % 4294967296) && (k % 4294967296 + n).ble 4294967296
-
-/-- The keys of `n` bytes that follow each other. -/
-def keysFrom (k n : Nat) : List Nat := (List.range n).map (k + ·)
+/--
+Bytes that are the same on both sides, unless one of the sides has a cell for the byte. The numbers are the keys of the
+first byte, on the side that runs and on the one that waits.
+-/
+structure Tie where
+  own : Nat
+  other : Nat
+  size : Nat
 
 /-- The two sides, the one that runs and the one that waits. -/
 structure Two where
   own : Half
   other : Half
   rows : Paths
+  ties : List Tie
 
-/-- Gets ready for a load or store of `n` bytes. It is `none` if the code may perhaps not do that. -/
-def Two.reach (f : Function) (t : Two) (k n : Nat) : Option Two :=
-  bif inFrame f.stack k n && (k % n).beq 0 then some t else none
+/-- Whether none of these `n` bytes has a cell, whatever the registers held at the start. -/
+def Half.clear (h : Half) (f : Function) (k n : Nat) : Bool := h.cells.all fun c => separate f k n c.1 1
+
+/-- Bytes that a store to these `n` bytes may have changed are not known. -/
+def Half.blur (h : Half) (f : Function) (k n : Nat) : Half :=
+  bif h.clear f k n then h
+  else { h with cells := h.cells.map fun c => bif separate f k n c.1 1 then c else (c.1, none) }
+
+/-- The key on the other side of the byte with key `k`. -/
+def Tie.partner (tie : Tie) (k : Nat) : Option Nat :=
+  bif (tie.own / 4294967296).beq (k / 4294967296) && (keyFrom tie.own k).blt tie.size then
+    some (keyPlus tie.other (keyFrom tie.own k))
+  else none
+
+/-- If the byte is the same on both sides, it gets one row for both. -/
+def Two.meet (f : Function) (t : Two) (k : Nat) : Option Two :=
+  match t.ties.findSome? fun tie => (tie.partner k).bind fun k' =>
+      bif t.own.clear f k 1 && t.other.clear f k' 1 then some k' else none with
+  | some k' => match t.rows.unknownByte with
+    | (z, rows) => some { t with
+        own := { t.own with cells := (k, some z) :: t.own.cells }
+        other := { t.other with cells := (k', some z) :: t.other.cells }
+        rows }
+  | none => some t
+
+def Two.meets (f : Function) : List Nat → Two → Option Two
+  | [], t => some t
+  | k :: ks, t => (t.meet f k).bind (meets f ks)
 
 /-- One instruction that neither jumps nor returns. -/
 def Two.exec (f : Function) (t : Two) : Instr → Option Two
   | .load op rd rs1 offset =>
-    (t.own.key f t.rows rs1 offset).bind fun k => ready k fun k => (t.reach f k op.size).bind fun t =>
-      (t.own.load t.rows op rd (keysFrom k op.size)).map fun (own, rows) => { t with own, rows }
+    (t.own.key f t.rows rs1 offset).bind fun k => ready k fun k =>
+      bif mayUse f k op.size false then
+        (t.meets f (keysFrom k op.size)).bind fun t =>
+          (t.own.load t.rows op rd (keysFrom k op.size)).map fun (own, rows) => { t with own, rows }
+      else none
   | .store op rs1 rs2 offset =>
-    (t.own.key f t.rows rs1 offset).bind fun k => ready k fun k => (t.reach f k op.size).map fun t =>
-      match t.own.store t.rows rs2 (keysFrom k op.size) with
-      | (own, rows) => { t with own, rows }
+    (t.own.key f t.rows rs1 offset).bind fun k => ready k fun k =>
+      bif mayUse f k op.size true then
+        match (t.own.blur f k op.size).store t.rows rs2 (keysFrom k op.size) with
+        | (own, rows) => some { t with own, rows }
+      else none
   | .branch .. | .jump .. | .ret => none
   | i => (t.own.calculate t.rows i).map fun (own, rows) => { t with own, rows }
 
@@ -125,15 +156,21 @@ inductive Where.Stands (vs : List Word) (s : RV32.State) : Where → Point → P
 /-- The bytes of memory, by their keys. -/
 def bytesOf (r : Regs) (m : Mem) (k : Nat) : BitVec 8 := m (keyAddress r k)
 
-/-- No row holds the byte at this address. -/
-def Half.Free (h : Half) (r : Regs) (a : Word) : Prop := ∀ k z, (k, some z) ∈ h.cells → a ≠ keyAddress r k
+/-- The byte at this address has no cell. -/
+def Half.Free (h : Half) (r : Regs) (a : Word) : Prop := ∀ c ∈ h.cells, a ≠ keyAddress r c.1
+
+/-- The byte at `a` on one side and the byte at `b` on the other are the same, if they have no cells. -/
+inductive Tied (S T : Stack) (r q : Regs) (ties : List Tie) : Word → Word → Prop
+  | outside {a : Word} (left : ¬ S.Has a) (right : ¬ T.Has a) : Tied S T r q ties a a
+  | tie {tie : Tie} (mem : tie ∈ ties) {j : Nat} (hj : j < tie.size) :
+      Tied S T r q ties (keyAddress r tie.own + .ofNat 32 j) (keyAddress q tie.other + .ofNat 32 j)
 
 /-- What is true of one side between two calls. It began in `s₀`, on the stack `S`. -/
 structure Half.At (f : Function) (S : Stack) (s₀ : RV32.State) (vs : List Word) (h : Half) (now : RV32.State) :
     Prop where
   holds : h.Holds vs now.regs (bytesOf s₀.regs now.mem)
   start : ∀ i : Reg, Puts vs (startRow f h.shift i.toNat) (read s₀.regs i)
-  keys : ∀ k z, (k, some z) ∈ h.cells → inFrame f.stack k 1 = true
+  keys : ∀ c ∈ h.cells, Here f c.1 1
 
 /-- What is true of both sides. The one that runs is in the state `now`, and the other one in the state `wait`. -/
 structure Two.Holds (f : Function) (S T : Stack) (s₀ t₀ : RV32.State) (vs : List Word) (t : Two)
@@ -142,8 +179,9 @@ structure Two.Holds (f : Function) (S T : Stack) (s₀ t₀ : RV32.State) (vs : 
   rows : t.rows.Sound vs anywhere
   own : t.own.At f S s₀ vs now
   other : t.other.At f T t₀ vs wait
-  /-- memory outside of the stacks is the same, apart from the bytes in rows of their own -/
-  same : ∀ a, ¬ S.Has a → ¬ T.Has a → t.own.Free s₀.regs a → t.other.Free t₀.regs a → now.mem a = wait.mem a
+  same : ∀ a b, Tied S T s₀.regs t₀.regs t.ties a b → t.own.Free s₀.regs a → t.other.Free t₀.regs b →
+    now.mem a = wait.mem b
+  tied : ∀ tie ∈ t.ties, Here f tie.own tie.size ∧ Here f tie.other tie.size
 
 /-- Some numbers fit the rows. They need not be those of a run. -/
 structure Two.Filled (vs : List Word) (t : Two) : Prop where
@@ -178,35 +216,7 @@ theorem Half.key_holds {reg : Reg} {offset : Word} {k : Nat} (sound : s.Sound vs
   rw [small] at this
   rw [this, ← start, ← now', total, BitVec.add_assoc]
 
-/-! ### Keys and addresses -/
-
-theorem keyAddress_add (r : Regs) (k j : Nat) (fits : k % 4294967296 + j < 4294967296) :
-    keyAddress r (k + j) = keyAddress r k + .ofNat 32 j := by
-  have : (k + j) / 4294967296 = k / 4294967296 := by omega
-  rw [keyAddress, keyAddress, this, BitVec.ofNat_add, BitVec.add_assoc]
-
-/-- An address in the stack frame, counted from the first stack pointer. -/
-theorem frame_address {stack k n : Nat} {r : Regs} (frame : inFrame stack k n = true)
-    (room : stack ≤ (read r 2#5).toNat) :
-    k / 4294967296 = 2 ∧ 4294967296 - stack ≤ k % 4294967296 ∧ k % 4294967296 + n ≤ 4294967296 ∧
-      (0 < n → (keyAddress r k).toNat + 4294967296 = (read r 2#5).toNat + k % 4294967296) := by
-  simp only [inFrame, Bool.and_eq_true, Nat.ble_eq] at frame
-  obtain ⟨⟨reg, low⟩, high⟩ := frame
-  have reg : k / 4294967296 = 2 := Nat.eq_of_beq_eq_true reg
-  refine ⟨reg, low, high, fun some => ?_⟩
-  have := (read r 2#5).isLt
-  rw [keyAddress, reg, BitVec.toNat_add, BitVec.toNat_ofNat]
-  show ((read r 2#5).toNat + _) % _ + _ = _
-  omega
-
-theorem keysFrom_get {k n j x : Nat} (hx : (keysFrom k n)[j]? = some x) : x = k + j ∧ j < n := by
-  obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.1 hx
-  simp [keysFrom] at hlt ⊢
-  exact hlt
-
-theorem keysFrom_length (k n : Nat) : (keysFrom k n).length = n := by simp [keysFrom]
-
-theorem keysFrom_mem {k n x : Nat} : x ∈ keysFrom k n ↔ ∃ j < n, k + j = x := by simp [keysFrom]
+/-! ### One instruction -/
 
 /-- What a load of keys that follow each other reads. -/
 theorem valueOf_keysFrom {r : Regs} {m : Mem} {k n : Nat} (few : n ≤ 4) (fits : k % 4294967296 + n ≤ 4294967296) :
@@ -234,54 +244,150 @@ theorem valueOf_keysFrom {r : Regs} {m : Mem} {k n : Nat} (few : n ≤ 4) (fits 
     have := same (j + 1) (Nat.succ_lt_succ hj)
     rwa [add_next a, add_next b] at this
 
-/-- Two bytes of the stack frame at one address have the same key. -/
-theorem frame_unique {stack k k' : Nat} {r : Regs} (frame : inFrame stack k 1 = true)
-    (frame' : inFrame stack k' 1 = true) (room : stack ≤ (read r 2#5).toNat)
-    (same : keyAddress r k = keyAddress r k') : k = k' := by
-  obtain ⟨reg, _, _, address⟩ := frame_address frame room
-  obtain ⟨reg', _, _, address'⟩ := frame_address frame' room
-  have := address Nat.one_pos
-  have := address' Nat.one_pos
-  rw [same] at *
-  omega
+theorem of_bif {α : Type} {b : Bool} {x : Option α} {y : α} (h : (bif b then x else none) = some y) :
+    b = true ∧ x = some y := by
+  cases b with
+  | true => exact ⟨rfl, h⟩
+  | false => cases h
 
-theorem inFrame_byte {stack k n j : Nat} (frame : inFrame stack k n = true) (hj : j < n) :
-    inFrame stack (k + j) 1 = true := by
-  simp only [inFrame, Bool.and_eq_true, Nat.ble_eq] at *
-  obtain ⟨⟨reg, low⟩, high⟩ := frame
-  have reg := Nat.eq_of_beq_eq_true reg
-  exact ⟨⟨by rw [show (k + j) / 4294967296 = 2 by omega]; rfl, by omega⟩, by omega⟩
+theorem Half.clear_holds {k n j : Nat} (ready : f.Ready S s₀.regs) (keys : ∀ c ∈ h.cells, Here f c.1 1)
+    (here : Here f k n) (clear : h.clear f k n = true) (hj : j < n) :
+    h.Free s₀.regs (keyAddress s₀.regs k + .ofNat 32 j) := fun c mem => by
+  have := separate_holds ready here (keys c mem) (List.all_eq_true.1 clear c mem) hj Nat.one_pos
+  rwa [BitVec.add_zero] at this
 
-/-! ### One instruction -/
+theorem Half.blur_cells {k n : Nat} :
+    (∀ c ∈ (h.blur f k n).cells, ∃ c' ∈ h.cells, c.1 = c'.1 ∧ (c.2 = none ∨ c = c' ∧ separate f k n c.1 1 = true)) ∧
+      ∀ c ∈ h.cells, ∃ c' ∈ (h.blur f k n).cells, c'.1 = c.1 := by
+  unfold Half.blur
+  cases clear : h.clear f k n with
+  | true => exact ⟨fun c mem => ⟨c, mem, rfl, .inr ⟨rfl, List.all_eq_true.1 clear c mem⟩⟩, fun c mem => ⟨c, mem, rfl⟩⟩
+  | false =>
+    rw [Bool.cond_false]
+    refine ⟨fun c mem => ?_, fun c mem => ⟨_, List.mem_map.2 ⟨c, mem, rfl⟩, ?_⟩⟩
+    · obtain ⟨c', old, rfl⟩ := List.mem_map.1 mem
+      refine ⟨c', old, ?_⟩
+      cases apart : separate f k n c'.1 1
+      · exact ⟨rfl, .inl rfl⟩
+      · exact ⟨rfl, .inr ⟨rfl, apart⟩⟩
+    · cases separate f k n c.1 1 <;> rfl
 
-theorem Two.reach_same {k n : Nat} (hr : t.reach f k n = some t') :
-    t' = t ∧ inFrame f.stack k n = true ∧ k % n = 0 := by
-  unfold Two.reach at hr
-  cases ok : inFrame f.stack k n && (k % n).beq 0 <;> rw [ok] at hr <;> cases hr
-  have ⟨frame, whole⟩ := Bool.and_eq_true_iff.1 ok
-  exact ⟨rfl, frame, Nat.eq_of_beq_eq_true whole⟩
+theorem Half.blur_shift {k n : Nat} : (h.blur f k n).shift = h.shift ∧ (h.blur f k n).row = h.row := by
+  unfold Half.blur
+  cases h.clear f k n <;> exact ⟨rfl, rfl⟩
 
-/-- The code may use the stack frame. -/
-theorem frame_allowed {k n : Nat} {store : Bool} (ready : f.Ready S s₀.regs) (frame : inFrame f.stack k n = true)
-    (whole : k % n = 0) (hn : n = 1 ∨ n = 2 ∨ n = 4) :
-    allowed (f.regions s₀.regs) (keyAddress s₀.regs k) n store = true := by
-  have room : f.stack ≤ (read s₀.regs 2#5).toNat := Nat.le_of_add_left_le ready.room
-  obtain ⟨reg, low, high, address⟩ := frame_address frame room
-  have address := address (by omega)
-  have aligned := ready.aligned
-  have := (read s₀.regs 2#5).isLt
-  simp only [allowed, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by rcases hn with rfl | rfl | rfl <;> omega, List.any_eq_true.2 ⟨_, .head _, ?_⟩⟩
-  simp only [Bool.or_true, Bool.and_true, decide_eq_true_eq, Region.Has]
-  rw [BitVec.toNat_sub, BitVec.toNat_sub, BitVec.toNat_ofNat]
-  omega
+theorem Half.Holds.blur {k n : Nat} {r : Regs} {val : Nat → BitVec 8} (holds : h.Holds vs r val) :
+    (h.blur f k n).Holds vs r val :=
+  ⟨fun i => by rw [blur_shift.2]; exact holds.reg i, fun k z mem => by
+    obtain ⟨c, old, _, no | ⟨rfl, _⟩⟩ := blur_cells.1 _ mem
+    · cases no
+    · exact holds.cell k z old⟩
+
+theorem Tie.partner_holds {tie : Tie} {k k' : Nat} (hk : tie.partner k = some k') : ∃ j < tie.size,
+    k' = keyPlus tie.other j ∧ (∀ r, keyAddress r k = keyAddress r tie.own + .ofNat 32 j) ∧
+      ∀ r, keyAddress r k' = keyAddress r tie.other + .ofNat 32 j := by
+  unfold Tie.partner at hk
+  cases ok : (tie.own / 4294967296).beq (k / 4294967296) && (keyFrom tie.own k).blt tie.size <;> rw [ok] at hk <;>
+    cases hk
+  obtain ⟨reg, small⟩ := Bool.and_eq_true_iff.1 ok
+  exact ⟨_, by simpa [Nat.blt_eq] using small, rfl, fun r => keyAddress_from r (Nat.eq_of_beq_eq_true reg),
+    fun r => keyAddress_plus r ..⟩
+
+/-- What `meet` finds. -/
+theorem Two.meet_eq {k : Nat} (run : t.meet f k = some t') : t' = t ∨ ∃ tie ∈ t.ties, ∃ k', tie.partner k = some k' ∧
+    t.own.clear f k 1 = true ∧ t.other.clear f k' 1 = true ∧
+      t' = ⟨{ t.own with cells := (k, some t.rows.unknownByte.1) :: t.own.cells },
+        { t.other with cells := (k', some t.rows.unknownByte.1) :: t.other.cells }, t.rows.unknownByte.2, t.ties⟩ := by
+  unfold Two.meet at run
+  split at run
+  · rename_i k' found
+    obtain ⟨tie, mem, found⟩ := List.exists_of_findSome?_eq_some found
+    obtain ⟨k1, partner, found⟩ := Option.bind_eq_some_iff.1 found
+    cases clear : t.own.clear f k 1 && t.other.clear f k1 1 <;> rw [clear] at found <;> cases found
+    obtain ⟨left, right⟩ := Bool.and_eq_true_iff.1 clear
+    cases run
+    exact .inr ⟨tie, mem, k', partner, left, right, rfl⟩
+  · cases run; exact .inl rfl
+
+theorem Two.meet_holds {k : Nat} (left : f.Ready S s₀.regs) (right : f.Ready T t₀.regs) (hk : Here f k 1)
+    (holds : t.Holds f S T s₀ t₀ vs now wait) (run : t.meet f k = some t') :
+    ∃ vs', vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now wait := by
+  rcases meet_eq run with rfl | ⟨tie, mem, k', partner, clear, clear', rfl⟩
+  · exact ⟨vs, List.prefix_rfl, holds⟩
+  obtain ⟨j, hj, plus, address, address'⟩ := Tie.partner_holds partner
+  have hk' : Here f k' 1 := plus ▸ (holds.tied tie mem).2.plus hj
+  obtain ⟨vs1, le1, sound, hz⟩ := Paths.unknownByte_holds holds.rows (bytesOf s₀.regs now.mem k)
+  have same : bytesOf s₀.regs now.mem k = bytesOf t₀.regs wait.mem k' := by
+    have free := Half.clear_holds left holds.own.keys hk clear Nat.one_pos
+    have free' := Half.clear_holds right holds.other.keys hk' clear' Nat.one_pos
+    rw [BitVec.add_zero] at free free'
+    unfold bytesOf
+    rw [address] at free ⊢
+    rw [address'] at free' ⊢
+    exact holds.same _ _ (.tie mem hj) free free'
+  have own := holds.own.mono le1
+  have other := holds.other.mono le1
+  refine ⟨vs1, le1, ⟨sound, ⟨⟨own.holds.reg, fun k1 z1 mem => ?_⟩, own.start, fun c mem => ?_⟩,
+    ⟨⟨other.holds.reg, fun k1 z1 mem => ?_⟩, other.start, fun c mem => ?_⟩,
+    fun a b tied free free' => holds.same a b tied (fun c mem => free c (.tail _ mem))
+      fun c mem => free' c (.tail _ mem), holds.tied⟩⟩
+  · rcases List.mem_cons.1 mem with new | mem
+    · cases new; exact hz
+    · exact own.holds.cell k1 z1 mem
+  · rcases List.mem_cons.1 mem with rfl | mem
+    · exact hk
+    · exact own.keys c mem
+  · rcases List.mem_cons.1 mem with new | mem
+    · cases new; exact same ▸ hz
+    · exact other.holds.cell k1 z1 mem
+  · rcases List.mem_cons.1 mem with rfl | mem
+    · exact hk'
+    · exact other.keys c mem
+
+theorem Two.meets_holds {keys : List Nat} (left : f.Ready S s₀.regs) (right : f.Ready T t₀.regs)
+    (here : ∀ k ∈ keys, Here f k 1) (holds : t.Holds f S T s₀ t₀ vs now wait) (run : t.meets f keys = some t') :
+    ∃ vs', vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now wait := by
+  induction keys generalizing t vs with
+  | nil => cases run; exact ⟨vs, List.prefix_rfl, holds⟩
+  | cons k ks ih =>
+    obtain ⟨t1, met, run⟩ := Option.bind_eq_some_iff.1 run
+    obtain ⟨vs1, le1, holds⟩ := meet_holds left right (here k (.head _)) holds met
+    obtain ⟨vs', le, holds⟩ := ih (fun k hk => here k (.tail _ hk)) holds run
+    exact ⟨vs', le1.trans le, holds⟩
+
+theorem Two.meets_filled {keys : List Nat} (filled : t.Filled vs) (run : t.meets f keys = some t') :
+    ∃ vs', vs <+: vs' ∧ t'.Filled vs' := by
+  induction keys generalizing t vs with
+  | nil => cases run; exact ⟨vs, List.prefix_rfl, filled⟩
+  | cons k ks ih =>
+    obtain ⟨t1, met, run⟩ := Option.bind_eq_some_iff.1 run
+    suffices h : ∃ vs1, vs <+: vs1 ∧ t1.Filled vs1 from by
+      obtain ⟨vs1, le1, filled⟩ := h
+      obtain ⟨vs', le, filled⟩ := ih filled run
+      exact ⟨vs', le1.trans le, filled⟩
+    rcases meet_eq met with rfl | ⟨_, _, k', _, _, clear, rfl⟩
+    · exact ⟨vs, List.prefix_rfl, filled⟩
+    obtain ⟨sound, ⟨r, val, own⟩, ⟨q, val', other⟩⟩ := filled
+    obtain ⟨vs1, le1, sound, hz⟩ := Paths.unknownByte_holds sound (val k)
+    have own := own.mono le1
+    have other := other.mono le1
+    refine ⟨vs1, le1, sound, ⟨r, val, own.reg, fun k1 z1 mem => ?_⟩,
+      ⟨q, fun k1 => if k1 = k' then val k else val' k1, other.reg, fun k1 z1 mem => ?_⟩⟩
+    · rcases List.mem_cons.1 mem with new | mem
+      · cases new; exact hz
+      · exact own.cell k1 z1 mem
+    · rcases List.mem_cons.1 mem with new | mem
+      · cases new; rw [ite_eq_left rfl]; exact hz
+      · have ne := separate_ne (List.all_eq_true.1 clear _ mem) Nat.one_pos
+        rw [ite_eq_right fun same => ne same.symm]
+        exact other.cell k1 z1 mem
 
 /-- What both the run and any other numbers give behind an instruction. -/
-theorem Two.exec_holds {i : Instr} {e : Encoded} (ready : f.Ready S s₀.regs) (holds : t.Holds f S T s₀ t₀ vs now wait)
+theorem Two.exec_holds {i : Instr} {e : Encoded} (ready : f.Ready S s₀.regs) (right : f.Ready T t₀.regs)
+    (holds : t.Holds f S T s₀ t₀ vs now wait)
     (decoded : e.decode = some i) (run : t.exec f i = some t') :
     ∃ vs' now', vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now' wait ∧
       RV32.step [e] (f.regions s₀.regs) 0 now = some (.at 1 now') := by
-  have room : f.stack ≤ (read s₀.regs 2#5).toNat := Nat.le_of_add_left_le ready.room
   have plain (run : (t.own.calculate t.rows i).map (fun (own, rows) => { t with own, rows }) = some t')
       (step : RV32.step [e] (f.regions s₀.regs) 0 now = some (.at 1 ⟨RV32.exec now.regs i, now.mem⟩)) :
       ∃ vs' now', vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now' wait ∧
@@ -291,69 +397,82 @@ theorem Two.exec_holds {i : Instr} {e : Encoded} (ready : f.Ready S s₀.regs) (
     obtain ⟨vs', le, sound, shift, cells, own'⟩ := Half.calculate_holds holds.own.holds holds.rows did
     exact ⟨vs', ⟨RV32.exec now.regs i, now.mem⟩, le, ⟨sound, ⟨own', fun i => shift ▸ (holds.own.start i).mono le,
       cells ▸ holds.own.keys⟩,
-      holds.other.mono le, fun a l r free => holds.same a l r fun k z mem => free k z (cells ▸ mem)⟩, step⟩
+      holds.other.mono le, fun a b tied free => holds.same a b tied fun c mem => free c (cells.symm ▸ mem), holds.tied⟩,
+      step⟩
   cases i with
   | load op rd rs1 offset =>
     obtain ⟨k, hk, run1⟩ := Option.bind_eq_some_iff.1 run
     rw [Sat.ready_eq] at run1
-    obtain ⟨t1, reached, run2⟩ := Option.bind_eq_some_iff.1 run1
-    obtain ⟨rfl, frame, whole⟩ := reach_same reached
+    obtain ⟨may, run1⟩ := of_bif run1
+    obtain ⟨t1, met, run2⟩ := Option.bind_eq_some_iff.1 run1
+    have address := Half.key_holds holds.rows holds.own hk
+    obtain ⟨ok, here, fits⟩ := mayUse_holds ready may (by cases op <;> decide)
+    obtain ⟨vs1, le1, holds⟩ := meets_holds ready right (fun x hx => by
+      obtain ⟨j, hj, rfl⟩ := keysFrom_mem.1 hx
+      exact here.byte hj fits) holds met
     obtain ⟨⟨own, rows⟩, did, same⟩ := Option.map_eq_some_iff.1 run2
     cases same
     have few : op.size ≤ 4 := by cases op <;> decide
-    have address := Half.key_holds holds.rows holds.own hk
-    have ok := frame_allowed (store := false) ready frame whole (by cases op <;> decide)
     obtain ⟨vs', le, sound, shift, cells, own'⟩ :=
       Half.load_holds holds.own.holds holds.rows (by rwa [keysFrom_length]) did
-    rw [valueOf_keysFrom few (frame_address frame room).2.2.1, address] at own'
-    refine ⟨vs', ⟨write now.regs rd (op.extend (readMem now.mem (read now.regs rs1 + offset) op.size)), now.mem⟩, le,
-      ⟨sound, ⟨own', fun i => shift ▸ (holds.own.start i).mono le, cells ▸ holds.own.keys⟩,
-        holds.other.mono le, fun a l r free => holds.same a l r fun k z mem => free k z (cells ▸ mem)⟩, ?_⟩
+    rw [valueOf_keysFrom few fits, address] at own'
+    refine ⟨vs', ⟨write now.regs rd (op.extend (readMem now.mem (read now.regs rs1 + offset) op.size)), now.mem⟩,
+      le1.trans le, ⟨sound, ⟨own', fun i => shift ▸ (holds.own.start i).mono le, cells ▸ holds.own.keys⟩,
+        holds.other.mono le, fun a b tied free => holds.same a b tied fun c mem => free c (cells.symm ▸ mem),
+        holds.tied⟩, ?_⟩
     rw [address] at ok
     simp only [RV32.step, List.getElem?_cons_zero, Option.bind_some, decoded, ok, ↓reduceIte]
   | store op rs1 rs2 offset =>
     obtain ⟨k, hk, run1⟩ := Option.bind_eq_some_iff.1 run
     rw [Sat.ready_eq] at run1
-    obtain ⟨t1, reached, same⟩ := Option.map_eq_some_iff.1 run1
-    obtain ⟨rfl, frame, whole⟩ := reach_same reached
+    obtain ⟨may, same⟩ := of_bif run1
     have few : op.size ≤ 4 := by cases op <;> decide
     have address := Half.key_holds holds.rows holds.own hk
-    have ok := frame_allowed (store := true) ready frame whole (by cases op <;> decide)
-    have fits := (frame_address frame room).2.2.1
+    obtain ⟨ok, here, fits⟩ := mayUse_holds ready may (by cases op <;> decide)
     let mem' := writeMem now.mem (keyAddress s₀.regs k) (read now.regs rs2) op.size
     have byte (j : Nat) (hj : j < op.size) : keyAddress s₀.regs (k + j) = keyAddress s₀.regs k + .ofNat 32 j :=
       keyAddress_add _ _ _ (by omega)
+    obtain ⟨blurred, stay⟩ := Half.blur_cells (h := t.own) (f := f) (k := k) (n := op.size)
     obtain ⟨vs', le, sound, shift, ⟨zs, long, cells⟩, own'⟩ :=
-      Half.store_holds (rs2 := rs2) (keys := keysFrom k op.size) (val' := bytesOf s₀.regs mem') holds.own.holds
+      Half.store_holds (rs2 := rs2) (keys := keysFrom k op.size) (val' := bytesOf s₀.regs mem')
+        (h := t.own.blur f k op.size) holds.own.holds.blur
         holds.rows (by rwa [keysFrom_length])
         (fun j k' hk' => by
           obtain ⟨rfl, hj⟩ := keysFrom_get hk'
           rw [bytesOf, byte j hj]
           exact write_byte _ _ _ few hj)
-        (fun k' z mem not => write_other _ _ _ _ _ fun j hj same => not (by
-          rw [← byte j hj] at same
-          rw [frame_unique (holds.own.keys k' z mem) (inFrame_byte frame hj) room same]
-          exact keysFrom_mem.2 ⟨j, hj, rfl⟩))
+        (fun k' z mem not => write_other _ _ _ _ _ fun j hj same => by
+          obtain ⟨c, old, _, no | ⟨rfl, apart⟩⟩ := blurred _ mem
+          · cases no
+          · have := separate_holds ready here (holds.own.keys _ old) apart hj Nat.one_pos
+            rw [BitVec.add_zero] at this
+            exact this same.symm)
     split at same
     rename_i own rows stored
     cases same
     rw [stored] at sound shift cells own'
     simp only at sound shift cells own'
-    refine ⟨vs', ⟨now.regs, mem'⟩, le, ⟨sound, ⟨own', fun i => shift ▸ (holds.own.start i).mono le, ?_⟩,
-      holds.other.mono le, fun a l r free free' => ?_⟩, ?_⟩
-    · intro k' z mem
+    refine ⟨vs', ⟨now.regs, mem'⟩, le, ⟨sound, ⟨own', fun i => ?_, ?_⟩, holds.other.mono le,
+      fun a b tied free free' => ?_, holds.tied⟩, ?_⟩
+    · rw [shift, Half.blur_shift.1]; exact (holds.own.start i).mono le
+    · intro (k', z) mem
       rcases putCells_mem long (cells ▸ mem) with ⟨j, _, hk', _⟩ | ⟨_, mem⟩
       · obtain ⟨rfl, hj⟩ := keysFrom_get hk'
-        exact inFrame_byte frame hj
-      · exact holds.own.keys k' z mem
+        exact here.byte hj fits
+      · obtain ⟨c, old, same, _⟩ := blurred _ mem
+        exact same ▸ holds.own.keys c old
     · have out (j : Nat) (hj : j < op.size) : a ≠ keyAddress s₀.regs (k + j) := by
-        obtain ⟨z, hz⟩ := putCells_new (cells := t1.own.cells) long (keysFrom_mem.2 ⟨j, hj, rfl⟩)
-        exact free _ z (cells ▸ hz)
-      refine (write_other _ _ _ _ _ fun j hj => byte j hj ▸ out j hj).trans (holds.same a l r (fun k' z mem => ?_) free')
-      by_cases new : k' ∈ keysFrom k op.size
-      · obtain ⟨j, hj, rfl⟩ := keysFrom_mem.1 new
-        exact out j hj
-      · exact free k' z (cells ▸ putCells_old mem new)
+        obtain ⟨z, hz⟩ :=
+          putCells_new (cells := (t.own.blur f k op.size).cells) long (keysFrom_mem.2 ⟨j, hj, rfl⟩)
+        exact free _ (cells ▸ hz)
+      refine (write_other _ _ _ _ _ fun j hj => byte j hj ▸ out j hj).trans
+        (holds.same a b tied (fun c mem => ?_) free')
+      obtain ⟨c', mem, same⟩ := stay c mem
+      rw [← same]
+      by_cases new : c'.1 ∈ keysFrom k op.size
+      · obtain ⟨j, hj, eq⟩ := keysFrom_mem.1 new
+        exact eq ▸ out j hj
+      · exact free c' (cells ▸ putCells_old mem new)
     · rw [address] at ok
       simp [RV32.step, decoded, ok, mem', address]
   | branch | jump | ret => cases run
@@ -373,22 +492,23 @@ theorem Two.exec_filled {i : Instr} (filled : t.Filled vs) (run : t.exec f i = s
   | load op rd rs1 offset =>
     obtain ⟨k, hk, run1⟩ := Option.bind_eq_some_iff.1 run
     rw [Sat.ready_eq] at run1
-    obtain ⟨t1, reached, run2⟩ := Option.bind_eq_some_iff.1 run1
-    obtain ⟨rfl, _⟩ := reach_same reached
+    obtain ⟨_, run1⟩ := of_bif run1
+    obtain ⟨t1, met, run2⟩ := Option.bind_eq_some_iff.1 run1
+    obtain ⟨vs1, le1, sound, ⟨r, val, holds⟩, ⟨q, val', other⟩⟩ :=
+      meets_filled ⟨sound, ⟨r, val, holds⟩, ⟨q, val', other⟩⟩ met
     obtain ⟨⟨own, rows⟩, did, same⟩ := Option.map_eq_some_iff.1 run2
     cases same
     obtain ⟨vs', le, sound, _, _, own'⟩ :=
       Half.load_holds holds sound (by rw [keysFrom_length]; cases op <;> decide) did
-    exact ⟨vs', le, sound, ⟨_, _, own'⟩, ⟨_, _, other.mono le⟩⟩
+    exact ⟨vs', le1.trans le, sound, ⟨_, _, own'⟩, ⟨_, _, other.mono le⟩⟩
   | store op rs1 rs2 offset =>
     obtain ⟨k, hk, run1⟩ := Option.bind_eq_some_iff.1 run
     rw [Sat.ready_eq] at run1
-    obtain ⟨t1, reached, same⟩ := Option.map_eq_some_iff.1 run1
-    obtain ⟨rfl, _⟩ := reach_same reached
+    obtain ⟨_, same⟩ := of_bif run1
     obtain ⟨vs', le, sound, _, _, own'⟩ :=
       Half.store_holds (rs2 := rs2) (keys := keysFrom k op.size)
         (val' := fun k' => if k' ∈ keysFrom k op.size then .ofNat 8 (read r rs2 >>> (8 * (k' - k))).toNat else val k')
-        holds sound (by rw [keysFrom_length]; cases op <;> decide)
+        (h := t.own.blur f k op.size) holds.blur sound (by rw [keysFrom_length]; cases op <;> decide)
         (fun j k' hk' => by
           obtain ⟨rfl, hj⟩ := keysFrom_get hk'
           rw [ite_eq_left (keysFrom_mem.2 ⟨j, hj, rfl⟩), Nat.add_sub_cancel_left, byteOf]
@@ -438,7 +558,7 @@ theorem Where.comeBack_stands {side : Side} {ra : Nat} {v : Word} {back : List W
     · cases hw
 
 theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} (memory : side.memory = f.regions s₀.regs)
-    (ready : f.Ready S s₀.regs) (holds : t.Holds f S T s₀ t₀ vs now wait)
+    (ready : f.Ready S s₀.regs) (right : f.Ready T t₀.regs) (holds : t.Holds f S T s₀ t₀ vs now wait)
     (run : t.next f side.code side.named pc back = some (w, t')) :
     ∃ vs' now', vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now' wait ∧ w.Stands vs' now' (side.next pc back now) := by
   obtain ⟨i, fetched, run⟩ := Option.bind_eq_some_iff.1 run
@@ -453,7 +573,7 @@ theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} 
     rw [Sat.ready_eq] at run
     cases run
     refine ⟨vs', ⟨write now.regs 1#5 (pc + .ofNat 32 i.size), now.mem⟩, le, ⟨sound, ⟨⟨fun j rows hr => ?_, ?_⟩, ?_, ?_⟩,
-      holds.other.mono le, holds.same⟩, Where.goTo_stands side ..⟩
+      holds.other.mono le, holds.same, holds.tied⟩, Where.goTo_stands side ..⟩
     · exact setRow_fits (rd := 1#5) (fun j => (holds.own.holds.reg j).mono le rows hr) (hz rows hr) j
     · exact fun k z hz => (holds.own.holds.cell k z hz).mono le
     · exact fun j => (holds.own.start j).mono le
@@ -471,7 +591,7 @@ theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} 
               | _ => .stuck) := by
         obtain ⟨t1, did, same⟩ := Option.map_eq_some_iff.1 run
         cases same
-        obtain ⟨vs', now', le, holds', step⟩ := exec_holds ready holds decoded did
+        obtain ⟨vs', now', le, holds', step⟩ := exec_holds ready right holds decoded did
         rw [memory, step]
         exact ⟨vs', now', le, holds', Where.goTo_stands side ..⟩
       cases instr with
@@ -487,7 +607,7 @@ theorem Two.next_holds {side : Side} {pc : Word} {back : List Word} {w : Where} 
 
 /-- A followed run stops where the real one does. -/
 theorem Two.run_holds {side : Side} {w w' : Where} {p : Point} (memory : side.memory = f.regions s₀.regs)
-    (ready : f.Ready S s₀.regs) {n : Nat} (holds : t.Holds f S T s₀ t₀ vs now wait) (stands : w.Stands vs now p)
+    (ready : f.Ready S s₀.regs) (right : f.Ready T t₀.regs) {n : Nat} (holds : t.Holds f S T s₀ t₀ vs now wait) (stands : w.Stands vs now p)
     (run : t.run f side.code side.named n w = some (w', t')) :
     ∃ vs' now' x, vs <+: vs' ∧ t'.Holds f S T s₀ t₀ vs' now' wait ∧ w'.Stands vs' now' x ∧ side.Stops p x := by
   induction n generalizing t vs now w p with
@@ -498,7 +618,7 @@ theorem Two.run_holds {side : Side} {w w' : Where} {p : Point} (memory : side.me
       unfold Two.run at run
       rw [readyWord_eq, Paths.ready_eq] at run
       obtain ⟨⟨w1, t1⟩, step, rest⟩ := Option.bind_eq_some_iff.1 run
-      obtain ⟨vs1, now1, le1, holds1, stands1⟩ := next_holds memory ready holds step
+      obtain ⟨vs1, now1, le1, holds1, stands1⟩ := next_holds memory ready right holds step
       obtain ⟨vs', now', x, le, holds', stands', stops⟩ := ih holds1 stands1 rest
       exact ⟨vs', now', x, le1.trans le, holds', stands', .next stops⟩
     | call => cases run; exact ⟨vs, now, _, List.prefix_rfl, holds, .call, .call⟩
