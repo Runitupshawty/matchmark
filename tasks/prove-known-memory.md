@@ -2,7 +2,7 @@
 title: Use the numbers of a constant table in proofs
 milestone: 3
 order: 132
-status: open
+status: done
 needs: known-memory
 size: medium
 touches: Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Lookup.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Tables.lean, docs/how-it-works.md, docs/design/beyond-straight-line.md, examples

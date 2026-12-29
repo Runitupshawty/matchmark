@@ -230,7 +230,8 @@ matter how many branches they have.
 ### Memory
 
 A *cell* is four bytes of memory that the code uses. It has a row, as if it were one more register. At the start
-this row is the number that is there, and it is the same on both sides. A store puts the row of the register
+this row is the number that is there, and it is the same on both sides. If the claim gives the numbers of all bytes
+of a cell, its row starts as that number, as a number in the code does. A store puts the row of the register
 into the cell, and a load puts the row of the cell into the register. So loads and stores take no clauses. A
 register that is saved on the stack and restored is back in the row that it had, and two stores to different
 cells may come in either order.
@@ -277,8 +278,13 @@ can be 16, there is no proof, and the reason names an input for which the code l
 - Stores make long proofs. A store to a table of 64 words and a load from it take about a minute and a half, and with
   128 words about four minutes. With 256 words the checkers do not finish in the five minutes that they have, and the
   answer is `unknown`. A load alone from 256 words takes 16 seconds.
-- A proof is for all numbers that could be in the table. If the claim gives them, the proof leaves them out. A pair
-  that is the same only because of these numbers gets `unknown`, and the reason says that the proof leaves them out.
+- If the claim gives the numbers of a table, each of its cells starts as its number. A choice between two numbers
+  takes clauses only for the bits in which they differ, two for each, and the other bits are known. So a table of
+  squares is `equivalent` to code that calculates them, and with one wrong square the answer is `different` and
+  names an index that reads it. A store into such a table replaces the number, also at an address that depends on
+  the input.
+- Where the claim gives only some bytes of what a load reads, or no numbers at all, the proof is for all numbers
+  that could be there. A pair that is the same only because of the given numbers then gets `unknown`.
 
 Two examples are [`table-lookup`](../examples/table-lookup/) and [`store-then-load`](../examples/store-then-load/).
 

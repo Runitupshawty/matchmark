@@ -213,8 +213,9 @@ Memory: the code may use these parts, with the registers as they are at the star
 
 The JSON answer has them in `givenNumbers`, as `[{"bytes": 16, "part": "16 bytes from a0"}]`. In
 [`table-given-numbers`](../examples/table-given-numbers/) a table of 0, 1, 2 and 4 is `different` from the index
-itself, and the input in the answer has these numbers. The search for a proof leaves the numbers out: a pair that is
-the same for all numbers is `equivalent`, and one that is the same only because of the given numbers is `unknown`.
+itself, and the input in the answer has these numbers. A proof uses the numbers where they give all bytes that a
+load reads, so a table of squares is `equivalent` to code that calculates them. Where they give only some of these
+bytes, the proof is for all numbers there, and a pair that is the same only because of the given bytes is `unknown`.
 Two parts that share a byte and give it different numbers leave no input that counts, and the answer is `unknown`.
 
 ## Claims with calls
