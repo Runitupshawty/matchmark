@@ -289,13 +289,13 @@ from 0 to 31 and a numeric 0 or 1, for example `{"register": "lr", "bit": 0, "eq
 A flag condition uses `N`, `Z`, `C` or `V`, for example `{"flag": "C", "equals": 1}`.
 `compareFlags` is a boolean; if omitted, flags may differ.
 
-A return requires bit 0 of `lr` to be one when `bx lr` runs, and bit 0 of `Rm` for `bx Rm`. Put that condition in the claim yourself:
-Matchmark never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
-there can be no `equivalent` verdict. When that is the only obstacle that the search finds, the answer
-names the missing condition. Code that writes `lr` with `mov` or `add` returns to the value it wrote, so
-there the lowest bit of that value counts, and the answer says so. The code is entered in Thumb
-state, the only instruction set state that Arm Cortex-M processors have. See
-[State and results](design/cortex-m.md#state-and-results) for what is not modeled about exceptions.
+A return requires bit 0 of `lr` to be one when `bx lr` runs, and bit 0 of `Rm` for `bx Rm`. Put that condition in the
+claim yourself: Matchmark never adds it. If even `lr` inputs count, the code cannot return for every permitted input
+and there can be no `equivalent` verdict. When that is the only obstacle that the search finds, the answer names the
+missing condition. Code that writes `lr` with `mov` or `add` returns to the value it wrote, so there the lowest bit
+of that value counts, and the answer says so. The code is entered in Thumb state, the only instruction set state that
+Arm Cortex-M processors have. See [State and results](design/cortex-m.md#state-and-results) for what is not modeled
+about exceptions.
 
 A processor always holds a multiple of four in `sp`, but a claim allows every value there at the start.
 The search for differences tries only multiples of four. If two pieces of code differ only when `sp` is

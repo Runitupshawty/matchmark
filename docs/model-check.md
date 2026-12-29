@@ -192,12 +192,12 @@ Objdump prints `46c0` as `nop @ (mov r8, r8)`; the record keeps it as `mov r8, r
 `ldr` in bytes, which the test divides by four. For a branch it prints the address where it leads, which the record
 keeps and the test turns into the distance from the branch.
 
-Objdump also accepts `bx` with one of its lowest three bits set, such as `4771` for `bx lr`. The model refuses
-these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
-BX encoding T1, shows zero in the low three bits. The record has the 98 that objdump prints with a register from r0 to r14, and
-the test checks that they are refused. Objdump also accepts the 64 CMP T2
-encodings with two low registers; the model refuses them as UNPREDICTABLE. This checks decoding only, not
-execution, processor behavior, 32-bit instructions, or instructions outside the selected forms.
+Objdump also accepts `bx` with one of its lowest three bits set, such as `4771` for `bx lr`. The model refuses these:
+the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7 BX encoding T1, shows zero
+in the low three bits. The record has the 98 that objdump prints with a register from r0 to r14, and the test checks
+that they are refused. Objdump also accepts the 64 CMP T2 encodings with two low registers; the model refuses them as
+UNPREDICTABLE. This checks decoding only, not execution, processor behavior, 32-bit instructions, or instructions
+outside the selected forms.
 
 ## Armv6-M execution
 

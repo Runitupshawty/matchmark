@@ -218,18 +218,46 @@ def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
     return exits
 
 
-def arm_execute(words, initial, flags, align=None):
+def arm_condition(number, flags):
+    """The condition with this number from the table of the Arm ARM A6.3, for the flags N, Z, C and V."""
+    n, z, c, v = flags
+    base = [z, c, n, v, z3.And(c, z3.Not(z)), n == v, z3.And(n == v, z3.Not(z))][number >> 1]
+    return z3.Not(base) if number & 1 else base
+
+
+def arm_execute(words, initial, flags, align=None, start=0):
     """
-    Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7. With `align` 4 the code
-    starts at an address that is a multiple of four, here address 0.
+    Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7, from the byte `start` of the
+    code. With `align` 4 the code starts at an address that is a multiple of four, here address 0. Branches lead
+    forward only; both ways of a branch with a condition are run, and the condition chooses between the results.
     """
     regs, f = initial[:], flags[:]
     # the code in memory, the lowest byte of each halfword first
     memory = b''.join(int(word, 16).to_bytes(2, 'little') for word in words)
-    for address in range(0, len(memory), 2):
+    for address in range(start, len(memory), 2):
         word = words[address // 2]
         w = int(word, 16)
         d, n, m = w & 7, (w >> 3) & 7, (w >> 6) & 7
+        if w & 0xf800 == 0xe000 or w & 0xf000 == 0xd000 and w & 0x0f00 < 0x0e00:
+            # B T2 and B T1: the offset is a signed number of halfwords from PC, the address of the instruction plus 4
+            always = w & 0xf800 == 0xe000
+            bits = 11 if always else 8
+            offset = w & ((1 << bits) - 1)
+            if offset >> (bits - 1):
+                offset -= 1 << bits
+            target = address + 4 + 2 * offset
+            if not address < target < len(memory):
+                raise ValueError('a branch backward or out of the code: ' + word)
+            taken = arm_execute(words, regs, f, align, target)
+            if always:
+                return taken
+            other = arm_execute(words, regs, f, align, address + 2)
+            condition = arm_condition((w >> 8) & 15, f)
+
+            def choose(one, two):
+                return z3.If(condition, one, two)
+            return (list(map(choose, taken[0], other[0])), list(map(choose, taken[1], other[1])),
+                    choose(taken[2], other[2]), choose(taken[3], other[3]))
         if w & 0xf800 == 0x4800:
             # LDR (literal) T1: from Align(PC, 4) + imm8 * 4, where PC is the address of the instruction plus 4
             if align != 4:

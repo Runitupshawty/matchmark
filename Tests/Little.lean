@@ -62,7 +62,8 @@ private def unreached : List (String × Challenge.AnyClaim × List Nat × List N
   ("code between `bx lr` and a word", constant [0x4801, 0x4770, 0x1840, 0x4770, 0x0001, 0x0000] [0x4770],
     [3, 4], []),
   -- `bx lr`, padding, and the word
-  ("padding before a word", constant [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000] [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000], [], []),
+  ("padding before a word", constant [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000]
+    [0x4801, 0x1840, 0x4770, 0x0000, 0x0001, 0x0000], [], []),
   ("Arm code that a jump passes over", arm [0xe000, 0x1840, 0x4770] [0x4770], [2], []),
   ("both ways of an Arm branch", arm [0x2800, 0xd000, 0x1840, 0x4770] [0x4770], [], []),
   -- `movs r0, #0` and `beq`, and `movs r1, #1` and `beq`: the branch goes one way only

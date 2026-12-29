@@ -144,8 +144,8 @@ Read this list before step 3.
 - **Numbers of 32 bits.** The search calculates with 32 registers of 32 bits, of which the first is always zero.
   For Armv6-M, `r0` to `lr` and the four flags take 19 of the others, and the rest hold numbers on the way. More
   registers or 64 bits need a change to the search first, in a task of its own.
-- **Branches.** Proofs for Armv6-M cover none, only the model and the search for differences do. [Branches, memory and loops](design/beyond-straight-line.md) says
-  how they work on RISC-V.
+- **Branches.** Proofs for Armv6-M cover none, only the model and the search for differences do. [Branches, memory
+  and loops](design/beyond-straight-line.md) says how they work on RISC-V.
 - **Sizes of instructions.** [A place in the code](design/README.md#places-in-the-code) is a count of
   instructions, whatever their size. RISC-V code mixes instructions of 16 and of 32 bits. The Arm model has
   16-bit instructions only.
