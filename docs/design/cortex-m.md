@@ -6,7 +6,7 @@ Matchmark can prove that two pieces of modeled code do the same, or that they di
 
 Not covered: memory other than the words behind the code, branches, calls, interrupts, faults and timing.
 Whatever the model does not cover gets no verdict. [Branches, memory and the stack](#branches-memory-and-the-stack)
-says how the model is extended to them and which task does each part.
+says how the model covers them and which task does each part.
 
 Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 [planned](../roadmap.md#6-a-frame-for-every-processor) as a processor with a name of its own: it adds many
@@ -140,7 +140,7 @@ immediate): the address of the instruction plus 4, rounded down to a multiple of
 The branch target is a place in the code, counted in halfwords as every place is. For `b<c>` at place `k` the
 target is `k + 2 + i`, where `i` is the 8 bits read as a number from -128 to 127; for `b` it is the same with 11
 bits, from -1024 to 1023. The manual says the same in bytes: the address of the instruction plus 4 plus twice
-the offset. A target outside the list, or in the second half of `bl`, is not covered.
+the offset. A target outside the list, the place just behind it included, or in the second half of `bl` is not covered.
 
 | `cccc` | `b<c>` | Branches if |
 |---|---|---|
@@ -197,8 +197,8 @@ afterwards. These rules hold for register lists:
 
 - An empty list is UNPREDICTABLE and not covered.
 - `ldm Rn` with `Rn` in the list does not write back, and `Rn` keeps the loaded word.
-- `stm Rn!` with `Rn` in the list stores the old value of `Rn` if it is the lowest register in the list. If it is
-  not the lowest, the manual leaves the stored word UNKNOWN, and the step is not covered.
+- `stm Rn!` with `Rn` in the list stores the old value of `Rn` and then writes back, if `Rn` is the lowest register in
+  the list. If it is not the lowest, the manual leaves the stored word UNKNOWN, and the step is not covered.
 - `sp` is never in a list; `push` cannot hold `pc`, and `pop` cannot hold `lr`.
 
 `add sp, #4 * i`, `sub sp, #4 * i` and `add Rd, sp, #4 * i` add or subtract a multiple of four and set no flags.
@@ -365,7 +365,7 @@ Every input that it finds is run on the Arm model, and only an input that shows 
 answer, proved by `armDifferent_of_shows`.
 
 **What waits for the one statement.** Calls need a statement about calls for Arm, and `Matchmark/Trusted/Calls.lean`
-is about RISC-V. Writing an Arm copy of it would be written again for the one statement, so
+is about RISC-V. An Arm copy of it would be replaced by the one statement, so
 [calls](../../tasks/arm-calls.md) waits for it. Branches, memory, the stack, loops and whole functions without
 calls do not wait: they change only the Arm model, the Arm claim and the search.
 

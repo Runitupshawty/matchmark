@@ -24,8 +24,8 @@ find differences in code with branches and loops.
 - `step` sends a branch at place `k` to `k + 2 + offset`, and is `none` if that is outside the code or in the second
   half of a 32-bit instruction. `bx Rm` ends the run as `bx lr` does: covered only if bit 0 of `Rm` is one, with
   `Rm` with this bit cleared as the target. `Tests/ArmStep.lean` has a test for each condition with flags for which
-  it holds and flags for which it does not, a branch back, a branch to the end of the list, and `bx r3` with an
-  odd and an even value.
+  it holds and flags for which it does not, a branch back, a branch to the place just behind
+  the list (not covered), and `bx r3` with an odd and an even value.
 - The records of objdump (`Tests/data/arm-decode.txt`) cover the new halfwords, and every one of them decodes as
   objdump says or is listed as not covered with the reason.
 - QEMU runs each of the 14 conditions with all 16 combinations of flags, both taken and not taken, and `bx Rm` with
