@@ -50,8 +50,8 @@ structure Done where
   reg : Nat
   /-- the row of the result -/
   row : Nat
-  /-- the rows of the registers that it reads -/
-  read : List Nat
+  /-- the numbers of the registers that it reads, each with its row -/
+  read : List (Nat × Nat)
   /-- The instruction alone says that the result is 0 or 1. -/
   bit : Bool
 
@@ -74,12 +74,12 @@ def Trace.step (t : Trace) (i : Option Instr) (next : List Nat) (width : Nat) (b
   | p :: waiting =>
     let done : Option Done := do
       let i ← i
-      let (rd, rows) ← match i with
-        | .reg _ rd a b => some (rd, [p.row a.toNat, p.row b.toNat])
-        | .imm _ rd a _ => some (rd, [p.row a.toNat])
+      let (rd, regs) ← match i with
+        | .reg _ rd a b => some (rd, [a.toNat, b.toNat])
+        | .imm _ rd a _ => some (rd, [a.toNat])
         | _ => none
       let behind ← Sat.step (before.state p.row) i
-      return ⟨p.index, rd.toNat, behind.row rd.toNat, rows, (bit? i).isSome⟩
+      return ⟨p.index, rd.toNat, behind.row rd.toNat, regs.map fun reg => (reg, p.row reg), (bit? i).isSome⟩
     let met := (after.places.filter (next.contains ·.index)).flatMap fun q =>
       (waiting.filter q.meets).flatMap fun one =>
         let changed := (List.range width).filter fun reg => q.row reg != one.row reg
@@ -112,7 +112,7 @@ def Trace.last (t : Trace) (turn : Nat → Nat) (seen : List Nat) (index reg row
   let mut held := row
   let mut last := none
   for d in t.done.reverse do
-    if d.read.contains held && seen.contains d.row then
+    if d.read.contains (reg, held) && seen.contains d.row then
       if turn d.index < turn index then return none
       if d.reg == reg then held := d.row
       last := some d.index
@@ -140,7 +140,7 @@ def Trace.meeting (t : Trace) (s : Paths) (turn : Nat → Nat) (split : List Nat
       match choices[row]? with
       | some (x, y) => if known x && known y then found := found.insert row (x, y) else waiting := x :: y :: waiting
       -- an instruction that adds zero has the row of another one, and only the first one with the row made it
-      | none => waiting := ((t.done.reverse.find? (·.row == row)).elim [] (·.read)) ++ waiting
+      | none => waiting := ((t.done.reverse.find? (·.row == row)).elim [] (·.read.map (·.2))) ++ waiting
   let some (row, _) := t.met.reverse.find? fun (row, _) => found.contains row
     | let bit := t.done.reverse.find? fun d => d.bit && seen.contains d.row && !split.contains d.index
       return bit.map fun { index, reg, row, .. } =>

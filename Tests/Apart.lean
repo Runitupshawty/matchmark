@@ -273,15 +273,16 @@ private def examples : List Example := [
     steps := [1 + 3 * 6 + 4 * 2 + 1]
     apart := [{ first := 7, last := 8, reg := 12 }] },
   /-
-  One of two words. `sltiu a1, a1, 5; slli a1, a1, 2; add a0, a0, a1; lw a0, 0(a0); ret`
+  One of two words, and a bit that no address needs. `slt a2, a1, a2; sltiu a1, a1, 5; slli a1, a1, 2; add a0, a0, a1;`
+  `lw a0, 0(a0); ret`
   -/
   { name := "a table of two words"
     memory := [⟨a0, 0, 8, .read⟩]
-    code := [sltiu a1 a1 5, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0, ret]
+    code := [slt a2 a1 a2, sltiu a1 a1 5, slli a1 a1 2, add a0 a0 a1, lw a0 0 a0, ret]
     bytes := [[]]
-    steps := [1 + 2 * 3 + 1]
-    apart := [{ first := 1, last := 3, reg := 11 }]
-    split := [0] },
+    steps := [2 + 2 * 3 + 1]
+    apart := [{ first := 2, last := 4, reg := 11 }]
+    split := [1] },
   /-
   The first or the second byte. `srli a1, a1, 31; add a2, a0, a1; li a1, 0; lbu a0, 0(a2); ret`
   -/
@@ -325,7 +326,35 @@ private def examples : List Example := [
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [1 + 4 * (3 + 2 * 2) + 5 * 3 + 2]
     apart := [{ first := 1, last := 8, reg := 11 }, { first := 3, last := 4, reg := 5 }]
-    split := [3] }]
+    split := [3] },
+  /-
+  The same with two bytes less behind a small one. The register of the bit is used twice, and only the comparison has
+  a result that is 0 or 1.
+  `li a1, 0; 1: add a4, a0, a1; lbu a2, 0(a4); andi t0, a2, 7; sltiu t0, t0, 3; addi t0, t0, 1; add a1, a1, t0;`
+  `add a3, a3, a2; li t1, 4; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "a bit that changes in its register"
+    memory := [four]
+    code := [addi a1 zero 0, add a4 a0 a1, lbu a2 0 a4, andi t0 a2 7, sltiu t0 t0 3, addi t0 t0 1, add a1 a1 t0,
+      add a3 a3 a2, addi t1 zero 4, blt a1 t1 (-32), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [255, 255, 255, 255]]
+    steps := [1 + 4 * (4 + 2 * 2) + 5 * 3 + 2]
+    apart := [{ first := 1, last := 9, reg := 11 }, { first := 4, last := 5, reg := 5 }]
+    split := [4] },
+  /-
+  The next round adds the bit.
+  `li a1, 0; li t0, 0; 1: li t1, 3; add a1, a1, t0; add a4, a0, a1; lbu a2, 0(a4); addi a1, a1, 1; andi t0, a2, 1;`
+  `add a3, a3, a2; blt a1, t1, 1b; mv a0, a3; ret`
+  -/
+  { name := "a bit for the next round"
+    memory := [four]
+    code := [addi a1 zero 0, addi t0 zero 0, addi t1 zero 3, add a1 a1 t0, add a4 a0 a1, lbu a2 0 a4, addi a1 a1 1,
+      andi t0 a2 1, add a3 a3 a2, blt a1 t1 (-28), addi a0 a3 0, ret]
+    bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
+    -- the last two instructions of the loop for four numbers with each bit, and for 3 and the bit 0 a second time
+    steps := [2 + 5 * 6 + (4 * 2 + 1) * 2 + 2]
+    apart := [{ first := 2, last := 9, reg := 5 }, { first := 2, last := 9, reg := 11 }]
+    split := [7] }]
 
 private def claim (memory : List Part) (assume : List Cond) (left right : List Word) : Claim :=
   inMemory memory left right [a0, a1, a2, a3, a4, a5, t0, t1] ([fourAt a0, fourAt a1, fourAt sp] ++ assume)
