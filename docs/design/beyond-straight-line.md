@@ -294,6 +294,12 @@ loaded or stored. The solver has to show that the address is one of theirs
 - A store has a literal for each number, made from the same bits, that says that the distance is that of this number.
   The number becomes the stored one if the literal is true, and stays as it is if not.
 
+If the claim gives the numbers of a table, the rows of its cells start as these numbers
+([`Check.lean`](../../Matchmark/Prove/Sat/Check.lean)). A choice between two rows that hold numbers that are the
+same in every run gets two clauses for each bit in which the numbers differ, and the other bits are known
+(`Paths.choose` in [`Place.lean`](../../Matchmark/Prove/Sat/Place.lean)). A table of 256 such words then takes
+the solver a fraction of a second; most of the time goes to the checkers.
+
 A store can only have a table if all its cells are separate from the cells of other registers, as
 [above](#two-cells-that-may-be-the-same).
 
