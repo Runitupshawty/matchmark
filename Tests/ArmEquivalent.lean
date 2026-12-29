@@ -55,7 +55,23 @@ def shifted (left : List (BitVec 16)) (amount : Word) (right : List (BitVec 16))
     (assume : List Armv6M.Cond := []) : Armv6M.Claim :=
   flags left right (.eq 1 amount :: assume)
 
+/-- `adds r0, r0, r2; adcs r1, r3`, which adds the 64-bit number in `r3:r2` to the one in `r1:r0` -/
+def wide : List (BitVec 16) := [0x1880, 0x4159]
+
+/-- `adds r0, r2, r0; adcs r3, r1; movs r1, r3`, the same sum with its inputs swapped -/
+def wideSwapped : List (BitVec 16) := [0x1810, 0x414b, 0x0019]
+
 def proved : List (String × Armv6M.Claim) := [
+  ("a 64-bit sum in two orders", flags wide wideSwapped [] [3]),
+  ("a 64-bit sum in two orders, the registers alone", registers (flags wide wideSwapped [] [3])),
+  -- `adcs r0, r1` and `adcs r1, r0; movs r0, r1`
+  ("a sum with carry with its inputs swapped", flags [0x4148] [0x4141, 0x0008] [] [1]),
+  ("adcs without a carry is adds", flags [0x4148] [0x1840] [.flag .c false]),
+  ("sbcs with C set is subs", flags [0x4188] [0x1a40] [.flag .c true]),
+  -- `mvns r2, r1; adcs r0, r2`
+  ("sbcs adds the inverse", flags [0x4188] [0x43ca, 0x4150] [] [2]),
+  -- `subs r2, r0, r0` sets C, and `adds r0, #1`
+  ("adcs after a carry adds one more", registers (flags [0x1a02, 0x4148] [0x1a02, 0x1840, 0x3001])),
   ("register left shift by 4", flags [0x4088] [0x0100] [.eq 1 4]),
   ("signed register shift by 32", flags [0x4108] [0x1000] [.eq 1 32]),
   ("signed register shift by 255", flags [0x4108] [0x1000] [.eq 1 255]),
@@ -135,6 +151,13 @@ def proved : List (String × Armv6M.Claim) := [
 
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
+  -- about the registers alone, the C flag that comes in still counts
+  ("adcs is not adds", registers (flags [0x4148] [0x1840])),
+  ("sbcs is not subs", registers (flags [0x4188] [0x1a40])),
+  -- `adds r0, r0, r2; adds r1, r1, r3`
+  ("a 64-bit sum that drops the carry", registers (flags wide [0x1880, 0x18c9])),
+  ("adcs changes flags", flags [0x4148] [0x1840, 0x3001] [.flag .c true]),
+  ("sbcs changes flags", flags [0x4188] [0x1a40, 0x3801] [.flag .c false]),
   ("signed and unsigned right shift", flags [0x4108] [0x40c8] [.eq 1 1, .bit 0 31 true]),
   ("left shift by 32 sets carry", flags [0x4088] [0x2000] [.eq 1 32, .bit 0 0 true, .flag .c false]),
   ("left shift by 32 clears carry", flags [0x4088] [0x2000] [.eq 1 32, .bit 0 0 false, .flag .c true]),
