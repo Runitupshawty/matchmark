@@ -213,7 +213,10 @@ statement about both loops:
   loop, one loop with one way back to its start and one way out, and code without branches from there to `ret`.
 - *With the SAT solver*, in [`Rounds.lean`](../Matchmark/Prove/Rounds.lean). Each side has one loop, and there may be
   branches inside it and around it, as long as every way round goes through the same start. The loop may be entered
-  at a test at its end. A side with a store is not covered.
+  at a test at its end. A side with a store is not covered. Only this way covers sums of words (below).
+
+Both ways need every run to get to the start of both loops. So a loop behind a branch that skips it for zero rounds gets
+`unknown` ([planned](../tasks/loops-behind-a-check.md)).
 
 The tactics go first, with half the time. Where both ways work, the tactic proof is found and judged two to four times
 as fast. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
@@ -227,7 +230,14 @@ records the registers at the start of each step, and keeps:
 - registers that are a sum of at most two registers at the start, each times a small power of two, plus a
   constant and a constant times `k`, on either side,
 - registers that are equal on both sides,
+- registers that are such a sum plus or minus the sum of the first `k` words, or of the last `k`, if nothing else fits
+  a register on each side. The words are those that a load in one of the loops reads, one behind the other in memory
+  and one in each step,
 - memory as at the start on both sides, or the same on both if one of them stores.
+
+So one side can add up words from the first to the last, and the other from the last to the first
+([example](../examples/sum-forward-backward/README.md)). No sum on the way is the same, but both are the sum of all
+words when no steps are left. For the solver, the two sums are new rows, and each step adds one word to each of them.
 
 Then it starts both loops from states in which the statement holds, with any values in the registers that it does not
 fix, and drops each part that one step breaks. The proof has a `start`, a `round` and a `finish` lemma, and the

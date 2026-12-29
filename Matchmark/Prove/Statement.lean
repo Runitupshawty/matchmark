@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.Claim
+import Matchmark.Prove.Loops
 
 /-!
 # A connecting statement
@@ -12,6 +12,10 @@ registers that are the same on both sides. `InStep` finds such a statement from 
 in step rest on it.
 
 Rounds that go `c1` to `c2` are counted in *steps*: in a step, the left loop goes `c1` rounds and the right one `c2`.
+
+A loop that adds up words from the first to the last and one that does it from the last to the first have no sum in
+common on the way. A statement can name the two sums themselves: that of the first `k` words, and that of the last `k`.
+Both are `wordsSum` of the same words when all steps are done.
 -/
 
 set_option autoImplicit false
@@ -20,16 +24,35 @@ namespace Matchmark.Prove.InStep
 
 open RV32
 
-/-- A value at the start of the loop: registers at the start of the code times numbers, a constant, and a number
-times `k`, the steps done. -/
+/-- What changes from step to step and is the same for both sides. -/
+inductive Count
+  /-- `k`, the steps done -/
+  | done
+  /-- the sum of the first `k` words -/
+  | forward
+  /-- the sum of the last `k` words -/
+  | backward
+  deriving DecidableEq, Repr
+
+/-- The number for each `Count` at one time. -/
+abbrev Now := Count → Word
+
+/-- A value at the start of the loop: registers at the start of the code times numbers, a constant, and numbers times
+`k`, the steps done, and times the sums of the first and of the last `k` words. -/
 structure Linear where
   terms : List (Word × Reg) := []
   constant : Word := 0#32
   perRound : Word := 0#32
+  forward : Word := 0#32
+  backward : Word := 0#32
   deriving DecidableEq, Repr
 
-def Linear.eval (v : Linear) (s : Regs) (k : Word) : Word :=
-  v.terms.foldl (fun sum (factor, reg) => sum + factor * read s reg) 0#32 + v.constant + v.perRound * k
+def Linear.eval (v : Linear) (s : Regs) (now : Now) : Word :=
+  v.terms.foldl (fun sum (factor, reg) => sum + factor * read s reg) 0#32 + v.constant + v.perRound * now .done +
+    v.forward * now .forward + v.backward * now .backward
+
+/-- Whether the value has a sum of words in it. -/
+def Linear.sums (v : Linear) : Bool := v.forward != 0#32 || v.backward != 0#32
 
 /-- One part of a connecting statement. -/
 inductive Fact
@@ -39,10 +62,10 @@ inductive Fact
   | same (left right : Reg)
   deriving DecidableEq, Repr
 
-def Fact.Holds (f : Fact) (s : Regs) (k : Word) (l r : Regs) : Bool :=
+def Fact.Holds (f : Fact) (s : Regs) (now : Now) (l r : Regs) : Bool :=
   match f with
-  | .linear false reg v => read l reg == v.eval s k
-  | .linear true reg v => read r reg == v.eval s k
+  | .linear false reg v => read l reg == v.eval s now
+  | .linear true reg v => read r reg == v.eval s now
   | .same a b => read l a == read r b
 
 /--
@@ -61,6 +84,9 @@ structure Statement where
   /-- how many rounds each side goes in a step -/
   leftRounds : Nat := 1
   rightRounds : Nat := 1
+  /-- the address of the first word, if a fact has a sum of words in it. Word number `i` is at `4 * i` from there, and
+  there is one for each step. -/
+  words : Option Linear := none
   deriving Repr
 
 /--
@@ -72,10 +98,32 @@ def Statement.whole (assume : List Cond) (st : Statement) : Bool :=
     | .multipleOf r n => r == st.rounds && Nat.beq (n % 2 ^ st.shift) 0
     | _ => false)
 
+/-- The sum of the first `count` words that the statement is about. -/
+def Statement.sum (st : Statement) (s : State) (count : Nat) : Word :=
+  match st.words with
+  | some first => wordsSum s.mem (first.eval s.regs fun _ => 0#32) count
+  | none => 0#32
+
+/-- The numbers that the facts use when `k` steps are done and `n` are left. -/
+def Statement.now (st : Statement) (s : State) (k : Word) (n : Nat) : Now
+  | .done => k
+  | .forward => st.sum s k.toNat
+  | .backward => st.sum s (k.toNat + n) - st.sum s n
+
+theorem Statement.sum_zero (st : Statement) (s : State) : st.sum s 0 = 0#32 := by
+  unfold Statement.sum
+  split
+  · exact wordsSum_zero ..
+  · rfl
+
+/-- With no step done, all numbers are zero. -/
+theorem Statement.now_zero (st : Statement) (s : State) (n : Nat) (c : Count) : st.now s 0#32 n c = 0#32 := by
+  cases c <;> simp [Statement.now, Statement.sum_zero]
+
 /-- What the statement says when both loops are at their start with `n` steps left: `k` steps are done. -/
 def Statement.Holds (st : Statement) (s : State) (n : Nat) (l r : State) : Prop :=
   ∃ k : Word, 2 ^ st.shift * (k.toNat + n) = (read s.regs st.rounds).toNat ∧ l.mem = s.mem ∧ r.mem = s.mem ∧
-    (∀ f ∈ st.facts, f.Holds s.regs k l.regs r.regs = true) ∧
+    (∀ f ∈ st.facts, f.Holds s.regs (st.now s k n) l.regs r.regs = true) ∧
     (∀ x, x ∉ st.leftWritten → read l.regs x = read s.regs x) ∧
     (∀ x, x ∉ st.rightWritten → read r.regs x = read s.regs x)
 

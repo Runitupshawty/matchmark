@@ -1,6 +1,6 @@
 {
   "truth": "different",
   "answer": "different",
-  "evidence": "Concrete input: x10=0xffffffd8, x11=0x00000001 (all other registers zero), fb 97 6b 1e in memory from 0xffffffd8 on; x10 is 0x1e6b97fb on the left and 0xe1946805 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "evidence": "Concrete input: x10=0xfffffffc, x11=0x00000001 (all other registers zero), 00 00 00 01 in memory from 0xfffffffc on; x10 is 0x01000000 on the left and 0xff000000 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
   "description": "Sum words against subtracting them, with loops that can run for any number of words."
 }

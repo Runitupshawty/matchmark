@@ -31,15 +31,19 @@ private def reg (r : Reg) : String := s!"{r.toNat}#5"
 /-- A value as Lean source. -/
 private def linear (v : Linear) : String :=
   let terms := v.terms.map fun (factor, r) => s!"({num factor}, {reg r})"
-  s!"⟨{terms}, {num v.constant}, {num v.perRound}⟩"
+  s!"⟨{terms}, {num v.constant}, {num v.perRound}, {num v.forward}, {num v.backward}⟩"
 
 /-- A connecting statement as Lean source. -/
 def statementSource (st : Statement) : String :=
   let fact : Fact → String
     | .linear right r v => s!"Matchmark.Prove.InStep.Fact.linear {right} {reg r} {linear v}"
     | .same a b => s!"Matchmark.Prove.InStep.Fact.same {reg a} {reg b}"
+  let words := match st.words with
+    | some first => s!"some {linear first}"
+    | none => "none"
   s!"(⟨{reg st.rounds}, [{", ".intercalate (st.facts.map fact)}], {st.sameMemory}, {st.leftWritten.map reg}, " ++
-    s!"{st.rightWritten.map reg}, {st.shift}, {st.leftRounds}, {st.rightRounds}⟩ : Matchmark.Prove.InStep.Statement)"
+    s!"{st.rightWritten.map reg}, {st.shift}, {st.leftRounds}, {st.rightRounds}, {words}⟩ : " ++
+    "Matchmark.Prove.InStep.Statement)"
 
 /-- How many steps each side may take on one leg: enough for every way through the code. -/
 def limitFor (c : Claim) : Nat := 8 * (c.left.length + c.right.length) + 16
@@ -82,7 +86,8 @@ def legsOf (c : Claim) (st : Statement) (leftHead rightHead : Nat) : String → 
 /-- How many rows the solver has to tell for these legs. -/
 def rowsFor (legs : Sat.Legs) : Nat :=
   let regs := (List.range 32).flatMap fun i => [legs.left i, legs.right i]
-  1 + (legs.k :: regs ++ legs.reads.flatMap fun x => [x.address, x.number]).foldl max 31
+  let now := [.done, .forward, .backward].map legs.now
+  1 + (now ++ regs ++ legs.reads.flatMap fun x => [x.address, x.number]).foldl max 31
 
 /-- The input in the solver's rows. Memory holds what the loads read there. -/
 def trialOf (c : Claim) (inside : Bool) (legs : Sat.Legs) (rows : List Word) : Trial :=
@@ -93,7 +98,7 @@ def trialOf (c : Claim) (inside : Bool) (legs : Sat.Legs) (rows : List Word) : T
   let loaded := legs.reads.flatMap fun x => (List.range x.size).map fun i =>
     (row x.address + .ofNat 32 i, (row x.number).extractLsb' (8 * i) 8)
   { start := (⟨[], loaded ++ knownBytes c start⟩ : Input).mem |> (⟨start, ·⟩)
-    inside := if inside then some (row legs.k, regs legs.left, regs legs.right) else none }
+    inside := if inside then some (row ∘ legs.now, regs legs.left, regs legs.right) else none }
 
 /-- Asks the solver about the start, a round and the finish, and tries the proof from its answers. -/
 def attempt (w : Workshop) (st : Statement) (leftHead rightHead : Nat) (start : Input) (seconds : Nat) :

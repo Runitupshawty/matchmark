@@ -23,9 +23,10 @@ branches inside. `Loop.of` finds those. The search here has three parts:
 2. `Statement.find` runs both sides on a few dozen inputs and writes down the registers each time a side is at the
    start of its loop. The rounds of both sides say how many go in a step. It keeps what holds in all runs: that the
    number of steps is the value of a register at the start, or that value divided by a power of two, registers that
-   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. Then it
-   starts both loops from states in which the statement holds, with any values in the other registers, and drops each
-   part that is false after one step, until what is left is kept by every step.
+   are a sum of registers at the start plus a constant times `k`, and registers that are equal on both sides. If
+   registers are left over on both sides, it compares them with the sum of the first `k` words that a loop reads and
+   with that of the last `k`. Then it starts both loops from states in which the statement holds, with any values in
+   the other registers, and drops each part that is false after one step, until what is left is kept by every step.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
    `start`, `round` and `finish` lemmas, and the verdict. Each lemma follows the instructions one by one with the
    step lemmas of `Loops.lean`, and closes every goal with `simp` and `bv_omega`.
@@ -283,32 +284,86 @@ def linearFor (reg : Reg) (runs : List (Regs × List Word)) : Option Linear := d
   let (s0, v0) ← starts.head?
   bases reg |>.findSome? fun terms =>
     let v : Linear := { terms, perRound }
-    let v := { v with constant := v0 - v.eval s0 0#32 }
-    if starts.all fun (s, start) => v.eval s 0#32 == start then some v else none
+    let v := { v with constant := v0 - v.eval s0 fun _ => 0#32 }
+    if starts.all fun (s, start) => v.eval s (fun _ => 0#32) == start then some v else none
+
+/--
+The addresses that instruction `at'` loads from in a run from the first instruction, in order, if the code returns.
+-/
+def addresses (code : List Encoded) (parts : List Region) (at' : Nat) (s : State) (limit : Nat) :
+    Option (List Word) := Id.run do
+  let some (.load _ _ rs1 offset) := code[at']?.bind Encoded.decode | return none
+  let mut index := 0
+  let mut s := s
+  let mut seen : Array Word := #[]
+  for _ in [:limit] do
+    if index = at' then seen := seen.push (read s.regs rs1 + offset)
+    match step code parts index s with
+    | some (.at i s') =>
+      index := i
+      let values := table s'.regs
+      s := ⟨ofArray values, s'.mem⟩
+    | some (.exit _) => return some seen.toList
+    | none => return none
+  return none
+
+/--
+The address of the first word, if each run goes through words one after another. Each run is the input and the
+addresses, from the first word to the last or from the last to the first.
+-/
+def firstWord (runs : List (Regs × List Word)) : Option Linear := do
+  let up (runs : List (Regs × List Word)) := (linearFor 0#5 runs).filter (·.perRound = 4#32)
+  let v ← up runs <|> up (runs.map fun (s, addresses) => (s, addresses.reverse))
+  return { v with perRound := 0#32 }
+
+/--
+A value with a sum of words in it that fits all runs. Each run is the input, the register's value at each start of a
+step, and the sums of the first words, from that of none on.
+-/
+def sumFor (reg : Reg) (runs : List (Regs × List Word × Array Word)) : Option Linear :=
+  [(1#32, 0#32), (0#32, 1#32), (0xffffffff#32, 0#32), (0#32, 0xffffffff#32)].findSome? fun (forward, backward) =>
+    let rest := runs.map fun (s, values, sums) =>
+      let steps := values.length - 1
+      (s, values.zipIdx.map fun (v, k) =>
+        v - forward * sums[k]! - backward * (sums[steps]! - sums[steps - k]!))
+    (linearFor reg rest).map ({ · with forward, backward })
 
 /-- How many test runs the statement is taken from, and how many states it is tried on. -/
 def runCount : Nat := 32
 
 /--
-A state that a statement is tried on: the start of the code, and for a step also the number of steps done and the
-registers of both sides at the start of their loops. Without those, the trial is about the way up to the loops.
+A state that a statement is tried on: the start of the code, and for a step also the number of steps done with the
+sums of words there, and the registers of both sides at the start of their loops. Without those, the trial is about the
+way up to the loops. The sums can be any numbers: a trial does not add up the words before the step.
 -/
 structure Trial where
   start : State
-  inside : Option (Word × Regs × Regs)
+  inside : Option (Now × Regs × Regs)
 
 /--
 The registers of a side in a trial, with those that a fact names changed so that the statement holds: a register on
 the right that is the same as one on the left gets the value from there.
 -/
-def Statement.fit (st : Statement) (s : Regs) (k : Word) (l r : Regs) (right : Bool) (i : Reg) : Word :=
+def Statement.fit (st : Statement) (s : Regs) (now : Now) (l r : Regs) (right : Bool) (i : Reg) : Word :=
   if i ∉ (if right then st.rightWritten else st.leftWritten) then read s i else
   match st.facts.find? fun
     | .linear side reg _ => side == right && reg == i
     | .same a b => if right then b == i else a == i with
-  | some (.linear _ _ v) => v.eval s k
+  | some (.linear _ _ v) => v.eval s now
   | some (.same a _) => read l a
   | none => read (if right then r else l) i
+
+/-- The numbers that the facts use after one more step. -/
+def Statement.next (st : Statement) (s : State) (now : Now) : Now :=
+  let k := now .done + 1#32
+  let word (i : Word) : Word := match st.words with
+    | some first => readMem s.mem ((first.eval s.regs fun _ => 0#32) + 4#32 * i) 4
+    | none => 0#32
+  let steps : Word := .ofNat 32 ((read s.regs st.rounds).toNat / 2 ^ st.shift)
+  fun c => match c with
+    | .done => k
+    | .forward => now .forward + word (now .done)
+    | .backward => now .backward + word (steps - k)
 
 /-- The facts that are false at the end of a trial. -/
 def Statement.broken (st : Statement) (c : Claim) (left right : Loop) (t : Trial) : Except String (List Fact) := do
@@ -316,18 +371,18 @@ def Statement.broken (st : Statement) (c : Claim) (left right : Loop) (t : Trial
   let parts := c.parts s.regs
   let run (code : List Encoded) (loop : Loop) (times first : Nat) (regs : Regs) :=
     runTo code parts loop.head times first ⟨ofArray (table regs), s.mem⟩ (4096 * (times + 1))
-  let (l, r, k) ← match t.inside with
+  let (l, r, now) : State × State × Now ← match t.inside with
     | none =>
       let way (code : List Encoded) (loop : Loop) := run code loop (if loop.head = 0 then 0 else 1) 0 s.regs
       let (some l, some r) := (way c.left left, way c.right right)
         | throw "a run does not get to the start of both loops"
-      pure (l, r, 0#32)
-    | some (k, l, r) =>
-      let (some l', some r') := (run c.left left st.leftRounds left.head (st.fit s.regs k l r false),
-          run c.right right st.rightRounds right.head (st.fit s.regs k l r true))
+      pure (l, r, fun _ => 0#32)
+    | some (now, l, r) =>
+      let (some l', some r') := (run c.left left st.leftRounds left.head (st.fit s.regs now l r false),
+          run c.right right st.rightRounds right.head (st.fit s.regs now l r true))
         | throw "a round from a state in which the statement holds does not get back to the start of both loops"
-      pure (l', r', k + 1#32)
-  return st.facts.filter fun f => !f.Holds s.regs k l.regs r.regs
+      pure (l', r', st.next s now)
+  return st.facts.filter fun f => !f.Holds s.regs now l.regs r.regs
 
 /-- Steps from any place in the loops, with random values in the registers. -/
 def randomTrials (st : Statement) (c : Claim) : List Trial :=
@@ -337,7 +392,10 @@ def randomTrials (st : Statement) (c : Claim) : List Trial :=
     if total = 0 then none
     let k : Word := .ofNat 32 ((mix (UInt64.ofNat (n + 7000))).toNat % total)
     let noise (side : Nat) (i : Reg) : Word := .ofNat 32 (mix (UInt64.ofNat (n * 97 + side * 31 + i.toNat))).toNat
-    return ⟨s, some (k, noise 0, noise 1)⟩
+    let sum (i : Nat) : Word :=
+      if st.words.isSome then .ofNat 32 (mix (UInt64.ofNat (n * 89 + i + 9000))).toNat else 0#32
+    let now : Now := fun | .done => k | .forward => sum 0 | .backward => sum 1
+    return ⟨s, some (now, noise 0, noise 1)⟩
 
 /-- Drops the facts that one of the trials breaks, until what is left holds in all of them. -/
 def Statement.prune (st : Statement) (c : Claim) (left right : Loop) (trials : List Trial) :
@@ -348,9 +406,10 @@ def Statement.prune (st : Statement) (c : Claim) (left right : Loop) (trials : L
     for t in trials do
       let broken ← kept.broken c left right t
       kept := { kept with facts := kept.facts.filter (· ∉ broken) }
-    if kept.facts.length = st.facts.length then return st
+    if kept.facts.length = st.facts.length then break
     st := kept
-  return st
+  let sums := st.facts.any fun | .linear _ _ v => v.sums | .same .. => false
+  return if sums then st else { st with words := none }
 
 /-- How many rounds a side goes in a step at most. -/
 def mostRounds : Nat := 16
@@ -367,6 +426,31 @@ def ratio (counts : List (Nat × Nat)) : Except String (Nat × Nat) := do
 /-- One of `n` elements, beginning with the first. -/
 private def every {α : Type} (n : Nat) (l : List α) : List α :=
   l.zipIdx.filterMap fun (x, i) => if i % n = 0 then some x else none
+
+/--
+Looks for sums of words in the registers `left` and `right`, about which nothing else is known. The words are those that
+a load in one of the loops goes through, one in each round. The result has their first address and a fact for each
+register that is such a sum, if there is one on both sides. `runs` has the states at the start of each step.
+-/
+def sumFacts (c : Claim) (loops : Loop × Loop) (left right : List Reg) (runs : List (State × List State × List State)) :
+    Option (Linear × List Fact) :=
+  if left.isEmpty || right.isEmpty then none else
+  let loads (code : List Encoded) (loop : Loop) := loop.round.filterMap fun i =>
+    match code[i]?.bind Encoded.decode with
+    | some (.load .word ..) => some (code, i)
+    | _ => none
+  (loads c.left loops.1 ++ loads c.right loops.2).findSome? fun (code, i) => do
+    let first ← firstWord (← runs.mapM fun (s, l, _) => do
+      let words ← addresses code (c.parts s.regs) i s 4096
+      if words.length = l.length - 1 then some (s.regs, words) else none)
+    let runs := runs.map fun (s, l, r) =>
+      let address := first.eval s.regs fun _ => 0#32
+      (s.regs, l, r, (Array.range l.length).map (wordsSum s.mem address))
+    let facts (right : Bool) (regs : List Reg) : List Fact := regs.filterMap fun reg =>
+      (sumFor reg (runs.map fun (s, l, r, sums) => (s, (if right then r else l).map (read ·.regs reg), sums))).map
+        (.linear right reg)
+    let (onLeft, onRight) := (facts false left, facts true right)
+    if onLeft.isEmpty || onRight.isEmpty then none else some (first, onLeft ++ onRight)
 
 /-- Takes the connecting statement from test runs of both sides. -/
 def Statement.find (c : Claim) (left right : Loop) : Except String Statement := do
@@ -409,6 +493,12 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
         (l.zip r).all fun (x, y) => read x.regs a == read y.regs b then
       same := same ++ [.same a b]
   let st := { st with facts := onLeft ++ onRight ++ same }
+  let st := if leftRounds ≠ 1 || rightRounds ≠ 1 then st else
+    let free (right : Bool) := (if right then otherRight else otherLeft).filter fun reg =>
+      !same.any fun | .same a b => (if right then b else a) == reg | _ => false
+    match sumFacts c (left, right) (free false) (free true) runs with
+    | some (first, sums) => { st with facts := st.facts ++ sums, words := some first }
+    | none => st
   st.prune c left right (randomTrials st c)
 
 /-! ## The proof as Lean source -/
@@ -653,6 +743,8 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let mut st ← match Statement.find c left.loop right.loop with
     | .ok st => pure st
     | .error reason => return .failed s!"Loops in step: {reason}."
+  if st.words.isSome then
+    return .failed "Loops in step: the sums on the way are not equal, and only the SAT solver connects those."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let mut last := ""
   for _ in [:4] do

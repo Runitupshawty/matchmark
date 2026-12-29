@@ -20,6 +20,8 @@ Equal, and `compare` proves them `equivalent`:
 | `two-by-four` | The left adds two words in a round and the right four, both count `a1` down, and it is a multiple of 4 |
 | `copy-two` | Copies `a2` words, one in a round on the left and two on the right, and `a2` is a multiple of 2 |
 | `absolute-two` | Adds absolute values, two in a round on the right, with an `if` in both loops, and `a1` is a multiple of 2 |
+| `pointers-apart` | One pointer moves from the first word to the end, the other from the end to the first word |
+| `taken-away` | The same, and both take the words away from what `a2` holds at the start |
 | `rare-word` | The left also sets `a6` if one of the words is `0x12345000`, which no test run comes across |
 
 Alike but not equal, and `compare` shows an input where they differ:

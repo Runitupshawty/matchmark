@@ -43,13 +43,14 @@ def found (dir : FilePath) (c : Claim) : IO String := do
 
 /-- Pairs with loads and without stores, which the solver proves from the statement found. -/
 def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfwords", "double-sum", "given-numbers",
-  "two-by-four"]
+  "two-by-four", "pointers-apart", "taken-away"]
 
 /-- The proofs the judge has to accept: a name, and what the judge says. -/
 def proofs (dir : FilePath) : List (String × IO String) :=
   [("registers only, the statement given", do
       judged (dir / "given") (← Tests.InStep.pairClaim "registers-only") registersOnly 2 2),
-    ("in step, the statement found", found (dir / "in-step") Tests.Loops.inStep)] ++
+    ("in step, the statement found", found (dir / "in-step") Tests.Loops.inStep),
+    ("forward and backward, the statement found", found (dir / "forward-backward") Tests.Loops.forwardBackward)] ++
   loadPairs.map fun name => (s!"{name}, the statement found", do found (dir / name) (← Tests.InStep.pairClaim name))
 
 /--
@@ -69,7 +70,24 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
   let two ← IO.ofExcept (Statement.find steps one more)
   let inSteps (name why : String) (c : Claim) (st : Statement) :=
     (name, why, judged (dir / name) c st one.head more.head)
+  let sums := Tests.Loops.forwardBackward
+  let (forward, backward) ← IO.ofExcept (loops sums)
+  let ends ← IO.ofExcept (Statement.find sums forward backward)
+  let fromEnds (name why : String) (c : Claim) (st : Statement) :=
+    (name, why, judged (dir / name) c st forward.head backward.head)
+  let turned (right : Bool) : Statement := { ends with facts := ends.facts.map fun
+    | .linear side reg v =>
+      .linear side reg (if side = right then { v with forward := v.backward, backward := v.forward } else v)
+    | f => f }
   return [
+    fromEnds "backward, one word too far" (mayFail "round") Tests.Loops.readsTooFar ends,
+    fromEnds "words from the second one on" (mayFail "round") sums
+      { ends with words := ends.words.map fun first => { first with constant := 4#32 } },
+    fromEnds "a sum without its first word" (mayFail "round") sums { ends with words := none },
+    fromEnds "the forward loop has the last words" (mayFail "round") sums (turned false),
+    fromEnds "the backward loop has the first words" (mayFail "round") sums (turned true),
+    fromEnds "the backward loop takes words away" (mayFail "round")
+      { sums with right := sums.right.set 6 (.word 0x40f60633#32) } ends,
     inSteps "a length that may be odd" (mayFail "round")
       { steps with assume := steps.assume.filter fun | .multipleOf r _ => r ≠ 11#5 | _ => true } two,
     inSteps "steps of one word and four" (mayFail "round") steps { two with leftRounds := 1 },
@@ -112,7 +130,7 @@ def dropped (dir : FilePath) : IO (List Result) := do
   -- a step from a state with this word, as the solver names it
   let word : State := ⟨fun i => if i = 10#5 then 0x1000#32 else if i = 11#5 then 2#32 else 0#32,
     fun a => if a = 0x1001#32 then 0x50#8 else if a = 0x1002#32 then 0x34#8 else if a = 0x1003#32 then 0x12#8 else 0#8⟩
-  let trial : Trial := ⟨word, some (0#32, word.regs, word.regs)⟩
+  let trial : Trial := ⟨word, some (fun _ => 0#32, word.regs, word.regs)⟩
   let kept := (st.prune c left right [trial]).toOption.map (·.facts)
   return [
     check s!"the proof without a part that is false for one word: {says}" (says.startsWith "accepted: [Lean default, "),
@@ -128,6 +146,9 @@ def steps : IO (List Result) := do
     let (left, right) ← loops c
     let st ← Statement.find c left right
     return (st.leftRounds, st.rightRounds, st.shift)
+  let words (c : Claim) := (do
+    let (left, right) ← loops c
+    return (← Statement.find c left right).words.isSome).toOption
   let says (counts : List (Nat × Nat)) := match ratio counts with
     | .ok (a, b) => s!"{a} to {b}"
     | .error e => e
@@ -142,6 +163,8 @@ def steps : IO (List Result) := do
     check "one run apart" (says [(4, 2), (2, 2)] == "the loops are not in step: in a test run they went 2 and 2 rounds"),
     check "too many rounds" (says [(17, 1)] == "the loops are not in step: in a test run they went 17 and 1 rounds"),
     check "no rounds on one side" (says [(4, 0)] == "the loops are not in step: in a test run they went 4 and 0 rounds"),
+    check "no sums of words where the registers say enough" (words c == some false),
+    check "sums of words where no register is equal" (words Tests.Loops.forwardBackward == some true),
     check "no rounds" (says [(0, 0)] == "no test run went round twice"),
     check "a multiple of 4 counts steps of 4" ({ st with shift := 2 }.whole [.multipleOf 11#5 4]),
     check "a multiple of 4 counts steps of 2" ({ st with shift := 1 }.whole [.multipleOf 11#5 4]),
