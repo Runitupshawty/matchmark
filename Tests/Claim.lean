@@ -324,7 +324,7 @@ example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equiv
       intro address _
       exact congrFun same address
 
--- A claim without given numbers has the statement that it had before a claim could give them.
+-- A claim without given numbers has no `known` line in its statement.
 #guard Challenge.header (claim [w]) ==
   "import Matchmark.Trusted.Claim\n\nopen Matchmark Matchmark.RV32\n\ndef claim : Claim where\n  left := []\n" ++
     "  right := []\n  assume := []\n  mayDiffer := []\n  memory := [⟨0#5, 0x00000004#32, 4, .write⟩]\n\n"
@@ -332,6 +332,10 @@ example : (ordered [.multipleOf 10#5 4, .multipleOf 11#5 4, .apart pa pb]).Equiv
 -- Given numbers come behind the parts, one byte each, from the first address on.
 #guard (Challenge.header { claim [r] with known := [⟨2#5, 4#32, [0x01#8, 0xff#8, 0#8, 0#8]⟩] }).endsWith
   "  memory := [⟨0#5, 0x00000004#32, 4, .read⟩]\n  known := [⟨2#5, 0x00000004#32, [0x01#8, 0xff#8, 0x00#8, 0x00#8]⟩]\n\n"
+
+-- Every part with given numbers is in the statement.
+#guard (Challenge.header { claim [r] with known := [⟨2#5, 4#32, [1#8]⟩, ⟨0#5, 8#32, [2#8]⟩] }).endsWith
+  "  known := [⟨2#5, 0x00000004#32, [0x01#8]⟩, ⟨0#5, 0x00000008#32, [0x02#8]⟩]\n\n"
 
 -- Byte `i` of given numbers is at the register's value plus the offset plus `i`.
 private def given : Known := ⟨2#5, 4#32, [1#8, 2#8]⟩
@@ -344,6 +348,10 @@ example : ¬ given.Holds ⟨regs, fun a => if a = 104#32 then 2#8 else if a = 10
   simp [Known.Holds, given, RV32.read, regs]
 example : ¬ given.Holds ⟨fun _ => 0#32, givenMem⟩ := by
   simp [Known.Holds, given, givenMem, RV32.read]
+
+-- Given numbers at x0 are at the offset, whatever the register file holds for x0.
+example : (⟨0#5, 104#32, [1#8]⟩ : Known).Holds ⟨fun _ => 4#32, givenMem⟩ := by
+  simp [Known.Holds, givenMem, RV32.read]
 
 -- An input counts only if its memory holds the given numbers.
 private def withGiven : Claim := { claim [r] with known := [given] }

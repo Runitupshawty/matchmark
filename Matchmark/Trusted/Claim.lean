@@ -7,10 +7,10 @@ import Matchmark.Trusted.RV32
 /-!
 # What the verdicts mean
 
-A `Claim` names two pieces of code, the inputs that count, the memory that the code may use, the bytes
-of memory whose numbers are given, and the registers that may end up different. `Claim.Equivalent` and `Claim.Different` are the two statements
-Matchmark proves. Both sides start with the same registers and the same memory. In the end every byte of
-memory is compared, except those that only `scratch` parts have.
+A `Claim` names two pieces of code, the inputs that count, the memory that the code may use, the bytes of
+memory whose numbers are given, and the registers that may end up different. `Claim.Equivalent` and
+`Claim.Different` are the two statements Matchmark proves. Both sides start with the same registers and the
+same memory. In the end every byte of memory is compared, except those that only `scratch` parts have.
 -/
 
 set_option autoImplicit false

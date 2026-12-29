@@ -73,6 +73,7 @@ outside of what the claim names gets no verdict.
 - [x] Stores to several buffers that the claim keeps apart
 - [x] Proofs about addresses that depend on the input, as in a [table lookup](how-it-works.md#tables)
 - [x] Loads and stores in the [search for differences](how-it-works.md#differences-in-memory)
+- [x] Claims that give the [numbers in a part of memory](claim-file.md#given-numbers), such as a table
 - [ ] Loops without a known limit
 
 **Done when** these pairs get a verdict, each with a certificate:

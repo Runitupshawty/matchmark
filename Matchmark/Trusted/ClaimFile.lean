@@ -316,7 +316,9 @@ def render (c : Claim) : String :=
           (s!", \"holds\": {list words}", rest)
         else ("", known)
       | [] => ("", known)
-    (written ++ [s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {quote (regName p.reg)}, \"bytes\": {p.size}, \"access\": {quote access}, \"offset\": {p.offset.toInt}{holds}}"], known)
+    let at_ := quote (regName p.reg)
+    (written ++ [s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {at_}, \"bytes\": {p.size}, " ++
+      s!"\"access\": {quote access}, \"offset\": {p.offset.toInt}{holds}}"], known)
   let format2 := !c.memory.isEmpty || c.assume.any (fun | .multipleOf .. | .apart .. => true | _ => false)
   let processor := "rv32i" ++ (if (firstM c).isSome then "m" else "") ++
     (if (c.left ++ c.right).any (·.size == 2) then "c" else "")

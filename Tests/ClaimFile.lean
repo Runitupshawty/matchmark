@@ -291,6 +291,8 @@ def refusedCalls : List (String × String) := [
     "calls: entry 1: memory: entry 1: bytes must be a whole number from 1"),
   (callsFile (function := onePart "'name':'x','at':'a0','bytes':1,'access':'bad'"),
     "access must be read, write, fill or scratch"),
+  (callsFile (function := onePart "'name':'x','at':'a0','bytes':4,'access':'read','holds':['1']"),
+    "function: memory: entry 1: holds: a claim with calls cannot give the numbers in memory"),
   (callsFile (function := with_ ("'memory': [{'name':'x','at':'a0','bytes':1,'access':'read'}," ++
     "{'name':'x','at':'a1','bytes':1,'access':'read'}]")), "function: memory: entry 2: part name 'x' is used twice"),
   (callsFile (function := with_ "'assume': [{'apart': ['x', 'y']}]"), "function: assume: entry 1: unknown part 'x'"),

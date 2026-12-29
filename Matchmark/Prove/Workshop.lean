@@ -44,10 +44,26 @@ def Input.regsSource (input : Input) : String :=
   "fun i => " ++ String.join (input.registers.map fun (reg, value) =>
     s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
 
+/--
+The byte at address `a` among these, which are in the order of their addresses, as Lean source. It halves the bytes
+with each comparison, so that a table of many bytes stays a shallow term.
+-/
+def bytesSource (bytes : Array (BitVec 32 × BitVec 8)) : String :=
+  if h : bytes.size = 0 then "0#8"
+  else if bytes.size = 1 then
+    let (address, byte) := bytes[0]
+    s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else 0#8"
+  else
+    let middle := bytes.size / 2
+    let (address, _) := bytes[middle]!
+    s!"if a < {Challenge.word address} then {bytesSource (bytes.extract 0 middle)} " ++
+      s!"else {bytesSource (bytes.extract middle bytes.size)}"
+termination_by bytes.size
+decreasing_by all_goals simp only [Array.size_extract]; omega
+
 /-- Registers and memory for an input, as Lean source. -/
 def Input.source (input : Input) : String :=
-  let bytes := input.bytes.map fun (address, byte) => s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else "
-  s!"⟨{input.regsSource}, fun a => {String.join bytes}0#8⟩"
+  s!"⟨{input.regsSource}, fun a => {bytesSource (sortedBytes input.bytes).toArray}⟩"
 
 /-- The whole source file for a draft. -/
 def Draft.source (d : Draft) (c : Claim) : String :=

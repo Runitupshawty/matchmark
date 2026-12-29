@@ -376,6 +376,17 @@ MEMORY_CLAIM_MISTAKES = [
     ('claim writer drops later parts', CHALLENGE, '{list part c.memory}', '{list part (c.memory.take 2)}'),
     ('claim writer forgets the register', CHALLENGE, 's!"⟨{reg p.reg}, ', 's!"⟨{reg 0#5}, '),
     ('statement shifts register names', CHALLENGE, 's!"{r.toNat}#5"', 's!"{r.toNat + 1}#5"'),
+    ('given numbers ignore offset', CLAIM, 'read s.regs k.reg + k.offset + BitVec.ofNat 32 x.2',
+     'read s.regs k.reg + BitVec.ofNat 32 x.2'),
+    ('given numbers all at the first byte', CLAIM, 'read s.regs k.reg + k.offset + BitVec.ofNat 32 x.2',
+     'read s.regs k.reg + k.offset'),
+    ('given numbers read hidden x0', CLAIM, 'read s.regs k.reg + k.offset', 's.regs k.reg + k.offset'),
+    ('allows ignores given numbers', CLAIM, ' ∧ ∀ k ∈ c.known, k.Holds s', ''),
+    ('allows uses only the first given part', CLAIM, '∀ k ∈ c.known, k.Holds s', '∀ k ∈ c.known.take 1, k.Holds s'),
+    ('statement omits given numbers', CHALLENGE, 's!"  known := {list known c.known}\\n"', '""'),
+    ('statement reverses given numbers', CHALLENGE, 'k.bytes}⟩', 'k.bytes.reverse}⟩'),
+    ('statement drops given offset', CHALLENGE, '{word k.offset}', '{word 0#32}'),
+    ('statement drops later given parts', CHALLENGE, '{list known c.known}', '{list known (c.known.take 1)}'),
 ]
 
 CLAIM_FILE = Path('Matchmark/Trusted/ClaimFile.lean')
@@ -460,6 +471,16 @@ FILE_MISTAKES = [
      'aligned compressed "at: the address" p.start', 'pure ()'),
     ('calls named functions need no alignment',
      'aligned compressed "left: the address" g.left\n      aligned compressed "right: the address" g.right', 'pure ()'),
+    ('holds byte order reversed', "w.extractLsb' (8 * i) 8", "w.extractLsb' (24 - 8 * i) 8"),
+    ('holds length not checked', 'if bytes.length != p.size then', 'if false then'),
+    ('holds whole words not checked', 'else if p.size % 4 != 0 then', 'else if false then'),
+    ('holds offset dropped', '.ok ⟨p.reg, p.offset, bytes⟩', '.ok ⟨p.reg, 0, bytes⟩'),
+    ('holds file read from the working folder', 'let read ← (IO.FS.readBinFile (dir / path))',
+     'let read ← (IO.FS.readBinFile path)'),
+    ('holds only the first part', 'let known ← p.holds.mapM', 'let known ← (p.holds.take 1).mapM'),
+    ('holds in calls dropped', 'if holds.isSome then throw', 'if false then throw'),
+    ('render holds byte order reversed', '("0x" ++ (byte 3 ++ byte 2 ++ byte 1 ++ byte 0)',
+     '("0x" ++ (byte 0 ++ byte 1 ++ byte 2 ++ byte 3)'),
 ]
 
 
