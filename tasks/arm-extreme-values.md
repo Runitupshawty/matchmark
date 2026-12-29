@@ -2,7 +2,7 @@
 title: Run every Armv6-M operation with extreme numbers on QEMU
 milestone: 4
 order: 115
-status: open
+status: done
 needs: arm-constant-shifts
 size: small
 touches: tools/arm_model_check.py, Tests/data/arm-execute.txt, Tests/ArmModelCheck.lean, docs/model-check.md
