@@ -237,6 +237,17 @@ def arm_execute(words, initial, flags):
                 f[2] = z3.UGE(x, y) if kind == 'cmp' else z3.ULT(v, x)
                 f[3] = z3.And(sx != sy if kind == 'cmp' else sx == sy, sx != sv)
             continue
+        if w & 0xff00 in (0x4400, 0x4600):
+            # ADD (register) T2, ADD (SP plus register) and MOV (register) T1: four-bit register numbers, no flags
+            rd, rm = (w & 7) | ((w >> 4) & 8), (w >> 3) & 15
+            if rd == 15 or rm == 15:
+                raise ValueError('unsupported Arm instruction: ' + word)
+            v = regs[rm] if w & 0xff00 == 0x4600 else regs[rd] + regs[rm]
+            # B1.4: writing SP clears its lowest two bits
+            regs[rd] = v & num(0xfffffffc) if rd == 13 else v
+            continue
+        if w == 0xbf00:
+            continue
         if w & 0xffc0 in (0xb200, 0xb240, 0xb280, 0xb2c0, 0xba00, 0xba40, 0xbac0):
             # SXTH, SXTB, UXTH, UXTB, REV, REV16 and REVSH, from the bytes of Rm with the lowest first; no flags
             b0, b1, b2, b3 = (z3.Extract(low + 7, low, regs[n]) for low in (0, 8, 16, 24))

@@ -47,9 +47,9 @@ planned, and the link goes to its task.
 | `0100001101mmmddd` | `muls Rd, Rm` | multiply | N Z | [arm-multiply](../../tasks/arm-multiply.md) |
 | `0100001110mmmddd` | `bics Rd, Rm` | clear bits | N Z | covered |
 | `0100001111mmmddd` | `mvns Rd, Rm` | invert bits | N Z | covered |
-| `01000100Dmmmmddd` | `add Rd, Rm` | add high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
+| `01000100Dmmmmddd` | `add Rd, Rm` | add high registers | none | covered |
 | `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | covered |
-| `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
+| `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | covered |
 | `0100011101110000` | `bx lr` | return | none | covered |
 | `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | covered |
 | `1011001001mmmddd` | `sxtb Rd, Rm` | sign extend byte | none | covered |
@@ -58,14 +58,16 @@ planned, and the link goes to its task.
 | `1011101000mmmddd` | `rev Rd, Rm` | reverse bytes | none | covered |
 | `1011101001mmmddd` | `rev16 Rd, Rm` | reverse bytes in halfwords | none | covered |
 | `1011101011mmmddd` | `revsh Rd, Rm` | reverse and sign extend halfword | none | covered |
-| `1011111100000000` | `nop` | do nothing | none | [arm-high-registers](../../tasks/arm-high-registers.md) |
+| `1011111100000000` | `nop` | do nothing | none | covered |
 
-`lsls` by zero is also named `movs Rd, Rm`. Uppercase register bits extend the register number;
-encodings involving `pc` are not covered. Flags not listed are preserved.
+`lsls` by zero is also named `movs Rd, Rm`. Uppercase register bits extend the register number to r0 to r14;
+encodings involving `pc` are not covered. Flags not listed are preserved. `add Rd, Rm` with `sp` as either register
+is the manual's ADD (SP plus register) and adds the same way. `mov r8, r8` (`46c0`) is the `nop` of older code;
+objdump prints it as `nop`, Matchmark as `mov r8, r8`. The other hints after `bf00` are not covered.
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
-Address calculations with `sp` or `pc`, loads, stores, stack operations, branches, calls and system
-instructions are not covered. Neither is any 32-bit instruction. Planned are loads of
+Address calculations with `pc` and those that add a constant to `sp`, loads, stores, stack operations,
+branches, calls and system instructions are not covered. Neither is any 32-bit instruction. Planned are loads of
 [constants behind the code](../../tasks/arm-load-constants.md), and
 [branches, loops and memory](../../tasks/arm-branches-and-memory.md).
 
@@ -115,6 +117,10 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 - `cmn` with a number is not `cmp` with its negative: C differs for 0, V for 0x80000000.
 - The flags at the start can be anything, and an instruction can keep one of them until the end.
 - `Rd` can be the same register as `Rn` or `Rm`.
+- `mov` and `add` with any register up to r14 leave every flag alone, unlike `movs` and `adds`.
+- A `mov` or `add` that writes `sp` clears its lowest two bits (manual B1.4).
+- `mov` and `add` can write `lr`, so the return address at the end can differ from the one at the start. The lowest
+  bit of `lr` has to be one when `bx lr` runs, not at the start.
 
 ## Claim file
 
