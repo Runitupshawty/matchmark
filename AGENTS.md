@@ -68,6 +68,7 @@ For a processor that is missing, [adding a processor](docs/adding-a-processor.md
 lake build                          # build the library and the command
 lake test                           # run the tests
 lake test -- "command" "kept proofs" # run only these groups
+lake test -- --part 1/4             # run only the first of the four parts of the tests
 tools/check.sh                      # everything GitHub checks; run it before you push
 tools/check.sh links tasks          # only the checks with these names
 python3 tools/examples.py record    # write down the answers in examples/ after they changed
