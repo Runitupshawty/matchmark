@@ -117,6 +117,46 @@ theorem mem_pairs {parts : List Calls.Memory} {r q : Regs} {p : Calls.Memory} (h
 /-- The bytes of the memory that the code of the compared function may use -/
 def regionBytes (c : Calls.Claim) (s₀ : State) : List Word := (c.function.regions s₀.regs).flatMap bytes
 
+/-!
+## Faster runs in compiled code
+
+Registers are functions, so compiled code works out a register again at each look at it, and looks at the registers
+before that each time. The time doubles and more with each instruction and each call. The versions here work out all
+registers once after each instruction. Only compiled code takes them: proofs see the definitions as they are.
+-/
+
+/-- The same state, with each register worked out once -/
+def settled (s : State) : State :=
+  let values := (allRegs.map s.regs).toArray
+  ⟨fun i => values.getD i.toNat 0#32, s.mem⟩
+
+theorem settled_eq (s : State) : settled s = s := by
+  have regs : (settled s).regs = s.regs := funext fun i => by
+    have small : i.toNat < 32 := i.isLt
+    simp [settled, allRegs, small]
+  exact congrArg (State.mk · s.mem) regs
+
+def _root_.Matchmark.Calls.Side.followSettled (side : Side) : Nat → Point → Point
+  | n + 1, .at pc back s => side.followSettled n (side.next pc back (settled s))
+  | _, p => p
+
+@[csimp] theorem _root_.Matchmark.Calls.Side.follow_eq_followSettled : @Side.follow = @Side.followSettled := by
+  funext side n
+  induction n with
+  | zero => funext p; cases p <;> rfl
+  | succ n ih =>
+    funext p
+    cases p with
+    | «at» pc back s => simp only [Side.follow, Side.followSettled, settled_eq, ih]
+    | _ => rfl
+
+def _root_.Matchmark.Prove.CallRuns.Answer.afterSettled (answer : Answer) (f : Function) (S : Stack) (s : State) : State :=
+  settled ⟨fun i => answer.registerAfter f s.regs i, fun a => answer.byteAfter f S s.regs a (s.mem a)⟩
+
+@[csimp] theorem _root_.Matchmark.Prove.CallRuns.Answer.after_eq_afterSettled : @Answer.after = @Answer.afterSettled := by
+  funext answer f S s
+  exact (settled_eq _).symm
+
 /-! ## The code of a side changes only the memory that it may use -/
 
 theorem stores_inside {parts : List Region} {address : Word} {n : Nat} (small : n ≤ 4)
