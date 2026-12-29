@@ -61,7 +61,12 @@ def sw := store .word
 def addi (rd rs1 : Reg) (value : Int) : Word := withRegs (0x13#32 ||| BitVec.ofInt 32 value <<< 20) 0 rd rs1 0
 def add (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 0 rd rs1 rs2
 def sub (rd rs1 rs2 : Reg) : Word := withRegs 0x40000033#32 0 rd rs1 rs2
+def or' (rd rs1 rs2 : Reg) : Word := withRegs 0x33#32 6 rd rs1 rs2
+def andi (rd rs1 : Reg) (value : Int) : Word := withRegs (0x13#32 ||| BitVec.ofInt 32 value <<< 20) 7 rd rs1 0
 def slli (rd rs1 : Reg) (places : Nat) : Word := withRegs (0x13#32 ||| BitVec.ofNat 32 places <<< 20) 1 rd rs1 0
+def srli (rd rs1 : Reg) (places : Nat) : Word := withRegs (0x13#32 ||| BitVec.ofNat 32 places <<< 20) 5 rd rs1 0
+def srai (rd rs1 : Reg) (places : Nat) : Word :=
+  withRegs (0x40000013#32 ||| BitVec.ofNat 32 places <<< 20) 5 rd rs1 0
 
 /-- `lui` with the number that it puts into the register -/
 def lui (rd : Reg) (value : Word) : Word := withRegs (0x37#32 ||| value) 0 rd 0 0
@@ -76,6 +81,11 @@ def beq := branch 0
 def bne := branch 1
 def bge := branch 5
 
+def jump (offset : Int) : Word :=
+  let offset : Word := .ofInt 32 offset
+  0x6f#32 ||| offset >>> 20 <<< 31 ||| (offset >>> 1 &&& 0x3ff#32) <<< 21 ||| (offset >>> 11 &&& 1#32) <<< 20 |||
+    (offset >>> 12 &&& 0xff#32) <<< 12
+
 /-- The words above are the instructions that their names say. -/
 def named : List (Word × Instr) := [
   (lw a1 (-4) a0, .load .word a1 a0 (-4)), (lw zero 2044 sp, .load .word zero sp 2044),
@@ -84,10 +94,12 @@ def named : List (Word × Instr) := [
   (sw a1 (-4) a0, .store .word a0 a1 (-4)), (sw s1 2044 sp, .store .word sp s1 2044),
   (sb a2 31 a3, .store .byte a3 a2 31), (sh a2 (-32) a3, .store .half a3 a2 (-32)),
   (addi a0 a1 (-1), .imm .add a0 a1 (-1)), (add a0 a1 a2, .reg .add a0 a1 a2), (sub a0 a1 a2, .reg .sub a0 a1 a2),
-  (slli a3 a2 2, .imm .sll a3 a2 2),
+  (or' a0 a1 a2, .reg .or a0 a1 a2), (andi a0 a1 (-1), .imm .and a0 a1 (-1)),
+  (slli a3 a2 2, .imm .sll a3 a2 2), (srli a3 a2 31, .imm .srl a3 a2 31), (srai a3 a2 1, .imm .sra a3 a2 1),
   (lui a5 0x20000000, .lui a5 0x20000000),
   (beq a0 a1 (-12), .branch .eq a0 a1 (-12)), (bne a5 zero 1020, .branch .ne a5 zero 1020),
-  (bge a1 a2 8, .branch .ge a1 a2 8)]
+  (bge a1 a2 8, .branch .ge a1 a2 8), (jump (-20), .jump (-20)), (jump 1020, .jump 1020),
+  (jump 703710, .jump 703710), (jump (-703710), .jump (-703710))]
 
 /-! ## Claims -/
 

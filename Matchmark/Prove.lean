@@ -32,9 +32,9 @@ inductive Proposal
 /-- A cell in a part that may differ, and another part that may have the cell too and has to be the same. -/
 def unclear (claim : Claim) (cells : List Sat.Cell) : Option (Sat.Cell × Part) :=
   cells.findSome? fun cell =>
-    if claim.memory.any fun part => part.access == .scratch && cell.inside claim.assume part then
+    if claim.memory.any fun part => part.access == .scratch && cell.inside claim.assume part cell.size then
       (claim.memory.find? fun part => part.access != .scratch && !cell.outside claim.assume part &&
-        (Sat.Cell.of claim.assume part.reg part.offset).reg != cell.reg).map (cell, ·)
+        (Sat.firstByte claim.assume part).reg != cell.reg).map (cell, ·)
     else none
 
 /-- Why there is no verdict, although a SAT solver has named this input for a proof with these cells. -/
@@ -53,8 +53,10 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
         s!"{Show.input claim input}. A run with it shows no difference." ++
         match unclear claim cells with
         | some (cell, part) =>
-          s!" The four bytes at {cell.text} have to be the same at the end, because no condition says that " ++
-            s!"they are apart from the {Show.part part}."
+          let (bytes, have', they) :=
+            if cell.word then ("four bytes", "have", "they are") else ("byte", "has", "it is")
+          s!" The {bytes} at {cell.text} {have'} to be the same at the end, because no condition says that " ++
+            s!"{they} apart from the {Show.part part}."
         | none => ""
 
 /--

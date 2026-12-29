@@ -33,12 +33,12 @@ planned, and the link goes to its task.
 | `00111dddiiiiiiii` | `subs Rd, #i` | subtract constant | N Z C V | covered |
 | `0100000000mmmddd` | `ands Rd, Rm` | and | N Z | covered |
 | `0100000001mmmddd` | `eors Rd, Rm` | exclusive or | N Z | covered |
-| `0100000010mmmddd` | `lsls Rd, Rm` | shift left | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
+| `0100000010mmmddd` | `lsls Rd, Rm` | shift left | N Z C | covered |
 | `0100000011mmmddd` | `lsrs Rd, Rm` | shift right with zeros | N Z C | covered |
-| `0100000100mmmddd` | `asrs Rd, Rm` | shift right with sign | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
+| `0100000100mmmddd` | `asrs Rd, Rm` | shift right with sign | N Z C | covered |
 | `0100000101mmmddd` | `adcs Rd, Rm` | add with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
 | `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
-| `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | [arm-register-shifts](../../tasks/arm-register-shifts.md) |
+| `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | covered |
 | `0100001000mmmnnn` | `tst Rn, Rm` | test bits | N Z | covered |
 | `0100001001nnnddd` | `rsbs Rd, Rn, #0` | subtract from zero | N Z C V | covered |
 | `0100001010mmmnnn` | `cmp Rn, Rm` | compare | N Z C V | covered |
@@ -99,6 +99,8 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 
 - `lsrs` by a register uses the lowest *eight* bits of the amount, not five as on RISC-V. By 0, the C
   flag stays as it was. By 32, the result is zero and C is the old bit 31. By more, both are zero.
+- Register shifts use the low eight amount bits. `asrs` by 32 or more fills the result and C with the sign.
+  `rors` by a nonzero multiple of 32 preserves the result and sets C to bit 31.
 - Constants are zero extended; the 8-bit forms read their destination before writing it.
 - After `subs` or `rsbs`, C means "no borrow": it is one if the first operand is not below the second as
   an unsigned number.

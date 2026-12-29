@@ -101,6 +101,23 @@ def cases():
                                 0, 0x80000000, 0x7fffffff][i % 6]
                 word = 0x4500 | (n >> 3) << 7 | m << 3 | (n & 7)
             out.append((word, i % 16, regs))
+    amounts = [0, 1, 2, 15, 16, 30, 31, 32, 33, 48, 63, 64, 65, 128, 224, 255]
+    for kind in range(3):
+        for i in range(COUNT):
+            amount, group = amounts[i % 16], i // 16
+            bit = (32 - amount if 1 <= amount <= 32 else 0) if kind == 0 else (
+                min(amount, 32) - 1 if kind == 1 and amount else (amount - 1) % 32 if kind == 2 else 0)
+            regs = [rng.getrandbits(32) for _ in range(8)]
+            values = [1 << bit, 0xffffffff ^ (1 << bit), 0x80000000, 0x7fffffff, 1,
+                      0xffffffff, 0xfffffffe, 0, *[rng.getrandbits(32) for _ in range(4)]]
+            d, m = rng.sample(range(8), 2)
+            regs[d] = values[group] if group < 12 else amount
+            regs[m] = amount | ((rng.getrandbits(24) << 8) if group % 2 else 0)
+            if group == 12:
+                d = m = 3
+                regs[d] = amount
+            word = [0x4080, 0x4100, 0x41c0][kind] | m << 3 | d
+            out.append((word, (i + i // 16) % 16, regs))
     return out
 
 

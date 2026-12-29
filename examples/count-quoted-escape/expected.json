@@ -1,0 +1,6 @@
+{
+  "truth": "different",
+  "answer": "different",
+  "evidence": "Concrete input: x10=0xfffffffb (all other registers zero), 22 a2 a2 5c 22 in memory from 0xfffffffb on; x10 is 0x00000003 on the left and 0x00000002 on the right. Reproduce with examples/evidence.py and Z3 5.5.0.",
+  "description": "The count of `count-quoted`, but on one side a quote behind a backslash ends the string."
+}

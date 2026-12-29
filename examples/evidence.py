@@ -259,6 +259,20 @@ def arm_execute(words, initial, flags):
             v = regs[d] & ~regs[n]
         elif w & 0xffc0 == 0x43c0:
             v = ~regs[n]
+        elif w & 0xffc0 in (0x4080, 0x4100, 0x41c0):
+            x, amount = regs[d], regs[n] & num(255)
+            kind = w & 0xffc0
+            if kind == 0x4080:
+                v = x << amount
+                carry = z3.Extract(31, 31, x << (amount - num(1))) == 1
+                carry = z3.If(z3.ULE(amount, num(32)), carry, z3.BoolVal(False))
+            elif kind == 0x4100:
+                v = x >> amount
+                carry = z3.Extract(0, 0, x >> (amount - num(1))) == 1
+            else:
+                v = z3.RotateRight(x, amount)
+                carry = z3.Extract(31, 31, v) == 1
+            f[2] = z3.If(amount == num(0), f[2], carry)
         elif w & 0xffc0 == 0x40c0:
             x = regs[d]
             amount = regs[n] & num(255)
@@ -376,7 +390,7 @@ def main():
                 solver.pop()
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
-                      'a1-a7': set(range(11, 18))}
+                      'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18))}
             ignored = set()
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)

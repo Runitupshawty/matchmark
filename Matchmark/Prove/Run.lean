@@ -246,25 +246,6 @@ private theorem in_word {a : Word} {size k : Nat} (four : size ∣ 4) (h : a.toN
     Nat.mul_add_div (by decide), Nat.mul_add_mod, Nat.div_eq_of_lt near, Nat.mod_eq_of_lt near]
   exact ⟨rfl, rfl⟩
 
-/-- Each byte that a store writes. -/
-private theorem write_at (m : Mem) (a v : Word) {n k : Nat} (hn : n ≤ 4) (hk : k < n) :
-    writeMem m a v n (a + .ofNat 32 k) = .ofNat 8 (v.toNat >>> (8 * k)) := by
-  induction n generalizing a v k with
-  | zero => cases hk
-  | succ n ih =>
-    cases k with
-    | zero =>
-      rw [BitVec.add_zero]
-      exact (ite_eq_left rfl).trans (BitVec.ofNat_toNat ..).symm
-    | succ k =>
-      have ne : a + .ofNat 32 (k + 1) ≠ a := fun e => by
-        have zero := congrArg BitVec.toNat (BitVec.add_right_eq_self.1 e)
-        rw [toNat_ofNat_near (Nat.lt_of_lt_of_le hk hn)] at zero
-        cases zero
-      refine (ite_eq_right ne).trans ?_
-      rw [add_next a k, ih _ _ (Nat.le_of_succ_le hn) (Nat.lt_of_succ_lt_succ hk), BitVec.toNat_ushiftRight,
-        ← Nat.shiftRight_add, Nat.mul_succ, Nat.add_comm]
-
 /-- What a load reads, if all its bytes are in this number. -/
 private theorem read_word {m : Mem} {a : Word} {n number : Nat}
     (h : ∀ k < n, m (a + .ofNat 32 k) = .ofNat 8 (number >>> (8 * k))) :

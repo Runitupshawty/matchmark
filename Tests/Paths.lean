@@ -39,12 +39,12 @@ private def begun (code : List Encoded) : Option Paths := Paths.start code (Sat.
 private def noCells : Layout := { width := 32, slots := .empty }
 
 /-- Follows code from its start, for at most `limit` steps. -/
-private def followed (code : List Encoded) (limit : Nat := 100) : Option Paths :=
-  (begun code).bind (·.follow code (lines code) noCells limit)
+private def followed (code : List Encoded) (limit : Nat := 100) (order : Option Order := none) : Option Paths :=
+  (begun code).bind (·.follow code (lines code) noCells order limit)
 
 /-- Follows code by a plan, as a proof does. -/
 private def planned (code : List Word) (plan : List Nat) : Option Paths :=
-  (begun code).bind (·.along code (lines code) noCells plan)
+  (begun code).bind (·.along code (lines code) noCells none plan)
 
 /--
 What is wrong with the code followed for some steps, with the registers `r` at the start. The clauses have to
@@ -86,12 +86,45 @@ private def onTheWay (name : String) (code : List Encoded) (limit count : Nat) :
       let found := wrong code after (input seed)
       check s!"{name}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
 
+/--
+A made-up order. Some instructions have their turn at the same time, and in up to three parts of the code places with
+different numbers in one of the registers `a0` to `a3` stay apart.
+-/
+private def madeUp (code : List Encoded) (seed : Nat) : Plan := Id.run do
+  let mut g := mkStdGen seed
+  let mut turns := []
+  for _ in code do
+    let (number, g1) := randNat g 0 (2 * code.length)
+    g := g1
+    turns := number :: turns
+  let mut apart := []
+  for _ in [0:seed % 4] do
+    let (first, g1) := randNat g 0 code.length
+    let (more, g2) := randNat g1 0 (2 * code.length)
+    let (reg, g3) := randNat g2 10 13
+    let (down, g4) := randNat g3 0 1
+    g := g4
+    apart := ⟨first, first + more, reg, down == 1⟩ :: apart
+  return { steps := [], turns, apart }
+
+/-- Follows code in made-up orders, and stops on the way after every number of steps up to `limit`. -/
+private def anyOrder (name : String) (code : List Encoded) (limit orders count : Nat) : Result :=
+  Result.all <| (List.range orders).flatMap fun order =>
+    let plan := madeUp code order
+    (List.range (limit + 1)).flatMap fun steps =>
+      match followed code steps plan.order with
+      | none => [check s!"{name}, {repr plan}: gives up in {steps} steps" false]
+      | some after => (List.range count).map fun seed =>
+        let found := wrong code after (input seed)
+        check s!"{name}, {repr plan}, {steps} steps, input {seed}: {found.getD ""}" found.isNone
+
 /-- After `code`, this other code needs no new clauses, and it gets to the same rows with the same guards. -/
 private def shares (name : String) (code other : List Encoded) (limit : Nat := 100) : Result :=
   let places (s : Paths) := s.places.map fun p => (p.guard, (List.range 32).map p.row)
   let found := do
     let a ← followed code limit
-    let b ← (← Paths.start other (a.state (Sat.start 32 []).row) a.facts).follow other (lines other) noCells limit
+    let b ← (← Paths.start other (a.state (Sat.start 32 []).row) a.facts).follow other (lines other) noCells none
+      limit
     return (b.families.length - a.families.length, places a == places b)
   check s!"{name}: new clauses, and whether the places are the same: {found}" (found == some (0, true))
 
@@ -256,6 +289,12 @@ def suite : Suite where
     onTheWay "nested" nested 9 20,
     onTheWay "loop" loop 30 10,
     onTheWay "three rounds" threeRounds 14 10,
+    anyOrder "absolute" absolute 5 5 20,
+    anyOrder "choose" choose 14 20 20,
+    anyOrder "two returns" twoReturns 7 10 20,
+    anyOrder "nested" nested 20 20 10,
+    anyOrder "loop" loop 20 10 10,
+    anyOrder "both sizes" chooseMixed 14 10 10,
     check "loop: still open after 100 steps"
       ((followed loop).any fun s => s.places.any (·.index < loop.length)),
     givenUp 1, givenUp 2, givenUp 3, givenUp 4, givenUp 5,

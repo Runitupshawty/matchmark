@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Tests.Apart
 import Tests.ArmDifferent
 import Tests.ArmEquivalent
 import Tests.ArmClaim
@@ -35,6 +36,7 @@ import Tests.Project
 import Tests.Runner
 import Tests.Show
 import Tests.Step
+import Tests.Turns
 
 namespace Tests
 
@@ -68,7 +70,8 @@ def suites : List Suite := [
   Project.suite,
   Runner.suite,
   Show.suite,
-  Step.suite]
+  Step.suite,
+  Turns.suite, Apart.suite]
 
 def runAll (selected : List Suite) : IO UInt32 := do
   let running ← selected.mapM fun s => return (s, ← IO.asTask (s.run ()) .dedicated)
