@@ -13,7 +13,7 @@ import Matchmark.Prove.Sat.Place
 about every number on the way. It keeps a list of open places and always goes on at the first one, in the order
 of the indices or in another one that it is given. So the two ways of an `if` meet before the code behind them
 is looked at, and a loop is unrolled round by round. [`Turns.lean`](Turns.lean) says when that needs another
-order.
+order, and [`Apart.lean`](Apart.lean) when two ways that meet must not become one.
 
 What comes behind a loop has to wait until no run can be in the loop any more. Where the number of rounds
 depends on the input, that is a question for the solver. So `Paths.along` can give a place up after a number

@@ -160,6 +160,10 @@ A loop can go back to its start from several places, for example with a `continu
 after all other instructions of the loop, so that all ways have met there before the next round begins. If one
 of them were a round ahead, the counter would depend on the way, and the search would no longer know it.
 
+In a loop over a string in which a backslash takes the next character along, some rounds go on by one byte and
+others by two. Ways that meet there with different pointers stay apart, and the one with the smaller pointer goes on
+first. So the search knows each address, and ways that have come equally far still become one.
+
 If the number depends on the input, there is always a way that stays in the loop, and the code behind the
 loop would never get its turn. So after some rounds the search *gives up* this way: it does not follow it any
 further, and goes on with the others. The way remains part of the clause about the results, so the solver has
@@ -297,6 +301,7 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
 | `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
 | `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
+| `Apart.lean` | Finds out which ways through a loop have to stay apart so that each address is known. It needs no proof |
 | `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells of memory. It needs no proof |
 | `Solve.lean` | Asks the solver and turns its answer into steps. It needs no proof |
 | `Load.lean` | Makes one term of Lean from the steps |
