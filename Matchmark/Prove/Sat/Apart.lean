@@ -53,7 +53,8 @@ def Trace.step (t : Trace) (i : Option Instr) (next : List Nat) (width : Nat) (b
       | _ => []
     let met := (after.places.filter (next.contains ·.index)).flatMap fun q =>
       (waiting.filter q.meets).flatMap fun one =>
-        (List.range width).filterMap fun reg => if q.row reg == one.row reg then none else some (q.row reg, q.index, reg)
+        let changed := (List.range width).filter fun reg => q.row reg != one.row reg
+        changed.map fun reg => (q.row reg, q.index, reg)
     { t with
       made := if before.next < after.next then (before.next, read) :: t.made else t.made
       met := met ++ t.met }
@@ -104,7 +105,8 @@ def Trace.meeting (t : Trace) (s : Paths) (p : Place) (row : Nat) : Option Meeti
 /-- These turns, and all those of each loop that has some of them. A loop that has all of them does not count. -/
 def wholeLoops (loops : List Loop) (turns : Loop) : Loop :=
   loops.foldl (init := turns) fun turns loop =>
-    if loop.last < turns.first || turns.last < loop.first || loop.first ≤ turns.first && turns.last ≤ loop.last then turns
+    let elsewhere := loop.last < turns.first || turns.last < loop.first
+    if elsewhere || loop.first ≤ turns.first && turns.last ≤ loop.last then turns
     else ⟨min turns.first loop.first, max turns.last loop.last⟩
 
 /--

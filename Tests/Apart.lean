@@ -188,7 +188,8 @@ private def order : Result := .all <| [false, true].flatMap fun down =>
 private def whole : Result :=
   let loops : List Sat.Loop := [⟨2, 9⟩, ⟨4, 6⟩, ⟨11, 12⟩]
   let ranges : List (Sat.Loop × Sat.Loop) := [(⟨0, 1⟩, ⟨0, 1⟩), (⟨5, 5⟩, ⟨5, 5⟩), (⟨4, 6⟩, ⟨4, 6⟩), (⟨3, 5⟩, ⟨3, 6⟩),
-    (⟨5, 7⟩, ⟨4, 7⟩), (⟨0, 5⟩, ⟨0, 9⟩), (⟨9, 10⟩, ⟨2, 10⟩), (⟨6, 11⟩, ⟨2, 12⟩), (⟨1, 12⟩, ⟨1, 12⟩), (⟨13, 14⟩, ⟨13, 14⟩)]
+    (⟨5, 7⟩, ⟨4, 7⟩), (⟨0, 5⟩, ⟨0, 9⟩), (⟨9, 10⟩, ⟨2, 10⟩), (⟨6, 11⟩, ⟨2, 12⟩), (⟨1, 12⟩, ⟨1, 12⟩),
+    (⟨13, 14⟩, ⟨13, 14⟩)]
   .all <| [loops, loops.reverse].flatMap fun loops => ranges.map fun (turns, expected) =>
     let found := Sat.wholeLoops loops turns
     check s!"{repr turns} becomes {repr found}" (found == expected)
