@@ -2,7 +2,7 @@
 title: Cover the Armv6-M sums with carry, adcs and sbcs
 milestone: 4
 order: 140
-status: open
+status: done
 needs: arm-model-mistakes
 size: medium
 touches: Matchmark/Trusted/Armv6M.lean, Matchmark/Show.lean, Matchmark/Prove, Tests, tools, examples, docs

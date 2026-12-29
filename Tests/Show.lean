@@ -203,6 +203,8 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 23, d, m] => some (w, s!"lsls r{d}, r{m}")
   | [w, 24, d, m] => some (w, s!"asrs r{d}, r{m}")
   | [w, 25, d, m] => some (w, s!"rors r{d}, r{m}")
+  | [w, 26, d, m] => some (w, s!"adcs r{d}, r{m}")
+  | [w, 27, d, m] => some (w, s!"sbcs r{d}, r{m}")
   | _ => none
 
 def suite : Suite where
@@ -219,6 +221,8 @@ def suite : Suite where
     check "Arm subs" (Show.armWord 0x1a88#16 == "subs r0, r1, r2"),
     check "Arm movs" (Show.armWord 0x2001#16 == "movs r0, #1"),
     check "Arm ands" (Show.armWord 0x4008#16 == "ands r0, r1"),
+    check "Arm adcs" (Show.armWord 0x4148#16 == "adcs r0, r1"),
+    check "Arm sbcs" (Show.armWord 0x4188#16 == "sbcs r0, r1"),
     check "Arm lsrs" (Show.armWord 0x40c8#16 == "lsrs r0, r1"),
     check "Arm return" (Show.armWord 0x4770#16 == "bx lr"),
     check "an Arm claim" (Show.claimAny (.armv6m armSample) == armText),

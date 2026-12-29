@@ -89,13 +89,15 @@ structure Plan where
   turns : List Nat := []
   /-- the parts of the code in which places with different numbers in a register stay apart, if there are `turns` -/
   apart : List Apart := []
+  /-- the instructions behind which a place becomes two, for the results 0 and 1, if there are `turns` -/
+  split : List Nat := []
   deriving DecidableEq, Repr
 
 /-- The order in which the open places go on. -/
 def Plan.order (plan : Plan) : Option Order :=
   match plan.turns with
   | [] => none
-  | turns => some ⟨.ofList 8 turns, plan.apart⟩
+  | turns => some ⟨.ofList 8 turns, plan.apart, plan.split⟩
 
 /-- Follows one side by a plan, from the rows of `t`. -/
 def side (code : List Encoded) (layout : Layout) (plan : Plan) (t : State) (facts : Index Fact) :
