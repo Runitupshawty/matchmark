@@ -201,7 +201,7 @@ def Comparison.code (c : Comparison) : UInt32 :=
 Names come from the files. A character that could start a new line, move the cursor or reorder the text
 is written as `?`, so that a name cannot pose as a line of the list.
 -/
-private def printable (line : String) : String :=
+def printable (line : String) : String :=
   line.map fun c =>
     let n := c.val
     if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
