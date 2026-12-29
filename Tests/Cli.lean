@@ -134,6 +134,15 @@ def armSearch (dir : FilePath) : IO Result := do
   let even := dir / "arm-search-even.json"
   IO.FS.writeFile even (ClaimFile.renderAny (.armv6m { swapped with assume := [] }))
   let unknown ← respond ["compare", even.toString, "--seconds", "5"]
+  -- `add r8, r9` against the same sum through r12, and against `add r9, r8`
+  let highSum : Armv6M.Claim := ⟨[0x44c8, 0x4770], [0x46c4, 0x46c8, 0x44e0, 0x4770], [.bit 14 0 true], [12], false⟩
+  let high := dir / "arm-search-high.json"
+  IO.FS.writeFile high (ClaimFile.renderAny (.armv6m highSum))
+  let highSame ← respond ["compare", high.toString, "--certificate", (dir / "arm-search-high-certificate").toString]
+  let highRechecked ← respond ["recheck", (dir / "arm-search-high-certificate").toString]
+  let highOther := dir / "arm-search-high-other.json"
+  IO.FS.writeFile highOther (ClaimFile.renderAny (.armv6m { highSum with right := [0x44c1, 0x4770] }))
+  let highDiffers ← respond ["compare", highOther.toString, "--seconds", "5"]
   -- proofs that are good, but not for what the search says about them
   let proof := certificate / "proof.export"
   let flags : Armv6M.Flags := ⟨false, false, false, false⟩
@@ -160,7 +169,10 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "a changed claim about a swapped Arm sum" badSame "rejected" 2,
     expect "changed flags in a searched Arm certificate" badFlags "rejected" 2,
     expect "changed verdict in a searched Arm certificate" badVerdict "rejected" 2,
-    expect "no condition on `lr`" unknown "unknown" 2 "lowest bit of `lr`"]
+    expect "no condition on `lr`" unknown "unknown" 2 "lowest bit of `lr`",
+    expect "a sum of high registers" highSame "equivalent" 0 "Proof accepted",
+    expect "a sum of high registers again" highRechecked "equivalent" 0 "Proof accepted",
+    expect "a sum into the other high register" highDiffers "different" 1 "Proof accepted"]
 
 /-- Text that would be a title, a link, a table and HTML if it got out of its block of code. -/
 def breakout : String := "```\n# title\n<b>x</b> [y](https://example.com) | z |"
