@@ -23,8 +23,9 @@ def cached : Sat.State :=
   { row := .of (List.range 32), next := 32, families := [], known := [],
     results := Sat.Index.empty.add (.operation .xor 10 11 29) (10 + 11), sums := Sat.Total.learn .empty 30 7 }
 
-example : (Sat.step cached (.reg .xor 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide
-example : (Sat.step cached (.reg .xor 12#5 11#5 10#5)).map (·.families) = some [] := by rfl
+example : (Sat.step cached (.reg .xor 12#5 11#5 10#5)).map (·.row 12) = some 29 := by decide +kernel
+example : (Sat.step cached (.reg .xor 12#5 11#5 10#5)).map (·.families.isEmpty) = some true := by
+  decide +kernel
 example : (Sat.step cached (.lui 12#5 7#32)).map (·.row 12) = some 30 := by decide +kernel
 example : (Sat.step cached (.reg .or 12#5 11#5 10#5)).map (·.row 12) = some 32 := by decide
 
