@@ -372,7 +372,32 @@ def withCalls (dir same : FilePath) : IO Result := do
   let inCertificate ← respond ["recheck", copy.toString]
   let built ← respond ["builds", path "calls.json", path "calls.json"]
   let claimed ← respond ["claim", path "calls.json", path "calls.json", "--function", "f"]
+  -- the same claim with a variable that moved: no search, no judge, no kept proof
+  IO.FS.writeFile (dir / "variables.json") <| (calls.trimAsciiEnd.dropEnd 1).toString ++
+    ", \"variables\": [{\"name\": \"x\", \"left\": \"0x9000\", \"right\": \"0xa000\", \"bytes\": 4, " ++
+    "\"kind\": \"data\"}]}"
+  let variablesReason := "The claim has variables that moved: x. Matchmark has no proofs about them."
+  let beforeVariables ← answers
+  let moved ← respond ["compare", path "variables.json", "--certificate", path "variables-none"] searched
+    (answers := some kept)
+  let variablesKept := (← answers) != beforeVariables
+  let variablesWritten ← (dir / "variables-none").pathExists
+  let variablesRechecked ← respond ["recheck", path "calls-certificate", "--claim", path "variables.json"]
+  IO.FS.writeFile (dir / "gp.json") <| (calls.trimAsciiEnd.dropEnd 1).toString ++
+    ", \"gp\": {\"left\": \"0x9000\", \"right\": \"0xa000\"}}"
+  let movedGp ← respond ["compare", path "gp.json"] searched (answers := some kept)
+  IO.FS.writeFile (dir / "hostile.json") <|
+    (← IO.FS.readFile (dir / "variables.json")).replace "\"name\": \"x\"" "\"name\": \"x\\nequivalent\\u202e\""
+  let hostile ← respond ["compare", path "hostile.json"] searched
   return .all [
+    expect "compare a claim with variables" moved "unknown" 2 variablesReason,
+    expect "a name cannot start a line of the answer" hostile "unknown" 2
+      "variables that moved: x?equivalent?.",
+    expect "compare a claim with a value of gp for each side" movedGp "unknown" 2
+      "The claim has addresses in registers or a value of gp for each side",
+    check "nothing is kept or written for it" (!variablesKept && !variablesWritten),
+    expect "a certificate is not for a claim with variables" variablesRechecked "error" 3
+      "there are no verdicts about claims with variables that moved",
     expect "a proof of the same code without calls" plain "equivalent" 0 "Certificate: ",
     check s!"it was kept: {before}" (before > 0),
     expect "compare a claim with calls" compared "unknown" 2 reason,
@@ -473,6 +498,20 @@ def stackFrames (dir : FilePath) : IO Result := do
     ← without "byregister" ["ff000293", "00510133", "00a12023", "00012503", "40510133", "00008067"]
       ["ff010113", "01010113", "00008067"],
     ← named "unrestored" 16, ← answered "unrestored" "different" 1 "  sp is 0x"]
+
+/-- A rule that names only the buffer of the caller keeps each frame: proofs for builds that agree. -/
+def addedMemoryRules (dir : FilePath) : IO Result := do
+  let rules := dir / "added.rules.json"
+  IO.FS.writeFile rules <|
+    "{\"all\": {\"addMemory\": [{\"name\": \"out\", \"at\": \"a0\", \"bytes\": 1, \"access\": \"write\"}]}}"
+  let lines ← IO.mkRef ([] : List String)
+  let (_, code) ← respond ["builds", "Tests/data/elf-rules-old.elf", "Tests/data/elf-rules-new.elf",
+    "--claims", (dir / "added").toString, "--rules", rules.toString] (say := fun line => lines.modify (· ++ [line]))
+  let text := "\n".intercalate (← lines.get)
+  return check s!"rules with `addMemory` {code}\n{text}" (code == 1 &&
+    ["kept", "leaf", "swapped"].all (fun name => (text.splitOn "\n").any
+      (·.startsWith s!"changed, equivalent         {name} ")) &&
+    text.contains "changed, different          wrong " && text.contains "is 01 after the left code and 02 after")
 
 /-- Checks build-comparison command outputs and exit codes. -/
 def buildCommands : IO Result := do
@@ -1072,7 +1111,8 @@ def suite : Suite where
       plain ["show", (dir / "swapped.json").toString] "Left:\n  00b50533  add a0, a0, a1\n",
       plain ["--help"] "Matchmark finds out ",
       plain ["--version"] "matchmark 0.1.0 with leanprover/lean4:v4.37.1\n",
-      buildCommands, buildProofs dir, buildRules dir, stackFrames dir, buildFormats dir, outputs dir,
+      buildCommands, buildProofs dir, buildRules dir, addedMemoryRules dir,
+      stackFrames dir, buildFormats dir, outputs dir,
       certificates dir same differs, markdown dir same differs, withCalls dir same, oddNames dir] ++ refused
 
 end Tests.Cli

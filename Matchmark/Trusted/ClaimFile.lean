@@ -3,7 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Lean.Data.Json
-import Matchmark.Trusted.Calls
+import Matchmark.Trusted.Variables
 import Matchmark.Trusted.Challenge
 
 /-!
@@ -23,6 +23,16 @@ namespace Matchmark.ClaimFile
 open Lean (Json)
 open RV32
 open System (FilePath)
+
+/--
+Names come from the files. A character that could start a new line, move the cursor or reorder the text
+is written as `?`, so that a name cannot pose as a line of the output.
+-/
+def printable (line : String) : String :=
+  line.map fun c =>
+    let n := c.val
+    if n < 32 || (127 ≤ n && n < 160) || (0x2028 ≤ n && n ≤ 0x202e) || (0x2066 ≤ n && n ≤ 0x2069) then '?'
+    else c
 
 /-- The usual names of the registers `x0` to `x31`. -/
 def names : List String := [
@@ -345,9 +355,9 @@ def render (c : Claim) : String :=
 
 
 /-- A function of a claim with calls: the one that is compared, or one that is only named. -/
-def function (j : Json) : Except String Calls.Function := do
+def function (j : Json) : Except String Variables.Function := do
   let get ← object ["name", "left", "right", "arguments", "mayRead", "results", "memory", "assume", "stack",
-    "returns"] j
+    "returns", "addressArgs", "addressResults"] j
   let need {α : Type} (key : String) (read : Json → Except String α) : Except String α :=
     (get key).elim (.error s!"the key '{key}' is missing") fun x => within key (read x)
   let optional {α : Type} (key : String) (absent : α) (read : Json → Except String α) : Except String α :=
@@ -378,7 +388,9 @@ def function (j : Json) : Except String Calls.Function := do
     stack := ← optional "stack" 0 fun x => match x.getNat? with
       | .ok n => if n < 2 ^ 32 then .ok n else .error "a whole number from 0 to 4294967295 is needed"
       | .error _ => .error "a whole number from 0 to 4294967295 is needed"
-    returns := ← optional "returns" true fun x => x.getBool?.mapError fun _ => "true or false is needed" }
+    returns := ← optional "returns" true fun x => x.getBool?.mapError fun _ => "true or false is needed"
+    addressArgs := ← optional "addressArgs" [] several
+    addressResults := ← optional "addressResults" [] several }
 
 /-- The pieces of code of one side, each with the address of its first byte. -/
 def pieces (compressed : Bool) (dir : FilePath) : Json → ExceptT String IO (List Calls.Piece)
@@ -427,26 +439,117 @@ def fits (compressed : Bool) (c : Calls.Claim) : Except String Unit := do
       aligned compressed "left: the address" g.left
       aligned compressed "right: the address" g.right
       for h in c.calls.take i do
-        if h.name == g.name then throw s!"the name '{g.name}' is used twice"
+        if h.name == g.name then throw s!"the name '{printable g.name}' is used twice"
         if h.left == g.left then throw s!"the left address 0x{g.left.toHex} is used twice"
         if h.right == g.right then throw s!"the right address 0x{g.right.toHex} is used twice"
       for (side, code, at_) in [("left", c.left, g.left), ("right", c.right, g.right)] do
         if code.any (fun p => p.start.toNat ≤ at_.toNat && at_.toNat < pieceEnd p) then
-          throw s!"'{g.name}' begins inside of the {side} code of the claim, at 0x{at_.toHex}"
+          throw s!"'{printable g.name}' begins inside of the {side} code of the claim, at 0x{at_.toHex}"
 
-/-- A claim with calls, from a file of format 3. -/
-def withCalls (compressed : Bool) (dir : FilePath) (j : Json) : ExceptT String IO Calls.Claim := do
-  let get ← ExceptT.mk (pure (object ["format", "processor", "function", "left", "right", "calls"] j))
+/-- The claim as one with calls, without what it says about moved variables. -/
+def unmoved (c : Variables.Claim) : Calls.Claim :=
+  { function := c.function.toFunction, left := c.left, right := c.right, calls := c.calls.map (·.toFunction) }
+
+/--
+What the definitions of `Variables.lean` take for granted about the variables. A claim without it would be one about
+which nothing can be said, or would mean something else than what is written: a word that does not fit into its
+variable or that is in code would not count, and a variable that goes past the last address would go on at the first
+one.
+-/
+def variablesFit (c : Variables.Claim) : Except String Unit := do
+  for (x, i) in c.variables.zipIdx do
+    within s!"variables: entry {i + 1}" do
+      for (side, start, code) in [("left", x.left, c.left), ("right", x.right, c.right)] do
+        if start.toNat + x.size > 2 ^ 32 then throw s!"{side}: the {x.size} bytes go past the last address"
+        for (p, k) in code.zipIdx do
+          if start.toNat < pieceEnd p && p.start.toNat < start.toNat + x.size then
+            throw s!"{side}: the variable has a byte in the code of the claim, in entry {k + 1} of '{side}'"
+      for (y, k) in (c.variables.take i).zipIdx do
+        if y.name == x.name then throw s!"name: entry {k + 1} has the same name"
+        for (side, mine, other) in [("left", x.left, y.left), ("right", x.right, y.right)] do
+          if mine.toNat < other.toNat + y.size && other.toNat < mine.toNat + x.size then
+            throw s!"{side}: the variable shares a byte with entry {k + 1}"
+      for (g, k) in c.calls.zipIdx do
+        for (side, start, function) in [("left", x.left, g.left), ("right", x.right, g.right)] do
+          if x.kind != .code && start.toNat ≤ function.toNat && function.toNat < start.toNat + x.size then
+            throw s!"{side}: entry {k + 1} of 'calls' begins in this variable, so its kind has to be code"
+      unless x.kind != .code || x.addresses.isEmpty do
+        throw "addresses: a variable of the kind code has no words that hold an address"
+      for (o, j) in x.addresses.zipIdx do
+        within s!"addresses: entry {j + 1}" do
+          unless o + 4 ≤ x.size do
+            throw s!"the 4 bytes from byte {o} do not fit into the {x.size} bytes of the variable"
+          for (p, k) in (x.addresses.take j).zipIdx do
+            if o < p + 4 && p < o + 4 then throw s!"the word shares a byte with that of entry {k + 1}"
+
+/-- A register holds an address only if the function reads it, or returns something in it. -/
+def addressesFit (f : Variables.Function) : Except String Unit := do
+  for r in f.addressArgs do
+    unless f.args.contains r || f.mayRead.contains r do
+      throw s!"addressArgs: '{regName r}' is neither in 'arguments' nor in 'mayRead'"
+  for r in f.addressResults do
+    unless f.results.contains r do throw s!"addressResults: '{regName r}' is not in 'results'"
+
+/-- What the parts of a claim that may name moved variables have to be to each other. -/
+def movedFits (compressed : Bool) (c : Variables.Claim) : Except String Unit := do
+  fits compressed (unmoved c)
+  within "function" (addressesFit c.function)
+  for (f, i) in c.calls.zipIdx do
+    within s!"calls: entry {i + 1}" (addressesFit f)
+  variablesFit c
+
+/-- The claim says something that a claim with calls cannot say. -/
+def moved (c : Variables.Claim) : Bool :=
+  !c.variables.isEmpty || c.gp.isSome ||
+    (c.function :: c.calls).any fun f => !f.addressArgs.isEmpty || !f.addressResults.isEmpty
+
+/-- What a variable holds. -/
+def kind : String → Except String Variables.Kind
+  | "data" => .ok .data
+  | "constant" => .ok .constant
+  | "code" => .ok .code
+  | _ => .error "data, constant or code is needed"
+
+/-- A variable, a constant or a function that has its own address on each side. -/
+def variableEntry (j : Json) : Except String Variables.Variable := do
+  let get ← object ["name", "left", "right", "bytes", "kind", "addresses"] j
+  let need {α : Type} (key : String) (read : Json → Except String α) : Except String α :=
+    (get key).elim (.error s!"the key '{key}' is missing") fun x => within key (read x)
+  let count := "a whole number from 1 to 4294967296 is needed"
+  return {
+    name := ← need "name" (text fun s => if s.isEmpty then .error "name must not be empty" else .ok s)
+    left := ← need "left" (text number)
+    right := ← need "right" (text number)
+    size := ← need "bytes" fun x => match x.getNat? with
+      | .ok n => if 0 < n ∧ n ≤ 2 ^ 32 then .ok n else .error count
+      | .error _ => .error count
+    kind := ← need "kind" (text kind)
+    addresses := ← (get "addresses").elim (.ok []) fun x => within "addresses" <|
+      list (fun n => n.getNat?.mapError fun _ => "a whole number is needed") x }
+
+/-- The value of `gp` on each side. -/
+def globalPointers (j : Json) : Except String (Word × Word) := do
+  let get ← object ["left", "right"] j
+  let need (key : String) : Except String Word :=
+    (get key).elim (.error s!"the key '{key}' is missing") fun x => within key (text number x)
+  return (← need "left", ← need "right")
+
+/-- A claim with calls, from a file of format 3. It may name variables that moved. -/
+def withCalls (compressed : Bool) (dir : FilePath) (j : Json) : ExceptT String IO Variables.Claim := do
+  let get ← ExceptT.mk (pure (object ["format", "processor", "function", "left", "right", "calls", "variables", "gp"] j))
   let need (key : String) : ExceptT String IO Json :=
     (get key).elim (throw s!"the key '{key}' is missing") pure
   let described ← need "function"
   let calls ← need "calls"
-  let claim : Calls.Claim := {
+  let claim : Variables.Claim := {
     function := ← ExceptT.mk (pure (within "function" (function described)))
     left := ← ExceptT.adapt ("left: " ++ ·) (pieces compressed dir (← need "left"))
     right := ← ExceptT.adapt ("right: " ++ ·) (pieces compressed dir (← need "right"))
-    calls := ← ExceptT.mk (pure (within "calls" (list function calls))) }
-  ExceptT.mk (pure (fits compressed claim))
+    calls := ← ExceptT.mk (pure (within "calls" (list function calls)))
+    variables := ← ExceptT.mk (pure ((get "variables").elim (.ok []) fun x =>
+      within "variables" (list variableEntry x)))
+    gp := ← ExceptT.mk (pure ((get "gp").elim (.ok none) fun x => within "gp" (some <$> globalPointers x))) }
+  ExceptT.mk (pure (movedFits compressed claim))
   return claim
 
 /-- The first instruction of a claim with calls that only processors with the M extension have. -/
@@ -460,12 +563,12 @@ def firstMWithCalls (c : Calls.Claim) : Option String :=
 The text of a claim file of format 3 for this claim, with every field and instruction written out. It names the
 smallest processor that has all of the instructions and can jump to all of the addresses.
 -/
-def renderCalls (c : Calls.Claim) : String :=
+def renderFormat3 (c : Calls.Claim) (more : Nat → String) (last : String) : String :=
   let quote (s : String) := (Json.str s).compress
   let list (items : List String) := "[" ++ ", ".intercalate items ++ "]"
   let address (w : Word) := quote ("0x" ++ w.toHex)
   let regs (rs : List Reg) := list (rs.map (quote <| regName ·))
-  let function (f : Calls.Function) : String :=
+  let function (f : Calls.Function) (number : Nat) : String :=
     let partName (p : Part) :=
       match (f.memory.map fun m => (⟨m.reg, m.offset, m.size, .read⟩ : Part)).idxOf? p with
       | some i => s!"part{i + 1}"
@@ -484,7 +587,8 @@ def renderCalls (c : Calls.Claim) : String :=
         s!"\"bytes\": {p.size}, \"access\": {quote use}}"
     s!"\{\"name\": {quote f.name}, \"left\": {address f.left}, \"right\": {address f.right}, " ++
       s!"\"arguments\": {regs f.args}, \"mayRead\": {regs f.mayRead}, \"results\": {regs f.results}, " ++
-      s!"\"memory\": {list memory}, \"assume\": {list conds}, \"stack\": {f.stack}, \"returns\": {f.returns}}"
+      s!"\"memory\": {list memory}, \"assume\": {list conds}, \"stack\": {f.stack}, " ++
+      s!"\"returns\": {f.returns}{more number}}"
   let pieces (code : List Calls.Piece) := list <| code.map fun p =>
     s!"\{\"at\": {address p.start}, \"code\": {list (p.code.map (quote ·.toHex))}}"
   let code := c.left ++ c.right
@@ -494,11 +598,37 @@ def renderCalls (c : Calls.Claim) : String :=
   "{\n" ++
   "  \"format\": 3,\n" ++
   s!"  \"processor\": {quote processor},\n" ++
-  s!"  \"function\": {function c.function},\n" ++
+  s!"  \"function\": {function c.function 0},\n" ++
   s!"  \"left\": {pieces c.left},\n" ++
   s!"  \"right\": {pieces c.right},\n" ++
-  s!"  \"calls\": {list (c.calls.map function)}\n" ++
+  s!"  \"calls\": {list (c.calls.zipIdx.map fun (f, i) => function f (i + 1))}{last}\n" ++
   "}\n"
+
+/-- The text of a claim file of format 3 for this claim. -/
+def renderCalls (c : Calls.Claim) : String :=
+  renderFormat3 c (fun _ => "") ""
+
+def kindName : Variables.Kind → String
+  | .data => "data"
+  | .constant => "constant"
+  | .code => "code"
+
+/-- The text of a claim file of format 3 for this claim about moved variables. Empty fields are left out. -/
+def renderVariables (c : Variables.Claim) : String :=
+  let one (x : Variables.Variable) : String :=
+    s!"\{\"name\": {(Json.str x.name).compress}, \"left\": \"0x{x.left.toHex}\", \"right\": \"0x{x.right.toHex}\", " ++
+      s!"\"bytes\": {x.size}, \"kind\": \"{kindName x.kind}\", \"addresses\": {x.addresses}}"
+  let registers (key : String) (rs : List Reg) : String :=
+    if rs.isEmpty then ""
+    else s!", \"{key}\": [{", ".intercalate (rs.map fun r => s!"\"{regName r}\"")}]"
+  let addresses (number : Nat) : String :=
+    ((c.function :: c.calls)[number]?).elim "" fun f =>
+      registers "addressArgs" f.addressArgs ++ registers "addressResults" f.addressResults
+  let variables := if c.variables.isEmpty then ""
+    else s!",\n  \"variables\": [{", ".intercalate (c.variables.map one)}]"
+  let gp := c.gp.elim "" fun (left, right) =>
+    s!",\n  \"gp\": \{\"left\": \"0x{left.toHex}\", \"right\": \"0x{right.toHex}\"}"
+  renderFormat3 (unmoved c) addresses (variables ++ gp)
 
 /-- Arm register names do not include the program counter. -/
 def armRegister (name : String) : Except String Armv6M.Reg := do
@@ -558,6 +688,8 @@ calls is never taken for one without them.
 inductive Asked
   | plain (loaded : Loaded)
   | calls (claim : Calls.Claim) (refused : Option String)
+  /-- a claim with calls that says something about variables that moved -/
+  | variables (claim : Variables.Claim) (refused : Option String)
 
 /--
 Reads any kind of claim, checking the format and processor before processor-specific keys. The
@@ -586,7 +718,8 @@ def load (path : FilePath) : IO Asked := do
       s!"{this} processors do not have {place}; for a processor that has it, the claim has to say \"{other}\""
     if format == 3 then
       let claim ← get (← (withCalls compressed dir j).run)
-      return .calls claim (if multiplies then none else (firstMWithCalls claim).map lacks)
+      let refused := if multiplies then none else (firstMWithCalls (unmoved claim)).map lacks
+      return if moved claim then .variables claim refused else .calls (unmoved claim) refused
     let p ← get (parts j format)
     let known ← p.holds.mapM fun (name, part, j) => do
       get (within s!"memory: part '{name}': holds" (← holds dir part j))
@@ -625,11 +758,14 @@ def load (path : FilePath) : IO Asked := do
   | other => throw <| IO.userError <| s!"{path}: processor {other.compress} is not supported, only \"rv32i\", " ++
     "\"rv32im\", \"rv32ic\", \"rv32imc\" or \"armv6-m\""
 
-/-- Reads any claim, with or without calls. -/
+/--
+Reads a claim that a verdict can be about: with or without calls. There is no such claim about moved variables.
+-/
 def loadAny (path : FilePath) : IO Loaded := do
   match ← load path with
   | .plain loaded => return loaded
   | .calls claim refused => return { claim := .calls claim, refused }
+  | .variables .. => throw <| IO.userError s!"{path}: there are no verdicts about claims with variables that moved"
 
 
 def armRegName (r : Armv6M.Reg) : String :=

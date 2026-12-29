@@ -6,9 +6,9 @@ Pairs of small programs for which the right answer is known. **Truth** is that a
 
 `python3 examples/evidence.py` finds the truth again with the SMT solver Z3 (needs the Python
 package `z3-solver`), and `python3 examples/exhaustive.py` tries all 2^32 inputs for the programs
-that have only one (needs a C compiler). For code with calls, `evidence.py` runs both sides with a few inputs and
-answers of the called functions until they differ. `python3 tools/examples.py rebuild` builds the machine code
-from the sources again (needs riscv64-elf-gcc, -ld and -objcopy, and arm-none-eabi-as and -objcopy).
+that have only one, and all buffers of `crc32-table` (needs a C compiler). For code with calls, `evidence.py` runs both
+sides with a few inputs and answers of the called functions until they differ. `python3 tools/examples.py rebuild` builds
+the machine code from the sources again (needs riscv64-elf-gcc, -ld and -objcopy, and arm-none-eabi-as and -objcopy).
 
 RV32I is 32-bit RISC-V without extensions. RV32IC also has the 16-bit instructions (the C extension), and RV32IM the
 ones that multiply and divide (the M extension). Armv6-M is the instruction set of the Cortex-M0 and M0+.
@@ -78,6 +78,8 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [count-quoted](count-quoted/) | RV32I | equivalent | equivalent | Characters between quotes in five bytes, where a backslash takes the next one along: GCC's `-O2` code goes on by one byte or by two, and its `-O1` code by one. |
 | [count-quoted-escape](count-quoted-escape/) | RV32I | different | different | The count of `count-quoted`, but on one side a quote behind a backslash ends the string. |
 | [crc32-loop](crc32-loop/) | RV32I | equivalent | equivalent | CRC-32 of four bytes, bit by bit in a loop against the same without a loop. |
+| [crc32-table](crc32-table/) | RV32I | equivalent | unknown | CRC-32 of up to four bytes, bit by bit against one lookup per byte in a table of 256 words. |
+| [crc32-table-wrong](crc32-table-wrong/) | RV32I | different | different | `crc32-table` with one wrong word among the 256 of the table. |
 | [digit-range](digit-range/) | RV32I | different | different | A bug in a C library: a test for the digits 1 to 9 that also accepts every smaller character. |
 | [distance](distance/) | RV32I | equivalent | equivalent | Distance between two numbers, with the two parts of the if in the other order. |
 | [divide-by-two](divide-by-two/) | RV32IM | equivalent | unknown | Signed division by two agrees with a corrected arithmetic shift. |

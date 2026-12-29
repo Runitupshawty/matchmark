@@ -280,6 +280,71 @@ Addresses are strings, like the numbers in conditions. The reader also refuses
 - a compared function at whose address no piece begins,
 - a part of memory without bytes, and two parts of one description with one name.
 
+### Variables that moved
+
+Two builds of a program can have a global variable, a constant or a function at another address in each. A claim of
+format 3 can say so, as [Moved variables](design/moved-variables.md) defines it. `matchmark show` prints what the file
+says, with the registers that hold an address at the call and at the return. `matchmark compare` answers `unknown` for
+such a claim and names the variables, because the search and the judge have no proofs about them, and a certificate
+cannot hold it.
+
+In this claim `f` passes the address of `counter` to `g`, and `counter` is at `0x9000` on the left and at `0xa000` on
+the right:
+
+```json
+{
+  "format": 3,
+  "processor": "rv32i",
+  "function": {"name": "f", "left": "0x00001000", "right": "0x00002000",
+               "arguments": [], "results": ["a0"], "stack": 48},
+  "left": [
+    {"at": "0x00001000", "code": ["ff010113", "00112623", "00009537", "7f5010ef", "00c12083", "01010113", "00008067"]}
+  ],
+  "right": [
+    {"at": "0x00002000", "code": ["ff010113", "00112623", "0000a537", "7f5010ef", "00c12083", "01010113", "00008067"]}
+  ],
+  "calls": [
+    {"name": "g", "left": "0x00003000", "right": "0x00004000",
+     "arguments": ["a0"], "results": ["a0"], "stack": 32, "addressArgs": ["a0"]}
+  ],
+  "variables": [
+    {"name": "counter", "left": "0x00009000", "right": "0x0000a000", "bytes": 4, "kind": "data"},
+    {"name": "names", "left": "0x00009100", "right": "0x0000a200", "bytes": 8, "kind": "constant",
+     "addresses": [0, 4]},
+    {"name": "on_error", "left": "0x00005000", "right": "0x00006000", "bytes": 64, "kind": "code"}
+  ],
+  "gp": {"left": "0x00009800", "right": "0x0000a800"}
+}
+```
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `variables` | no | What is at another address on each side, or at least is named |
+| `gp` | no | The value of `gp` on each side, as `left` and `right`. Without it `gp` has the same value on both sides |
+| `addressArgs` in a description | no | Registers in `arguments` or `mayRead` that hold an address at the call |
+| `addressResults` in a description | no | Registers in `results` that hold an address at the return |
+
+An entry of `variables` has these keys:
+
+| Key | Needed | Meaning |
+|---|---|---|
+| `name` | yes | The name, the same on both sides |
+| `left`, `right` | yes | The address of its first byte on each side |
+| `bytes` | yes | The number of its bytes, from 1 to 4294967296, the same on both sides |
+| `kind` | yes | `"data"`, which the code may read and write; `"constant"`, which the code may only read; or `"code"`, such as a function, of which only the address counts |
+| `addresses` | no | Where the words of 4 bytes that hold an address begin, counted in bytes from the start |
+
+The reader also refuses
+
+- two variables with one name, or that share a byte on one side,
+- a variable that goes past the last address, or has a byte in a piece of code of its side. So a function whose code
+  is part of the claim cannot be named as a variable,
+- a variable of the kind `data` or `constant` in which a named function begins; its kind has to be `code`,
+- `addresses` in a variable of the kind `code`, a word that does not fit into its variable, and two words that share a
+  byte. A word can begin at any byte,
+- a register in `addressArgs` that is neither in `arguments` nor in `mayRead`, and one in `addressResults` that is not
+  in `results`.
+
 ## Armv6-M claims
 
 Arm code is a list of halfwords (16-bit values) written as four hexadecimal digits, or a binary file with the
@@ -494,25 +559,52 @@ memory it uses to its claim. Inspect and edit each saved claim before using it f
 
 `--rules FILE`, together with `--claims`, sets `mayDiffer`, `assume` and `memory` of the claims. The file is
 a JSON object with `all`, for every function, and `functions`, for single functions by name. Both are optional.
+This file says that every function may write a byte behind `a0`, in addition to its stack frame, and that `parse`
+reads a word behind `a1` too:
 
 ```json
 {
-  "all": {"mayDiffer": ["a1-a7", "t0-t6"]},
+  "all": {"addMemory": [{"name": "out", "at": "a0", "bytes": 1, "access": "write"}]},
   "functions": {
     "parse": {
-      "assume": [{"register": "a0", "multipleOf": 4}],
-      "memory": [{"name": "input", "at": "a0", "bytes": 4, "access": "read"}]
+      "assume": [{"register": "a1", "multipleOf": 4}],
+      "addMemory": [
+        {"name": "out", "at": "a0", "bytes": 1, "access": "write"},
+        {"name": "input", "at": "a1", "bytes": 4, "access": "read"}
+      ]
     }
   }
 }
 ```
 
-The three fields mean what they mean in a claim file, as [above](#the-keys) and under [memory](#memory), with
-the conditions of format 2. A field of a function replaces the whole field of `all`, so `[]` removes it. A
-field that the function does not have comes from `all`. A field that neither has is as `matchmark claim` writes
-it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of the
-[stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
+| Key | Meaning |
+|---|---|
+| `mayDiffer` | As in a claim file ([above](#the-keys)) |
+| `assume` | As in a claim file, with the conditions of [format 2](#memory) |
+| `memory` | [Parts of memory](#memory) that take the place of those of the default claim, which are the stack frame |
+| `addMemory` | Parts of memory in addition to those of `memory`, or to the stack frame if there is no `memory` |
+
+A part of the rules cannot say which numbers it `holds` under `addMemory`. A key of a function replaces the whole
+key of `all`, so `[]` removes it. A key that the function does not have comes from `all`. A key that neither has is
+as `matchmark claim` writes it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of
+the [stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
 condition on `sp` unless the rules give `assume` too.
+
+If `addMemory` has parts and there is no `memory`, the claim of a function with a stack frame has
+
+- the frame, and after it the parts of `addMemory`,
+- the condition on `sp` of the frame, also if the rules give `assume`, even `[]`. A condition of the rules on `sp`
+  counts in addition. If no value of `sp` meets both, the answer is `unknown`.
+- an `apart` condition between the frame and each added part that is at another register than `sp`. The frame is
+  memory that [nothing else uses](#the-stack-frame), so a buffer of the caller has no byte in it.
+
+A part at `sp` has no such condition: its `offset` says where it is. If it shares bytes with the frame, those bytes
+are compared unless both parts are `scratch`. To allow a part behind another register to share bytes with the
+frame, give all parts under `memory`, with the frame among them. A function without a frame gets the parts of
+`addMemory` and no further condition.
+
+The `apart` conditions of the rules name parts of the rules, from `memory` and `addMemory` together, so no two of
+these can have one name. The frame has no name there.
 
 A claim has the code and the processor that it would have without rules. The fields that rules give are written
 out as Matchmark writes claim files: each register by itself, numbers in hexadecimal and the parts of memory
@@ -521,9 +613,9 @@ under the names `part1`, `part2` and so on. The format is `2` if the claim has m
 Rules with a mistake give the answer `error` and exit code 3, with the place of the mistake, before any claim
 is written. That is what happens with an unknown key, a wrong type, a condition or part of memory that a claim
 file would not take, a name that neither program has, or a file that is missing or is not JSON. `all` has to be
-valid by itself, and the rules of a function together with the fields that it takes from `all`. So an `apart`
-condition of `all` needs its two parts in the `memory` of `all`, and in that of every function that has its own
-`memory` and takes the conditions of `all`.
+valid by itself, and the rules of a function together with the keys that it takes from `all`. So an `apart`
+condition of `all` needs its two parts in the `memory` or `addMemory` of `all`, and in those of every function that
+has its own and takes the conditions of `all`.
 
 `--json` and `--markdown` write the whole result when it is complete, with or without `--claims`. They say
 what the text says, and the exit code is the same. The two cannot be used together.

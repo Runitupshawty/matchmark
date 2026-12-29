@@ -81,7 +81,8 @@ outside of what the claim names gets no verdict.
 - [x] an absolute value with a branch and one without,
 - [x] the same C function [with a stack frame](../examples/c-without-optimization/README.md), compiled at two
   optimization levels,
-- [ ] a checksum (CRC-32) bit by bit and with a table,
+- [ ] a checksum (CRC-32) bit by bit and with a table: [`unknown`](../examples/crc32-table/README.md) with a table of
+  256 words, until [lookups in large tables are cheaper](../tasks/large-table-lookups.md),
 - [ ] a copy loop byte by byte and word by word, for every length,
 - [x] 95 in a hundred of the [compiler pairs](../benchmarks/arithmetic/README.md) that have a branch (all 16 do).
 
@@ -138,7 +139,8 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
 - [x] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
-- [ ] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
+- [x] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
+- [ ] [Given numbers in the rules](../tasks/rules-refuse-holds.md) reach the claim or are refused
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree
