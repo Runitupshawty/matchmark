@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no difference for any registers at the start and any answers of the called functions: the calls and their arguments, the results, and the registers that a function must leave as they were. Each side has its own numbers in every register that a called function may change. Reproduce with examples/evidence.py.",
+  "description": "Three calls compiled with `-O0` and with `-O2`: numbers in the stack frame, or in `s0` and `s1`."
+}

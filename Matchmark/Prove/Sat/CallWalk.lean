@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.CallRun
+import Matchmark.Prove.Sat.CallDemand
 
 /-!
 # Both sides, call by call
@@ -55,6 +55,11 @@ def Two.renew (results : List Reg) : List Reg → Two → Two
     else ready t.rows.next fun z =>
       renew results rest ⟨t.own.put i z, t.other.put i (z + 1), { t.rows with next := z + 2 }⟩
 
+/-- The conditions of a called function on both sides, as goals. -/
+def Two.demand (assume : List Cond) (t : Two) : Option (List (Nat × Nat) × Two) :=
+  (t.own.demand t.rows assume).bind fun (left, s) => (t.other.demand s assume).map fun (right, s) =>
+    (left ++ right, { t with rows := s })
+
 /-- What has to be the same at a call. -/
 def Two.asked (g : Function) (t : Two) : List (Nat × Nat) :=
   (g.args ++ g.mayRead ++ [3#5, 4#5]).map fun i => (t.own.row i.toNat, t.other.row i.toNat)
@@ -74,7 +79,7 @@ def withGoals {α : Type} : List (Nat × Nat) → List (Nat × Nat) → (List (N
 
 /-- The two sides at a call of `g`, and behind it. -/
 def Two.call (f g : Function) (t : Two) : Option Two :=
-  bif g.memory.isEmpty && g.assume.isEmpty then
+  bif g.memory.isEmpty then
     (t.own.depth f t.rows).bind fun d => (t.other.depth f t.rows).bind fun d' =>
       bif (d + g.stack).ble f.stack && (d' + g.stack).ble f.stack then
         some (Two.renew g.results changeable ⟨t.own.above d, t.other.above d', t.rows⟩)
@@ -92,10 +97,11 @@ def walk (c : Calls.Claim) (n : Nat) : Nat → Where → Where → Two → List 
     | .exit z, .exit z' => some (withGoals (t.swap.returned c.function z z') goals fun goals => (goals, t.rows))
     | .call g back, .call g' back' =>
       if g = g' then
-        (t.swap.call c.function g).bind fun after => withGoals (t.swap.asked g) goals fun goals =>
+        (t.swap.demand g.assume).bind fun (conditions, t) =>
+        (t.call c.function g).bind fun after => withGoals (conditions ++ t.asked g) goals fun goals =>
           bif g.returns then
-            (Where.comeBack (c.calls.map fun f => (f.left, f)) t.rows (t.other.row 1) back).bind fun p =>
-            (Where.comeBack (c.calls.map fun f => (f.right, f)) t.rows (t.own.row 1) back').bind fun q =>
+            (Where.comeBack (c.calls.map fun f => (f.left, f)) t.rows (t.own.row 1) back).bind fun p =>
+            (Where.comeBack (c.calls.map fun f => (f.right, f)) t.rows (t.other.row 1) back').bind fun q =>
               walk c n events p q after goals
           else some (goals, t.rows)
       else none
@@ -241,10 +247,6 @@ theorem Half.above_mem {k d : Nat} {z : Option Nat} (mem : (k, z) ∈ (h.above d
     (k, z) ∈ h.cells ∧ 4294967296 - d ≤ k % 4294967296 :=
   (List.mem_filter.1 mem).imp id fun h => Nat.le_of_ble_eq_true h
 
-/-- The two rows of each pair hold the same. -/
-def Met (goals : List (Nat × Nat)) (vs : List Word) : Prop :=
-  ∀ g ∈ goals, ∀ v v', Puts vs g.1 v → Puts vs g.2 v' → v = v'
-
 /-- What is true of both sides whenever they are at a call. -/
 structure Two.Between (f : Function) (S T : Stack) (s₀ t₀ : RV32.State) (vs : List Word) (t : Two)
     (now wait : RV32.State) : Prop where
@@ -279,27 +281,29 @@ theorem Half.above_holds {d : Nat} {s' : RV32.State} (ready : f.Ready S s₀.reg
   · have := Nat.mod_lt k (show 4294967296 > 0 by decide); omega
   · have := free.2; omega
 
-theorem Function.ready_below {d : Nat} (ready : f.Ready S s₀.regs) (none : g.memory = []) (free : g.assume = [])
+theorem Function.ready_below {d : Nat} (ready : f.Ready S s₀.regs) (none : g.memory = [])
+    (conditions : ∀ cond ∈ g.assume, cond.Holds now.regs)
     (depth : (read now.regs 2#5).toNat + d = (read s₀.regs 2#5).toNat) (whole : d % 16 = 0)
     (small : d + g.stack ≤ f.stack) : g.Ready S now.regs := by
   have aligned := ready.aligned
   have room := ready.room
   have inside := ready.inside
-  exact ⟨by omega, by omega, by omega, by simp [none], by simp [none], by simp [free]⟩
+  exact ⟨by omega, by omega, by omega, by simp [none], by simp [none], conditions⟩
 
 theorem Two.call_holds (left : f.Ready S s₀.regs) (right : f.Ready T t₀.regs)
-    (between : t.Between f S T s₀ t₀ vs now wait) (met : Met (t.asked g) vs) (run : t.call f g = some t') :
+    (between : t.Between f S T s₀ t₀ vs now wait) (met : Met (t.asked g) vs)
+    (conditionsLeft : ∀ cond ∈ g.assume, cond.Holds now.regs)
+    (conditionsRight : ∀ cond ∈ g.assume, cond.Holds wait.regs)
+    (run : t.call f g = some t') :
     g.Alike S T now wait ∧ ∀ s' t'', g.Answers S T now wait s' t'' →
       ∃ vs', vs <+: vs' ∧ t'.Between f S T s₀ t₀ vs' s' t'' := by
   obtain ⟨sound, own, other, same⟩ := between.holds
-  obtain ⟨ok, run⟩ : (g.memory.isEmpty && g.assume.isEmpty) = true ∧ _ := by
+  obtain ⟨none, run⟩ : g.memory.isEmpty = true ∧ _ := by
     unfold Two.call at run
-    cases ok : g.memory.isEmpty && g.assume.isEmpty <;> rw [ok] at run
+    cases none : g.memory.isEmpty <;> rw [none] at run
     · cases run
     · exact ⟨rfl, run⟩
-  obtain ⟨none, free⟩ := Bool.and_eq_true_iff.1 ok
   have none := List.isEmpty_iff.1 none
-  have free := List.isEmpty_iff.1 free
   obtain ⟨d, hd, run⟩ := Option.bind_eq_some_iff.1 run
   obtain ⟨d', hd', run⟩ := Option.bind_eq_some_iff.1 run
   obtain ⟨small, rfl⟩ := some_of_bif run
@@ -311,8 +315,8 @@ theorem Two.call_holds (left : f.Ready S s₀.regs) (right : f.Ready T t₀.regs
     cases hab with
     | part hp => rw [none] at hp; cases hp
     | outside left right => exact ⟨rfl, left, right⟩
-  refine ⟨⟨Function.ready_below left none free depth whole small.1,
-    Function.ready_below right none free depth' whole' small.2, fun i hi => ?_, fun a b hab => ?_,
+  refine ⟨⟨Function.ready_below left none conditionsLeft depth whole small.1,
+    Function.ready_below right none conditionsRight depth' whole' small.2, fun i hi => ?_, fun a b hab => ?_,
     fun a b a' b' hab hab' => ?_⟩, fun s' t'' answers => ?_⟩
   · refine met _ (List.mem_map.2 ⟨i, ?_, rfl⟩) _ _ (own.holds.reg i) (other.holds.reg i)
     rcases hi with h | h | h | h <;> simp [h]
@@ -354,18 +358,44 @@ theorem Two.call_holds (left : f.Ready S s₀.regs) (right : f.Ready T t₀.regs
     · exact (answers.right.bytes a has (fun h => free ⟨h.1, by have := h.2; omega⟩) (by simp [none])).trans
         (between.savedRight a has free)
 
+/-- The rows for the conditions fit, and the conditions hold if the goals are met. -/
+theorem Two.demand_holds {assume : List Cond} {goals : List (Nat × Nat)} (between : t.Between f S T s₀ t₀ vs now wait)
+    (run : t.demand assume = some (goals, t')) :
+    ∃ vs', vs <+: vs' ∧ t'.Between f S T s₀ t₀ vs' now wait ∧ (Met goals vs' →
+      (∀ cond ∈ assume, cond.Holds now.regs) ∧ ∀ cond ∈ assume, cond.Holds wait.regs) := by
+  obtain ⟨⟨left, s1⟩, run1, run⟩ := Option.bind_eq_some_iff.1 run
+  obtain ⟨⟨right, s2⟩, run2, same⟩ := Option.map_eq_some_iff.1 run
+  cases same
+  obtain ⟨vs1, le1, sound1, all1⟩ := Half.demand_holds between.holds.own.holds between.holds.rows run1
+  obtain ⟨vs2, le2, sound2, all2⟩ := Half.demand_holds (between.holds.other.holds.mono le1) sound1 run2
+  refine ⟨vs2, le1.trans le2, ⟨⟨sound2, between.holds.own.mono (le1.trans le2),
+    between.holds.other.mono (le1.trans le2), between.holds.same⟩, between.savedLeft, between.savedRight⟩,
+    fun met => ⟨all1 fun g hg v v' hv hv' => ?_, all2 fun g hg => met g (List.mem_append_right _ hg)⟩⟩
+  exact met g (List.mem_append_left _ hg) v v' (hv.mono le2) (hv'.mono le2)
+
+theorem Two.demand_filled {assume : List Cond} {goals : List (Nat × Nat)} (filled : t.Filled vs)
+    (run : t.demand assume = some (goals, t')) : ∃ vs', vs <+: vs' ∧ t'.Filled vs' := by
+  obtain ⟨sound, ⟨r, val, own⟩, ⟨q, val', other⟩⟩ := filled
+  obtain ⟨⟨left, s1⟩, run1, run⟩ := Option.bind_eq_some_iff.1 run
+  obtain ⟨⟨right, s2⟩, run2, same⟩ := Option.map_eq_some_iff.1 run
+  cases same
+  obtain ⟨vs1, le1, sound1, _⟩ := Half.demand_holds own sound run1
+  obtain ⟨vs2, le2, sound2, _⟩ := Half.demand_holds (other.mono le1) sound1 run2
+  exact ⟨vs2, le1.trans le2, sound2, ⟨r, val, own.mono (le1.trans le2)⟩, ⟨q, val', other.mono (le1.trans le2)⟩⟩
+
 /-- The rows of a call can always be filled. -/
 theorem Two.call_filled (filled : t.Filled vs) (run : t.call f g = some t') : ∃ vs', vs <+: vs' ∧ t'.Filled vs' := by
   obtain ⟨sound, ⟨r, val, own⟩, ⟨q, val', other⟩⟩ := filled
-  obtain ⟨_, run⟩ : (g.memory.isEmpty && g.assume.isEmpty) = true ∧ _ := by
+  obtain ⟨_, run⟩ : g.memory.isEmpty = true ∧ _ := by
     unfold Two.call at run
-    cases ok : g.memory.isEmpty && g.assume.isEmpty <;> rw [ok] at run
+    cases none : g.memory.isEmpty <;> rw [none] at run
     · cases run
     · exact ⟨rfl, run⟩
   obtain ⟨d, _, run⟩ := Option.bind_eq_some_iff.1 run
   obtain ⟨d', _, run⟩ := Option.bind_eq_some_iff.1 run
   obtain ⟨_, rfl⟩ := some_of_bif run
-  have (i : Reg) : read (fun i => if i ∈ g.results then r i else q i) i = if i ∈ g.results then read r i else read q i := by
+  have (i : Reg) : read (fun i => if i ∈ g.results then r i else q i) i =
+      if i ∈ g.results then read r i else read q i := by
     by_cases zero : i = 0#5 <;> by_cases mem : i ∈ g.results <;> simp [RV32.read, zero, mem]
   obtain ⟨vs', le, sound', own', other', _⟩ :=
     Two.renew_holds (results := g.results) (regs := changeable) (t := ⟨t.own.above d, t.other.above d', t.rows⟩)
@@ -437,19 +467,22 @@ theorem walk_filled {c : Calls.Claim} {n events : Nat} {p q : Where} {goals last
     · dsimp only at run
       split at run
       · rename_i same
+        obtain ⟨⟨asked, t3⟩, run3, run⟩ := Option.bind_eq_some_iff.1 run
+        obtain ⟨vsd, led, filledd⟩ := Two.demand_filled filled2.swap run3
+        have le2 := le2.trans led
         obtain ⟨after, called, run⟩ := Option.bind_eq_some_iff.1 run
-        obtain ⟨all, eq, old, _⟩ := withGoals_eq (t2.swap.asked g) goals _
+        obtain ⟨all, eq, old, _⟩ := withGoals_eq (asked ++ t3.asked g) goals _
         rw [eq] at run
         cases returns : g.returns with
         | false =>
           rw [returns] at run
           cases run
-          exact ⟨old, vs2, le1.trans le2, filled2.rows⟩
+          exact ⟨old, vsd, le1.trans le2, filledd.rows⟩
         | true =>
           rw [returns] at run
           obtain ⟨p3, _, run⟩ := Option.bind_eq_some_iff.1 run
           obtain ⟨q3, _, run⟩ := Option.bind_eq_some_iff.1 run
-          obtain ⟨vs3, le3, filled3⟩ := Two.call_filled filled2.swap called
+          obtain ⟨vs3, le3, filled3⟩ := Two.call_filled filledd called
           obtain ⟨keep, vs', le, sound⟩ := ih filled3 run
           exact ⟨fun g hg => keep g (old g hg), vs', ((le1.trans le2).trans le3).trans le, sound⟩
       · cases run
@@ -517,8 +550,10 @@ theorem walk_same {c : Calls.Claim} {n events : Nat} {p q : Where} {P Q : Point}
       split at run
       · rename_i same
         cases same
+        obtain ⟨⟨asked, t3⟩, run3, run⟩ := Option.bind_eq_some_iff.1 run
+        obtain ⟨vs2, led, both, conditions⟩ := Two.demand_holds both run3
         obtain ⟨after, called, run⟩ := Option.bind_eq_some_iff.1 run
-        obtain ⟨all, eq, _, new⟩ := withGoals_eq (t2.swap.asked g) goals _
+        obtain ⟨all, eq, _, new⟩ := withGoals_eq (asked ++ t3.asked g) goals _
         rw [eq] at run
         have filled2 := both.holds.filled
         have ⟨last2, vs3, le3, sound3⟩ : (∀ g ∈ all, g ∈ last) ∧ ∃ vs3, vs2 <+: vs3 ∧ rows.Sound vs3 anywhere := by
@@ -534,12 +569,15 @@ theorem walk_same {c : Calls.Claim} {n events : Nat} {p q : Where} {P Q : Point}
             obtain ⟨vs3, le3, filled3⟩ := Two.call_filled filled2 called
             obtain ⟨keep, vs', le, sound⟩ := walk_filled filled3 run
             exact ⟨keep, vs', le3.trans le, sound⟩
-        have met2 : Met (t2.swap.asked g) vs2 := fun g hg v v' hv hv' => by
+        have met2 : Met (asked ++ t3.asked g) vs2 := fun g hg v v' hv hv' => by
           rcases new g hg with same | mem
           · have hr := starts_getD vs2
             exact (hv _ hr).symm.trans ((congrArg _ same).trans (hv' _ hr))
           · exact met vs3 sound3 g (last2 g mem) v v' (hv.mono le3) (hv'.mono le3)
-        obtain ⟨alike, rest⟩ := Two.call_holds left right both met2 called
+        obtain ⟨alike, rest⟩ := Two.call_holds left right both
+          (fun g hg => met2 g (List.mem_append_right _ hg))
+          (conditions fun g hg => met2 g (List.mem_append_left _ hg)).1
+          (conditions fun g hg => met2 g (List.mem_append_left _ hg)).2 called
         cases stands1 with
         | call =>
         cases stands2 with

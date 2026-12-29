@@ -150,6 +150,7 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
   if let some e := first.shown then return ← different e
   let reason ← match ← CallEquivalent.prove workshop claim ((← left) * 2 / 3000) with
     | .proved exported => return .equivalent exported
+    | .different e => return ← different e
     | .failed reason => pure reason
   let found ← CallDifferent.find claim ((← left) / 2)
   if let some e := found.shown then return ← different e

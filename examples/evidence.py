@@ -121,6 +121,47 @@ def load(memory, address, differ):
     return memory[address]
 
 
+def calculate(w, regs):
+    """What a calculation of RV32IM puts into its register."""
+    opcode, f3, rs2, f7 = w & 127, (w >> 12) & 7, (w >> 20) & 31, w >> 25
+    x = regs[(w >> 15) & 31]
+    if opcode == 0x37:
+        return num(w & 0xfffff000)
+    imm = (w >> 20) - (4096 if w & 0x80000000 else 0)
+    y = regs[rs2] if opcode == 0x33 else num(imm)
+    assert opcode in (0x13, 0x33), hex(w)
+    if opcode == 0x33 and f7 == 1:
+        a64, b64 = z3.SignExt(32, x), z3.SignExt(32, y)
+        au, bu = z3.ZeroExt(32, x), z3.ZeroExt(32, y)
+        if f3 == 0: v = x * y
+        elif f3 == 1: v = z3.Extract(63, 32, a64 * b64)
+        elif f3 == 2: v = z3.Extract(63, 32, a64 * bu)
+        elif f3 == 3: v = z3.Extract(63, 32, au * bu)
+        elif f3 == 4: v = z3.If(y == 0, num(MASK), x / y)
+        elif f3 == 5: v = z3.If(y == 0, num(MASK), z3.UDiv(x, y))
+        elif f3 == 6: v = z3.If(y == 0, x, z3.SRem(x, y))
+        else: v = z3.If(y == 0, x, z3.URem(x, y))
+    elif f3 == 0:
+        v = x - y if opcode == 0x33 and f7 == 0x20 else x + y
+    elif f3 == 1:
+        v = x << (y & 31)
+    elif f3 == 2:
+        v = z3.If(x < y, num(1), num(0))
+    elif f3 == 3:
+        v = z3.If(z3.ULT(x, y), num(1), num(0))
+    elif f3 == 4:
+        v = x ^ y
+    elif f3 == 5:
+        if opcode == 0x13:
+            y = num(rs2)
+        v = x >> (y & 31) if f7 == 0x20 else z3.LShR(x, y & 31)
+    elif f3 == 6:
+        v = x | y
+    else:
+        v = x & y
+    return v
+
+
 def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
     """For each way through the code its condition and what the registers hold at the end.
 
@@ -180,41 +221,8 @@ def execute(code, initial, seconds=120, uses=None, given=z3.BoolVal(True)):
             if size < 4:
                 v = (z3.ZeroExt if f3 & 4 else z3.SignExt)(32 - 8 * size, v)
             v = z3.simplify(v)
-        elif opcode == 0x37:
-            v = num(w & 0xfffff000)
         else:
-            imm = (w >> 20) - (4096 if w & 0x80000000 else 0)
-            y = regs[rs2] if opcode == 0x33 else num(imm)
-            assert opcode in (0x13, 0x33), hex(w)
-            if opcode == 0x33 and f7 == 1:
-                a64, b64 = z3.SignExt(32, x), z3.SignExt(32, y)
-                au, bu = z3.ZeroExt(32, x), z3.ZeroExt(32, y)
-                if f3 == 0: v = x * y
-                elif f3 == 1: v = z3.Extract(63, 32, a64 * b64)
-                elif f3 == 2: v = z3.Extract(63, 32, a64 * bu)
-                elif f3 == 3: v = z3.Extract(63, 32, au * bu)
-                elif f3 == 4: v = z3.If(y == 0, num(MASK), x / y)
-                elif f3 == 5: v = z3.If(y == 0, num(MASK), z3.UDiv(x, y))
-                elif f3 == 6: v = z3.If(y == 0, x, z3.SRem(x, y))
-                else: v = z3.If(y == 0, x, z3.URem(x, y))
-            elif f3 == 0:
-                v = x - y if opcode == 0x33 and f7 == 0x20 else x + y
-            elif f3 == 1:
-                v = x << (y & 31)
-            elif f3 == 2:
-                v = z3.If(x < y, num(1), num(0))
-            elif f3 == 3:
-                v = z3.If(z3.ULT(x, y), num(1), num(0))
-            elif f3 == 4:
-                v = x ^ y
-            elif f3 == 5:
-                if opcode == 0x13:
-                    y = num(rs2)
-                v = x >> (y & 31) if f7 == 0x20 else z3.LShR(x, y & 31)
-            elif f3 == 6:
-                v = x | y
-            else:
-                v = x & y
+            v = calculate(w, regs)
         if rd:
             regs[rd] = v
         paths.append((index + 1, regs, condition, steps + 1))
@@ -424,6 +432,7 @@ def arm_evidence(claim, expected, seconds=120):
 
 # Claims with calls (format 3): a concrete run of each side, in which a function that is only named answers
 # the same on both sides. A difference shows `different` if every call meets the conditions of docs/design/calls.md.
+# If no run shows a difference, Z3 compares the two sides for all inputs and answers.
 
 KEPT = {2, 3, 4, 8, 9, *range(18, 28)}  # sp, gp, tp, s0-s11
 STACK = (0x7000, 0x8000)  # the stack: from this address up to the one before the second
@@ -541,7 +550,101 @@ def first_difference(claim, left, right):
     return None
 
 
-def calls_evidence(claim, expected):
+def symbolic_side(claim, side, initial, answers):
+    """
+    Like `run_side`, for all inputs at once: the calls as (function, registers), and the registers at the end.
+    Only for code without branches that uses no memory but its stack frame.
+    """
+    words = {int(piece['at'], 0) + 4 * i: int(word, 16) for piece in claim[side] for i, word in enumerate(piece['code'])}
+    named = {int(g[side], 0): g for g in claim['calls']}
+    regs, top = initial[:], initial[2]
+    frame = {}  # the byte at each distance below `sp` at the start
+
+    def below(value):
+        distance = z3.simplify(top - value)
+        assert z3.is_bv_value(distance), 'an address that is not in the stack frame'
+        return distance.as_long()
+
+    def unknown(bits):
+        return z3.FreshConst(z3.BitVecSort(bits), side)  # nothing says that the other side has the same
+
+    events = []
+    pc = num(int(claim['function'][side], 0))
+    for _ in range(10000):
+        pc = z3.simplify(pc)
+        if not z3.is_bv_value(pc):
+            assert z3.eq(pc, z3.simplify(initial[1])), 'a jump to an address that is not known'
+            return events, regs
+        at = pc.as_long()
+        if at in named:
+            g = named[at]
+            depth = below(regs[2])
+            assert not g.get('memory') and g.get('returns', True), 'a function that the evidence does not cover'
+            assert depth % 16 == 0 and depth + g.get('stack', 0) <= claim['function'].get('stack', 0)
+            events.append((g, regs[:]))
+            if len(events) > len(answers):
+                answers.append([z3.FreshConst(z3.BitVecSort(32), 'answer') for _ in range(32)])
+            results, pc = registers(g['results']), regs[1]
+            regs = [num(0)] + [answers[len(events) - 1][r] if r in results else regs[r] if r in KEPT else unknown(32)
+                               for r in range(1, 32)]
+            frame = {place: byte for place, byte in frame.items() if place <= depth}
+            continue
+        w = words[at]
+        opcode, rd, f3, rs1, rs2 = w & 127, (w >> 7) & 31, (w >> 12) & 7, (w >> 15) & 31, (w >> 20) & 31
+        validate(w if opcode not in (0x67, 0x6f) else 0x8067, memory=True)
+        assert opcode != 0x63, 'a branch'
+        pc = num(at + 4)
+        if opcode == 0x6f:
+            value, pc = pc, num(at + jump_offset(w))
+        elif opcode == 0x67:
+            assert f3 == 0 and w >> 20 == 0
+            value, pc = pc, regs[rs1]  # `ra` at the start is even
+        elif opcode in (0x03, 0x23):
+            size, offset = 1 << (f3 & 3), w >> 25 << 5 | rd if opcode == 0x23 else w >> 20
+            place = below(regs[rs1] + num(signed(offset, 12)))
+            assert place % size == 0 and size <= place <= claim['function'].get('stack', 0)
+            if opcode == 0x23:
+                for i in range(size):
+                    frame[place - i] = z3.Extract(8 * i + 7, 8 * i, regs[rs2])
+                continue
+            value = z3.Concat(*[frame.setdefault(place - i, unknown(8)) for i in reversed(range(size))], z3.BitVecVal(0, 1))
+            value = z3.Extract(8 * size, 1, value)
+            if size < 4:
+                value = (z3.ZeroExt if f3 & 4 else z3.SignExt)(32 - 8 * size, value)
+        else:
+            value = calculate(w, regs)
+        if rd:
+            regs[rd] = z3.simplify(value)
+    raise ValueError('a run of more than 10000 steps')
+
+
+def same_calls(claim, seconds):
+    """Whether Z3 finds no way in which the two sides differ, whatever the called functions answer."""
+    function = claim['function']
+    assert not function.get('memory'), 'memory that the evidence does not cover'
+    shared = set(registers(function['arguments'])) | {3, 4}
+    sides = [[num(0)] + [z3.BitVec(f'x{r}' if r in shared else f'x{r}-{side}', 32) for r in range(1, 32)]
+             for side in ('left', 'right')]
+    answers = []
+    (left_events, left), (right_events, right) = [
+        symbolic_side(claim, side, initial, answers) for side, initial in zip(('left', 'right'), sides)]
+    assert [g['name'] for g, _ in left_events] == [g['name'] for g, _ in right_events]
+    wrong = []
+    for (g, one), (_, other) in zip(left_events, right_events):
+        wrong += [one[r] != other[r] for r in {*registers(g['arguments'] + g.get('mayRead', [])), 3, 4}]
+        wrong += [z3.Not(meets(condition, regs)) for condition in g.get('assume', []) for regs in (one, other)]
+    results = set(registers(function['results']))
+    wrong += [left[r] != right[r] for r in results]
+    wrong += [end[r] != initial[r] for end, initial in zip((left, right), sides) for r in KEPT - results]
+    solver = z3.Solver()
+    solver.set(timeout=seconds * 1000)
+    solver.add(*[meets(condition, regs) for condition in function.get('assume', []) for regs in sides], z3.Or(*wrong))
+    result = solver.check()
+    assert result != z3.unknown, solver.reason_unknown()
+    return result == z3.unsat
+
+
+def calls_evidence(claim, expected, seconds):
     numbers = [0, 1, 2, 0x80000000, 0xffffffff]
     arguments = registers(claim['function']['arguments'] + claim['function'].get('mayRead', []))
     arguments += [NAMES[part['at']] for part in claim['function'].get('memory', [])]
@@ -558,7 +661,12 @@ def calls_evidence(claim, expected):
                         f'sp=0x{START_SP:08x}, ra=0x{RETURN:08x}{given} (all other registers and memory zero), and '
                         f'each call answering 0x{answer:08x} in every register that it may change and in the parts '
                         f'of memory that the compared function gets: {found}. Reproduce with examples/evidence.py.')
-    raise AssertionError('no difference found for a claim with calls')
+    assert same_calls(claim, seconds), 'no difference found for a claim with calls, and Z3 does not say that there is none'
+    assert expected['truth'] == 'equivalent'
+    return (f'Z3 {z3.get_version_string()} found no difference for any registers at the start and any answers of the '
+            'called functions: the calls and their arguments, the results, and the registers that a function must leave '
+            'as they were. Each side has its own numbers in every register that a called function may change. '
+            'Reproduce with examples/evidence.py.')
 
 
 def main():
@@ -582,7 +690,7 @@ def main():
         expected_path = path.with_name('expected.json')
         expected = json.loads(expected_path.read_text())
         if claim.get('format') == 3:
-            expected['evidence'] = calls_evidence(claim, expected)
+            expected['evidence'] = calls_evidence(claim, expected, args.seconds)
         elif claim['processor'] == 'armv6-m':
             expected['evidence'] = arm_evidence(claim, expected, args.seconds)
         elif path.parent.name.startswith('unsupported-'):

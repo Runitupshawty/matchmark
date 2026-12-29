@@ -93,7 +93,8 @@ theorem begin_holds (alike : f.Alike S T s₀ t₀) :
     alike.right.assume fun j hj => by
       change rows ((Sat.start 64 f.assume).next + j) = _
       rw [next]; exact hr.behind hj
-  refine ⟨vs, ⟨⟨?_, fun rows hr => (both rows hr).1.families, fun rows hr => (both rows hr).1.known, fun rows hr => (both rows hr).1.results,
+  refine ⟨vs, ⟨⟨?_, fun rows hr => (both rows hr).1.families, fun rows hr => (both rows hr).1.known,
+    fun rows hr => (both rows hr).1.results,
     fun rows hr => (both rows hr).1.sums, by simp [begin], fun _ h => nomatch h⟩,
     ⟨⟨fun i => ?_, fun _ _ h => nomatch h⟩, fun i => (start i).1.mono le, fun _ _ h => nomatch h⟩,
     ⟨⟨fun i => ?_, fun _ _ h => nomatch h⟩, fun i => (start i).2.mono le, fun _ _ h => nomatch h⟩,

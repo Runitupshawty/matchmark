@@ -91,7 +91,8 @@ def Two.next (f : Function) (code : List Piece) (named : List (Word × Function)
     | some offset, _ =>
       match t.rows.number after with
       | (z, rows) => ready z fun z =>
-        some (.goTo named (pc + offset) (after :: back), { t with own := { t.own with row := setRow t.own.row 1#5 z }, rows })
+        some (.goTo named (pc + offset) (after :: back),
+          { t with own := { t.own with row := setRow t.own.row 1#5 z }, rows })
     | none, some (.jump offset) => some (.goTo named (pc + offset) back, t)
     | none, some .ret => ready (t.own.row 1) fun ra => (Where.comeBack named t.rows ra back).map (·, t)
     | none, some i => (t.exec f i).map (.goTo named after back, ·)
@@ -128,13 +129,15 @@ def bytesOf (r : Regs) (m : Mem) (k : Nat) : BitVec 8 := m (keyAddress r k)
 def Half.Free (h : Half) (r : Regs) (a : Word) : Prop := ∀ k z, (k, some z) ∈ h.cells → a ≠ keyAddress r k
 
 /-- What is true of one side between two calls. It began in `s₀`, on the stack `S`. -/
-structure Half.At (f : Function) (S : Stack) (s₀ : RV32.State) (vs : List Word) (h : Half) (now : RV32.State) : Prop where
+structure Half.At (f : Function) (S : Stack) (s₀ : RV32.State) (vs : List Word) (h : Half) (now : RV32.State) :
+    Prop where
   holds : h.Holds vs now.regs (bytesOf s₀.regs now.mem)
   start : ∀ i : Reg, Puts vs (startRow f h.shift i.toNat) (read s₀.regs i)
   keys : ∀ k z, (k, some z) ∈ h.cells → inFrame f.stack k 1 = true
 
 /-- What is true of both sides. The one that runs is in the state `now`, and the other one in the state `wait`. -/
-structure Two.Holds (f : Function) (S T : Stack) (s₀ t₀ : RV32.State) (vs : List Word) (t : Two) (now wait : RV32.State) :
+structure Two.Holds (f : Function) (S T : Stack) (s₀ t₀ : RV32.State) (vs : List Word) (t : Two)
+    (now wait : RV32.State) :
     Prop where
   rows : t.rows.Sound vs anywhere
   own : t.own.At f S s₀ vs now
@@ -286,7 +289,8 @@ theorem Two.exec_holds {i : Instr} {e : Encoded} (ready : f.Ready S s₀.regs) (
     obtain ⟨⟨own, rows⟩, did, same⟩ := Option.map_eq_some_iff.1 run
     cases same
     obtain ⟨vs', le, sound, shift, cells, own'⟩ := Half.calculate_holds holds.own.holds holds.rows did
-    exact ⟨vs', ⟨RV32.exec now.regs i, now.mem⟩, le, ⟨sound, ⟨own', fun i => shift ▸ (holds.own.start i).mono le, cells ▸ holds.own.keys⟩,
+    exact ⟨vs', ⟨RV32.exec now.regs i, now.mem⟩, le, ⟨sound, ⟨own', fun i => shift ▸ (holds.own.start i).mono le,
+      cells ▸ holds.own.keys⟩,
       holds.other.mono le, fun a l r free => holds.same a l r fun k z mem => free k z (cells ▸ mem)⟩, step⟩
   cases i with
   | load op rd rs1 offset =>
