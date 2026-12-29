@@ -50,7 +50,15 @@ def pairs : List (String × String) := [
   ("only-zero", "different"), ("absolute-wrong-way", "different"), ("odd-length", "different"),
   ("second-word-twice", "different"), ("rare-word-counts", "different"), ("check-returns-one", "different"),
   ("check-first-left-out", "different"), ("copy-may-overlap", "different"), ("old-word", "different"),
-  ("check-left-out", "the loops are not in step")]
+  ("check-left-out", "the loops are not in step"),
+  ("one-loop-split", "could not match the loop at instruction 4 of the left code with the loops at instructions 5 and " ++
+    "10 of the right code"),
+  ("two-loops-joined", "could not match the loops at instructions 6 and 11 of the left code with the loop at " ++
+    "instruction 5 of the right code"),
+  ("blocks-of-four", "could not match the loop at instruction 2 of the left code with the loops at instructions 3 and " ++
+    "15 of the right code"),
+  ("from-both-ends", "with the loop at instruction 4 of the right code.\nLoops in step: what test runs show about the " ++
+    "start of each step does not say that a0 is the same at the end.\n")]
 
 /-- The claim of a pair. -/
 def pairClaim (name : String) : IO Claim := do
@@ -135,6 +143,11 @@ def suite : Suite where
           0x00008067#32] with
         | .error e => e == "it has more than one loop"
         | .ok _ => false),
+      check "where loops start: none, one, one entered at its test, and one inside another"
+        -- `li a2, 3`, `mv a3, a2`, `addi a3, a3, -1`, `bnez a3, -4`, `addi a2, a2, -1`, `bnez a2, -16`, `ret`
+        (loopStarts [0x00000613#32, 0x00008067#32] == [] && loopStarts absoluteSum == [1] &&
+          loopStarts testsAtTheEnd == [7] && loopStarts [0x00300613#32, 0x00060693#32, 0xfff68693#32, 0xfe069ee3#32,
+            0xfff60613#32, 0xfe0618e3#32, 0x00008067#32] == [1, 2]),
       check "the side that is not covered is named"
         (match shapes { c with right := testsAtTheEnd } with
          | .error e => e == "the right code is not covered: the code before the loop has a branch or a jump"

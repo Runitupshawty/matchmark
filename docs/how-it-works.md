@@ -257,6 +257,19 @@ asked again. If this drops the same value from a register on each side, the sear
 count of the words that are 7 is 0 on both sides in every test run, and the same on both sides in any other run. The
 [design](design/beyond-straight-line.md#loops-without-a-known-limit) says more.
 
+Before it writes a proof, the search tries the statement once more: it starts both loops where no step is left, with any
+values in the registers that the statement leaves open. If a compared register then differs at the end, no proof can
+come from this statement, and the answer names the register.
+
+These changes to a loop get `unknown`, because no round of one side goes with a round of the other:
+
+- one loop split in two, or two joined into one;
+- work done in blocks, such as four words in a round with a second loop for the words that are left;
+- rounds in another order, such as from both ends to the middle. A sum from the last word to the first is
+  [covered](../examples/sum-forward-backward/README.md).
+
+The answer names the instruction at which each loop starts.
+
 ### Using decisions again
 
 The search remembers by which condition it chose between which two rows,
