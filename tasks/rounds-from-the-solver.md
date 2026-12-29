@@ -2,7 +2,7 @@
 title: Prove the rounds of two loops with the SAT solver
 milestone: 3
 order: 142
-status: open
+status: done
 needs: loops-in-step-from-the-search
 size: medium
 touches: Matchmark/Prove/Loops.lean, Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, docs/design/beyond-straight-line.md, Matchmark/Prove/InStep.lean
