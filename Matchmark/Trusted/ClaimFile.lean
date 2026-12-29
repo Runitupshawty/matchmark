@@ -397,6 +397,49 @@ def firstMWithCalls (c : Calls.Claim) : Option String :=
       s!"instruction {i + 1} of the {side} code at 0x{p.start.toHex}, {it.toHex}"
   on "left" c.left <|> on "right" c.right
 
+/--
+The text of a claim file of format 3 for this claim, with every field and instruction written out. It names the
+smallest processor that has all of the instructions and can jump to all of the addresses.
+-/
+def renderCalls (c : Calls.Claim) : String :=
+  let quote (s : String) := (Json.str s).compress
+  let list (items : List String) := "[" ++ ", ".intercalate items ++ "]"
+  let address (w : Word) := quote ("0x" ++ w.toHex)
+  let regs (rs : List Reg) := list (rs.map (quote <| regName ·))
+  let function (f : Calls.Function) : String :=
+    let partName (p : Part) :=
+      match (f.memory.map fun m => (⟨m.reg, m.offset, m.size, .read⟩ : Part)).idxOf? p with
+      | some i => s!"part{i + 1}"
+      | none => "missing-part"
+    let cond (reg : Reg) (key : String) (value : Word) :=
+      s!"\{\"register\": {quote (regName reg)}, {quote key}: {address value}}"
+    let conds := f.assume.map fun
+      | .eq reg value => cond reg "equals" value
+      | .below reg value => cond reg "below" value
+      | .multipleOf reg n => s!"\{\"register\": {quote (regName reg)}, \"multipleOf\": {n}}"
+      | .apart a b => s!"\{\"apart\": [{quote (partName a)}, {quote (partName b)}]}"
+    let memory := f.memory.zipIdx.map fun (p, i) =>
+      let use := match p.use with | .read => "read" | .write => "write" | .fill => "fill" | .scratch => "scratch"
+      s!"\{\"name\": {quote s!"part{i + 1}"}, \"at\": {quote (regName p.reg)}, \"offset\": {p.offset.toInt}, " ++
+        s!"\"bytes\": {p.size}, \"access\": {quote use}}"
+    s!"\{\"name\": {quote f.name}, \"left\": {address f.left}, \"right\": {address f.right}, " ++
+      s!"\"arguments\": {regs f.args}, \"mayRead\": {regs f.mayRead}, \"results\": {regs f.results}, " ++
+      s!"\"memory\": {list memory}, \"assume\": {list conds}, \"stack\": {f.stack}, \"returns\": {f.returns}}"
+  let pieces (code : List Calls.Piece) := list <| code.map fun p =>
+    s!"\{\"at\": {address p.start}, \"code\": {list (p.code.map (quote ·.toHex))}}"
+  let code := c.left ++ c.right
+  let addresses := code.map (·.start) ++ (c.function :: c.calls).flatMap fun f => [f.left, f.right]
+  let compressed := code.any (·.code.any (·.size == 2)) || addresses.any (·.toNat % 4 != 0)
+  let processor := "rv32i" ++ (if (firstMWithCalls c).isSome then "m" else "") ++ (if compressed then "c" else "")
+  "{\n" ++
+  "  \"format\": 3,\n" ++
+  s!"  \"processor\": {quote processor},\n" ++
+  s!"  \"function\": {function c.function},\n" ++
+  s!"  \"left\": {pieces c.left},\n" ++
+  s!"  \"right\": {pieces c.right},\n" ++
+  s!"  \"calls\": {list (c.calls.map function)}\n" ++
+  "}\n"
+
 /-- Arm register names do not include the program counter. -/
 def armRegister (name : String) : Except String Armv6M.Reg := do
   if name == "pc" || name == "r15" then
@@ -511,11 +554,11 @@ def load (path : FilePath) : IO Asked := do
   | other => throw <| IO.userError <| s!"{path}: processor {other.compress} is not supported, only \"rv32i\", " ++
     "\"rv32im\", \"rv32ic\", \"rv32imc\" or \"armv6-m\""
 
-/-- Reads a claim without calls, for all that cannot work with one that has them. -/
+/-- Reads any claim, with or without calls. -/
 def loadAny (path : FilePath) : IO Loaded := do
   match ← load path with
   | .plain loaded => return loaded
-  | .calls .. => throw <| IO.userError s!"{path}: the claim has calls, which only show and compare read"
+  | .calls claim refused => return { claim := .calls claim, refused }
 
 
 def armRegName (r : Armv6M.Reg) : String :=
@@ -545,5 +588,6 @@ def renderArm (c : Armv6M.Claim) : String :=
 def renderAny : Challenge.AnyClaim → String
   | .rv32 c => render c
   | .armv6m c => renderArm c
+  | .calls c => renderCalls c
 
 end Matchmark.ClaimFile

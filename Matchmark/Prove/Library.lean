@@ -2,6 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
+import Matchmark.Prove.Calls
 import Matchmark.Prove.Memory
 import Matchmark.Prove.ArmRun
 import Matchmark.Prove.Sat.Arm
@@ -37,6 +38,7 @@ open System (FilePath)
 /-- The lemmas, with the modules that they rest on: path and content. -/
 def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Memory.lean", include_str "Memory.lean"),
+  ("Matchmark/Prove/Calls.lean", include_str "Calls.lean"),
   ("Matchmark/Prove/ArmRun.lean", include_str "ArmRun.lean"),
   ("Matchmark/Prove/Run.lean", include_str "Run.lean"),
   ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),

@@ -208,13 +208,15 @@ def Answer.verdict (c : Certificate) (checkers : List String) : Answer :=
         let flags := [s!"N = {i.2.n}", s!"Z = {i.2.z}", s!"C = {i.2.c}", s!"V = {i.2.v}"]
         ", ".intercalate (regs ++ ["all other registers 0"] ++ flags)
       (values, input.map describe, input.map Certificate.armInputJson)
+    | .calls _ => ([], none, none)
   { word := Certificate.verdictName c.verdict
     code := match c.verdict with | .equivalent => 0 | .different => 1
     text :=
       inputText.toList.map (fun input => s!"With {input}:") ++
       shown.map (fun (place, left, right) =>
         s!"  {place} is {left} after the left code and {right} after the right code") ++
-      [(match c.claim with | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim),
+      [(match c.claim with
+        | .rv32 claim => Show.scope claim | .armv6m claim => Show.armScope claim | .calls claim => Show.withCalls claim),
         s!"Proof accepted by: {", ".intercalate checkers}"]
     fields :=
       inputJson.toList.map ("input", ·) ++
@@ -255,6 +257,7 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
     let noDifference := match claimAny with
       | .rv32 claim => input.elim true (differences claim · |>.isEmpty)
       | .armv6m claim => armInput.elim true (armDifferences claim · |>.isEmpty)
+      | .calls _ => false
     if verdict == .different && noDifference then
       return .error s!"The proposed input does not show a difference within {Prove.searchStepLimit} steps."
     return .ok (c, checkers, exported)
@@ -324,11 +327,14 @@ def recheck (dir : FilePath) (wanted : Option FilePath) : IO Answer := do
         | .rv32 claim =>
           (c.input.elim true (differences claim · |>.isEmpty), s!" within {Prove.searchStepLimit} steps")
         | .armv6m claim => (c.armInput.elim true (armDifferences claim · |>.isEmpty), "")
+        -- a proof of `different` about calls names no input, and the theorem says the rest
+        | .calls _ => (false, "")
       if c.verdict == .different && noDifference then
         return rejected s!"The certificate's input does not show a difference{limit}."
       let answer := Answer.verdict c checkers
-      let code := match c.claim with | .rv32 claim => Show.code claim | .armv6m claim => Show.armCode claim
-      return { answer with text := code :: answer.text }
+      let code := match c.claim with
+        | .rv32 claim => some (Show.code claim) | .armv6m claim => some (Show.armCode claim) | .calls _ => none
+      return { answer with text := code.toList ++ answer.text }
 
 def printed (line : String) : IO Unit := do
   let out ← IO.getStdout

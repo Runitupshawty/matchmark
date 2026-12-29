@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Trusted.Claim
+import Matchmark.Trusted.Calls
 import Matchmark.Trusted.ArmClaim
 
 /-!
@@ -73,10 +73,11 @@ def statement : Verdict → String
 def source (c : Claim) (v : Verdict) : String :=
   header c ++ statement v ++ "  sorry\n"
 
-/-- A claim for either supported processor. -/
+/-- A claim for either supported processor, or a RISC-V claim with calls. -/
 inductive AnyClaim
   | rv32 (claim : Claim)
   | armv6m (claim : Armv6M.Claim)
+  | calls (claim : Calls.Claim)
 
 def armReg (r : Armv6M.Reg) : String := s!"⟨{r.val}, by decide⟩"
 def armHalfword (w : BitVec 16) : String := s!"0x{w.toHex}#16"
@@ -98,10 +99,55 @@ def armHeader (c : Armv6M.Claim) : String :=
   s!"  mayDiffer := {list armReg c.mayDiffer}\n" ++
   s!"  compareFlags := {c.compareFlags}\n\n"
 
+/-! ## Claims with calls -/
+
+/--
+A Lean string with the same characters. Printable ASCII stays as it is, except for `"` and `\`. Every other character
+below 0x10000 is written as `\uHHHH`, and a character above, which Lean cannot write in this way, stays as it is.
+-/
+def string (s : String) : String :=
+  let hex (n : Nat) : String := String.ofList ((Nat.toDigits 16 (n + 0x10000)).drop 1)
+  "\"" ++ String.join (s.toList.map fun c =>
+    if c = '"' || c = '\\' then "\\" ++ c.toString
+    else if 0x20 ≤ c.toNat && c.toNat < 0x7f || 0x10000 ≤ c.toNat then c.toString
+    else "\\u" ++ hex c.toNat) ++ "\""
+
+/-- `.fill` -/
+def use : Calls.Use → String
+  | .read => ".read" | .write => ".write" | .fill => ".fill" | .scratch => ".scratch"
+
+/-- `⟨10#5, 0x00000000#32, 4, .fill⟩` -/
+def memory (p : Calls.Memory) : String :=
+  s!"⟨{reg p.reg}, {word p.offset}, {p.size}, {use p.use}⟩"
+
+/-- A function with every field written out. -/
+def function (f : Calls.Function) : String :=
+  s!"\{ name := {string f.name}, left := {word f.left}, right := {word f.right}, args := {list reg f.args}, " ++
+  s!"mayRead := {list reg f.mayRead}, results := {list reg f.results}, memory := {list memory f.memory}, " ++
+  s!"assume := {list cond f.assume}, stack := {f.stack}, returns := {f.returns} }"
+
+/-- `⟨0x00001000#32, [0xff010113#32, 0x8082#16]⟩` -/
+def piece (p : Calls.Piece) : String :=
+  s!"⟨{word p.start}, {list encoded p.code}⟩"
+
+/-- The start of the statement file for a claim with calls. -/
+def callsHeader (c : Calls.Claim) : String :=
+  "import Matchmark.Trusted.Calls\n\n" ++
+  "open Matchmark Matchmark.RV32\n\n" ++
+  "def claim : Calls.Claim where\n" ++
+  s!"  function := {function c.function}\n" ++
+  s!"  left := {list piece c.left}\n" ++
+  s!"  right := {list piece c.right}\n" ++
+  s!"  calls := {list function c.calls}\n\n"
+
+/-- The start of the statement file for any claim. -/
+def headerFor : AnyClaim → String
+  | .rv32 c => header c
+  | .armv6m c => armHeader c
+  | .calls c => callsHeader c
+
 def sourceFor (c : AnyClaim) (v : Verdict) : String :=
-  match c with
-  | .rv32 c => source c v
-  | .armv6m c => armHeader c ++ statement v ++ "  sorry\n"
+  headerFor c ++ statement v ++ "  sorry\n"
 
 end Challenge
 
