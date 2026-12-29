@@ -310,6 +310,16 @@ See the
 [procedure call standard](https://github.com/ARM-software/abi-aa/blob/main/aapcs32/aapcs32.rst).
 `compare` gives both verdicts, `equivalent` and `different`, for Arm claims.
 
+`ldr Rt, [pc, #4 * i]` loads a word behind the code, and which word it reads depends on where the code
+starts. `"align": 4` says that both pieces of code start at a multiple of four, as a function that loads
+such words does when an assembler or linker places it. The value can only be the number 4; any other value,
+and the key in a RISC-V claim, is an error. The key is written back only when it is set, and the certificate
+of an `equivalent` verdict states it. Without `align`, the load is not covered in either piece of code: the
+answer is `unknown`, and it names the instruction and the missing key. Add the key only if both functions
+really start at a multiple of four; in a function that does not, the load is not covered. A load whose word
+is not completely in the listed code is not covered either. See
+[Words behind the code](design/cortex-m.md#words-behind-the-code).
+
 ## What to put under `mayDiffer`
 
 The calling convention decides which registers a caller may still rely on after the call. In the

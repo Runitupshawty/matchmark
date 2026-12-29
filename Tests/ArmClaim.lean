@@ -31,7 +31,7 @@ private def noCondition : Claim := {
   left := [0x4008#16, 0x4770#16], right := [0x4008#16, 0x4008#16, 0x4770#16]
   assume := [], mayDiffer := [], compareFlags := false }
 
-private theorem noReturn (e : Exit) : ¬ Returns noCondition.left e 0 evenState := by
+private theorem noReturn (e : Exit) : ¬ Returns noCondition.left false e 0 evenState := by
   intro h
   cases h with
   | ret h => simp [noCondition, step, decode] at h
@@ -75,3 +75,32 @@ example : ¬ strictClaim.Agree exit0 exitFlags := by
   intro h
   have bad := h.2.2 rfl
   simp [exit0, exitFlags, testState] at bad
+
+/-- `ldr r0, [pc, #0]` and `bx lr` with the word 0x12345678 behind them, on both sides. -/
+private def sameLoad (align : Bool) : Claim := {
+  left := [0x4800#16, 0x4770#16, 0x5678#16, 0x1234#16], right := [0x4800#16, 0x4770#16, 0x5678#16, 0x1234#16]
+  assume := [], mayDiffer := [], compareFlags := false, align }
+
+/-- The same, with the word 0x12345679 on the right. -/
+private def otherLoad (align : Bool) : Claim := { sameLoad align with
+  right := [0x4800#16, 0x4770#16, 0x5679#16, 0x1234#16] }
+
+private def oddState : State := ⟨fun _ => 1#32, ⟨false, false, false, false⟩⟩
+
+private theorem loadNeedsAlign (e : Exit) (s : State) :
+    ¬ Returns [0x4800#16, 0x4770#16, 0x5678#16, 0x1234#16] false e 0 s := by
+  intro h
+  cases h with
+  | ret h => simp [step, decode] at h
+  | step h _ => simp [step, decode] at h
+
+/-- Without `align` the code that loads a word does not return, so the claim is not equivalent. -/
+theorem unalignedLoadNotEquivalent : ¬ (sameLoad false).Equivalent := by
+  intro h
+  obtain ⟨a, b, ha, _, _⟩ := h.sameResult oddState (by simp [sameLoad, Claim.Allows])
+  exact loadNeedsAlign a oddState ha
+
+/-- Nor is it different, even where the loaded words differ. -/
+theorem unalignedLoadNotDifferent : ¬ (otherLoad false).Different := by
+  rintro ⟨s, a, b, _, ha, _⟩
+  exact loadNeedsAlign a s ha

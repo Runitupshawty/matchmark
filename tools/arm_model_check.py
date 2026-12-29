@@ -196,12 +196,30 @@ def cases():
     return out
 
 
+def load_cases():
+    """`ldr Rt, [pc, #4 * offset]` after 0 to 3 `nop`s from a multiple of four, then a branch over the words."""
+    rng = random.Random(SEED + 2)
+    out = []
+    for before in range(4):
+        for i in range(64):
+            t = i % 8
+            offset = [0, 1, 2, 3][i % 4] if i < 32 else (255 - i % 4 if i >= 60 else rng.randrange(256))
+            first = (2 * before + 4) // 4 * 2 + 2 * offset
+            # every third case ends the list with the loaded word
+            length = first + 2 - (before + 2) + (0 if i % 3 == 0 else rng.randrange(4))
+            code = [0xbf00] * before + [0x4800 | t << 8 | offset, 0xe000 | (length - 1)]
+            code += [rng.getrandbits(16) for _ in range(length)]
+            regs = [rng.getrandbits(32) for _ in range(13)] + [rng.randrange(RAM_LOW, RAM_HIGH), rng.getrandbits(32)]
+            out.append(((before, code), rng.randrange(16), regs))
+    return out
+
+
 def output(command):
     result = subprocess.run(command, check=True, capture_output=True, timeout=TIMEOUT)
     return result.stderr if command[0] == 'qemu-system-arm' else result.stdout
 
 
-def program(batch, destination):
+def program(batch, destination, block=lambda word: [f'.hword {word}']):
     lines = ['.syntax unified', '.cpu cortex-m0', '.thumb', '.section .vectors,"a"',
              '.word 0x20004000', '.word start + 1', '.text', '.thumb_func', 'start:',
              'movs r0, #1', 'ldr r1, =open_args', 'bkpt 0xab', 'ldr r1, =0x20000000', 'str r0, [r1]',
@@ -213,7 +231,7 @@ def program(batch, destination):
         lines += ['mov r0, sp', 'ldr r1, =0x20000010', 'str r0, [r1]']
         for r in range(8): lines += [f'ldr r{r}, ={regs[r]}']
         lines += [f'ldr r0, ={flags << 28}', 'msr APSR_nzcvq, r0', f'ldr r0, ={regs[0]}',
-                  f'.hword {word}', 'push {r0-r7}', 'mrs r0, APSR',
+                  *block(word), 'push {r0-r7}', 'mrs r0, APSR',
                   'mov r1, r8', 'mov r2, r9', 'mov r3, r10', 'mov r4, r11', 'mov r5, r12',
                   'mov r6, sp', 'adds r6, #32', 'mov r7, lr', 'push {r1-r7}', 'push {r0}',
                   'ldr r1, =0x20000010', 'ldr r0, [r1]', 'push {r0}',
@@ -225,7 +243,7 @@ def program(batch, destination):
     return '\n'.join(lines) + '\n'
 
 
-def execute(all_cases):
+def execute(all_cases, block=lambda word: [f'.hword {word}'], head=lambda word: [word]):
     rows = []
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp)
@@ -233,7 +251,7 @@ def execute(all_cases):
             batch = all_cases[start:start+32]
             source, obj, elf = (folder / n for n in ('test.s', 'test.o', 'test.elf'))
             destination = folder / 'out.bin'
-            source.write_text(program(batch, destination))
+            source.write_text(program(batch, destination, block))
             output(['arm-none-eabi-as', '-mcpu=cortex-m0', '-mthumb', '-o', str(obj), str(source)])
             (folder / 'link.ld').write_text('SECTIONS { . = 0; .vectors : { *(.vectors) } .text : { *(.text) } }')
             output(['arm-none-eabi-ld', '-T', str(folder / 'link.ld'), '-o', str(elf), str(obj)])
@@ -246,7 +264,7 @@ def execute(all_cases):
                 # `sp` before, the flags, r8 to r12, `sp` and `lr` after, and r0 to r7 after
                 actual = struct.unpack_from('<17I', sent, i * 68)
                 before = [*regs[:13], actual[0], regs[14]]
-                rows.append([word, flags, *before, actual[1] >> 28, *actual[9:], *actual[2:9]])
+                rows.append([*head(word), flags, *before, actual[1] >> 28, *actual[9:], *actual[2:9]])
     return ''.join(' '.join(map(str, row)) + '\n' for row in rows)
 
 
@@ -326,13 +344,20 @@ def main():
     mode = parser.parse_args().mode
     result = execute(cases())
     returns = return_cases()
+    # a line starts with the index of the load and the number of halfwords of code from a multiple of four
+    # the constants loaded before the code go to a pool in front of it, which the words would put out of reach
+    loads = execute(load_cases(),
+                    lambda word: ['b 2f', '.ltorg', '.balign 4', '2:', *(f'.hword {w}' for w in word[1])],
+                    lambda word: [word[0], len(word[1]), *word[1]])
     return_data = DATA.with_name('arm-return.txt')
+    load_data = DATA.with_name('arm-load.txt')
     if mode == 'record':
         DATA.write_text(result)
         return_data.write_text(returns)
-    elif DATA.read_text() != result or return_data.read_text() != returns:
+        load_data.write_text(loads)
+    elif DATA.read_text() != result or return_data.read_text() != returns or load_data.read_text() != loads:
         raise SystemExit('QEMU results differ from the recording')
-    print(f'{len(cases())} QEMU executions')
+    print(f'{len(cases()) + len(load_cases())} QEMU executions')
 
 
 if __name__ == '__main__': main()
