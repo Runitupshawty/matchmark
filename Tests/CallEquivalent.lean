@@ -158,8 +158,8 @@ def table : List (String × Calls.Claim × Expected) := [
   ("two calls with a number that is needed after both", several, .proof),
   ("the same with another number after the second call", severalMixed, .difference),
   ("ten calls", tenCalls, .proof),
-  ("g(); h(); and h(); g();", otherOrder, .reason "At call 1 the left side calls g and the right side h"),
-  ("g(); and nothing", leftOut, .reason "After 0 calls one side"),
+  ("g(); h(); and h(); g();", otherOrder, .difference),
+  ("g(); and nothing", leftOut, .difference),
   ("the code of g with one instruction and with two", withSameCode, .proof),
   ("g adds 1 and g adds 2", withCode, .difference),
   ("a0 = 7 for g(7)", seven (.eq 10#5 7#32), .proof),
@@ -192,7 +192,7 @@ def table : List (String × Calls.Claim × Expected) := [
   ("other numbers in a register that is no result", otherScratchRegister, .reason "At the end the proof does not show"),
   ("a number that the called function perhaps reads", perhapsRead,
     .reason "At call 1, of g, the proof does not show that a1"),
-  ("one answer of g with a branch", constantOfTwo, .reason "cover no branches"),
+  ("one answer of g with a branch", constantOfTwo, .difference),
   ("another number in the memory for an argument of the compared function", scratchByte, .proof),
   ("an address in the stack that is returned", addressReturned, .reason "At the end the proof does not show that a0"),
   ("g(&x)", localVariable, .proof),
@@ -233,12 +233,9 @@ def table : List (String × Calls.Claim × Expected) := [
 
 /-- Whether the search ends as expected, up to the solver's answer. Lean does not check the proof here. -/
 def meets (w : Workshop) (c : Calls.Claim) (expected : Expected) : IO (Bool × String) := do
-  let answer ← match CallEquivalent.question c with
-    | .error reason => pure (.failed reason)
-    | .ok q => match ← Sat.solve w.dir (w.programs / "cadical") q.problem 60 q.width with
-      | .contradiction _ => pure (.proved "")
-      | .input rows => pure (CallEquivalent.refuted c q rows)
-      | .failed reason => pure (.failed reason)
+  let answer ← match ← CallEquivalent.ask w c 60 with
+    | .error outcome => pure outcome
+    | .ok _ => pure (.proved "")
   return match answer, expected with
     | .proved _, e => (e matches .proof, "a proof")
     | .different _, e => (e matches .difference, "a difference")
@@ -257,8 +254,8 @@ def questions : List (String × Calls.Claim × Bool) := [
   ("a stack pointer that is no multiple of 16 at the call", unaligned, false),
   ("a called function that gets memory", otherVariable, true),
   ("a compared function that gets memory", scratchByte, true),
-  ("a branch", constantOfTwo, false),
-  ("a call on one side only", leftOut, false)]
+  ("a branch", constantOfTwo, true),
+  ("a call on one side only", leftOut, true)]
 
 def suite : Suite where
   name := "prove code with calls"
@@ -266,7 +263,7 @@ def suite : Suite where
     let w ← Workshop.setUpCalls dir twice
     let asked := questions.map fun (label, c, expected) =>
       check s!"{label}: there should be {if expected then "a" else "no"} question for the solver" <|
-        (Matchmark.Prove.Sat.callProblem c CallDifferent.steps 2).isSome == expected
+        (Matchmark.Prove.Sat.callProblem c CallDifferent.steps 8 []).isSome == expected
     let answers ← table.mapM fun (label, c, expected) => do
       let (met, answer) ← meets w c expected
       let wanted := match expected with

@@ -168,6 +168,29 @@ def Example.ofSeed (c : Calls.Claim) (pool : Array Word) (seed : Nat) : Example 
         ((j, n), byteOf [5, call, j, n]) : Reply }
   return { stack := S, registers, bytes := memory, replies }
 
+/--
+Answers without an end, made from a seed. For half of the seeds each call answers other numbers. For the others all
+calls up to some call answer the same numbers, and those behind it zeros, or the other way round, because the answers
+often decide when a loop ends.
+-/
+def guess (pool : Array Word) (seed call : Nat) : Answer :=
+  let turn := seed / 4 % 33
+  let some' (key : List Nat) : Word := let v := pick pool true (seed :: key); if v = 0#32 then 1#32 else v
+  let value (key : List Nat) : Word := match seed % 4 with
+    | 0 => pick pool false (seed :: call :: key)
+    | 1 => pick pool true (seed :: call :: key)
+    | 2 => if call < turn then some' key else 0#32
+    | _ => if call < turn then 0#32 else some' key
+  { register := fun i => value [3, i.toNat]
+    byte := fun a => (value [4, a.toNat]).setWidth 8
+    part := fun j n => (value [5, j, n]).setWidth 8 }
+
+/-- The example with other numbers in the arguments, near to those that it has. All meet the conditions. -/
+def Example.near (c : Calls.Claim) (e : Example) : List Example :=
+  c.function.args.flatMap fun i => [1#32, 2#32, 3#32, 4#32].flatMap fun d => [d, -d].filterMap fun d =>
+    let e := { e with registers := e.registers.map fun (j, v) => (j, if i = j then v + d else v) }
+    if e.ready c then some e else none
+
 /-! ## Simpler examples -/
 
 /-- Leaves out the entries of a list, first all, then halves, then one by one, while `keeps` still holds. -/

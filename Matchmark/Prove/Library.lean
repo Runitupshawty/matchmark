@@ -71,6 +71,8 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/CallRun.lean", include_str "Sat/CallRun.lean"),
   ("Matchmark/Prove/Sat/CallDemand.lean", include_str "Sat/CallDemand.lean"),
   ("Matchmark/Prove/Sat/CallMemory.lean", include_str "Sat/CallMemory.lean"),
+  ("Matchmark/Prove/Sat/CallEvent.lean", include_str "Sat/CallEvent.lean"),
+  ("Matchmark/Prove/Sat/CallWays.lean", include_str "Sat/CallWays.lean"),
   ("Matchmark/Prove/Sat/CallWalk.lean", include_str "Sat/CallWalk.lean"),
   ("Matchmark/Prove/Sat/CallProblem.lean", include_str "Sat/CallProblem.lean"),
   ("Matchmark/Prove/Sat/Arm.lean", include_str "Sat/Arm.lean"),
