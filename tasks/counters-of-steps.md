@@ -27,6 +27,6 @@ it. `matchmark compare` should answer `equivalent` for it against a loop that ad
 `Statement.shift` and `Statement.rounds` in `Matchmark/Prove/Statement.lean` say what the number of steps is. The counter
 is that number less the steps done. A `Term` of a `Linear` value can be the register shifted right for that.
 
-The pairs `half-count`, `check-quarter-count` and `half-count-odd` in
-[`Tests/data/loops-in-step`](../Tests/data/loops-in-step/README.md) are these loops. The first has a proof with tactics,
-and the second one from the solver.
+The pairs `half-count`, `quarter-count`, `check-half-count` and `half-count-odd` in
+[`Tests/data/loops-in-step`](../Tests/data/loops-in-step/README.md) are these loops. The first two have a proof with
+tactics, and the third has one from the solver.

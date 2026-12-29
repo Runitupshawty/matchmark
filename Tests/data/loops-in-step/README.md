@@ -19,6 +19,7 @@ Equal, and `compare` proves them `equivalent`:
 | `test-at-the-end` | The right side counts too, and jumps to a test at the end of its loop first |
 | `two-by-four` | The left adds two words in a round and the right four, both count `a1` down, and it is a multiple of 4 |
 | `half-count` | The right adds two words in a round and counts its rounds down from half of `a1`, a multiple of 2 |
+| `quarter-count` | The left adds two words in a round and the right four, which counts its rounds down from a quarter of `a1` |
 | `copy-two` | Copies `a2` words, one in a round on the left and two on the right, and `a2` is a multiple of 2 |
 | `absolute-two` | Adds absolute values, two in a round on the right, with an `if` in both loops, and `a1` is a multiple of 2 |
 | `pointers-apart` | One pointer moves from the first word to the end, the other from the end to the first word |
@@ -44,7 +45,7 @@ writes it:
 | `check-and-test-first` | GCC's code for a sum of words with `-O2` and with `-Os`, which tests at the start of its loop |
 | `check-backward` | A sum from the last word to the first, and the `-O2` code |
 | `check-two` | The `-O2` code, and a loop that adds two words in a round, and `a1` is a multiple of 2 |
-| `check-quarter-count` | The `-O2` code, and a loop that adds four words in a round and counts down from a quarter of `a1` |
+| `check-half-count` | The `-O2` code, and a loop that adds two words in a round and counts down from half of `a1` |
 | `check-counts-sevens` | GCC's code with `-O1` and `-O2` for the number of words equal to 7, which no test run comes across |
 | `check-copy` | GCC's code for a copy of `a2` words with `-O1` and `-O2` |
 | `check-fill` | GCC's code to store `a1` in `a2` words with `-O2` and with `-Os`, which tests at the start |
