@@ -253,6 +253,7 @@ def judged (claimAny : Challenge.AnyClaim) (proposal : Proposal) :
     | .equivalent exported => pure (Verdict.equivalent, none, none, exported)
     | .different input exported => pure (Verdict.different, some input, none, exported)
     | .armDifferent input exported => pure (Verdict.different, none, some input, exported)
+    | .callsDifferent _ exported => pure (Verdict.different, none, none, exported)
   match ← Judge.judgeFor claimAny verdict exported with
   | .rejected reason =>
     return .error s!"The search came up with a proof, but {reason}"
@@ -276,12 +277,9 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
   let about (claim reason : String) : Answer :=
     let answer := Answer.without "unknown" 2 reason
     { answer with markdown := answer.markdown ++ [claim] }
-  -- the search finds no proofs about calls, so a claim with calls gets neither a search nor a kept proof
   let ⟨claimAny, refused⟩ ← match asked with
     | .plain loaded => pure loaded
-    | .calls claim refused =>
-      return about (Show.fenced (Show.withCalls claim)) <|
-        "The claim has calls, and Matchmark has no proofs about calls." ++ refused.elim "" ("\n" ++ ·)
+    | .calls claim refused => pure { claim := .calls claim, refused }
   let unknown := about (Show.markdownClaim claimAny)
   if let some reason := refused then return unknown reason
   needJudge
@@ -290,16 +288,23 @@ def compare (path : FilePath) (certificate : Option FilePath) (seconds : Nat) (a
     let kept ← (do
       let some answers := answers | return .error ""
       judged claimAny (← Prove.Kept.find answers claimAny keptDir)).toBaseIO
-    let (c, checkers, exported, isKept) ← match kept with
-      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true)
+    let (c, checkers, exported, isKept, shown) ← match kept with
+      | .ok (.ok (c, checkers, exported)) => pure (c, checkers, exported, true, [])
       | _ =>
         answers.forM (Prove.Kept.forget · claimAny)
-        match ← judged claimAny (← search claimAny dir seconds) with
+        let proposal ← search claimAny dir seconds
+        match ← judged claimAny proposal with
         | .error reason => return unknown reason
         | .ok (c, checkers, exported) =>
           answers.forM (Prove.Kept.keep · c checkers exported)
-          pure (c, checkers, exported, false)
+          -- what the search says that the inputs and answers of a proof about calls show; the proof says the rest
+          let shown := match proposal with | .callsDifferent shown _ => shown | _ => []
+          pure (c, checkers, exported, false, shown)
     let answer := Answer.verdict c checkers
+    let answer := { answer with
+      text := shown ++ answer.text
+      fields := (if shown.isEmpty then [] else [("example", toJson shown)]) ++ answer.fields
+      markdown := (if shown.isEmpty then [] else [Show.fenced ("\n".intercalate shown)]) ++ answer.markdown }
     let answer := if !isKept then answer else { answer with
       text := answer.text ++ ["Used a kept proof, which was checked again now. --fresh searches anew."]
       fields := answer.fields ++ [("keptProof", toJson true)]

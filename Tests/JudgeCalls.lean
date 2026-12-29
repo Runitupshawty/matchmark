@@ -121,8 +121,8 @@ def certificates (dir : FilePath) (same order : FilePath) : IO Result := do
       "a claim with calls has no input",
     check s!"the certificate names what it takes for granted about g:\n{granted}"
       (granted.contains "The function \\\"g\\\" meets its description" && !granted.contains "\"input\""),
-    Tests.Cli.expect "compare still has no answer for calls" (← respond ["compare", twiceFile]) "unknown" 2
-      "The claim has calls, and Matchmark has no proofs about calls."]
+    Tests.Cli.expect "compare finds no difference in the same calls" (← respond ["compare", twiceFile]) "unknown" 2
+      "both sides did the same"]
 
 def suite : Suite where
   name := "judge-calls"

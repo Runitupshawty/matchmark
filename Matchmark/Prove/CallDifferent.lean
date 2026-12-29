@@ -1,0 +1,323 @@
+/-
+Copyright 2026 The Matchmark Authors.
+Licensed under the Apache License, Version 2.0. See LICENSE.
+-/
+import Matchmark.Prove.CallRuns
+import Matchmark.Prove.Workshop
+import Matchmark.Trusted.ClaimFile
+
+/-!
+# Looking for a difference in code with calls
+
+The search tries inputs and answers of the named functions in trial runs (`Matchmark/Prove/CallRuns.lean`). An
+example is the registers and memory at the start, the stack, and one answer for each call, the same on both sides.
+The numbers come from a small set: zero, one, numbers at the ends of the ranges of signed and unsigned words, and the
+constants in the code. When the runs show a difference that counts, the search evaluates `CallCheck.check` for the
+example. If that holds, it makes the example simpler while the check still holds, and writes a proof that applies
+`CallCheck.different_of_check` to it. The judge decides whether the proof holds.
+
+Nothing here is trusted.
+-/
+
+set_option autoImplicit false
+
+namespace Matchmark.Prove.CallDifferent
+
+open RV32 Calls CallRuns CallCheck
+
+/-- An input of a claim with calls, and what the named functions answer -/
+structure Example where
+  stack : Stack
+  /-- registers that are not here hold zero -/
+  registers : List (Reg × Word)
+  /-- bytes that are not here hold zero -/
+  bytes : List (Word × BitVec 8)
+  /-- the answer of the first call, of the second, and so on. Calls after these answer zeros. -/
+  replies : List Reply
+
+/-- The most instructions between two calls, as in the trial runs -/
+def steps : Nat := 10000
+
+def Example.state (e : Example) : State :=
+  ⟨fun i => (e.registers.lookup i).getD 0#32, fun a => (e.bytes.lookup a).getD 0#8⟩
+
+def Example.answers (e : Example) : List Answer := e.replies.map Reply.answer
+
+def Example.answer (e : Example) (call : Nat) : Answer := (e.replies.getD call {}).answer
+
+/-- The word at each multiple of four, for the trial runs -/
+def Example.input (e : Example) : CallRuns.Input where
+  stack := e.stack
+  registers := e.registers.filter (·.1 != 0#5)
+  memory place :=
+    let byte (k : Nat) := (e.bytes.lookup (place + .ofNat 32 k)).getD 0#8
+    byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+
+/-- Whether the check that the proof makes holds, evaluated here -/
+def Example.holds (c : Calls.Claim) (e : Example) : Bool :=
+  let s := e.state
+  decide (c.function.Ready e.stack s.regs) &&
+    check c e.stack s steps e.answers (.at c.function.left [] s) (.at c.function.right [] s)
+
+/-! ## Numbers to try -/
+
+/-- Mixes the bits of a number (the last step of SplitMix64). -/
+private def mix (x : UInt64) : UInt64 :=
+  let x := x + 0x9e3779b97f4a7c15
+  let x := (x ^^^ (x >>> 30)) * 0xbf58476d1ce4e5b9
+  let x := (x ^^^ (x >>> 27)) * 0x94d049bb133111eb
+  x ^^^ (x >>> 31)
+
+/-- A number for these numbers, the same each time -/
+private def made (numbers : List Nat) : Nat :=
+  (numbers.foldl (fun x n => mix (x ^^^ .ofNat n)) 0).toNat
+
+/-- The constants in a piece of code, and their neighbours -/
+private def constants (pieces : List Piece) : List Word :=
+  pieces.flatMap fun p => p.code.flatMap fun i => match i.decode with
+    | some (.imm _ _ _ v) | some (.lui _ v) => [v, v + 1#32, v - 1#32]
+    | _ => []
+
+/-- Numbers at the ends of the ranges, and the constants of the code -/
+def numbers (c : Calls.Claim) : Array Word :=
+  (#[0#32, 1#32, 2#32, 0xffffffff#32, 0x7fffffff#32, 0x80000000#32, 0xff#32, 0x80#32, 0xffff#32, 0x8000#32] ++
+    (constants c.left ++ constants c.right).toArray).toList.eraseDups.toArray
+
+/-- One of the numbers, or zero for most choices of a sparse kind -/
+private def pick (pool : Array Word) (dense : Bool) (key : List Nat) : Word :=
+  let n := made key
+  if !dense && n % 4 != 0 then 0#32 else pool[n / 4 % pool.size]!
+
+/-- Where the code of the compared function starts, and from where it returns -/
+private def returnAddress : Word := 0x100#32
+
+/-- The stack pointer at the start, which leaves room above it for arguments on the stack -/
+private def stackPointer : Word := 0x7f00#32
+
+/--
+A stack that is only as large as the calls need: proofs go through each of its bytes. It ends above the arguments on
+the stack, and leaves the compared function and the largest named function room below the stack pointer.
+-/
+def stackFor (c : Calls.Claim) (r : Regs) : Stack :=
+  let sp := (read r 2#5).toNat
+  let deepest := (c.calls.map (·.stack)).foldl max 0
+  let arguments := (c.function.memory.filter (·.reg == 2#5)).map fun p =>
+    (p.region r).base.toNat + p.size
+  let high := (arguments.foldl max sp + 15) / 16 * 16
+  ⟨sp - c.function.stack - deepest - 16, high⟩
+
+/-- Registers that the code may read: all but `zero`, `ra` and `sp` -/
+private def free : List Reg := (List.range 32).filterMap fun n =>
+  if n ≤ 2 then none else some (BitVec.ofNat 5 n)
+
+/-- The bytes of the parts that the compared function gets, for the registers `r` -/
+private def partBytes (f : Function) (r : Regs) : List Word :=
+  f.memory.flatMap fun p => bytes (p.region r)
+
+/-- An example made from a seed. The seed 0 gives zeros everywhere. -/
+def Example.ofSeed (c : Calls.Claim) (pool : Array Word) (seed : Nat) : Example := Id.run do
+  let zero := seed == 0
+  let dense := seed % 2 == 1
+  let value (key : List Nat) : Word := if zero then 0#32 else pick pool dense (seed :: key)
+  let mut registers : List (Reg × Word) := free.map fun i => (i, value [1, i.toNat])
+  registers := (1#5, returnAddress) :: (2#5, stackPointer) :: registers
+  -- conditions that fix a register
+  for cond in c.function.assume do
+    if let .eq i v := cond then registers := registers.map fun (j, w) => if i == j then (j, v) else (j, w)
+  let r : Regs := fun i => if i = 0#5 then 0#32 else (registers.lookup i).getD 0#32
+  let S := stackFor c r
+  let byteOf (key : List Nat) : BitVec 8 := (value key).setWidth 8
+  let memory := (partBytes c.function r ++ addresses S).eraseDups.map fun a => (a, byteOf [2, a.toNat])
+  -- answers: every register, the bytes outside of the stack that the code may read, and the stack, by its place
+  let outside := (regionBytes c (⟨r, fun _ => 0#8⟩ : State)).filter fun a => !decide (S.Has a)
+  let parts := (c.calls.map (·.memory.length)).foldl max 0
+  let sizes := (c.calls.flatMap fun g => g.memory.map (·.size)).foldl max 0
+  let replies := (List.range (c.calls.length.max 1 * 4)).map fun call =>
+    { registers := allRegs.map fun i => (i, value [3, call, i.toNat])
+      bytes := (outside ++ (List.range (S.high - S.low)).map (BitVec.ofNat 32)).map fun a =>
+        (a, byteOf [4, call, a.toNat])
+      parts := (List.range parts).flatMap fun j => (List.range sizes).map fun n =>
+        ((j, n), byteOf [5, call, j, n]) : Reply }
+  return { stack := S, registers, bytes := memory, replies }
+
+/-! ## Simpler examples -/
+
+/-- Leaves out the entries of a list, first all, then halves, then one by one, while `keeps` still holds. -/
+private def shorten {α : Type} (keeps : List α → Bool) (xs : List α) : List α := Id.run do
+  if keeps [] then return []
+  let mut kept := xs
+  let mut i := 0
+  while i < kept.length do
+    let without := kept.eraseIdx i
+    if keeps without then kept := without else i := i + 1
+  return kept
+
+/-- Entries with the value zero say nothing: a missing entry is zero. -/
+private def nonzero {α β : Type} [BEq β] (zero : β) (xs : List (α × β)) : List (α × β) :=
+  xs.filter (·.2 != zero)
+
+/-- The example with as few numbers as the check needs. The stack stays as it is, because answers depend on it. -/
+def simplify (c : Calls.Claim) (e : Example) : Example := Id.run do
+  let holds (e : Example) := e.holds c
+  let mut e := { e with
+    registers := nonzero 0#32 e.registers, bytes := nonzero 0#8 e.bytes,
+    replies := e.replies.map fun r => ({ registers := nonzero 0#32 r.registers, bytes := nonzero 0#8 r.bytes,
+                                          parts := nonzero 0#8 r.parts } : Reply) }
+  -- calls after the last one that matters answer zeros
+  let mut count := e.replies.length
+  while count > 0 do
+    let shorter := { e with replies := e.replies.take (count - 1) }
+    if holds shorter then count := count - 1 else break
+  e := { e with replies := e.replies.take count }
+  -- the registers `ra` and `sp` stay, so the stack still fits
+  let fixed := e.registers.filter fun (i, _) => i == 1#5 || i == 2#5
+  let others := e.registers.filter fun (i, _) => i != 1#5 && i != 2#5
+  e := { e with registers := fixed ++ shorten (fun rs => holds { e with registers := fixed ++ rs }) others }
+  e := { e with bytes := shorten (fun bs => holds { e with bytes := bs }) e.bytes }
+  for k in [:e.replies.length] do
+    let reply := e.replies[k]!
+    let with' (r : Reply) : Example := { e with replies := e.replies.set k r }
+    let registers := shorten (fun rs => holds (with' { reply with registers := rs })) reply.registers
+    let reply := { reply with registers }
+    let reply := { reply with bytes := shorten (fun bs => holds (with' { reply with bytes := bs })) reply.bytes }
+    let reply := { reply with parts := shorten (fun ps => holds (with' { reply with parts := ps })) reply.parts }
+    e := with' reply
+  return e
+
+/-! ## What an example shows -/
+
+private def hex (w : Word) : String := s!"0x{w.toHex}"
+
+private def byteHex (b : BitVec 8) : String := s!"0x{b.toHex}"
+
+private def regText (i : Reg) : String := ClaimFile.regName i
+
+/-- The registers and memory at the start, in words -/
+def Example.inputText (e : Example) : String :=
+  let regs := (e.registers.filter (·.2 != 0#32)).map fun (i, v) => s!"{regText i} = {hex v}"
+  let bytes := (e.bytes.filter (·.2 != 0#8)).map fun (a, b) => s!"the byte at {hex a} = {byteHex b}"
+  ", ".intercalate (regs ++ ["all other registers 0"] ++ bytes ++
+    [if bytes.isEmpty then "all memory 0" else "all other memory 0"])
+
+/-- What one call answers, in words. `none` if it answers only zeros. -/
+def replyText (S : Stack) (r : Reply) : Option String :=
+  let regs := (r.registers.filter (·.2 != 0#32)).map fun (i, v) => s!"{regText i} = {hex v}"
+  let bytes := (r.bytes.filter (·.2 != 0#8)).map fun (a, b) =>
+    if a.toNat < S.high - S.low then s!"the byte at {hex a} in the stack or above it = {byteHex b}"
+    else s!"the byte at {hex a} = {byteHex b}"
+  let parts := (r.parts.filter (·.2 != 0#8)).map fun ((j, n), b) =>
+    s!"byte {n} of the part number {j + 1} = {byteHex b}"
+  let all := regs ++ bytes ++ parts
+  if all.isEmpty then none else some (", ".intercalate all)
+
+private def placeText (left right : Option String) : String :=
+  s!"{left.getD "returns"} on the left and {right.getD "returns"} on the right"
+
+/-- Where the two sides differ, in words -/
+def differenceText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
+  let both := runs c e.input e.answer
+  let at' := match d.call with | some k => s!"At call {k}" | none => "At the end"
+  let event (r : Run) (k : Nat) : Option Event := r.calls[k - 1]?
+  let values : Option (Fast.Values × Fast.Values × Fast.Memory × Fast.Memory) := match d.call with
+    | some k => match event both.left k, event both.right k with
+      | some l, some r => some (l.values, r.values, l.memory, r.memory)
+      | _, _ => none
+    | none => match both.left.stop, both.right.stop with
+      | .returned _ l lm, .returned _ r rm => some (l, r, lm, rm)
+      | _, _ => none
+  match d.place, values with
+  | .function l r, _ => s!"{at'} the left side calls {l.getD "nothing"} and the right side {r.getD "nothing"}" ++
+    (if l.isNone || r.isNone then ", because it returns" else "") ++ "."
+  | .register i, some (l, r, _, _) =>
+    s!"{at'}, {regText i} is {hex (Fast.get l i)} on the left and {hex (Fast.get r i)} on the right."
+  | .byte a b, some (_, _, lm, rm) =>
+    s!"{at'}, the byte at {hex a} on the left is {byteHex (byteAt lm a)}, and the byte at {hex b} on the right " ++
+      s!"is {byteHex (byteAt rm b)}."
+  | .target, _ => s!"{at'}, the two sides return to other addresses."
+  | .register i, none => s!"{at'}, {regText i} differs."
+  | .byte a b, none => s!"{at'}, the byte at {hex a} on the left and the byte at {hex b} on the right differ."
+  | .conditions, _ => s!"{at'}, the description of the called function covers the call on one side only."
+  | .overlap a b, _ => s!"{at'}, the parts that the called function gets share the byte at {hex a} on the left " ++
+      s!"and not the byte at {hex b} on the right, or the other way round."
+  | .unfinished, _ => s!"{at'}, one side does not get to a call or to its end."
+
+/-- The lines that the answer shows for an example -/
+def Example.lines (c : Calls.Claim) (e : Example) : List String :=
+  let calls := e.replies.zipIdx.map fun (r, k) =>
+    let name := match (runs c e.input e.answer).left.calls[k]? with
+      | some event => event.function.name
+      | none => "the function"
+    s!"  Call {k + 1}, of {name}, answers " ++ (replyText e.stack r).getD "zeros" ++ "."
+  let difference := match compare c e.input e.answer with
+    | some d => [s!"  {differenceText c e d}"]
+    | none => []
+  [s!"With {e.inputText}, and the stack from {hex (.ofNat 32 e.stack.low)} up to {hex (.ofNat 32 e.stack.high)}:"] ++
+    calls ++ difference
+
+/-! ## The search -/
+
+/-- What the trials found -/
+structure Found where
+  /-- an example for which the check holds -/
+  shown : Option Example := none
+  /-- the first difference that perhaps does not count, and the example that showed it -/
+  perhaps : Option (Example × Difference) := none
+  /-- how many examples were tried -/
+  tried : Nat := 0
+
+/-- Tries examples until the check holds for one or the time in milliseconds runs out. -/
+def find (c : Calls.Claim) (milliseconds : Nat) (trials : Nat := 2000) : IO Found := do
+  let deadline := (← IO.monoMsNow) + milliseconds
+  let pool := numbers c
+  let mut found : Found := {}
+  for seed in [:trials] do
+    if (← IO.monoMsNow) > deadline && seed > 0 then break
+    let e := Example.ofSeed c pool seed
+    found := { found with tried := seed + 1 }
+    match compare c e.input e.answer with
+    | some d =>
+      if d.counts && e.holds c then return { found with shown := some e }
+      if found.perhaps.isNone then found := { found with perhaps := some (e, d) }
+    | none => pure ()
+  return found
+
+/-- Why a difference that the trials found perhaps does not count, in words -/
+def perhapsText (c : Calls.Claim) (e : Example) (d : Difference) : String :=
+  let why := match d.place with
+    | .function .. => "a description does not cover the call, or the side that returns does not return to a " ++
+      "multiple of four"
+    | .register i => s!"{regText i} may differ there, or an answer breaks a description"
+    | .byte .. => "that byte may differ there, or an answer breaks a description"
+    | .target => "a side does not return to a multiple of four"
+    | .conditions => "the descriptions have to cover both calls"
+    | .overlap .. => "a function can tell the two calls apart only by where its parts are"
+    | .unfinished => "a side that does not end shows no difference"
+  s!"With {e.inputText}, the trial runs differ, but that perhaps does not count: {differenceText c e d} " ++
+    s!"The difference counts only if {why}."
+
+/-- The proof of `Different` for an example -/
+def Example.proof (e : Example) : String :=
+  let regs := "fun i => " ++ String.join (e.registers.map fun (reg, value) =>
+    s!"if i = {Challenge.reg reg} then {Challenge.word value} else ") ++ "0#32"
+  let mem := "fun a => " ++ String.join (e.bytes.map fun (address, byte) =>
+    s!"if a = {Challenge.word address} then 0x{byte.toHex}#8 else ") ++ "0#8"
+  let pairList {α β : Type} (left : α → String) (right : β → String) (xs : List (α × β)) :=
+    Challenge.list (fun (a, b) => s!"({left a}, {right b})") xs
+  let reply (r : Reply) :=
+    s!"\{ registers := {pairList Challenge.reg Challenge.word r.registers}, " ++
+    s!"bytes := {pairList Challenge.word (fun b => s!"0x{b.toHex}#8") r.bytes}, " ++
+    s!"parts := {pairList (fun (j, n) => s!"({j}, {n})") (fun b => s!"0x{b.toHex}#8") r.parts} }"
+  "  exact Matchmark.Prove.CallCheck.different_of_check " ++
+    s!"(S := ⟨{e.stack.low}, {e.stack.high}⟩) (s := ⟨{regs}, {mem}⟩) (n := {steps})\n" ++
+    s!"    (answers := ({Challenge.list reply e.replies} : List Matchmark.Prove.CallRuns.Reply).map " ++
+    "Matchmark.Prove.CallRuns.Reply.answer)\n    (by decide +kernel)"
+
+/-- Writes and compiles the proof for an example. -/
+def prove (w : Workshop) (c : Calls.Claim) (e : Example) (seconds : Nat) : IO (Except String System.FilePath) := do
+  unless e.holds c do return .error "this example does not show a difference"
+  w.try (seconds := seconds) {
+    verdict := .different
+    imports := ["Matchmark.Prove.CallCheck"]
+    proof := e.proof }
+
+end Matchmark.Prove.CallDifferent

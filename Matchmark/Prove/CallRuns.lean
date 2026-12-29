@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Calls
+import Matchmark.Prove.CallCheck
 import Matchmark.Prove.Fast
 
 /-!
@@ -23,16 +23,10 @@ namespace Matchmark.Prove.CallRuns
 
 open RV32 Calls
 
-/-! ## Answers -/
+/-! ## Answers
 
-/-- What a named function answers at one call. The call decides which of these numbers go where. -/
-structure Answer where
-  /-- the value of each register that the function may change -/
-  register : Reg → Word
-  /-- a byte of memory outside of the stack, by its address, or of the stack, by its distance from the low end -/
-  byte : Word → BitVec 8
-  /-- a byte of a part in the stack that the function writes to, by the number of the part and the place in it -/
-  part : Nat → Nat → BitVec 8
+`Answer`, and what an answer does to the registers and memory, are in `Matchmark/Prove/CallCheck.lean`.
+-/
 
 /-- Mixes the bits of a number (the last step of SplitMix64). -/
 private def mix (x : UInt64) : UInt64 :=
@@ -49,32 +43,6 @@ def madeUp (seed call : Nat) : Answer where
   register i := .ofNat 32 (made [seed, call, 1, i.toNat])
   byte a := .ofNat 8 (made [seed, call, 2, a.toNat])
   part j n := .ofNat 8 (made [seed, call, 3, j, n])
-
-/--
-A register after a call. The protected registers stay, unless the function returns something in them. All others
-get the same number on both sides.
--/
-def Answer.registerAfter (answer : Answer) (f : Function) (before : Regs) (i : Reg) : Word :=
-  if i ∈ f.results ∨ i ∉ kept then answer.register i else before i
-
-/--
-A byte of memory after a call. `regs` are the registers at the call. Memory outside of the stack gets a number
-for its address. The stack of the caller stays, except for parts that the function writes to: those get a number
-for their place in the part, which is the same on both sides wherever the two stacks keep the part. Below the
-stack pointer, and in parts that are only `scratch`, the number goes with the place in the stack, so it is the
-same on both sides at the same address.
--/
-def Answer.byteAfter (answer : Answer) (f : Function) (S : Stack) (regs : Regs) (address : Word)
-    (before : BitVec 8) : BitVec 8 :=
-  let relative := address - .ofNat 32 S.low
-  if ¬ S.Has address then answer.byte address
-  else if S.Free regs address then answer.byte relative
-  else
-    let parts := f.memory.zipIdx.filter fun (p, _) => decide ((p.region regs).Has address 1)
-    if parts.all (·.1.use == .read) then before
-    else match parts.find? (·.1.use != .scratch) with
-      | some (p, j) => answer.part j (address - (p.region regs).base).toNat
-      | none => answer.byte relative
 
 /-! ## Runs -/
 
