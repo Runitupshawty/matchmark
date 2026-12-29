@@ -367,9 +367,10 @@ end:
 - **Finish.** Both sides start where the statement holds with no rounds left, and the end is the usual one: the
   results agree.
 
-A loop that reads memory reads at an address calculated from `k`. That is a
-[calculated address](#calculated-addresses): the solver gets a new row for the word, and the same row on the other
-side when the address and memory are the same there. A function such as `wordsSum` is a row too. The solver
+A loop that reads memory reads at an address calculated from `k`. Unlike a [table](#calculated-addresses), the
+buffer has no number of words that the search can go through one by one. So a load from memory that the round has not
+written gets a new row for the word, and for two such loads, one on each side, the solver gets the clauses "if the
+addresses are equal, so are the words". The Lean proof uses that both read the same memory there. A function such as `wordsSum` is a row too. The solver
 never learns what it means. It gets one row for `wordsSum k`, one for `wordsSum (k + 1)`, and the clauses of an
 addition that join them with the word at `a0 + 4 * k`. That is `wordsSum_succ`, and the Lean proof uses it there.
 

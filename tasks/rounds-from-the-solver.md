@@ -3,9 +3,9 @@ title: Prove the rounds of two loops with the SAT solver
 milestone: 3
 order: 142
 status: open
-needs: loops-in-step-from-the-search, calculated-addresses
+needs: loops-in-step-from-the-search
 size: medium
-touches: Matchmark/Prove/Loops.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, docs/design/beyond-straight-line.md
+touches: Matchmark/Prove/Loops.lean, Matchmark/Prove/Sat/Memory.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Paths.lean, Matchmark/Prove/Sat/Plan.lean, Tests/Loops.lean, docs/design/beyond-straight-line.md
 check: tools/check.sh
 ---
 
@@ -25,5 +25,6 @@ branches do. A loop body with many instructions and branches is then no harder t
 
 ## Notes
 
-The address of the word read in a round depends on the counter, so this needs the cells of
-[calculated-addresses](calculated-addresses.md).
+The address of the word read in a round depends on the counter. The tables of
+[calculated-addresses](calculated-addresses.md) have a known number of words, so a load from a buffer of any length
+needs the clauses that the design describes instead.
