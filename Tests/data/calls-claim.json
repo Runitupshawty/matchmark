@@ -1,0 +1,8 @@
+{
+  "format": 3,
+  "processor": "rv32imc",
+  "function": {"name": "f", "left": "0x00001000", "right": "0x00002000", "arguments": ["a0", "a1"], "mayRead": ["a2"], "results": ["a0"], "memory": [{"name": "part1", "at": "a0", "offset": 0, "bytes": 8, "access": "read"}, {"name": "part2", "at": "a1", "offset": -4, "bytes": 4, "access": "write"}], "assume": [{"register": "a0", "multipleOf": 4}, {"apart": ["part1", "part2"]}, {"register": "a2", "below": "0x00000009"}], "stack": 64, "returns": true},
+  "left": [{"at": "0x00001000", "code": ["ff010113", "7fd010ef", "00008067"]}, {"at": "0x0000100c", "code": ["00008067"]}],
+  "right": [{"at": "0x00002100", "code": ["8082"]}, {"at": "0x00002000", "code": ["02b50533", "7fd010ef", "8082"]}],
+  "calls": [{"name": "g", "left": "0x00003000", "right": "0x00004000", "arguments": ["a0"], "mayRead": [], "results": ["a0", "a1"], "memory": [{"name": "part1", "at": "a1", "offset": 16, "bytes": 4, "access": "fill"}, {"name": "part2", "at": "sp", "offset": 0, "bytes": 8, "access": "scratch"}], "assume": [{"register": "a0", "equals": "0x00000001"}, {"register": "a1", "signed": 16}], "stack": 32, "returns": true}, {"name": "abort", "left": "0x00001010", "right": "0x0000200a", "arguments": [], "mayRead": [], "results": [], "memory": [], "assume": [], "stack": 0, "returns": false}]
+}
