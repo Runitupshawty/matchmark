@@ -154,6 +154,7 @@ def suite : Suite where
         let found := wrongInOrder code
         check s!"{code.map (·.toHex)} without turns: {found.getD ""}" found.isNone) ++
       [check s!"only {others.length} times an order of its own" (500 ≤ others.length), rounds,
+        check "the last instruction leads out of the code" (Sat.ways [add a0 a0 a1, bne a0 zero (-4)] == #[[1], [0]]),
         check "a long loop" (Sat.turns long == (many + 3) :: List.range (many + 3) ++ [many + 4])]
 
 end Tests.Turns
