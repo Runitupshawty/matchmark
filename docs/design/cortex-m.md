@@ -5,7 +5,8 @@ How Matchmark handles Armv6-M, the instruction set of the Cortex-M0 and M0+
 Matchmark can prove that two pieces of modeled code do the same, or that they differ.
 
 Not covered: memory other than the words behind the code, branches, calls, interrupts, faults and timing.
-Whatever the model does not cover gets no verdict.
+Whatever the model does not cover gets no verdict. [Branches, memory and the stack](#branches-memory-and-the-stack)
+says how the model is extended to them and which task does each part.
 
 Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 [planned](../roadmap.md#6-a-frame-for-every-processor) as a processor with a name of its own: it adds many
@@ -70,8 +71,9 @@ objdump prints it as `nop`, Matchmark as `mov r8, r8`. The other hints after `bf
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
 Address calculations with `pc` and those that add a constant to `sp`, other loads, stores, stack operations,
-branches, calls and system instructions are not covered. Neither is any 32-bit instruction. Planned are
-[branches, loops and memory](../../tasks/arm-branches-and-memory.md).
+branches, calls and system instructions are not covered. Neither is any 32-bit instruction.
+[Branches, memory and the stack](#branches-memory-and-the-stack) has the tasks that cover branches, memory, the
+stack and calls.
 
 ## Words behind the code
 
@@ -86,6 +88,170 @@ load whose word is not completely in the list. The load changes only Rt and no f
 
 The words behind the code are numbers, not instructions. They follow the first `bx lr`, so nothing runs them;
 the code before it may also be read as a word, as in a `bx lr` that is the lower half of a loaded word.
+
+## Branches, memory and the stack
+
+Compiled functions for the Cortex-M0 branch, load and store, and keep a frame on the stack. The instructions in
+this table are not covered. Each link goes to the task that covers it, named in
+[the tasks](#the-tasks). The bits are written as in the first
+table; `c` is a condition, `r` a bit of a register list, and `S` and `J` are bits of the offset of `bl`.
+
+| Bits | Instruction | What it does | Task |
+|---|---|---|---|
+| `1101cccciiiiiiii` | `b<c> label` | branch if `c` holds | [branches](../../tasks/arm-branches-in-the-model.md) |
+| `11100iiiiiiiiiii` | `b label` | branch | [branches](../../tasks/arm-branches-in-the-model.md) |
+| `010001110mmmm000` | `bx Rm` | return to `Rm` | [branches](../../tasks/arm-branches-in-the-model.md) |
+| `01101iiiiinnnttt` | `ldr Rt, [Rn, #4 * i]` | load a word | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101100mmmnnnttt` | `ldr Rt, [Rn, Rm]` | load a word | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `10011tttiiiiiiii` | `ldr Rt, [sp, #4 * i]` | load a word | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `01111iiiiinnnttt` | `ldrb Rt, [Rn, #i]` | load a byte | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101110mmmnnnttt` | `ldrb Rt, [Rn, Rm]` | load a byte | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `10001iiiiinnnttt` | `ldrh Rt, [Rn, #2 * i]` | load a halfword | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101101mmmnnnttt` | `ldrh Rt, [Rn, Rm]` | load a halfword | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101011mmmnnnttt` | `ldrsb Rt, [Rn, Rm]` | load a signed byte | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101111mmmnnnttt` | `ldrsh Rt, [Rn, Rm]` | load a signed halfword | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `01100iiiiinnnttt` | `str Rt, [Rn, #4 * i]` | store a word | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101000mmmnnnttt` | `str Rt, [Rn, Rm]` | store a word | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `10010tttiiiiiiii` | `str Rt, [sp, #4 * i]` | store a word | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `01110iiiiinnnttt` | `strb Rt, [Rn, #i]` | store a byte | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101010mmmnnnttt` | `strb Rt, [Rn, Rm]` | store a byte | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `10000iiiiinnnttt` | `strh Rt, [Rn, #2 * i]` | store a halfword | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `0101001mmmnnnttt` | `strh Rt, [Rn, Rm]` | store a halfword | [memory](../../tasks/arm-memory-in-the-model.md) |
+| `11001nnnrrrrrrrr` | `ldm Rn!, {list}` | load several words | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `11000nnnrrrrrrrr` | `stm Rn!, {list}` | store several words | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `1011010Mrrrrrrrr` | `push {list}` | store registers below `sp` | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `1011110Prrrrrrrr` | `pop {list}` | load registers from `sp` up | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `101100000iiiiiii` | `add sp, #4 * i` | free stack space | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `101100001iiiiiii` | `sub sp, #4 * i` | take stack space | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `10101dddiiiiiiii` | `add Rd, sp, #4 * i` | address in the stack | [stack](../../tasks/arm-stack-in-the-model.md) |
+| `10100dddiiiiiiii` | `adr Rd, label` | address in the code | [addresses](../../tasks/arm-code-addresses.md) |
+| `11110Siiiiiiiiii`, `11J1Jiiiiiiiiiii` | `bl label` | call; 32 bits | [calls](../../tasks/arm-calls.md) |
+| `010001111mmmm000` | `blx Rm` | call the address in `Rm` | [calls](../../tasks/arm-calls.md) |
+
+`bx lr` is covered; the row is for every other register. None of them sets a flag. `ldrb` and `ldrh` fill the bits
+above with zeros, `ldrsb` and `ldrsh` with the sign bit. `ldrsb` and `ldrsh` have no form with a constant offset.
+`ldm` writes the address behind the last word back to `Rn` only if `Rn` is not in the list; if it is, assemblers
+write `ldm Rn, {list}` without `!`. `M` adds `lr` to the list of `push`, and `P` adds `pc` to the list of `pop`,
+so these two move up to nine words and `ldm` and `stm` up to eight. `adr Rd, label` is the manual's ADD (PC plus
+immediate): the address of the instruction plus 4, rounded down to a multiple of four, plus `4 * i`.
+
+### Branches
+
+The branch target is a place in the code, counted in halfwords as every place is. For `b<c>` at place `k` the
+target is `k + 2 + i`, where `i` is the 8 bits read as a number from -128 to 127; for `b` it is the same with 11
+bits, from -1024 to 1023. The manual says the same in bytes: the address of the instruction plus 4 plus twice
+the offset. A target outside the list, or in the second half of `bl`, is not covered.
+
+| `cccc` | `b<c>` | Branches if |
+|---|---|---|
+| `0000` | `beq` | Z = 1 |
+| `0001` | `bne` | Z = 0 |
+| `0010` | `bcs` | C = 1 |
+| `0011` | `bcc` | C = 0 |
+| `0100` | `bmi` | N = 1 |
+| `0101` | `bpl` | N = 0 |
+| `0110` | `bvs` | V = 1 |
+| `0111` | `bvc` | V = 0 |
+| `1000` | `bhi` | C = 1 and Z = 0 |
+| `1001` | `bls` | C = 0 or Z = 1 |
+| `1010` | `bge` | N = V |
+| `1011` | `blt` | N ≠ V |
+| `1100` | `bgt` | Z = 0 and N = V |
+| `1101` | `ble` | Z = 1 or N ≠ V |
+
+`cccc` = `1110` is `udf` and `1111` is `svc`; neither is covered.
+
+### Returns
+
+Three instructions end a run: `bx lr`, `bx Rm` with any other register up to r14, and `pop` with `pc` in its
+list. Each takes a word, `Rm` or the word that `pop` loads into `pc`. Its lowest bit has to be one, because that
+says that the target runs Thumb code; if it is zero, the real processor faults, and the step is not covered. The
+target of the run is the word with this bit cleared. Exception return in handler mode is not modeled, as for
+`bx lr`.
+
+`pop {..., pc}` is a return when it loads the word that `push {..., lr}` stored at the start of the function,
+which is how compilers end a function that has a frame. The return address is then the value of `lr` at the
+start with its lowest bit cleared, the same target as `bx lr` would have. The model does not rely on this: it
+takes whatever word `pop` loads, and the claim compares the targets of both sides as for every return. `pop` does
+not change `lr`, so a function that ends with `pop {..., pc}` leaves `lr` as the code before left it.
+
+`mov pc, Rm` and `add pc, Rm` also jump, but to an address that the code calculates, and are not covered.
+
+### Memory
+
+Memory is the same as on RISC-V: every address from 0 to 2^32 - 1 holds a byte, a word stands with its lowest
+byte first, and the claim names the [parts of memory](../claim-file.md#memory) that the code may use. The Arm
+model takes `Mem`, `Region`, `readMem` and `writeMem` from the RISC-V model, so both read and write memory with the
+same definitions.
+
+Armv6-M faults on every access at an address that is not a multiple of its size (manual A3.2): words at
+multiples of four, halfwords at multiples of two, and every word of `ldm`, `stm`, `push` and `pop`. RISC-V
+allows such an access on some processors, and Matchmark does not cover it there either. So one rule holds for
+both: an access is covered only if its address is a multiple of its size and all its bytes are in one part of the
+claim, and the part is `write` or `scratch` for a store. Everything else is not covered.
+
+Every address is a register plus a constant or plus another register, and wraps around at 2^32. `ldm Rn` and
+`pop` read their words from the lowest address up into the lowest register first; `stm Rn!` and `push` write
+them the same way. `push` stores at `sp - 4 * count` and then lowers `sp` by that much, and `pop` raises it
+afterwards. These rules hold for register lists:
+
+- An empty list is UNPREDICTABLE and not covered.
+- `ldm Rn` with `Rn` in the list does not write back, and `Rn` keeps the loaded word.
+- `stm Rn!` with `Rn` in the list stores the old value of `Rn` if it is the lowest register in the list. If it is
+  not the lowest, the manual leaves the stored word UNKNOWN, and the step is not covered.
+- `sp` is never in a list; `push` cannot hold `pc`, and `pop` cannot hold `lr`.
+
+`add sp, #4 * i`, `sub sp, #4 * i` and `add Rd, sp, #4 * i` add or subtract a multiple of four and set no flags.
+
+### UNPREDICTABLE and UNDEFINED encodings
+
+The manual calls some encodings UNPREDICTABLE: a real processor may do anything with them. Others are UNDEFINED
+and fault. None of them is covered. Among the instructions above these are:
+
+- a register list without registers, in `ldm`, `stm`, `push` and `pop`;
+- `bx pc` and `blx pc`;
+- `bx` and `blx` whose lowest three bits are not zero (the manual marks them `(0)`);
+- `b<c>` with `cccc` = `1110` (`udf`) or `1111` (`svc`);
+- a first halfword `11110...` whose second halfword is not that of `bl`; Armv6-M also has `msr`, `mrs`,
+  `dsb`, `dmb`, `isb` and `udf` there, which are not covered.
+
+GNU `objdump` prints the empty lists and `bx pc` as instructions. Matchmark does not cover them.
+
+### Claims with memory
+
+An Arm claim names memory with the same keys as a RISC-V one, and uses `"format": 2` for it: `memory` with
+`name`, `at`, `offset`, `bytes`, `access` and `holds`, and the conditions `multipleOf` and `apart`. `at` and
+`multipleOf` name Arm registers. A function that keeps a frame on the stack needs a `scratch` part below `sp` and
+the condition that `sp` is a multiple of four. The procedure call standard asks for a multiple of eight at every
+call from outside.
+
+```json
+{
+  "format": 2,
+  "processor": "armv6-m",
+  "left": ["b510", "6808", "1c44", "bd10"],
+  "right": ["6808", "1c40", "4770"],
+  "memory": [
+    {"name": "x", "at": "r1", "bytes": 4, "access": "read"},
+    {"name": "stack", "at": "sp", "offset": -8, "bytes": 8, "access": "scratch"}
+  ],
+  "assume": [
+    {"register": "lr", "bit": 0, "equals": 1},
+    {"register": "r1", "multipleOf": 4},
+    {"register": "sp", "multipleOf": 4},
+    {"apart": ["x", "stack"]}
+  ],
+  "mayDiffer": ["r2", "r3", "r12", "lr"]
+}
+```
+
+The left side is `push {r4, lr}; ldr r0, [r1]; adds r4, r0, #1; pop {r4, pc}`, and leaves its result in r4,
+which `pop` restores; the right side is `ldr r0, [r1]; adds r0, r0, #1; bx lr`, and leaves it in r0. So the
+two differ in r0. With `adds r0, r0, #1` on the left (`1c40`) they are the same: both return to `lr` with its
+lowest bit cleared, `r4` and `sp` are what they were, and the stack is a `scratch` part, which is not compared.
+
+The words behind the code stay part of the code: `ldr Rt, [pc, #4 * i]` reads them from the list, not from
+memory, as [described above](#words-behind-the-code).
 
 ## State and results
 
