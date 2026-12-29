@@ -88,6 +88,8 @@ private structure Walk where
   single : List (Nat × Word)
   /-- One of these bytes is also in a cell of four bytes, so the search for the cells has to begin again. -/
   again : Bool := false
+  /-- where the rows come from, those of the other side too, since this one finds the same rows again (`Trace.made`) -/
+  made : List (Nat × List Nat) := []
 
 /-- The address of the load or store that comes next, the number of its bytes, and whether it is a store. -/
 private def Walk.access (w : Walk) (at' : Index (Encoded × Nat)) : Option (Nat × Word × Nat × Bool) := do
@@ -208,7 +210,7 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
   let turn (index : Nat) : Nat := turns.getD index index
   let limit := stepLimit code
   let mut w := began
-  let mut trace : Trace := {}
+  let mut trace : Trace := { made := began.made }
   let mut runs := inputs.map Run.start
   -- the places that were at the start of a loop, each with its instruction and its turn
   let mut seen : List (Nat × Nat) := []
@@ -261,7 +263,7 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
       runs := moved ++ others
       count := count + 1
       steps := steps + 1
-  return ((count :: found).reverse, w)
+  return ((count :: found).reverse, { w with made := trace.made })
 
 /-- How often the walk along one side begins at most, with more and more places that stay apart. -/
 private def walkLimit : Nat := 16

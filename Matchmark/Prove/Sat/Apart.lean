@@ -34,7 +34,10 @@ open RV32
 structure Trace where
   /-- for each step that made rows, the first of them and the rows that the instruction read, the last step first -/
   made : List (Nat × List Nat) := []
-  /-- the new rows of the places that were two, each with the instruction and the number of the register or cell -/
+  /--
+  the rows that hold one of two others since two places have become one, each with the instruction and the number of
+  the register or cell
+  -/
   met : List (Nat × Nat × Nat) := []
   /-- for the start of each loop the rows of the first place there -/
   starts : List (Nat × Rows) := []
@@ -48,10 +51,9 @@ def Trace.step (t : Trace) (i : Option Instr) (next : List Nat) (width : Nat) (b
       | some (.reg _ _ a b) => [p.row a.toNat, p.row b.toNat]
       | some (.imm _ _ a _) => [p.row a.toNat]
       | _ => []
-    let met := (next.filter fun index => waiting.any (·.index == index)).flatMap fun index =>
-      (after.places.filter (·.index == index)).flatMap fun q =>
-        (List.range width).filterMap fun reg =>
-          if before.next ≤ q.row reg then some (q.row reg, index, reg) else none
+    let met := (after.places.filter (next.contains ·.index)).flatMap fun q =>
+      (waiting.filter q.meets).flatMap fun one =>
+        (List.range width).filterMap fun reg => if q.row reg == one.row reg then none else some (q.row reg, q.index, reg)
     { t with
       made := if before.next < after.next then (before.next, read) :: t.made else t.made
       met := met ++ t.met }
@@ -89,7 +91,7 @@ def Trace.meeting (t : Trace) (s : Paths) (p : Place) (row : Nat) : Option Meeti
       match choices[row]? with
       | some (x, y) =>
         if !(known x && known y) then waiting := x :: y :: waiting
-        else if found.all (row < ·.1) then found := some (row, x, y)
+        else if found.all (row < ·.1) && t.met.any (·.1 == row) then found := some (row, x, y)
       | none => waiting := ((t.made.find? (·.1 ≤ row)).elim [] (·.2)) ++ waiting
   let some (row, x, y) := found | return none
   let there := t.met.filter (·.1 == row)
