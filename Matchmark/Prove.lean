@@ -7,7 +7,7 @@ import Matchmark.Prove.ArmDifferent
 import Matchmark.Prove.CallDifferent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
-import Matchmark.Prove.InStep
+import Matchmark.Prove.Rounds
 import Matchmark.Prove.Little
 
 /-!
@@ -100,7 +100,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   -- loops that run too long for the search above may still go round in step
   let mut reason := reason
   if trials.late > 0 && trials.outside = 0 then
-    match ← InStep.prove workshop ((← left) / 1000) with
+    match ← Rounds.search workshop ((← left) / 1000) with
     | .proved exported => return .equivalent exported
     | .failed why => reason := s!"{reason}\n{why}"
     | .notCovered why => reason := s!"{reason}\nLoops in step: {why}."
@@ -109,7 +109,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
 /-- The same for Arm code. -/
 def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
   if let some reason := ArmDifferent.obstacle claim then return .none reason
-  let some start := ArmDifferent.meeting claim.assume (ArmDifferent.writesLr claim)
+  let some start := ArmDifferent.startOf claim
     | return .none "No input meets the conditions."
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
@@ -129,8 +129,7 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
     | .failed reason => pure reason
   let trials := first.or (← ArmDifferent.find claim (min 10000 (← left)))
   if let some v := trials.input then return ← different v
-  return .none <| s!"In {trials.same} trial runs both sides gave the same results. " ++
-    s!"There is no proof that they always do.\n{reason}"
+  return .none <| s!"{ArmDifferent.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /--
 The same for code with calls. The search looks only for a difference: there is no search for proofs that both

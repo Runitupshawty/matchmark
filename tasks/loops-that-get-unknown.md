@@ -26,5 +26,5 @@ that the loops could not be matched.
 Small pairs of loops with a known answer are in the
 [examples of llreve](https://github.com/mattulbrich/llreve/tree/68cb958c1c02177fa0db1965a8afd879a97c2fc4/reve/examples/loop).
 
-`InStep.shapes` says which side is not covered and why, and `compare` adds that line to the reason of an
+`InStep.loops` says which side is not covered and why, and `compare` adds that line to the reason of an
 `unknown` when a test run was too long for the search.

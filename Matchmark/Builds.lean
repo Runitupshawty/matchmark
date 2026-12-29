@@ -370,20 +370,45 @@ private structure Fields where
   mayDiffer : Option Json := none
   assume : Option Json := none
   memory : Option Json := none
+  addMemory : Option Json := none
 
 /-- A field of a function replaces that of `all`. -/
 private def Fields.over (own all : Fields) : Fields :=
-  ⟨own.mayDiffer <|> all.mayDiffer, own.assume <|> all.assume, own.memory <|> all.memory⟩
+  ⟨own.mayDiffer <|> all.mayDiffer, own.assume <|> all.assume, own.memory <|> all.memory,
+    own.addMemory <|> all.addMemory⟩
 
-/-- Reads the fields as the parser of claim files does. -/
-private def Fields.parts (f : Fields) : Except String ClaimFile.Parts :=
-  let given := [("mayDiffer", f.mayDiffer), ("assume", f.assume), ("memory", f.memory)].filterMap
+/-- The parts of `addMemory` as they are written, with their names. A part of the rules cannot hold numbers. -/
+private def Fields.added (f : Fields) : Except String (List (String × Json)) := do
+  let some j := f.addMemory | return []
+  let read (item : Json) : Except String (String × Json) := do
+    let (name, _, holds) ← ClaimFile.memoryPart item
+    if holds.isSome then throw "rules do not take `holds`"
+    return (name, item)
+  ClaimFile.within "addMemory" (ClaimFile.list read j)
+
+/--
+Reads the fields as the parser of claim files does, with the parts of `addMemory` after those of `memory`.
+The stack frame is not among them: `apart` conditions name parts of the rules only.
+-/
+private def Fields.parts (f : Fields) : Except String ClaimFile.Parts := do
+  let added ← f.added
+  let mut memory := f.memory
+  unless added.isEmpty do
+    let replaced ← match f.memory with
+      | none => pure []
+      | some j => ClaimFile.within "memory" <|
+          ClaimFile.list (fun item => return ((← ClaimFile.memoryPart item).1, item)) j
+    for ((name, _), i) in added.zipIdx do
+      if (replaced ++ added.take i).any (·.1 == name) then
+        throw s!"addMemory: entry {i + 1}: part name '{name}' is used twice"
+    memory := some (.arr ((replaced ++ added).map Prod.snd).toArray)
+  let given := [("mayDiffer", f.mayDiffer), ("assume", f.assume), ("memory", memory)].filterMap
     fun (key, value) => value.map (key, ·)
   ClaimFile.parts (Json.mkObj ([("left", Json.arr #[]), ("right", Json.arr #[])] ++ given)) 2
 
 private def fields (j : Json) : Except String Fields := do
-  let get ← ClaimFile.object ["mayDiffer", "assume", "memory"] j
-  return ⟨get "mayDiffer", get "assume", get "memory"⟩
+  let get ← ClaimFile.object ["mayDiffer", "assume", "memory", "addMemory"] j
+  return ⟨get "mayDiffer", get "assume", get "memory", get "addMemory"⟩
 
 /-- The rules for claims: those for all functions, and for each named function those that hold for it. -/
 structure Rules where
@@ -428,16 +453,30 @@ private def Rules.load (path : System.FilePath) (names : List String) : IO Rules
 /--
 Puts the rules for a function into its default claim. The processor and the code stay as they are, and so
 does every field for which there is no rule; the others are written as the renderer of claim files does.
+
+If `addMemory` leaves the stack frame in the claim, its condition on `sp` stays as well. The frame is memory
+that nothing else uses, so each part behind a register other than `sp` is also `apart` from it.
 -/
 private def Rules.apply (rules : Rules) (name : String) (claim : String) : Except String String := do
   let f := (rules.functions.lookup name).getD rules.all
-  if f.mayDiffer.isNone && f.assume.isNone && f.memory.isNone then return claim
-  let parts ← f.parts
-  let written ← Json.parse <| ClaimFile.render
-    { left := [], right := [], assume := parts.assume, mayDiffer := parts.mayDiffer, memory := parts.memory }
+  let adds := !(← f.added).isEmpty
+  if f.mayDiffer.isNone && f.assume.isNone && f.memory.isNone && !adds then return claim
   let mut result ← Json.parse claim
+  let standard ← ClaimFile.parts result 2
+  let parts ← f.parts
+  let frame := if adds && f.memory.isNone then standard.memory else []
+  -- without the frame, only the conditions of the rules are written
+  let mut assume := parts.assume
+  unless frame.isEmpty do
+    if f.assume.isNone then assume := standard.assume
+    let ofFrame := standard.assume ++
+      frame.flatMap fun stack => (parts.memory.filter (·.reg != 2#5)).map (.apart stack)
+    assume := assume ++ ofFrame.filter (!assume.contains ·)
+  let written ← Json.parse <| ClaimFile.render
+    { left := [], right := [], assume, mayDiffer := parts.mayDiffer, memory := frame ++ parts.memory }
   let keys := (if f.mayDiffer.isSome then ["mayDiffer"] else []) ++
-    (if f.assume.isSome then ["assume"] else []) ++ (if f.memory.isSome then ["memory"] else [])
+    (if f.assume.isSome || !frame.isEmpty then ["assume"] else []) ++
+    (if f.memory.isSome || adds then ["memory"] else [])
   for key in keys do
     result := match written.getObjVal? key, result with
       | .ok value, _ => result.setObjVal! key value
@@ -446,7 +485,7 @@ private def Rules.apply (rules : Rules) (name : String) (claim : String) : Excep
       | .error _, other => other
   -- only format 2 has memory, `multipleOf`, `signed` and `apart`
   let secondFormat := (result.getObjVal? "memory").isOk ||
-    parts.assume.any (fun | .multipleOf .. | .signed .. | .apart .. => true | _ => false) ||
+    assume.any (fun | .multipleOf .. | .signed .. | .apart .. => true | _ => false) ||
     (f.assume.isNone && (result.getObjVal? "assume").isOk)
   result := result.setObjVal! "format" (toJson (if secondFormat then 2 else 1 : Nat))
   return result.pretty ++ "\n"

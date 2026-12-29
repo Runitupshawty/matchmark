@@ -1,12 +1,13 @@
 # Arm Cortex-M
 
 How Matchmark handles Armv6-M, the instruction set of the Cortex-M0 and M0+
-([milestone 4](../roadmap.md#4-arm-cortex-m)). For straight-line code that calculates and then returns,
-Matchmark can prove that two pieces of modeled code do the same, or that they differ.
+([milestone 4](../roadmap.md#4-arm-cortex-m)). For straight-line code that calculates and then returns with `bx lr`,
+Matchmark can prove that two pieces of modeled code do the same, or that they differ. In code with branches and
+loops, or with a return through another register, it finds differences, and does not prove that there are none.
 
-Not covered: memory other than the words behind the code, branches, calls, interrupts, faults and timing.
+Not covered: memory other than the words behind the code, calls, interrupts, faults and timing.
 Whatever the model does not cover gets no verdict. [Branches, memory and the stack](#branches-memory-and-the-stack)
-says how the model covers them and which task does each part.
+says how branches and returns work, how the model covers the rest, and which task does each part.
 
 Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 [planned](../roadmap.md#6-a-frame-for-every-processor) as a processor with a name of its own: it adds many
@@ -17,7 +18,8 @@ Armv7-M, the instruction set of the Cortex-M3 and M4, is not covered. It is
 A *halfword* is 16 bits. Matchmark covers only chips that store the lowest byte of a number first, as all
 Cortex-M0 and M0+ chips do: a halfword of code and a word behind it stand in memory with their lowest byte
 first. In the table the highest bit comes first. `d`, `n`, `m` and `t` are the numbers of registers from r0 to
-r7, and `i` is a constant that is never negative. In the last column, `covered` means
+r7, and `i` is a constant that is never negative, except in the branches, where it has a sign; `cccc` is
+[a condition](#branches). In the last column, `covered` means
 that Matchmark handles the instruction. A link means that Matchmark does not cover the instruction: it is
 planned, and the link goes to its task.
 
@@ -53,7 +55,7 @@ planned, and the link goes to its task.
 | `01000100Dmmmmddd` | `add Rd, Rm` | add high registers | none | covered |
 | `01000101Nmmmmnnn` | `cmp Rn, Rm` | compare high registers | N Z C V | covered |
 | `01000110Dmmmmddd` | `mov Rd, Rm` | move high registers | none | covered |
-| `0100011101110000` | `bx lr` | return | none | covered |
+| `010001110mmmm000` | `bx Rm` | [return](#returns) to the address in `Rm` | none | covered |
 | `01001tttiiiiiiii` | `ldr Rt, [pc, #4 * i]` | load a word behind the code | none | covered |
 | `1011001000mmmddd` | `sxth Rd, Rm` | sign extend halfword | none | covered |
 | `1011001001mmmddd` | `sxtb Rd, Rm` | sign extend byte | none | covered |
@@ -63,6 +65,8 @@ planned, and the link goes to its task.
 | `1011101001mmmddd` | `rev16 Rd, Rm` | reverse bytes in halfwords | none | covered |
 | `1011101011mmmddd` | `revsh Rd, Rm` | reverse and sign extend halfword | none | covered |
 | `1011111100000000` | `nop` | do nothing | none | covered |
+| `1101cccciiiiiiii` | `b<c> label` | [branch](#branches) if `c` holds | none | covered |
+| `11100iiiiiiiiiii` | `b label` | [branch](#branches) | none | covered |
 
 `lsls` by zero is also named `movs Rd, Rm`. Uppercase register bits extend the register number to r0 to r14;
 encodings involving `pc` are not covered. Flags not listed are preserved. `add Rd, Rm` with `sp` as either register
@@ -71,8 +75,8 @@ objdump prints it as `nop`, Matchmark as `mov r8, r8`. The other hints after `bf
 The manual calls some encodings UNPREDICTABLE; these are never covered.
 
 Address calculations with `pc` and those that add a constant to `sp`, other loads, stores, stack operations,
-branches, calls and system instructions are not covered. Neither is any 32-bit instruction.
-[Branches, memory and the stack](#branches-memory-and-the-stack) has the tasks that cover branches, memory, the
+calls and system instructions are not covered. Neither is any 32-bit instruction.
+[Branches, memory and the stack](#branches-memory-and-the-stack) has the tasks that cover memory, the
 stack and calls.
 
 ## Words behind the code
@@ -86,21 +90,20 @@ that loads such words; in the code given, the instruction at halfword `k` then l
 + 2 * i` and the one after it, with `/` rounding down. Without `align` the load is not covered, and neither is a
 load whose word is not completely in the list. The load changes only Rt and no flags.
 
-The words behind the code are numbers, not instructions. They follow the first `bx lr`, so nothing runs them;
-the code before it may also be read as a word, as in a `bx lr` that is the lower half of a loaded word.
+The words behind the code are numbers, not instructions. They follow a `bx` or a `b`, so no way through the code
+gets to them. A halfword can be both: code may also be read as a word, as in a `bx lr` that is the lower half of a
+loaded word, and a branch can lead into a word that is loaded. The model gives each halfword the meaning of its bits
+wherever it is used.
 
 ## Branches, memory and the stack
 
-Compiled functions for the Cortex-M0 branch, load and store, and keep a frame on the stack. The instructions in
-this table are not covered. Each link goes to the task that covers it, named in
-[the tasks](#the-tasks). The bits are written as in the first
-table; `c` is a condition, `r` a bit of a register list, and `S` and `J` are bits of the offset of `bl`.
+Compiled functions for the Cortex-M0 branch, load and store, and keep a frame on the stack.
+[Branches](#branches) and [`bx Rm`](#returns) are covered. The instructions in this table are not. Each link goes
+to the task that covers it, named in [the tasks](#the-tasks). The bits are written as in the first table; `r` is a
+bit of a register list, and `S` and `J` are bits of the offset of `bl`.
 
 | Bits | Instruction | What it does | Task |
 |---|---|---|---|
-| `1101cccciiiiiiii` | `b<c> label` | branch if `c` holds | [branches](../../tasks/arm-branches-in-the-model.md) |
-| `11100iiiiiiiiiii` | `b label` | branch | [branches](../../tasks/arm-branches-in-the-model.md) |
-| `010001110mmmm000` | `bx Rm` | return to `Rm` | [branches](../../tasks/arm-branches-in-the-model.md) |
 | `01101iiiiinnnttt` | `ldr Rt, [Rn, #4 * i]` | load a word | [memory](../../tasks/arm-memory-in-the-model.md) |
 | `0101100mmmnnnttt` | `ldr Rt, [Rn, Rm]` | load a word | [memory](../../tasks/arm-memory-in-the-model.md) |
 | `10011tttiiiiiiii` | `ldr Rt, [sp, #4 * i]` | load a word | [memory](../../tasks/arm-memory-in-the-model.md) |
@@ -128,7 +131,7 @@ table; `c` is a condition, `r` a bit of a register list, and `S` and `J` are bit
 | `11110Siiiiiiiiii`, `11J1Jiiiiiiiiiii` | `bl label` | call; 32 bits | [calls](../../tasks/arm-calls.md) |
 | `010001111mmmm000` | `blx Rm` | call the address in `Rm` | [calls](../../tasks/arm-calls.md) |
 
-`bx lr` is covered; the row is for every other register. None of them sets a flag. `ldrb` and `ldrh` fill the bits
+None of them sets a flag. `ldrb` and `ldrh` fill the bits
 above with zeros, `ldrsb` and `ldrsh` with the sign bit. `ldrsb` and `ldrsh` have no form with a constant offset.
 `ldm` writes the address behind the last word back to `Rn` only if `Rn` is not in the list; if it is, assemblers
 write `ldm Rn, {list}` without `!`. `M` adds `lr` to the list of `push`, and `P` adds `pc` to the list of `pop`,
@@ -140,7 +143,16 @@ immediate): the address of the instruction plus 4, rounded down to a multiple of
 The branch target is a place in the code, counted in halfwords as every place is. For `b<c>` at place `k` the
 target is `k + 2 + i`, where `i` is the 8 bits read as a number from -128 to 127; for `b` it is the same with 11
 bits, from -1024 to 1023. The manual says the same in bytes: the address of the instruction plus 4 plus twice
-the offset. A target outside the list, the place just behind it included, or in the second half of `bl` is not covered.
+the offset. A target outside the list, the place just behind it included, is not covered.
+
+A target in the second half of a 32-bit instruction, such as `bl`, is not covered either. A halfword begins such an
+instruction if its highest five bits are `11101`, `11110` or `11111` (manual A5.1), unless it is itself a second
+half. The model reads the list from its start to tell. So a number between the instructions whose last halfword has
+such bits makes the halfword behind it count as a second half, and a branch to it is refused. That takes a verdict
+away and never gives a wrong one.
+
+A branch that is not taken goes on with the next halfword, wherever its target is. A run has no end if a branch
+leads to itself or a loop never stops, and then there is no verdict from that input.
 
 | `cccc` | `b<c>` | Branches if |
 |---|---|---|
@@ -261,8 +273,8 @@ RISC-V model. The model lets `sp` hold any number, although its bits 0 and 1 are
 `different` answer can name a value of `sp` that no processor can hold.
 
 A run has the [same shape](beyond-straight-line.md#what-a-run-is) as on RISC-V: `Next`, `step` and
-`Returns`. `bx lr` ends it. The lowest bit of `lr` has to be one, because that says that the caller
-runs Thumb code, the only kind that this processor has. The target is `lr` with this bit cleared. If
+`Returns`. `bx Rm` ends it. The lowest bit of `Rm` has to be one, because that says that the caller
+runs Thumb code, the only kind that this processor has. The target is `Rm` with this bit cleared. If
 the bit is zero, the real processor faults, so the step is not covered. Exception return in handler
 mode, which can restore state from the stack, is not modeled; the recorded target is the return value
 with its lowest bit cleared.
@@ -401,7 +413,10 @@ what is recorded and how to repeat it.
   operating system, on Linux and macOS. The harness sets registers and flags right before the instruction and
   reads all of them right after it. Each instruction that calculates has at least 200 runs, with all 16
   combinations of flags at the start and with the numbers from the [traps](#traps).
-- **`bx lr`** is run with an odd and an even `lr`, by a harness that notices the fault.
+- **Branches.** `b<c>` runs with every condition and every combination of flags, and `b` with offsets up to the
+  smallest and largest. The harness records where each one leads.
+- **`bx Rm`** is run with odd and even addresses in every register, by a harness that notices the fault. `sp` cannot
+  hold an odd one.
 
 If they disagree, the manual decides: the
 [Armv6-M Architecture Reference Manual](https://developer.arm.com/documentation/ddi0419/latest). In issue

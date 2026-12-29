@@ -18,6 +18,7 @@ import Matchmark.Prove.Sat.Paths
 import Matchmark.Prove.Sat.Place
 import Matchmark.Prove.Sat.Step
 import Matchmark.Prove.Sat.Total
+import Matchmark.Prove.Sat.Round
 import Matchmark.Trusted.Project
 
 /-!
@@ -43,6 +44,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Calls.lean", include_str "Calls.lean"),
   ("Matchmark/Prove/CallCheck.lean", include_str "CallCheck.lean"),
   ("Matchmark/Prove/Loops.lean", include_str "Loops.lean"),
+  ("Matchmark/Prove/Joined.lean", include_str "Joined.lean"),
   ("Matchmark/Prove/ArmRun.lean", include_str "ArmRun.lean"),
   ("Matchmark/Prove/Run.lean", include_str "Run.lean"),
   ("Matchmark/Prove/Sat/Resolution.lean", include_str "Sat/Resolution.lean"),
@@ -65,7 +67,9 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/Check.lean", include_str "Sat/Check.lean"),
   ("Matchmark/Prove/Sat/Arm.lean", include_str "Sat/Arm.lean"),
   ("Matchmark/Prove/Sat/ArmCheck.lean", include_str "Sat/ArmCheck.lean"),
-  ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean")]
+  ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean"),
+  ("Matchmark/Prove/Statement.lean", include_str "Statement.lean"),
+  ("Matchmark/Prove/Sat/Round.lean", include_str "Sat/Round.lean")]
 
 /-- Where Lake puts the compiled modules of a project. -/
 private def modules (dir : FilePath) : FilePath := dir / ".lake" / "build" / "lib" / "lean"

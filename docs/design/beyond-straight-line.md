@@ -330,8 +330,9 @@ them:
 
 For each, a test changes one instruction in the code of the claim and shows that the same proof is refused.
 
-The search writes proofs of the first kind itself, in [`InStep.lean`](../../Matchmark/Prove/InStep.lean), for loops
-that go round one to one, with one start each and no loop inside. [How it works](../how-it-works.md#loops-in-step)
+The search writes proofs of the first kind itself, in [`InStep.lean`](../../Matchmark/Prove/InStep.lean) and
+[`Rounds.lean`](../../Matchmark/Prove/Rounds.lean), for loops that go round one to one, with one start each and no
+loop inside. [How it works](../how-it-works.md#loops-in-step)
 says which code that covers and how the connecting statement is found.
 
 ### What a proof consists of
@@ -356,15 +357,16 @@ The part a program writes depends on the claim:
 5. A *finish* lemma: with no rounds left, each side returns, and the results agree.
 6. The verdict, which joins them with `Returns.together` or `Returns.of_rounds`.
 
-The hand proofs and the ones that `InStep.lean` writes prove 3 to 5 with the step lemmas, `simp` and `bv_omega`. Each such lemma is a piece of code
-without a loop: from one place to another, with branches. That is what the search already proves with the
-[SAT solver](#proofs-for-code-with-branches), so in the design the solver proves them, and Lean tactics are kept
-for the steps that join them.
+The hand proofs and the ones that `InStep.lean` writes prove 3 to 5 with the step lemmas, `simp` and `bv_omega`. That
+is quick to check, but a branch inside the loop is not covered. Each such lemma is a piece of code without a loop: from
+one place to another, with branches. That is what the search proves with the
+[SAT solver](#proofs-for-code-with-branches) for other code, and `Rounds.lean` proves 3 to 5 that way.
 
 ### Clauses for a round
 
 The solver gets each of the three lemmas as a problem of the kind it already solves, with a different start and
-end:
+end. [`Sat/Round.lean`](../../Matchmark/Prove/Sat/Round.lean) has the three problems, and its theorem
+`equivalent_of_rounds` turns the three contradictions into the verdict:
 
 - **Start.** The usual start, at instruction 0 with the inputs in their rows. The end is the start of each loop, and
   the solver refutes "a place is open elsewhere, or the statement is false here".
@@ -380,9 +382,16 @@ end:
 A loop that reads memory reads at an address calculated from `k`. Unlike a [table](#calculated-addresses), the
 buffer has no number of words that the search can go through one by one. So a load from memory that the round has not
 written gets a new row for the word, and for two such loads, one on each side, the solver gets the clauses "if the
-addresses are equal, so are the words". The Lean proof uses that both read the same memory there. A function such as `wordsSum` is a row too. The solver
-never learns what it means. It gets one row for `wordsSum k`, one for `wordsSum (k + 1)`, and the clauses of an
-addition that join them with the word at `a0 + 4 * k`. That is `wordsSum_succ`, and the Lean proof uses it there.
+addresses are equal, so are the words". The Lean proof uses that both read the same memory there. Two loads get them
+only if they read the same number of bytes. A literal says that the address is in a part of the claim and a multiple of
+the size; a run where it is false is one that does not come back.
+
+A store in a round is not covered: the loads behind it would read what it wrote, and the statement would have to say
+that the memory of both sides is the same after it ([planned](../../tasks/stores-in-rounds.md)).
+
+In the design, a function such as `wordsSum` is a row too. The solver never learns what it means. It gets one row for
+`wordsSum k`, one for `wordsSum (k + 1)`, and the clauses of an addition that join them with the word at `a0 + 4 * k`.
+That is `wordsSum_succ`, and the Lean proof uses it there.
 
 The number of rounds left, `n`, is not a row. The statement names it only as "`k` + `n` is the length", so a round
 is a problem about `k` and `k + 1`.
@@ -469,3 +478,4 @@ Planned, in this order:
    constant.
 6. [loops-that-get-unknown](../../tasks/loops-that-get-unknown.md): the changes above get `unknown` with a reason.
 7. [hints-for-loops](../../tasks/hints-for-loops.md): a file of hints.
+8. [stores-in-rounds](../../tasks/stores-in-rounds.md): stores in the rounds that the solver proves.

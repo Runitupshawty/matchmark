@@ -5,7 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 
 /-! Armv6-M registers, flags, and the supported instruction encodings.
 
-Source: Armv6-M Architecture Reference Manual, DDI 0419E, sections A5.1, A5.2, A6.7 and B1.4:
+Source: Armv6-M Architecture Reference Manual, DDI 0419E, sections A5.1, A5.2, A6.3, A6.7 and B1.4:
 https://developer.arm.com/documentation/ddi0419/latest
 Anything outside these encodings is not covered. The chip stores the lowest byte of a number first.
 -/
@@ -35,6 +35,31 @@ def low (r : LowReg) : Reg := ⟨r.toNat, by have := r.isLt; omega⟩
 /-- The ways to extend a byte or halfword to a whole register, and to reverse the order of bytes. -/
 inductive ByteOp | sxth | sxtb | uxth | uxtb | rev | rev16 | revsh
   deriving DecidableEq, Repr
+
+/-- The conditions of a branch, in the order of their encodings (manual A6.3, table A6-1). -/
+inductive Condition | eq | ne | cs | cc | mi | pl | vs | vc | hi | ls | ge | lt | gt | le
+  deriving DecidableEq, Repr
+
+/-- Whether a branch with this condition is taken (manual A6.3, table A6-1). -/
+def Condition.holds (f : Flags) : Condition → Bool
+  | .eq => f.z
+  | .ne => !f.z
+  | .cs => f.c
+  | .cc => !f.c
+  | .mi => f.n
+  | .pl => !f.n
+  | .vs => f.v
+  | .vc => !f.v
+  | .hi => f.c && !f.z
+  | .ls => !f.c || f.z
+  | .ge => f.n == f.v
+  | .lt => f.n != f.v
+  | .gt => !f.z && (f.n == f.v)
+  | .le => f.z || (f.n != f.v)
+
+/-- The condition with this encoding. In a branch 1110 is the undefined instruction UDF and 1111 is SVC. -/
+def Condition.decode (cond : BitVec 4) : Option Condition :=
+  [.eq, .ne, .cs, .cc, .mi, .pl, .vs, .vc, .hi, .ls, .ge, .lt, .gt, .le][cond.toNat]?
 
 inductive Instr
   | adds (rd rn rm : LowReg)
@@ -67,7 +92,12 @@ inductive Instr
   | tst (rn rm : LowReg)
   /-- `ldr Rt, [pc, #4 * offset]`, which loads a word that stands behind the code. -/
   | ldrPc (rt : LowReg) (offset : BitVec 8)
-  | bxLr
+  /-- `b<c>`, which goes on `2 + offset` halfwords further if the condition holds. The offset has a sign. -/
+  | branch (c : Condition) (offset : BitVec 8)
+  /-- `b`, which always goes on `2 + offset` halfwords further. The offset has a sign. -/
+  | jump (offset : BitVec 11)
+  /-- `bx Rm`, which returns to the address in `Rm`. -/
+  | bx (rm : Reg)
   deriving DecidableEq, Repr
 
 /-- Reads one halfword. `none` means the encoding is not covered. -/
@@ -147,8 +177,15 @@ def decode (w : BitVec 16) : Option Instr :=
     if h : d < 15 ∧ m < 15 then some (.mov ⟨d, h.1⟩ ⟨m, h.2⟩) else none
   -- LDR Rt, [PC, #imm8 * 4]: A5.2 and A6.7 LDR (literal), encoding T1.
   else if w.extractLsb' 11 5 = 0x09#5 then some (.ldrPc (w.extractLsb' 8 3) (w.extractLsb' 0 8))
-  -- BX LR: A5.2 and A6.7 BX, encoding T1, restricted to r14.
-  else if w = 0x4770#16 then some .bxLr
+  -- BX Rm: A5.2 and A6.7 BX, encoding T1. The lowest three bits should be zero. PC is UNPREDICTABLE.
+  else if w.extractLsb' 7 9 = 0x08e#9 ∧ rd = 0#3 then
+    let m := (w.extractLsb' 3 4).toNat
+    if h : m < 15 then some (.bx ⟨m, h⟩) else none
+  -- B<c> label: A5.2 and A6.7 B, encoding T1.
+  else if w.extractLsb' 12 4 = 0xd#4 then
+    (Condition.decode (w.extractLsb' 8 4)).map fun c => .branch c (w.extractLsb' 0 8)
+  -- B label: A5.2 and A6.7 B, encoding T2.
+  else if w.extractLsb' 11 5 = 0x1c#5 then some (.jump (w.extractLsb' 0 11))
   -- NOP: A5.2 hint instructions and A6.7 NOP, encoding T1. The other hints are not covered.
   else if w = 0xbf00#16 then some .nop
   else none
@@ -227,8 +264,8 @@ def ByteOp.eval (x : Word) : ByteOp → Word
   | .rev16 => x.extractLsb' 16 8 ++ x.extractLsb' 24 8 ++ x.extractLsb' 0 8 ++ x.extractLsb' 8 8
   | .revsh => (x.extractLsb' 0 8 ++ x.extractLsb' 8 8).signExtend 32
 
-/-- Execute a decoded calculation, reading every input before writing the destination. `step` runs a load and a
-return, which need more than the state. -/
+/-- Execute a decoded calculation, reading every input before writing the destination. `step` runs a load, a
+branch and a return, which need more than the state. -/
 def exec (s : State) : Instr → State
   | .adds d n m =>
     let (v, f) := arithmetic s.flags (s.regs (low n)) (s.regs (low m)) false
@@ -298,7 +335,7 @@ def exec (s : State) : Instr → State
   | .mov d m => ⟨put s.regs d (s.regs m), s.flags⟩
   | .add d m => ⟨put s.regs d (s.regs d + s.regs m), s.flags⟩
   | .nop => s
-  | .ldrPc .. | .bxLr => s
+  | .ldrPc .. | .branch .. | .jump .. | .bx .. => s
 
 /-- A return records its target and the entire final state. -/
 structure Exit where
@@ -321,14 +358,34 @@ def literal (code : List (BitVec 16)) (index : Nat) (offset : BitVec 8) : Option
   | some lower, some upper => some (upper ++ lower)
   | _, _ => none
 
+/-- Whether an instruction of 32 bits begins with this halfword: its highest five bits are 11101, 11110 or 11111
+(manual A5.1). -/
+def wide (w : BitVec 16) : Bool := (0xe800#16).ule w
+
+/-- Whether the halfword at this place is the second half of an instruction of 32 bits, if the code is read from
+its start. -/
+def secondHalf (code : List (BitVec 16)) : Nat → Bool
+  | 0 => false
+  | place + 1 => (code[place]?.any wide) && !secondHalf code place
+
+/-- Where a branch at halfword `index` goes: its offset counts halfwords from the address of the branch plus 4
+(manual A6.7 B). `none` if that is outside the code or in the middle of an instruction. -/
+def target (code : List (BitVec 16)) (index : Nat) (offset : Int) : Option Nat :=
+  let place := (index : Int) + 2 + offset
+  if 0 ≤ place ∧ place.toNat < code.length ∧ !secondHalf code place.toNat then some place.toNat else none
+
 /-- An even return address would fault, and is outside this model. Only with `aligned`, which says that the code
 starts at a multiple of four, does a load of a word behind the code have a meaning. -/
 def step (code : List (BitVec 16)) (aligned : Bool) (index : Nat) (s : State) : Option Next :=
   match code[index]?.bind decode with
   | none => none
-  | some .bxLr =>
-    let lr := s.regs ⟨14, by decide⟩
-    if lr.getLsbD 0 then some (.exit ⟨lr &&& 0xfffffffe#32, s⟩) else none
+  | some (.bx m) =>
+    let address := s.regs m
+    if address.getLsbD 0 then some (.exit ⟨address &&& 0xfffffffe#32, s⟩) else none
+  | some (.branch c offset) =>
+    if c.holds s.flags then (target code index offset.toInt).map fun place => .at place s
+    else some (.at (index + 1) s)
+  | some (.jump offset) => (target code index offset.toInt).map fun place => .at place s
   | some (.ldrPc t offset) =>
     if aligned then (literal code index offset).map fun v => .at (index + 1) ⟨write s.regs (low t) v, s.flags⟩
     else none

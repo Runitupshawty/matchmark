@@ -163,12 +163,15 @@ all of them every week. `--only NAME` selects one mistake and can be repeated.
 The RISC-V list covers all eighteen operations, 16-bit instructions, where branches lead, the special cases
 of division, memory access rules, instruction fields, decoding constants, sign extension, registers,
 stepping, and the return address. The Arm model list covers each supported instruction's encoding and
-execution, operand fields including the high bit of a register number, flags, shifts, register writes, the
+execution, the conditions of branches, the sign and the start of their offsets, targets outside the code and in the
+middle of an instruction, operand fields including the high bit of a register number, flags, shifts, register writes, the
 clearing of the lowest two bits of `sp`, the address and halves of a word loaded from behind the code, a
 word outside the listed code, `align`, stepping and returns. The Arm claim list covers `align` in the
 statement, in the claim file and in the written statement. The Arm decode and
 execution groups run separately; the execution comparison also decodes its recorded instructions. Swapping
 the operands of a commutative operation such as addition does not change its meaning and is not a mistake.
+The list for [rounds of two loops](design/beyond-straight-line.md#clauses-for-a-round) changes the problems for the SAT
+solver, which are not trusted: each mistake has to compile, and a lemma about the problem has to fail for it.
 Nothing is planted in `Returns`, which puts the steps of a run together: it cannot be run, so it has to be
 read. Finding these deliberate mistakes gives evidence that the checks exercise the affected behaviour; it
 does not prove the model correct or rule out other errors.
@@ -184,16 +187,19 @@ marks `covered`. The padding prevents a
 recorded forms and checks that every other halfword is refused. It covers every low-register
 combination, every 8-bit constant, every encoded constant shift amount, each covered high-register
 comparison, `mov` and `add` with every pair of registers from r0 to r14, and `ldr` from `pc` with every low
-register and every offset. The record has 20,523 lines, including the reserved encodings described below.
+register and every offset. It also covers `b<c>` with every
+condition and offset, `b` with every offset, and `bx` with every register from r0 to r14. The record has 26,253
+lines, including the reserved encodings described below.
 Objdump prints `46c0` as `nop @ (mov r8, r8)`; the record keeps it as `mov r8, r8`. It writes the offset of
-`ldr` in bytes, which the test divides by four.
+`ldr` in bytes, which the test divides by four. For a branch it prints the address where it leads, which the record
+keeps and the test turns into the distance from the branch.
 
-Objdump also calls `4771`, `4772`, `4773`, `4775`, `4776`, and `4777` `bx lr`. The model refuses
-these: the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7
-BX encoding T1, shows zero in the low three bits, and the design covers only `4770`. The record keeps
-these six disagreements and the test checks that they are refused. Objdump also accepts the 64 CMP T2
-encodings with two low registers; the model refuses them as UNPREDICTABLE. This checks decoding only, not
-execution, processor behavior, 32-bit instructions, or instructions outside the selected forms.
+Objdump also accepts `bx` with one of its lowest three bits set, such as `4771` for `bx lr`. The model refuses these:
+the [Armv6-M manual](https://developer.arm.com/documentation/ddi0419/latest), section A6.7 BX encoding T1, shows zero
+in the low three bits. The record has the 98 that objdump prints with a register from r0 to r14, and the test checks
+that they are refused. Objdump also accepts the 64 CMP T2 encodings with two low registers; the model refuses them as
+UNPREDICTABLE. This checks decoding only, not execution, processor behavior, 32-bit instructions, or instructions
+outside the selected forms.
 
 ## Armv6-M execution
 
@@ -242,6 +248,16 @@ random offsets and the four largest. A branch behind the load jumps over random 
 word. A third of the runs end the code with the loaded word, and loads after one `nop` read the branch as the
 lower half of their word. The record lists the code from the multiple of four, and the test runs the load
 in it and compares all fifteen registers and the four flags.
+
+256 further runs are for branches, in `arm-branch.txt`. Each of the 14 conditions runs with all 16 combinations of
+flags, taken and not taken, and `b` runs 32 times. The offsets go forwards and backwards and include the
+smallest and largest. All other halfwords around the branch are undefined instructions, so the next one faults, and
+its address shows where the branch led. A branch to itself has no run, as it never ends; a direct test has it. The
+test checks that every condition is there with every combination.
+
+60 runs are for `bx`, in `arm-bx.txt`: each register from r0 to r14 with the four values of its lowest two bits,
+except that `sp` always holds a multiple of four, as a processor clears these bits. The record has where an odd
+address led, and that an even one entered the hard fault handler.
 
 Two further runs exercise `bx lr`. One reaches an odd return address with its low bit cleared; the
 other enters the hard fault handler for an even return address. The target in these cases is a

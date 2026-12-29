@@ -95,8 +95,8 @@ Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](
 - [x] `mov` and `add` with any register up to `lr`, and `nop`
 - [ ] [Multiplication](../tasks/arm-multiply.md)
 - [x] [Constants](../tasks/arm-load-constants.md) that stand behind the code
+- [x] [Branches in the model](../tasks/arm-branches-in-the-model.md), and differences in code with branches and loops
 - [ ] Branches, loops and memory, as on RISC-V ([design](design/cortex-m.md#branches-memory-and-the-stack)):
-  [branches in the model](../tasks/arm-branches-in-the-model.md),
   [the image in RISC-V code](../tasks/arm-image.md),
   [proofs with branches](../tasks/arm-prove-branches.md),
   [loads and stores](../tasks/arm-memory-in-the-model.md),
@@ -138,7 +138,8 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] [Answer for each of them](../tasks/builds-claims.md)
 - [x] [Set the rules for all their claims in one file](../tasks/builds-rules.md)
 - [x] [Name the stack frame](../tasks/claims-stack-frame.md) in claims from compiled files
-- [ ] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
+- [x] [Name more memory in the rules](../tasks/rules-keep-the-frame.md) and keep the stack frame
+- [ ] [Given numbers in the rules](../tasks/rules-refuse-holds.md) reach the claim or are refused
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree
