@@ -338,6 +338,55 @@ model as its parameter ([planned](../../tasks/one-frame.md)).
 Outside of `Matchmark/Trusted/`, the searches for both processors share code, and Arm has files of its own for
 what differs, such as `ArmDifferent.lean` and `ArmEquivalent.lean` in `Matchmark/Prove/`.
 
+## What Arm shares with RISC-V
+
+Branches, loops and memory work on RISC-V, and Arm uses that work instead of writing it again.
+
+**Definitions.** The Arm model takes the memory of the RISC-V model as it is: `Mem`, `Region`, `allowed`,
+`readMem` and `writeMem` from `Matchmark/Trusted/RV32.lean`. So the meaning of a part of memory, of an aligned
+access and of the order of bytes is written once. The Arm claim has parts, known numbers, `multipleOf` and
+`apart` with the same fields as `Matchmark/Trusted/Claim.lean`, but with Arm registers, and its `Agree` compares
+memory in the same way. The [one statement](../../tasks/one-frame.md) for all processors moves these definitions
+to a place of their own.
+
+**The search, through an image.** The search for a proof turns Arm code into RISC-V code that does the same, its
+*image*, and runs the RISC-V search on it: following all paths (`Sat/Paths.lean`), places and memory
+(`Sat/Place.lean`, `Sat/Memory.lean`, `Sat/Bytes.lean`), lookups in tables, separate parts, loops by rounds and
+loops in step. Each Arm instruction becomes the RISC-V calculations that `Sat/Arm.lean` writes for it and proves
+right in `calculations_run`; a load, a store or a branch becomes the RISC-V instructions that do the same. In the
+image, r0 to r14 are `x2` to `x16`, the flags are in `x17` to `x20` as `flagBit` places them, `x21` and above
+hold values in between, and `x1` holds the target of a return, which the image leaves with `ret`. A Lean theorem
+turns every run of the image into a run of the Arm code that ends in the same way, so a proof about the image is
+one about the Arm code. The conditions on a bit or a flag, which RISC-V claims do not have, enter the search as
+known bits, as in `Sat/ArmCheck.lean`, and so does the lowest bit of the target of each return.
+
+The search for a difference also runs on the image, with the RISC-V searches for inputs with and without memory.
+Every input that it finds is run on the Arm model, and only an input that shows the difference there is an
+answer, proved by `armDifferent_of_shows`.
+
+**What waits for the one statement.** Calls need a statement about calls for Arm, and `Matchmark/Trusted/Calls.lean`
+is about RISC-V. Writing an Arm copy of it would be written again for the one statement, so
+[calls](../../tasks/arm-calls.md) waits for it. Branches, memory, the stack, loops and whole functions without
+calls do not wait: they change only the Arm model, the Arm claim and the search.
+
+## The tasks
+
+In this order, each for one sitting. A task that changes `Matchmark/Trusted/` needs a reading by somebody else.
+
+1. [arm-branches-in-the-model](../../tasks/arm-branches-in-the-model.md): `b`, `b<c>` and `bx Rm` in the model;
+   differences in code with branches.
+2. [arm-image](../../tasks/arm-image.md): the image of Arm code and the theorem that carries its runs back.
+3. [arm-prove-branches](../../tasks/arm-prove-branches.md): `equivalent` for Arm code with branches and loops.
+4. [arm-memory-in-the-model](../../tasks/arm-memory-in-the-model.md): single loads and stores in the model.
+5. [arm-memory-in-claims](../../tasks/arm-memory-in-claims.md): memory in Arm claims and claim files.
+6. [arm-stack-in-the-model](../../tasks/arm-stack-in-the-model.md): `push`, `pop`, `ldm`, `stm` and `sp`
+   arithmetic in the model; `pop {pc}` as a return.
+7. [arm-memory-differences](../../tasks/arm-memory-differences.md): differences in Arm code with memory.
+8. [arm-prove-memory](../../tasks/arm-prove-memory.md): `equivalent` for Arm code with memory and a stack frame.
+9. [arm-whole-functions](../../tasks/arm-whole-functions.md): whole functions compiled for the Cortex-M0.
+10. [arm-code-addresses](../../tasks/arm-code-addresses.md): `adr` and addresses in the code.
+11. [arm-calls](../../tasks/arm-calls.md): `bl` and `blx`; waits for the one statement.
+
 ## Comparison with other tools
 
 The model is compared with two tools that others wrote. [How the model is checked](../model-check.md) says
