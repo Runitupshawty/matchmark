@@ -267,10 +267,18 @@ def Paths.access (s : Paths) (layout : Layout) (p : Place) : Instr → Option (R
       else none
   | _ => none
 
+/-- An index that no run gets to, behind the one for a run that has returned. -/
+def nowhere (code : List Encoded) : Nat := code.length + 1
+
+/-- Where a branch goes on if it is taken, and if it is not. A way out of the code leads to `nowhere`. -/
+def forks (code : List Encoded) (index : Nat) (offset : Word) : Nat × Nat :=
+  ((target code index offset).getD (nowhere code), if index + 1 < code.length then index + 1 else nowhere code)
+
 /--
 Does one instruction, at the first of the open places. A `ret` leads to a place behind the last
-instruction. `none` means that a proof does not cover the instruction, or that it leads out of the code. `at'` are
-the `lines` of the code, and `layout` has the cells of memory that it may use.
+instruction. `none` means that a proof does not cover the instruction, or that every run leaves the code there. A run
+that leaves the code at a branch never returns, so that place is at `nowhere`. `at'` are the `lines` of the code, and
+`layout` has the cells of memory that it may use.
 -/
 def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : Layout) (order : Option Order)
     (s : Paths) : Option Paths :=
@@ -284,17 +292,13 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : La
     | some (.jump offset) =>
       (target code p.index offset).map fun index => s.arrive order layout.width { p with index }
     | some (.branch c a b offset) =>
-      match target code p.index offset with
-      | none => none
-      | some index =>
-        if p.index + 1 < code.length then
-          match s.decided p c a b with
-          | some taken =>
-            some (s.arrive order layout.width { p with index := if taken then index else p.index + 1 })
-          | none =>
-            (s.condition p c a b).map fun (taken, s) =>
-              s.fork order layout.width taken { p with index } { p with index := p.index + 1 }
-        else none
+      match forks code p.index offset with
+      | (yes, no) =>
+        match s.decided p c a b with
+        | some taken => some (s.arrive order layout.width { p with index := if taken then yes else no })
+        | none =>
+          (s.condition p c a b).map fun (taken, s) =>
+            s.fork order layout.width taken { p with index := yes } { p with index := no }
     | some i =>
       if p.index + 1 < code.length then
         match s.access layout p i with
@@ -316,7 +320,7 @@ def Paths.ready {α : Type} (s : Paths) (go : Paths → α) : α :=
 theorem Paths.ready_eq {α : Type} (s : Paths) (go : Paths → α) : s.ready go = go s := by
   simp only [Paths.ready, Index.ready_eq]
 
-/-- Goes on until nothing but the place behind the last instruction is open, for at most `limit` steps. -/
+/-- Goes on until the first open place is not in the code, for at most `limit` steps. -/
 def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : Layout) (order : Option Order) :
     Nat → Paths → Option Paths
   | 0, s => some s
@@ -324,22 +328,22 @@ def Paths.follow (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : 
     match s.places with
     | [] => none
     | p :: _ =>
-      if p.index = code.length then some s
+      if code.length ≤ p.index then some s
       else
         match s.step code at' layout order with
         | none => none
         | some s => s.ready (follow code at' layout order limit)
 
 /--
-Gives up the first of the open places, if it is in the code. It moves to an index that no run gets to, behind
-all others. So nothing happens to it any more, and its guard is still on the list.
+Gives up the first of the open places, if it is in the code. It moves to `nowhere`, behind all others. So nothing
+happens to it any more, and its guard is still on the list.
 -/
 def Paths.giveUp (code : List Encoded) (order : Option Order) (s : Paths) : Paths :=
   match s.places with
   | [] => s
   | p :: rest =>
     if p.index < code.length then
-      let index := code.length + 1
+      let index := nowhere code
       { s with places := rest ++ [{ p with index, turn := turn order s.sums index p.row }] }
     else s
 
@@ -418,8 +422,9 @@ theorem Gets.exit (h : Gets code parts cells start index now) (hi : index < code
 
 /-- Nothing happens behind the place where a run returns. -/
 theorem Gets.nowhere (h : Gets code parts cells start index now) :
-    Gets code parts cells start (code.length + 1) now := by
+    Gets code parts cells start (Sat.nowhere code) now := by
   refine ⟨?_, h.rest⟩
+  unfold Sat.nowhere
   rw [ite_eq_right (by omega)]
   intro e h
   cases h <;> rename_i hs <;> simp [RV32.step] at hs
@@ -1190,42 +1195,49 @@ theorem Paths.step_holds {order : Option Order} {s' : Paths} (sound : s.Sound vs
       exact ⟨vs', le, sound', fun h => open' (others h)⟩
     · -- a branch
       rename_i c a b offset hd
+      have go : here = true → Gets code parts cells start
+          (if c.eval (read now.regs a) (read now.regs b) then (forks code p.index offset).1
+            else (forks code p.index offset).2) now := by
+        intro h
+        cases hb : c.eval (read now.regs a) (read now.regs b) with
+        | true =>
+          rw [ite_eq_left rfl]
+          unfold forks
+          cases ht : target code p.index offset with
+          | none => exact (hp.run h).nowhere
+          | some index =>
+            exact (hp.run h).at (inside hd) (target_lt ht) (by simp [RV32.step, hd, ht, hb]) fun _ _ => rfl
+        | false =>
+          rw [ite_eq_right Bool.false_ne_true]
+          unfold forks
+          dsimp only
+          split
+          · rename_i hnext
+            exact (hp.run h).at (inside hd) hnext (by simp [RV32.step, hd, hb]) fun _ _ => rfl
+          · exact (hp.run h).nowhere
       split at h
-      · cases h
-      · rename_i index ht
-        split at h
-        · rename_i hnext
-          have go : here = true → Gets code parts cells start
-              (if c.eval (read now.regs a) (read now.regs b) then index else p.index + 1) now := by
-            intro h
-            have hs : RV32.step code parts p.index now = some
-                (.at (if c.eval (read now.regs a) (read now.regs b) then index else p.index + 1) now) := by
-              cases hb : c.eval (read now.regs a) (read now.regs b) <;> simp [RV32.step, hd, ht, hb]
-            refine (hp.run h).at (inside hd) ?_ hs fun _ _ => rfl
-            split
-            · exact target_lt ht
-            · exact hnext
-          split at h
-          · rename_i taken htaken
-            cases h
-            cases decided_holds sound0 hp htaken
-            have there : Place.Holds
-                { p with index := if c.eval (read now.regs a) (read now.regs b) then index else p.index + 1 }
-                vs (.of code parts cells start) here now := ⟨go, hp.guard, hp.row⟩
-            obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 width there
-            exact ⟨vs', le, sound', fun h => open' (others h)⟩
-          · simp only [Option.map_eq_some_iff] at h
-            obtain ⟨⟨taken, s1⟩, hcond, rfl⟩ := h
-            obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
-            have there := hp.mono le1
-            have goYes (h : here = true) (c : _ = true) := ite_eq_left c ▸ go h
-            have goNo (h : here = true) (c : _ = false) := ite_eq_right (Bool.eq_false_iff.1 c) ▸ go h
-            obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds (order := order) (yes := { p with index })
-              (no := { p with index := p.index + 1 }) sound1 width hc there.guard there.guard goYes goNo
-              there.row there.row
-            exact ⟨vs2, le1.trans le2, sound2,
-              fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
-        · cases h
+      · rename_i taken htaken
+        cases h
+        cases decided_holds sound0 hp htaken
+        have there : Place.Holds
+            { p with
+              index := if c.eval (read now.regs a) (read now.regs b) then (forks code p.index offset).1
+                else (forks code p.index offset).2 }
+            vs (.of code parts cells start) here now := ⟨go, hp.guard, hp.row⟩
+        obtain ⟨vs', le, sound', open'⟩ := arrive_holds sound0 width there
+        exact ⟨vs', le, sound', fun h => open' (others h)⟩
+      · simp only [Option.map_eq_some_iff] at h
+        obtain ⟨⟨taken, s1⟩, hcond, rfl⟩ := h
+        obtain ⟨vs1, le1, sound1, places, hc⟩ := condition_holds sound0 hp hcond
+        have there := hp.mono le1
+        have goYes (h : here = true) (c : _ = true) := ite_eq_left c ▸ go h
+        have goNo (h : here = true) (c : _ = false) := ite_eq_right (Bool.eq_false_iff.1 c) ▸ go h
+        obtain ⟨vs2, le2, sound2, open2⟩ := fork_holds (order := order)
+          (yes := { p with index := (forks code p.index offset).1 })
+          (no := { p with index := (forks code p.index offset).2 }) sound1 width hc there.guard there.guard goYes goNo
+          there.row there.row
+        exact ⟨vs2, le1.trans le2, sound2,
+          fun h => open2 ((others h).imp id fun h => h.mono le1 places)⟩
     · rename_i i hret hjump hbranch hd
       split at h
       · rename_i hnext
@@ -1304,7 +1316,7 @@ theorem Paths.giveUp_fits {order : Option Order} (fits : s.Fits vs (.of code par
     split
     · have moved {turn : Nat} {here : Bool} {now : RV32.State}
           (h : p.Holds vs (.of code parts cells start) here now) :
-          Place.Holds { p with index := code.length + 1, turn } vs (.of code parts cells start) here now :=
+          Place.Holds { p with index := nowhere code, turn } vs (.of code parts cells start) here now :=
         ⟨fun hh => (h.run hh).nowhere, h.guard, h.row⟩
       have ⟨sound, q, hq, now, there⟩ := fits
       refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.sums,

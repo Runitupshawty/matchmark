@@ -110,9 +110,8 @@ for every input. For a loop with very many rounds, or with a number of rounds th
 is `unknown` even when both sides always do the same ([planned](../tasks/loops-without-a-limit.md): loops
 without a limit). A condition such as `below` can give the limit.
 [How it works](how-it-works.md#loops) says how far a loop is followed. An unsupported instruction does no
-harm as long as no input gets there. A conditional branch that could lead out of the code is another matter:
-if any input gets to it, the answer cannot be `equivalent`, even when no input takes it that way
-([planned](../tasks/branches-out-of-the-code.md)).
+harm as long as no input gets there. The same goes for a branch that leads out of the code: `equivalent` is possible
+if no input takes it that way. If one does, the answer is `unknown` and names the input and the instruction.
 
 ## Memory
 

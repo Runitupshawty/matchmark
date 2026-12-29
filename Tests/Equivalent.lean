@@ -48,6 +48,9 @@ def opposite (skip take : RV32.Word) : Claim :=
 /-- `bltu a0, a1, 1f; li a0, 0; 1: ret`. It leaves `a0` alone if the branch is taken. -/
 def limited : List RV32.Word := [0x00b56463#32, 0x00000513#32]
 
+/-- `bgeu a0, a1, .+16; addi a0, a0, 1; ret`. The branch leads out of the code. -/
+def wayOut : List RV32.Word := [0x00b57863#32, 0x00150513#32]
+
 /--
 `if (a0 < a1 + k) a0 += a2; else a0 ^= a3;` for `k` from 0 to 4. With `turned`, every condition is turned
 around, and the two parts are in the other order.
@@ -155,7 +158,14 @@ def withBranches : List (String × Claim) := [
   -- `beqz a1, 1f; addi a0, a0, 1; 1: beqz a2, 2f; addi a0, a0, 2; 2: ret`, and the second `if` first
   ("two `if`s in the other order", claim [0x00058463#32, 0x00150513#32, 0x00060463#32, 0x00250513#32]
     [0x00060463#32, 0x00250513#32, 0x00058463#32, 0x00150513#32]),
-  ("a branch that is always taken", claim limited [] [.below 10#5 100#32, .eq 11#5 100#32])]
+  ("a branch that is always taken", claim limited [] [.below 10#5 100#32, .eq 11#5 100#32]),
+  ("a branch out of the code that no input takes", claim wayOut [0x00150513#32]
+    [.below 10#5 100#32, .eq 11#5 100#32]),
+  ("a branch out of the code on both sides", claim wayOut wayOut [.below 10#5 100#32, .eq 11#5 100#32]),
+  -- `j 2f; 1: addi a0, a0, 1; ret; 2: bltu a0, a1, 1b`
+  ("a last branch that every input takes",
+    { claim [0x00150513#32] [] [.below 10#5 100#32, .eq 11#5 100#32] with
+      right := [0x00c0006f#32, 0x00150513#32, ret, 0xfeb56ce3#32] })]
 
 /--
 `andi a1, a1, 7; addi a1, a1, 1; 1: addi a0, a0, 3; addi a1, a1, -1; bnez a1, 1b`, so one to eight rounds,
@@ -377,6 +387,15 @@ def tooLong : List (String × Claim × List String) := [
       [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00629463#32, 0x00a52023#32]
       [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00629463#32, 0x00a52023#32]),
     ["a0 = 0x", "the left code gets to instruction 5, 00a52023, which stores to the four bytes at a0"]),
+  ("a branch out of the code for one input", claim wayOut [0x00150513#32] [.below 10#5 101#32, .eq 11#5 100#32],
+    ["a0 = 0x00000064", "the left code gets to instruction 1, 00b57863, which leads out of the code"]),
+  ("a branch out of the code on both sides for one input",
+    claim wayOut wayOut [.below 10#5 101#32, .eq 11#5 100#32],
+    ["a0 = 0x00000064", "the left code gets to instruction 1, 00b57863, which leads out of the code"]),
+  -- `slli t0, a0, 13; xor t0, t0, a0; lui t1, 0x12345; beq t0, t1, .+16` against the first three
+  ("a branch out of the code for a rare input", claim [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32]
+      [0x00d51293#32, 0x00a2c2b3#32, 0x12345337#32, 0x00628863#32],
+    ["a0 = 0x", "the right code gets to instruction 4, 00628863, which leads out of the code"]),
   -- `1: addi a0, a0, -1; bnez a0, 1b` against itself
   ("a loop with 2 ^ 32 rounds", claim [0xfff50513#32, 0xfe051ee3#32] [0xfff50513#32, 0xfe051ee3#32],
     ["With all registers 0", "the left code does not return within 4096 steps"]),
