@@ -72,18 +72,21 @@ private def examples : List Example := [
     steps := [1 + 4 * 10 + 5 * 4 + 2]
     apart := [{ first := 1, last := 14, reg := 32 }] },
   /-
-  Three rounds, each of which goes on in one of two lists.
-  `li a4, 0; li a5, 0; 1: add t0, a0, a4; lbu a2, 0(t0); add t1, a1, a5; lbu a3, 0(t1); beqz a2, 2f;`
-  `addi a4, a4, 1; j 3f; 2: addi a5, a5, 1; 3: add t0, a4, a5; li t1, 3; blt t0, t1, 1b; mv a0, a4; ret`
+  Three rounds, each of which goes on in one of two lists. The index in the first one is on the stack.
+  `sw zero, -4(sp); li a5, 0; 1: lw a4, -4(sp); add t0, a0, a4; lbu a2, 0(t0); add t1, a1, a5; lbu a3, 0(t1);`
+  `beqz a2, 2f; addi a4, a4, 1; sw a4, -4(sp); j 3f; 2: addi a5, a5, 1; 3: add t0, a4, a5; li t1, 3;`
+  `blt t0, t1, 1b; mv a0, a4; ret`
   -/
   { name := "two lists"
-    memory := [⟨a0, 0, 3, .read⟩, ⟨a1, 0, 3, .read⟩]
-    code := [addi a4 zero 0, addi a5 zero 0, add t0 a0 a4, lbu a2 0 t0, add t1 a1 a5, lbu a3 0 t1, beq a2 zero 12,
-      addi a4 a4 1, jump 8, addi a5 a5 1, add t0 a4 a5, addi t1 zero 3, blt t0 t1 (-40), addi a0 a4 0, ret]
+    memory := [⟨a0, 0, 3, .read⟩, ⟨a1, 0, 3, .read⟩, scratch]
+    assume := [.apart ⟨a0, 0, 3, .read⟩ scratch, .apart ⟨a1, 0, 3, .read⟩ scratch]
+    code := [sw zero (-4) sp, addi a5 zero 0, lw a4 (-4) sp, add t0 a0 a4, lbu a2 0 t0, add t1 a1 a5, lbu a3 0 t1,
+      beq a2 zero 16, addi a4 a4 1, sw a4 (-4) sp, jump 8, addi a5 a5 1, add t0 a4 a5, addi t1 zero 3,
+      blt t0 t1 (-48), addi a0 a4 0, ret]
     bytes := [[0, 0, 0], [1, 1, 1], [1, 0, 0]]
     -- the loop up to the end of the `if` for each two numbers with a sum below 3, the rest of it if the sum is 1 to 3
-    steps := [2 + 6 * 8 + 9 * 3 + 2]
-    apart := [{ first := 2, last := 12, reg := 14 }, { first := 2, last := 12, reg := 15 }] },
+    steps := [2 + 6 * 10 + 9 * 3 + 2]
+    apart := [{ first := 2, last := 14, reg := 32 }, { first := 2, last := 14, reg := 15 }] },
   /-
   Three bytes from the last to the first one, of which the odd ones go to the end of a buffer.
   `li a4, 3; li a5, 3; 1: add t0, a0, a4; lbu a2, -1(t0); addi a4, a4, -1; andi t1, a2, 1; beqz t1, 2f;`
