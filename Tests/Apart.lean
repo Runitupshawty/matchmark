@@ -30,6 +30,24 @@ private structure Example where
   steps : List Nat
   apart : List Sat.Apart
 
+/--
+Each round goes on in one of two lists, and there are `size` rounds. The index in the first list is on the stack.
+`sw zero, -4(sp); li a5, 0; 1: lw a4, -4(sp); add t0, a0, a4; lbu a2, 0(t0); add t1, a1, a5; lbu a3, 0(t1);`
+`beqz a2, 2f; addi a4, a4, 1; sw a4, -4(sp); j 3f; 2: addi a5, a5, 1; 3: add t0, a4, a5; li t1, size;`
+`blt t0, t1, 1b; mv a0, a4; ret`
+-/
+private def twoLists (size : Nat) : Example where
+  name := s!"two lists of {size}"
+  memory := [⟨a0, 0, size, .read⟩, ⟨a1, 0, size, .read⟩, scratch]
+  assume := [.apart ⟨a0, 0, size, .read⟩ scratch, .apart ⟨a1, 0, size, .read⟩ scratch]
+  code := [sw zero (-4) sp, addi a5 zero 0, lw a4 (-4) sp, add t0 a0 a4, lbu a2 0 t0, add t1 a1 a5, lbu a3 0 t1,
+    beq a2 zero 16, addi a4 a4 1, sw a4 (-4) sp, jump 8, addi a5 a5 1, add t0 a4 a5, addi t1 zero size,
+    blt t0 t1 (-48), addi a0 a4 0, ret]
+  bytes := [.replicate size 0, .replicate size 1, 1 :: .replicate (size - 1) 0]
+  -- the loop up to the end of the `if` for each two numbers with a smaller sum, the rest of it if the sum is not 0
+  steps := [2 + (size * (size + 1) / 2) * 10 + ((size + 1) * (size + 2) / 2 - 1) * 3 + 2]
+  apart := [{ first := 2, last := 14, reg := 32 }, { first := 2, last := 14, reg := 15 }]
+
 private def examples : List Example := [
   /-
   A sum over four bytes that leaves out the byte behind an odd one.
@@ -71,22 +89,7 @@ private def examples : List Example := [
     bytes := [[0, 0, 0, 0], [1, 1, 1, 1]]
     steps := [2 + 4 * 10 + 5 * 4 + 2]
     apart := [{ first := 2, last := 15, reg := 32 }] },
-  /-
-  Three rounds, each of which goes on in one of two lists. The index in the first one is on the stack.
-  `sw zero, -4(sp); li a5, 0; 1: lw a4, -4(sp); add t0, a0, a4; lbu a2, 0(t0); add t1, a1, a5; lbu a3, 0(t1);`
-  `beqz a2, 2f; addi a4, a4, 1; sw a4, -4(sp); j 3f; 2: addi a5, a5, 1; 3: add t0, a4, a5; li t1, 3;`
-  `blt t0, t1, 1b; mv a0, a4; ret`
-  -/
-  { name := "two lists"
-    memory := [⟨a0, 0, 3, .read⟩, ⟨a1, 0, 3, .read⟩, scratch]
-    assume := [.apart ⟨a0, 0, 3, .read⟩ scratch, .apart ⟨a1, 0, 3, .read⟩ scratch]
-    code := [sw zero (-4) sp, addi a5 zero 0, lw a4 (-4) sp, add t0 a0 a4, lbu a2 0 t0, add t1 a1 a5, lbu a3 0 t1,
-      beq a2 zero 16, addi a4 a4 1, sw a4 (-4) sp, jump 8, addi a5 a5 1, add t0 a4 a5, addi t1 zero 3,
-      blt t0 t1 (-48), addi a0 a4 0, ret]
-    bytes := [[0, 0, 0], [1, 1, 1], [1, 0, 0]]
-    -- the loop up to the end of the `if` for each two numbers with a sum below 3, the rest of it if the sum is 1 to 3
-    steps := [2 + 6 * 10 + 9 * 3 + 2]
-    apart := [{ first := 2, last := 14, reg := 32 }, { first := 2, last := 14, reg := 15 }] },
+  twoLists 3,
   /-
   Three bytes from the last to the first one, of which the odd ones go to the end of a buffer.
   `li a4, 3; li a5, 3; 1: add t0, a0, a4; lbu a2, -1(t0); addi a4, a4, -1; andi t1, a2, 1; beqz t1, 2f;`
@@ -307,13 +310,18 @@ private def otherSide : Result :=
     right.apart == [{ first := 2, last := 3, reg := 10 }] && right.steps == [2 + 2 * 2 + 1]
   | .error why => check s!"an address that the other side has as a number: {why}" false
 
-/-- With too many addresses of this kind there is no plan, and the reason names the first one. -/
+/-- With too many addresses of this kind or too many places there is no plan. The reason names the first address. -/
 private def tooMany : Result :=
   let one := [addi a4 a0 0, beq a2 zero 8, addi a4 a1 0, lw a3 0 a4]
-  let c := claim [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [] ((List.replicate 17 one).flatten ++ [ret]) []
-  match plans c [[]] with
-  | .ok _ => check "17 addresses" false
-  | .error why => check s!"17 addresses: {why}" (why.contains "the left code gets to instruction 4,")
+  let addresses := claim [⟨a0, 0, 4, .read⟩, ⟨a1, 0, 4, .read⟩] [] ((List.replicate 17 one).flatten ++ [ret]) []
+  let lists := twoLists 60
+  let places := claim lists.memory lists.assume lists.code []
+  let none (name : String) (found : Except String Sat.Plans) (reason : String) : Result :=
+    match found with
+    | .ok _ => check name false
+    | .error why => check s!"{name}: {why}" (why.contains reason)
+  .all [none "17 addresses" (plans addresses [[]]) "the left code gets to instruction 4,",
+    none lists.name (plans places lists.bytes) "the left code gets to instruction 5,"]
 
 /-- Sums for the order of the places: row `48 + n` holds the number `n`. -/
 private def sums : Sat.Index Sat.Summed :=
