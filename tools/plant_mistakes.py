@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build isolated copies of the model with one deliberate error at a time."""
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -664,6 +665,65 @@ CALLS_MISTAKES = [
 ]
 
 
+ROUND = Path('Matchmark/Prove/Sat/Round.lean')
+STEP = '    | _ => (s.step code at\' emptyLayout order).map (·, reads)'
+# The problems for the solver have lemmas that say what a contradiction means. A lemma has to fail for each mistake.
+ROUND_MISTAKES = [
+    ('round starts from the registers of the input',
+     's.leg c.left c.memory leftHead leftHead leftHead 0 limit (Rows.of lzs) []',
+     's.leg c.left c.memory leftHead leftHead leftHead 0 limit base []'),
+    ('round leaves out a side of a branch', STEP,
+     '    | _ => (s.step code at\' emptyLayout order).map fun s => ({ s with places := s.places.take 1 }, reads)'),
+    ('round forgets a store', STEP,
+     '    | some (.store ..) => some ({ s with places := { p with index := p.index + 1 } :: rest }, reads)\n' + STEP),
+    ('round has no rounds left', '(s.knowing below 1#32).side', '(s.knowing below 0#32).side'),
+    ('round keeps the counter', 's.rowsBy (Paths.factRow st base k1)', 's.rowsBy (Paths.factRow st base kRow)'),
+    ('round allows every load', 'let (miss, s) := s.both p.guard hit.flip\n          some',
+     'let (miss, s) := s.both p.guard (never row)\n          some'),
+    ('loads from different addresses have the same number',
+     '(s.calc base .sltu ew ea).map fun (z, s) => s.knowing z 0#32',
+     '(s.calc base .sltu ew ea).map fun (_, s) => s.knowing ew 1#32'),
+]
+
+def run_rounds(selected):
+    """Compile the lemmas about two loops in step after each mistake. The mistake itself has to compile."""
+    original = (ROOT / ROUND).read_text()
+    command = ['lake', 'build', 'Matchmark.Prove.Sat.Round']
+    with tempfile.TemporaryDirectory(prefix='matchmark-round-mistakes-') as tmp:
+        folder = Path(tmp)
+        prepare(folder)
+        baseline = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  timeout=3600)
+        if baseline.returncode:
+            raise RuntimeError('baseline build failed:\n' + baseline.stdout)
+        missed = []
+        for name, old, new in selected:
+            if original.count(old) != 1:
+                raise RuntimeError(f'{name}: expected exactly one matching place')
+            text = original.replace(old, new, 1)
+            (folder / ROUND).write_text(text)
+            build = subprocess.run(command, cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   timeout=3600)
+            starts = [(number, *found.groups()) for number, line in enumerate(text.splitlines(), 1)
+                      if (found := re.match(r'(theorem|def|structure|inductive) (\S+)', line))]
+            noticed = []
+            for line in re.findall(rf'error: {re.escape(str(ROUND))}:(\d+):', build.stdout):
+                _, kind, where = [start for start in starts if start[0] <= int(line)][-1]
+                if kind != 'theorem':
+                    raise RuntimeError(f'{name}: the mistake does not compile\n{build.stdout}')
+                if where not in noticed:
+                    noticed.append(where)
+            if build.returncode and not noticed:
+                raise RuntimeError(f'{name}: build failed, not counted as noticed\n{build.stdout}')
+            if noticed:
+                print(f"{name}: noticed by {', '.join(noticed[:3])}", flush=True)
+            else:
+                print(f'{name}: nobody noticed', flush=True)
+                missed.append(name)
+        print('Nobody noticed: ' + (', '.join(missed) if missed else 'none'))
+        return 1 if missed else 0
+
+
 def run(command, cwd):
     return subprocess.run(command, cwd=cwd, text=True, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT, timeout=300)
@@ -965,7 +1025,7 @@ def main():
     parser.add_argument('--only', action='append', help='run the named mistake (repeatable)')
     args = parser.parse_args()
     known = {m[0] for group in (MISTAKES, ARM_MISTAKES, FILE_MISTAKES, MEMORY_CLAIM_MISTAKES, ARM_MODEL_MISTAKES,
-                                BUILDS_MISTAKES, CALLS_MISTAKES) for m in group}
+                                BUILDS_MISTAKES, CALLS_MISTAKES, ROUND_MISTAKES) for m in group}
     if args.only and not set(args.only) <= known:
         parser.error('unknown or empty selection')
     arm_selected = [m for m in ARM_MISTAKES if not args.only or m[0] in args.only]
@@ -989,7 +1049,14 @@ def main():
     except (RuntimeError, subprocess.TimeoutExpired) as error:
         print(str(error), file=sys.stderr)
         calls_result = 2
-    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result, calls_result)
+    rounds_selected = [m for m in ROUND_MISTAKES if not args.only or m[0] in args.only]
+    try:
+        rounds_result = run_rounds(rounds_selected) if rounds_selected else 0
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        print(str(error), file=sys.stderr)
+        rounds_result = 2
+    other_result = max(memory_result, arm_result, file_result, arm_model_result, builds_result, calls_result,
+                       rounds_result)
     if other_result == 2 or not selected:
         return other_result
     source = (ROOT / MODEL).read_text()

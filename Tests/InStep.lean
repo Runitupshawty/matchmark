@@ -39,9 +39,9 @@ look alike and are not. The ones that are not must never get `equivalent`. -/
 def pairs : List (String × String) := [
   ("other-registers", "equivalent"), ("count-down", "equivalent"), ("bytes", "equivalent"),
   ("halfwords", "equivalent"), ("double-sum", "equivalent"), ("copy", "equivalent"),
-  ("given-numbers", "equivalent"),
+  ("given-numbers", "equivalent"), ("absolute-sum", "equivalent"), ("test-at-the-end", "equivalent"),
   ("one-more", "different"), ("first-left-out", "different"), ("move-before-load", "different"),
-  ("only-zero", "different")]
+  ("only-zero", "different"), ("absolute-wrong-way", "different")]
 
 /-- The claim of a pair. -/
 def pairClaim (name : String) : IO Claim := do
@@ -69,7 +69,7 @@ def pairsSuite : Suite where
       let c ← pairClaim name
       if (← IO.getEnv "MATCHMARK_SHOW").isSome then
         if let .ok (left, right) := shapes c then
-          if let (.ok st, some start) := (Statement.find c left right, MemoryDifferent.allowed c) then
+          if let (.ok st, some start) := (Statement.find c left.loop right.loop, MemoryDifferent.allowed c) then
             let d := (st.draft c start left right).draft
             IO.eprintln s!"{name}: {repr st}\n{d.lemmas}\n{d.proof}"
       let got ← answer (dir / name) c
@@ -104,14 +104,14 @@ def suite : Suite where
     let (left, right) ← IO.ofExcept (shapes c)
     let some start := MemoryDifferent.allowed c | throw <| IO.userError "no input counts"
     let given ← judged (dir / "given") c (handStatement.draft c start left right).draft
-    let found ← IO.ofExcept (Statement.find c left right)
+    let found ← IO.ofExcept (Statement.find c left.loop right.loop)
     if (← IO.getEnv "MATCHMARK_SHOW").isSome then
       IO.eprintln (repr found)
       let d := (found.draft c start left right).draft
       IO.eprintln (d.lemmas ++ "\n" ++ d.proof)
     let searched ← judged (dir / "found") c (found.draft c start left right).draft
     let narrow := { c with assume := .signed 11#5 16 :: c.assume }
-    let again ← IO.ofExcept (Statement.find narrow left right)
+    let again ← IO.ofExcept (Statement.find narrow left.loop right.loop)
     let narrowed ← judged (dir / "narrow") narrow (again.draft narrow start left right).draft
     return .all [
       check s!"the proof with a count of 16 signed bits: {narrowed}" (narrowed.startsWith accepted),
@@ -120,6 +120,14 @@ def suite : Suite where
       check "a jump to the test at the end of the loop"
         (notCovered testsAtTheEnd == "the code before the loop has a branch or a jump"),
       check "a branch inside the loop" (notCovered absoluteSum == "a branch inside the loop stays in it"),
+      check "the start of a loop entered at its test" ((Loop.of testsAtTheEnd).toOption.map (·.head) == some 7),
+      check "the instructions of a round with a branch"
+        ((Loop.of absoluteSum).toOption.map (·.round.mergeSort) == some [1, 2, 3, 4, 5, 6, 7, 8]),
+      -- `li a2, 1`, `addi a2, a2, -1`, `bnez a2, -4`, and the last two again
+      check "two loops" (match Loop.of [0x00100613#32, 0xfff60613#32, 0xfe061ee3#32, 0xfff60613#32, 0xfe061ee3#32,
+          0x00008067#32] with
+        | .error e => e == "it has more than one loop"
+        | .ok _ => false),
       check "the side that is not covered is named"
         (match shapes { c with right := testsAtTheEnd } with
          | .error e => e == "the right code is not covered: the code before the loop has a branch or a jump"
