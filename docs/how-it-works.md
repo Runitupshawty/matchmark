@@ -194,6 +194,11 @@ into the cell, and a load puts the row of the cell into the register. So loads a
 register that is saved on the stack and restored is back in the row that it had, and two stores to different
 cells may come in either order.
 
+Where the code on one side loads or stores one or two bytes, each byte is a cell of its own. A load of several
+bytes then needs a row for the number that they are together, and a store needs a row for each byte of the
+number. Clauses say which bits are the same. The search uses these rows again for the same bytes, so a word that
+is stored and loaded is back in its row here too.
+
 The address of a cell is what a register holds at the start, plus a constant. The search remembers this of
 every sum, so it knows the cell of each load and store, also in a loop that moves a pointer through an
 array. It goes through both sides to collect the cells before it asks the solver. The constants and the
@@ -201,20 +206,18 @@ claim answer three questions about each cell:
 
 - Are all its bytes in a part of memory that the claim names? For a store, this has to be a part that the code
   may write to.
-- Is its address a multiple of four? This takes a condition of the claim about the register.
-- Can a store change another cell? It cannot change one with the same register and another constant, because
-  both constants are multiples of four. It cannot change one with another register if the claim keeps two
-  parts `apart` and each of the two cells is in one of them.
+- Is its address a multiple of four, if the code loads or stores a word there? For a halfword it has to be a
+  multiple of two. This takes a condition of the claim about the register.
+- Can a store change another cell? It cannot change one with the same register, because their constants are far
+  enough from each other. It cannot change one with another register if the claim keeps two parts `apart` and
+  each of the two cells is in one of them.
 
 At the end the cells are compared like registers. A cell does not count if all its bytes are in `scratch` parts
 and in no others. With a stack and a buffer in one claim, this takes the condition that the two are `apart`.
 
 If the claim does not say enough, the answer is `unknown`, and the reason names the instruction and what is
-missing. The same goes for what the search does not follow:
-
-- loads and stores of one or two bytes ([planned](../tasks/bytes-in-memory.md)),
-- an address that depends on the input in another way, as in a table lookup
-  ([planned](../tasks/calculated-addresses.md)).
+missing. The same goes for an address that depends on the input in another way, as in a table lookup. The search
+for a proof does not follow such a load or store ([planned](../tasks/calculated-addresses.md)).
 
 ### Differences in memory
 
@@ -284,6 +287,7 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |
 | `Place.lean` | The places in the code that a run can be at, and the comparisons, guards and choices that are used again |
+| `Bytes.lean` | The row of a number that is loaded as several bytes, and the rows of the bytes of a number that is stored |
 | `Paths.lean` | Follows one side along all its ways: a branch makes two places out of one, two that meet become one, and a place can be given up |
 | `Check.lean` | The clauses of a whole claim, and the theorem: if the empty clause follows, both sides do the same |
 | `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |

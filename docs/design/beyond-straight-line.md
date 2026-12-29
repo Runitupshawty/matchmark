@@ -58,7 +58,7 @@ first. Addresses go around at 2^32, as the RISC-V manual says.
 The claim names the parts of memory that the code may use, in the
 [statement](../../Matchmark/Trusted/Claim.lean) and in format 2 claim files.
 
-The search for proofs follows loads and stores of whole words at a register's first value plus a constant
+The search for proofs follows loads and stores at a register's first value plus a constant
 ([below](#proofs-for-code-with-memory)). The search for differences follows all of them, and tries
 [other contents of memory](../how-it-works.md#differences-in-memory). All inputs that the searches use meet the
 conditions of the claim, also those about addresses. A proof uses `apart` only to tell
@@ -138,15 +138,17 @@ branch at the end of the loop one way only, and the loop gets the rows that the 
 
 ## Proofs for code with memory
 
-The code is in [`Memory.lean`](../../Matchmark/Prove/Sat/Memory.lean) and in the files named above. It follows
-whole words. The way through the solver is the same as above. What an open place knows about the registers it also knows
-about memory, in pieces of four bytes:
+The code is in [`Memory.lean`](../../Matchmark/Prove/Sat/Memory.lean) and in the files named above. The way
+through the solver is the same as above. What an open place knows about the registers it also knows about
+memory, in pieces of four bytes, or of one:
 
 ```lean
-/-- Four bytes of memory: at what the register held at the start, plus a constant. -/
+/-- Four bytes of memory, or one. The address is what a register holds at the start, plus a constant. -/
 structure Cell where
   reg : Reg
   offset : Word
+  /-- four bytes, and not one -/
+  word : Bool
 ```
 
 The search names the cells that the code uses, one list for both sides, such as `sp - 4` and `sp - 8`. It finds
@@ -154,17 +156,34 @@ them by going through the code: when it comes to an address without a cell, it a
 A place then has a row for each register and one for each cell. At the start the row of a cell is a new
 one that nothing is known about, because memory may hold anything. After that:
 
-- **`lw` from a cell** gives the register the row that the cell has now.
-- **`sw` to a cell** gives the cell the row that the register has.
+- **`lw` from a cell** of four bytes gives the register the row that the cell has now.
+- **`sw` to a cell** of four bytes gives the cell the row that the register has.
 - **Two places that become one** choose between the rows of a cell as they do for a register.
 
-Loads and stores need no clauses of their own for this. A register that is saved on the stack and loaded
-again is in the same row as before, and the solver never hears of it.
+Loads and stores of whole words need no clauses of their own for this. A register that is saved on the stack and
+loaded again is in the same row as before, and the solver never hears of it.
 
 What stays true after each step, for every input that counts: if the guard of a place is one, then the run
 gets to this place with registers and cells that hold what their rows say, and *every byte outside of all
 cells is what it was at the start*. A list that lacks a cell, or names too many, can only make the check
 fail.
+
+### Bytes and halfwords
+
+Where one of the two sides loads or stores less than a word, each byte is a cell. Its row is a number below 256
+([`Bytes.lean`](../../Matchmark/Prove/Sat/Bytes.lean)).
+
+- **A load of several bytes** needs a row for the number that they are together. This number is a sum: the first
+  byte, 256 times the second one, and so on. So it is found again like other
+  [sums](#which-cell-an-address-is), and code that puts the same bytes together with shifts and additions
+  gets the same row. A new row has clauses that say which bit of which byte each of its bits is.
+- **A store** needs a row for each byte of the number. The check remembers which byte of which number a row is.
+  A load of all four bytes of a number gives the row of the number.
+- **`lb` and `lh`** make a number with a sign, like a shift to the left and one back (`slli`, `srai`), and get
+  the same rows as these.
+
+While the search for cells goes through the code, it notes which bytes are used on their own. If one of them is
+in a cell of four bytes, the search begins again and takes four cells there.
 
 ### Which cell an address is
 
@@ -191,9 +210,10 @@ The model has no step for an access that is not allowed, and code that gets ther
 the check has to know of every load and store that it is allowed. It calculates that from the claim, without
 the solver:
 
-- The address is a multiple of four if the constant is, and if a condition says so about the register.
-- All four bytes are inside a part that starts from the same register, by their constants. For a store this
-  must not be a `read` part.
+- The address of a word is a multiple of four if the constant is, and if a condition says so about the
+  register. The address of a halfword has to be a multiple of two, and a single byte needs no condition.
+- All bytes are inside a part that starts from the same register, by their constants. For a store this must not
+  be a `read` part.
 
 If it does not know, the place goes where a place is given up. The solver then has to show that no run
 is there.
@@ -218,16 +238,12 @@ cell is left out if it is inside a `scratch` part and outside of every part of a
 decide that if the parts have the same register. With a stack and a buffer at two registers, it takes the
 condition that they are apart.
 
-### Smaller and calculated addresses
+### Calculated addresses
 
-Both are planned: [bytes-in-memory](../../tasks/bytes-in-memory.md) and
-[calculated-addresses](../../tasks/calculated-addresses.md).
+Planned: [calculated-addresses](../../tasks/calculated-addresses.md).
 
-- **Bytes and halves** are taken out of a cell, and put into one, with shifts and masks, for which there are
-  clauses.
-- **An address that depends on the input**, as in a table lookup, can be any cell of a part. A load
-  chooses between them, and a store changes each cell if the address is its own. The solver has to show that it
-  is one of them.
+An address that depends on the input, as in a table lookup, can be any cell of a part. A load chooses between
+them, and a store changes each cell if the address is its own. The solver has to show that it is one of them.
 
 ## Loops without a known limit
 

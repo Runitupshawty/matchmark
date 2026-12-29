@@ -390,7 +390,7 @@ def main():
                 solver.pop()
             # Match the register exclusions in each claim.
             groups = {'t0-t6': {5, 6, 7, 28, 29, 30, 31},
-                      'a1-a7': set(range(11, 18))}
+                      'a0-a7': set(range(10, 18)), 'a1-a7': set(range(11, 18))}
             ignored = set()
             for group in claim.get('mayDiffer', []):
                 assert group in groups, (path, group)

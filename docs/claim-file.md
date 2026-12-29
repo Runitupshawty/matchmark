@@ -149,24 +149,26 @@ Compared: the return address, all registers except t0-t6, and every byte of memo
 This is plain memory: no devices, no other threads and no interrupts, and the code does not change itself.
 ```
 
-`equivalent` is possible for code that loads and stores whole words (`lw` and `sw`) at addresses that are a
-register's first value plus a constant, as in a stack frame or in a loop through an array of fixed length. The
-claim has to say what the code relies on:
+`equivalent` is possible for loads and stores of every size at addresses that are a register's first value plus
+a constant, as in a stack frame or in a loop through an array of fixed length. The claim has to say what the
+code relies on:
 
-- `memory` has a part around every word that the code uses, and those that it stores to are `write` or
-  `scratch`.
-- `assume` has `multipleOf` for the register, with 4 or a larger number. An access at an address that is not a
-  multiple of its size has no verdict.
+- `memory` has a part around all bytes that the code uses, and those that it stores to are in a `write` or
+  `scratch` part.
+- `assume` has `multipleOf` for the register, with 4 or a larger number if the code uses words (`lw`, `sw`), and
+  with 2 for halfwords (`lh`, `lhu`, `sh`). An access at an address that is not a multiple of its size has no
+  verdict. Code that uses only bytes needs no such condition.
 - `assume` has an `apart` condition for each part that the code stores to and each other part that it uses,
   unless the two are at the same register. For two buffers and a stack, these are three conditions.
 
 The examples [`clear-ten-words`](../examples/clear-ten-words/),
 [`copy-four-words`](../examples/copy-four-words/) and
 [`reverse-four-words`](../examples/reverse-four-words/) have such claims, for one buffer, for two, and for
-two with a stack. For [bytes and halfwords](../tasks/bytes-in-memory.md) and for [addresses that are
-calculated](../tasks/calculated-addresses.md) in another way, proofs are planned. If such code shows no
-difference, the answer is `unknown`, and the reason names the instruction. The judge, the part of Matchmark that
-has a proof checked, can check a proof about any load or store that is supplied separately.
+two with a stack. In [`word-from-bytes`](../examples/word-from-bytes/) one side loads a word and the other its
+four bytes. For [addresses that are calculated](../tasks/calculated-addresses.md) in another way, proofs are
+planned. If such code shows no difference, the answer is `unknown`, and the reason names the instruction. The
+judge, the part of Matchmark that has a proof checked, can check a proof about any load or store that is
+supplied separately.
 
 `different` is possible for loads and stores of every size, at every address that the claim allows. The answer
 names the bytes of memory that are not zero when the code is entered, and all registers and bytes that differ at
