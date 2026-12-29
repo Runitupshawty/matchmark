@@ -7,8 +7,8 @@ import Matchmark.Trusted.RV32
 /-!
 # What the verdicts mean
 
-A `Claim` names two pieces of code, the inputs that count, the memory that the code may use, and the
-registers that may end up different. `Claim.Equivalent` and `Claim.Different` are the two statements
+A `Claim` names two pieces of code, the inputs that count, the memory that the code may use, the bytes
+of memory whose numbers are given, and the registers that may end up different. `Claim.Equivalent` and `Claim.Different` are the two statements
 Matchmark proves. Both sides start with the same registers and the same memory. In the end every byte of
 memory is compared, except those that only `scratch` parts have.
 -/
@@ -63,6 +63,20 @@ def Cond.Holds (r : Regs) : Cond → Prop
   | .multipleOf reg n => (read r reg).toNat % n = 0
   | .apart a b => ∀ address, ¬ ((a.region r).Has address 1 ∧ (b.region r).Has address 1)
 
+/-- Bytes of memory that hold given numbers when the code is entered. -/
+structure Known where
+  /-- the first byte is at the address in this register when the code is entered, -/
+  reg : Reg
+  /-- plus this number -/
+  offset : Word
+  /-- the numbers, one for each byte, from the first byte on -/
+  bytes : List (BitVec 8)
+  deriving DecidableEq, Repr
+
+/-- Whether the bytes hold their numbers in this state. Byte `i` is at the first address plus `i`. -/
+def Known.Holds (k : Known) (s : State) : Prop :=
+  ∀ x ∈ k.bytes.zipIdx, s.mem (read s.regs k.reg + k.offset + BitVec.ofNat 32 x.2) = x.1
+
 /-- The question put to Matchmark. -/
 structure Claim where
   /-- the first piece of code, as a list of instructions of 32 or 16 bits -/
@@ -75,15 +89,17 @@ structure Claim where
   mayDiffer : List Reg
   /-- the parts of memory that the code may use. Parts may overlap. -/
   memory : List Part := []
+  /-- bytes of memory whose numbers are given when the code is entered -/
+  known : List Known := []
   deriving DecidableEq, Repr
 
 /-- All parts of memory that the code may use, for the registers when the code is entered. -/
 def Claim.parts (c : Claim) (r : Regs) : List Region :=
   c.memory.map (·.region r)
 
-/-- Whether this input counts. -/
-def Claim.Allows (c : Claim) (r : Regs) : Prop :=
-  ∀ cond ∈ c.assume, cond.Holds r
+/-- Whether this input counts: the registers meet all conditions, and the known bytes hold their numbers. -/
+def Claim.Allows (c : Claim) (s : State) : Prop :=
+  (∀ cond ∈ c.assume, cond.Holds s.regs) ∧ ∀ k ∈ c.known, k.Holds s
 
 /-- Whether a byte may be different in the end: some part has it, and all that have it are `scratch`. -/
 def Claim.mayDifferAt (c : Claim) (r : Regs) (address : Word) : Prop :=
@@ -100,8 +116,8 @@ The code behaves the same: for every input that counts, both pieces return and a
 input must count, so impossible conditions prove nothing.
 -/
 structure Claim.Equivalent (c : Claim) : Prop where
-  someInput : ∃ r, c.Allows r
-  sameResult : ∀ s, c.Allows s.regs →
+  someInput : ∃ s, c.Allows s
+  sameResult : ∀ s, c.Allows s →
     ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧
       c.Agree s.regs a b
 
@@ -110,7 +126,7 @@ There is an input that counts, on which both pieces return and disagree. Both re
 four, so that processors without compressed instructions can do this too.
 -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ s a b, c.Allows s.regs ∧ Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧
+  ∃ s a b, c.Allows s ∧ Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧
     a.Aligned ∧ b.Aligned ∧ ¬ c.Agree s.regs a b
 
 /-- No claim can get both verdicts. -/

@@ -79,7 +79,7 @@ def Workshop.setUp (dir : FilePath) (claim : Claim) (modules : Option FilePath :
 /-- Sets up a workshop for an Arm claim. -/
 def Workshop.setUpArm (dir : FilePath) (claim : Armv6M.Claim) (modules : Option FilePath := none) :
     IO Workshop := do
-  let w ← Workshop.setUp dir ⟨[], [], [], [], []⟩ modules
+  let w ← Workshop.setUp dir ⟨[], [], [], [], [], []⟩ modules
   return { w with armClaim := some claim }
 
 /-- Compiles a draft and exports it. The error says why that did not work. -/

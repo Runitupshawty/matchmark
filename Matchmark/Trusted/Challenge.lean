@@ -47,6 +47,10 @@ def access : Access → String
 def part (p : Part) : String :=
   s!"⟨{reg p.reg}, {word p.offset}, {p.size}, {access p.access}⟩"
 
+/-- `⟨10#5, 0x00000000#32, [0x20#8, 0x83#8]⟩` -/
+def known (k : Known) : String :=
+  s!"⟨{reg k.reg}, {word k.offset}, {list (fun b => s!"0x{b.toHex}#8") k.bytes}⟩"
+
 def cond : Cond → String
   | .eq r v => s!".eq {reg r} {word v}"
   | .below r v => s!".below {reg r} {word v}"
@@ -62,7 +66,8 @@ def header (c : Claim) : String :=
   s!"  right := {list encoded c.right}\n" ++
   s!"  assume := {list cond c.assume}\n" ++
   s!"  mayDiffer := {list reg c.mayDiffer}\n" ++
-  (if c.memory.isEmpty then "" else s!"  memory := {list part c.memory}\n") ++ "\n"
+  (if c.memory.isEmpty then "" else s!"  memory := {list part c.memory}\n") ++
+  (if c.known.isEmpty then "" else s!"  known := {list known c.known}\n") ++ "\n"
 
 /-- The statement for this verdict, up to and including `:= by`. -/
 def statement : Verdict → String

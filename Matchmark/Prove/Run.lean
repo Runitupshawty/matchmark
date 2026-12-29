@@ -434,7 +434,15 @@ theorem mem_of_storedBy {code : List Encoded} {parts : List Region} {e : Exit} {
     e.mem address = s.mem address :=
   (mem_of_storedFrom ((Sat.ready_eq ..).symm.trans h) other).trans (by rw [now_start])
 
-instance (c : Claim) (r : Regs) : Decidable (c.Allows r) := by
+instance (c : Claim) (r : Regs) : Decidable (c.Meets r) := by
+  unfold Claim.Meets
+  infer_instance
+
+instance (k : Known) (s : State) : Decidable (k.Holds s) := by
+  unfold Known.Holds
+  infer_instance
+
+instance (c : Claim) (s : State) : Decidable (c.Allows s) := by
   unfold Claim.Allows
   infer_instance
 
@@ -482,7 +490,7 @@ The place says where they differ.
 -/
 def shows (c : Claim) (s : State) (n : Nat) (place : Option Word) : Bool :=
   match runFor c.left (c.parts s.regs) n 0 s, runFor c.right (c.parts s.regs) n 0 s with
-  | some a, some b => c.Allows s.regs ∧ a.Aligned ∧ b.Aligned ∧ Differ c s.regs a b place
+  | some a, some b => c.Allows s ∧ a.Aligned ∧ b.Aligned ∧ Differ c s.regs a b place
   | _, _ => false
 
 theorem different_of_shows {c : Claim} {s : State} {n : Nat} {place : Option Word}

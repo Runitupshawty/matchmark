@@ -83,7 +83,17 @@ def condition : Cond → String
 /-- Which inputs count. -/
 def inputs (c : Claim) : String :=
   let conds := c.assume.map condition
-  if conds.isEmpty then "every input" else "every input with " ++ " and ".intercalate conds
+  (if conds.isEmpty then "every input" else "every input with " ++ " and ".intercalate conds) ++
+    if c.known.isEmpty then "" else
+      (if conds.isEmpty then "" else ",") ++ " in which the parts with given numbers hold them"
+
+/-- The given numbers for a part, if the claim has some for it. -/
+def knownAt (c : Claim) (p : Part) : Option Known :=
+  c.known.find? fun k => k.reg == p.reg && k.offset == p.offset
+
+/-- How many bytes hold given numbers. -/
+def givenBytes (k : Known) : String :=
+  if k.bytes.length == 1 then "1 byte holds a given number" else s!"{k.bytes.length} bytes hold given numbers"
 
 /-- What has to be the same at the end. -/
 def compared (c : Claim) : String :=
@@ -113,7 +123,10 @@ listed holds zero.
 -/
 def input (c : Claim) (input : Prove.Input) : String :=
   let registers := input.registers.map fun (reg, value) => s!"{ClaimFile.regName reg} = 0x{value.toHex}"
-  let memory := (rows input.bytes).map fun (address, row) => s!"memory at 0x{address.toHex} = {hex row}"
+  let given := Prove.knownBytes c input.regs
+  let shown := input.bytes.filter fun (address, byte) => given.lookup address != some byte
+  let memory := (rows shown).map fun (address, row) => s!"memory at 0x{address.toHex} = {hex row}"
+  let memory := memory ++ if given.isEmpty then [] else ["the given numbers in their parts"]
   let others (listed : List String) (what : String) :=
     listed ++ [if listed.isEmpty then s!"all {what} 0" else s!"all other {what} 0"]
   ", ".intercalate (others registers "registers" ++
@@ -132,7 +145,9 @@ def scope (c : Claim) : String :=
       "\n".intercalate (c.memory.map fun p =>
         let access := match p.access with
           | .read => "read" | .write => "read and write" | .scratch => "read and write, not compared"
-        s!"  {part p}: {access}")
+        s!"  {part p}: {access}" ++ (knownAt c p).elim "" (s!", {givenBytes ·}")) ++
+      String.join ((c.known.filter fun k => !c.memory.any fun p => knownAt c p == some k).map fun k =>
+        s!"\n  {part ⟨k.reg, k.offset, k.bytes.length, .read⟩}: {givenBytes k}")
   let plain := if c.memory.isEmpty then "" else
     "\nThis is plain memory: no devices, no other threads and no interrupts, and the code does not change itself."
   s!"Inputs: {inputs c}{memory}\nCompared: {compared c}{plain}"

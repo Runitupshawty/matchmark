@@ -212,7 +212,7 @@ private def limited : Claim := inMemory (pair .read) [] [] []
 /-- Numbers that a condition rules out, but were changed to others that it rules out, and other changed ones -/
 private def misfits : List String :=
   [a1, a2, a3, a4, a5].flatMap fun reg =>
-    let meets (value : Word) := decide (limited.Allows fun r => if r = reg then value else 0)
+    let meets (value : Word) := decide (limited.Meets fun r => if r = reg then value else 0)
     [0, 1, 9, 10, 47, 48, 96, 191, 192, 200, 240, 0x7fffffff, 0xffffffff].filterMap fun value =>
       let fitted := MemoryDifferent.fit limited reg value
       if meets fitted && (fitted == value || !meets value) then none
@@ -425,7 +425,7 @@ def suite : Suite where
       check s!"numbers that do not meet the conditions, or need no change: {misfits}" misfits.isEmpty,
       check s!"parts far from each other: {places}" <|
         decide (places.Pairwise fun one other => one.2 ≤ other.1 ∨ other.2 ≤ one.1) && places.all (0x1000 ≤ ·.1) &&
-          decide (manyParts.Allows far.regs) && [a0, a1, a2].all fun reg => (far.regs reg).toNat % 16 == 0,
+          decide (manyParts.Meets far.regs) && [a0, a1, a2].all fun reg => (far.regs reg).toNat % 16 == 0,
       check "parts stay where they are if a condition does not allow a place far from the others" <|
         MemoryDifferent.apart { manyParts with assume := .below a0 0x100 :: manyParts.assume } close == close,
       check s!"{ended} runs of made-up code and {seen} differences" (ended > 1000 && seen > 200),
