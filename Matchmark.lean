@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Certificate
 import Matchmark.Cli
 import Matchmark.Prove
+import Matchmark.Prove.CallRuns
 import Matchmark.Prove.Calls
 import Matchmark.Show
 import Matchmark.Trusted.Calls

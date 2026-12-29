@@ -2,7 +2,7 @@
 title: Run code with calls on trial inputs
 milestone: 5
 order: 58
-status: open
+status: done
 needs: meaning-of-calls
 size: medium
 touches: Matchmark/Prove/CallRuns.lean, Tests/CallRuns.lean, Tests/Main.lean
