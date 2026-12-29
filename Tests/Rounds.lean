@@ -25,10 +25,10 @@ def registersOnly : Statement where
   rightWritten := [16#5, 17#5]
 
 /-- What the judge says about the solver's proof from a statement. -/
-def judged (dir : FilePath) (c : Claim) (st : Statement) (leftHead rightHead : Nat) : IO String := do
+def judged (dir : FilePath) (c : Claim) (st : Statement) (at' : Rounds.Meeting) : IO String := do
   let some start := MemoryDifferent.allowed c | return "no input counts"
   let w ← Workshop.setUp dir c
-  match ← Rounds.proveWith w st leftHead rightHead start 300 with
+  match ← Rounds.proveWith w st at' start 300 with
   | .error e => return s!"no proof: {e}"
   | .ok file => return Tests.Judge.describe (.ok <| ← Matchmark.Judge.judge c .equivalent file)
 
@@ -39,7 +39,7 @@ def found (dir : FilePath) (c : Claim) : IO String := do
     | .error e => return s!"not covered: {e}"
   match Statement.find c left right with
   | .error e => return s!"no statement: {e}"
-  | .ok st => judged dir c st left.head right.head
+  | .ok st => judged dir c st (.of st left right)
 
 /-- Pairs with loads and without stores, which the solver proves from the statement found. -/
 def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfwords", "double-sum", "given-numbers",
@@ -48,7 +48,7 @@ def loadPairs : List String := ["other-registers", "count-down", "bytes", "halfw
 /-- The proofs the judge has to accept: a name, and what the judge says. -/
 def proofs (dir : FilePath) : List (String × IO String) :=
   [("registers only, the statement given", do
-      judged (dir / "given") (← Tests.InStep.pairClaim "registers-only") registersOnly 2 2),
+      judged (dir / "given") (← Tests.InStep.pairClaim "registers-only") registersOnly { left := 2, right := 2 }),
     ("in step, the statement found", found (dir / "in-step") Tests.Loops.inStep),
     ("forward and backward, the statement found", found (dir / "forward-backward") Tests.Loops.forwardBackward)] ++
   loadPairs.map fun name => (s!"{name}, the statement found", do found (dir / name) (← Tests.InStep.pairClaim name))
@@ -61,7 +61,7 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
   let c ← Tests.InStep.pairClaim "registers-only"
   let given := registersOnly
   let mayFail (part : String) := s!"the SAT solver found that the statement may not hold for the {part}"
-  let from' (name why : String) (c : Claim) (st : Statement) := (name, why, judged (dir / name) c st 2 2)
+  let from' (name why : String) (c : Claim) (st : Statement) := (name, why, judged (dir / name) c st { left := 2, right := 2 })
   let loads ← Tests.InStep.pairClaim "other-registers"
   let (left, right) ← IO.ofExcept (loops loads)
   let st ← IO.ofExcept (Statement.find loads left right)
@@ -69,12 +69,12 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
   let (one, more) ← IO.ofExcept (loops steps)
   let two ← IO.ofExcept (Statement.find steps one more)
   let inSteps (name why : String) (c : Claim) (st : Statement) :=
-    (name, why, judged (dir / name) c st one.head more.head)
+    (name, why, judged (dir / name) c st (.of st one more))
   let sums := Tests.Loops.forwardBackward
   let (forward, backward) ← IO.ofExcept (loops sums)
   let ends ← IO.ofExcept (Statement.find sums forward backward)
   let fromEnds (name why : String) (c : Claim) (st : Statement) :=
-    (name, why, judged (dir / name) c st forward.head backward.head)
+    (name, why, judged (dir / name) c st (.of st forward backward))
   let turned (right : Bool) : Statement := { ends with facts := ends.facts.map fun
     | .linear side reg v =>
       .linear side reg (if side = right then { v with forward := v.backward, backward := v.forward } else v)
@@ -111,7 +111,7 @@ def refused (dir : FilePath) : IO (List (String × String × IO String)) := do
       { c with left := c.left.set 2 (.word 0x00b36863#32) } given,
     ("a load outside the memory of the claim", mayFail "round",
       judged (dir / "outside") { loads with memory := loads.memory.map fun part => { part with size := 4 } } st
-        left.head right.head)]
+        (.of st left right))]
 
 /--
 In `rare-word`, `a6` is 0 on the left until the loop comes across the word `0x12345000`. All test runs agree that it
