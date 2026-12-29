@@ -7,6 +7,7 @@ import Matchmark.Prove.CallCheck
 import Matchmark.Prove.Memory
 import Matchmark.Prove.Loops
 import Matchmark.Prove.ArmRun
+import Matchmark.Prove.ArmImage
 import Matchmark.Prove.Sat.Arm
 import Matchmark.Prove.Sat.ArmCheck
 import Matchmark.Prove.Sat.Check
@@ -78,6 +79,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/CallWalk.lean", include_str "Sat/CallWalk.lean"),
   ("Matchmark/Prove/Sat/CallProblem.lean", include_str "Sat/CallProblem.lean"),
   ("Matchmark/Prove/Sat/Arm.lean", include_str "Sat/Arm.lean"),
+  ("Matchmark/Prove/ArmImage.lean", include_str "ArmImage.lean"),
   ("Matchmark/Prove/Sat/ArmCheck.lean", include_str "Sat/ArmCheck.lean"),
   ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean"),
   ("Matchmark/Prove/Statement.lean", include_str "Statement.lean"),

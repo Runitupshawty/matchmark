@@ -274,8 +274,9 @@ def arm_condition(number, flags):
 def arm_execute(words, initial, flags, align=None, start=0):
     """
     Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7, from the byte `start` of the
-    code. With `align` 4 the code starts at an address that is a multiple of four, here address 0. Branches lead
-    forward only; both ways of a branch with a condition are run, and the condition chooses between the results.
+    code. With `align` 4 the code starts at an address that is a multiple of four, here address 0. Both ways of a
+    branch are run, and its condition chooses between the results. If all inputs go the same way, as at the end of a
+    loop with a fixed number of rounds, only that way is run. A branch back has to be such a branch.
     """
     regs, f = initial[:], flags[:]
     # the code in memory, the lowest byte of each halfword first
@@ -292,13 +293,18 @@ def arm_execute(words, initial, flags, align=None, start=0):
             if offset >> (bits - 1):
                 offset -= 1 << bits
             target = address + 4 + 2 * offset
-            if not address < target < len(memory):
-                raise ValueError('a branch backward or out of the code: ' + word)
-            taken = arm_execute(words, regs, f, align, target)
-            if always:
-                return taken
+            if not 0 <= target < len(memory):
+                raise ValueError('a branch out of the code: ' + word)
+            condition = z3.BoolVal(True) if always else arm_condition((w >> 8) & 15, f)
+            known = z3.simplify(condition)
+            if z3.is_true(known):
+                return arm_execute(words, regs, f, align, target)
             other = arm_execute(words, regs, f, align, address + 2)
-            condition = arm_condition((w >> 8) & 15, f)
+            if z3.is_false(known):
+                return other
+            if target <= address:
+                raise ValueError('a branch back that some inputs take and others do not: ' + word)
+            taken = arm_execute(words, regs, f, align, target)
 
             def choose(one, two):
                 return z3.If(condition, one, two)

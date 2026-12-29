@@ -13,6 +13,7 @@ Read [Proofs from a SAT solver](../../../../../docs/how-it-works.md#proofs-from-
 |---|---|---|---|
 | Calculation instruction | `opRows`, `opSize`, `opFamilies` in [Operations.lean](../../../Sat/Operations.lean); add its file to `files` in [Library.lean](../../../Library.lean) | `length_opRows`, `opFamilies_hold` | [Plan.lean](../../../../../Tests/Plan.lean), [Equivalent.lean](../../../../../Tests/Equivalent.lean) |
 | Arm calculation | `translate` in [Arm.lean](../../../Sat/Arm.lean) | `translate_like` | [ArmEquivalent.lean](../../../../../Tests/ArmEquivalent.lean) |
+| Arm code as RISC-V code | `part` and `test` in [ArmImage.lean](../../../ArmImage.lean) | `returns_of_image` | [ArmImage.lean](../../../../../Tests/ArmImage.lean) |
 | Result without clauses | `short` in [Step.lean](../../../Sat/Step.lean) | `short_holds` | [Step.lean](../../../../../Tests/Step.lean) |
 | Known bit | `Known` in [Rows.lean](../../../Sat/Rows.lean) | `Known.Holds.allFalse` | [Step.lean](../../../../../Tests/Step.lean) |
 | Reused comparison or choice | `Paths.equal`, `Paths.choose` in [Place.lean](../../../Sat/Place.lean) | `Paths.equal_holds`, `Paths.choose_holds` | [Place.lean](../../../../../Tests/Place.lean) |

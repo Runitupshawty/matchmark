@@ -75,6 +75,46 @@ def wide : List (BitVec 16) := [0x1880, 0x4159]
 /-- `adds r0, r2, r0; adcs r3, r1; movs r1, r3`, the same sum with its inputs swapped -/
 def wideSwapped : List (BitVec 16) := [0x1810, 0x414b, 0x0019]
 
+/-- `movs r1, #3`, then `adds r0, r0, r2; subs r1, #1; bne` back to the sum -/
+def threeRounds : List (BitVec 16) := [0x2103, 0x1880, 0x3901, 0xd1fc]
+
+/-- `cmp r1, #0; beq` to the return, then `adds r0, r0, r2; subs r1, #1; bne` back to the sum -/
+def countDown : List (BitVec 16) := [0x2900, 0xd002, 0x1880, 0x3901, 0xd1fc]
+
+/-- `movs r3, #0; b` to the test, `adds r0, r0, r2; adds r3, #1`, and the test `cmp r3, r1; bcc` back to the sum -/
+def countUp : List (BitVec 16) := [0x2300, 0xe001, 0x1880, 0x3301, 0x428b, 0xd3fb]
+
+/-- `adds r0, r0, r2; movs r3, #0; adcs r1, r3` -/
+def carryAdded : List (BitVec 16) := [0x1880, 0x2300, 0x4159]
+
+/-- Code with branches, loops and other returns. -/
+def provedWays : List (String × Armv6M.Claim) := [
+  -- `cmp r0, r1; bge; mov r0, r1` and `cmp r1, r0; blt; mov r0, r1`
+  ("the larger of two numbers", registers (flags [0x4288, 0xda00, 0x4608] [0x4281, 0xdb00, 0x4608])),
+  -- `cmp r0, r1; bcs; mov r0, r1` and `cmp r1, r0; bls; mov r0, r1`
+  ("the larger of two numbers without sign", registers (flags [0x4288, 0xd200, 0x4608] [0x4281, 0xd900, 0x4608])),
+  -- `cmp r0, #0; bge; rsbs r0, r0, #0` and `asrs r1, r0, #31; adds r0, r0, r1; eors r0, r1`
+  ("an absolute value without a branch",
+    registers (flags [0x2800, 0xda00, 0x4240] [0x17c1, 0x1840, 0x4048] [] [1])),
+  ("three rounds and none", registers (flags threeRounds [0x1880, 0x1880, 0x1880] [] [1])),
+  ("a loop that counts down and one that counts up", registers (flags countDown countUp [.below 1 4] [1, 3])),
+  -- the last `subs` leaves Z and C set, as `movs r1, #0; cmp r1, #0` does
+  ("the flags after a loop", flags threeRounds [0x1880, 0x1880, 0x1880, 0x2100, 0x2900]),
+  -- `adds r0, r0, r2; bcc; adds r1, #1`
+  ("a branch on the carry of a sum", registers (flags [0x1880, 0xd300, 0x3101] carryAdded [] [3])),
+  -- `cmp r0, #5; beq` to `movs r0, #1`, else `movs r0, #0; b` behind it, and the two ways exchanged
+  ("two ways exchanged", flags [0x2805, 0xd001, 0x2000, 0xe000, 0x2001] [0x2805, 0xd101, 0x2001, 0xe000, 0x2000]),
+  ("the same branch twice", ⟨[0x2800, 0xd000, 0x2001, ret], [0x2800, 0xd000, 0x2001, ret], [odd], [], true, false⟩),
+  ("a jump on the right", flags [] [0xe000, 0x2001]),
+  -- `b` over `muls`
+  ("a jump over an instruction that is not covered", flags [] [0xe000, 0x4348]),
+  -- `mov r3, lr; bx r3`
+  ("a return through r3", ⟨[0x4673, 0x4718], [ret], [odd], [3], true, false⟩),
+  -- `cmp r0, #0; beq` over a `bx lr`, and `nop`
+  ("two returns", registers (flags [0x2800, 0xd000, ret] [])),
+  -- `cmp r0, #0; beq` to `bx lr`, else `muls`, which the model does not cover
+  ("a way that no input takes", registers (flags [0x2800, 0xd000, 0x4348] [] [.eq 0 0]))]
+
 def proved : List (String × Armv6M.Claim) := [
   ("a 64-bit sum in two orders", flags wide wideSwapped [] [3]),
   ("a 64-bit sum in two orders, the registers alone", registers (flags wide wideSwapped [] [3])),
@@ -201,6 +241,32 @@ def proved : List (String × Armv6M.Claim) := [
     whole [0x4800, ret, 0, 0] [0x2000, ret] [.flag .n false, .flag .z true])] ++
   oneFlag.map fun (flag, c) => (s!"all but the flag {flag}", registers c)
 
+/-- Claims about code with branches, loops and other returns that do not hold. -/
+def refutedWays : List (String × Armv6M.Claim) := [
+  -- `bcs` for `bge`
+  ("the larger of two numbers, once without sign",
+    registers (flags [0x4288, 0xda00, 0x4608] [0x4288, 0xd200, 0x4608])),
+  ("the larger of two numbers, with the flags", flags [0x4288, 0xda00, 0x4608] [0x4281, 0xdb00, 0x4608]),
+  -- `bgt` and `bge` differ only for 7
+  ("one number at the limit", registers (flags [0x2807, 0xda00, 0x2000] [0x2807, 0xdc00, 0x2000])),
+  ("three rounds and two", registers (flags threeRounds [0x1880, 0x1880] [] [1])),
+  ("three rounds and four", registers (flags threeRounds [0x1880, 0x1880, 0x1880, 0x1880] [] [1])),
+  -- the shortest runs agree, and only the longest one shows the difference
+  ("a loop and at most two sums", registers (flags countDown
+    [0x2900, 0xd005, 0x1880, 0x3901, 0xd002, 0x1880, 0x3901, 0xd1ff] [.below 1 5] [1])),
+  ("the counter of a loop", registers (flags countDown countUp [.below 1 4] [3])),
+  ("the carry after a loop", flags threeRounds [0x1880, 0x1880, 0x1880, 0x2100]),
+  ("a branch on no carry of a sum", registers (flags [0x1880, 0xd200, 0x3101] carryAdded [] [3])),
+  -- `adds r3, #0` between them clears the carry
+  ("a carry that is lost on the way", registers (flags carryAdded [0x1880, 0x2300, 0x3300, 0x4159] [] [3])),
+  -- the way without the branch sets the flags again
+  ("a flag set again on one way", flags [0x2800, 0xd000, 0x2900] [0x2800]),
+  -- `mov r3, lr; bx r3`, and r3 counts
+  ("a return through r3, which counts", ⟨[0x4673, 0x4718], [ret], [odd], [], true, false⟩),
+  -- `cmp r0, #0; beq` over `bx r1`
+  ("a second return through another register",
+    ⟨[0x2800, 0xd000, 0x4708, ret], [ret], [odd, .bit 1 0 true], [], false, false⟩)]
+
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Armv6M.Claim) := [
   -- about the registers alone, the C flag that comes in still counts
@@ -306,11 +372,11 @@ def suite : Suite where
         let outcome ← search c
         return check s!"{label}: {describe outcome}" (good c outcome)
     sideBySide <|
-      group proved (fun _ outcome => outcome matches .proved _) ++
-      group refuted (fun c outcome => match outcome with
+      group (proved ++ provedWays) (fun _ outcome => outcome matches .proved _) ++
+      group (refuted ++ refutedWays) (fun c outcome => match outcome with
         -- the model itself says that the smaller input shows a difference
         | .refuted input => (ArmDifferent.simplify c input).any fun input =>
-          armShows c (ArmDifferent.state input) (max c.left.length c.right.length)
+          armShows c (ArmDifferent.state input) (ArmDifferent.stepLimit c)
         | _ => false) ++
       group [("no condition on `lr`", { andsTwice with assume := [] })] (fun _ outcome => match outcome with
         | .failed reason => reason.contains "only if the lowest bit of `lr` is one"
@@ -326,20 +392,22 @@ def suite : Suite where
           ("a flag that is both", { andsTwice with assume := [odd, .flag .z true, .flag .z false] }),
           ("no return", { andsTwice with right := [0x4008] }),
           ("an unknown instruction", { andsTwice with right := [0x4008, 0xffff, ret] }),
-          ("a load in a claim without align", { whole loaded loaded with align := false }),
           ("a word partly behind the list", whole loaded [0x4800, ret, 0x5678]),
           ("a word wholly behind the list", whole loaded [0x4801, ret, 0x5678, 0x1234])]
         (fun _ outcome => outcome matches .failed _) ++
-      -- the search for a proof stops at a branch and at a return through another register, and says where
-      ([("a branch", ⟨[0x2800, 0xd000, 0x2001, ret], [0x2800, 0xd000, 0x2001, ret], [odd], [], false, false⟩,
-          ["without branches", "Instruction 2 of the left code, d000, is `beq .+4`, a branch."]),
-        ("a jump on the right", ⟨[ret], [0xe000, 0x2001, ret], [odd], [], false, false⟩,
-          ["Instruction 1 of the right code, e000, is `b .+4`, a branch."]),
-        ("a return through r3", ⟨[0x4673, 0x4718], [ret], [odd], [3], false, false⟩,
-          ["Instruction 2 of the left code, 4718, is `bx r3`, a return through another register."]),
-        ("a way that is not covered", ⟨[0x2800, 0xd000, ret, 0x4348, ret], [ret], [odd], [], false, false⟩,
-          ["Instruction 2 of the left code, d000, is `beq .+4`, a branch.",
-            "the model does not cover instruction 4 of the left code, 4348"])] :
+      -- no proof can follow the code to its end, and the answer says where that is
+      ([("a way that is not covered", registers (flags [0x2800, 0xd000, ret, 0x4348] []),
+          ["the left code gets to instruction 4, 4348, which the model does not cover"]),
+        ("a branch to no instruction", registers (flags [] [0x2800, 0xd010]),
+          ["the right code gets to instruction 2, d010, `beq .+36`, and cannot go on there"]),
+        ("a load in a claim without align", { whole loaded loaded with align := false },
+          ["the left code gets to instruction 1, 4800, `ldr r0, [pc, #0]`, and cannot go on there"]),
+        ("code without an end", ⟨[0xe7fe], [ret], [odd], [], false, false⟩,
+          ["the left code does not return within", "a proof has to follow every step"]),
+        ("a loop with 4294967296 rounds", registers (flags countUp countDown [.eq 1 0xffffffff] [1, 3]),
+          ["the left code does not return within"]),
+        ("a return through a register that is even", ⟨[0x4708], [0x4708], [odd], [], false, false⟩,
+          ["Code returns with `bx r1` only if the lowest bit of `r1` is one, and no condition says so"])] :
         List (String × Armv6M.Claim × List String)).map (fun (label, c, texts) => do
           let outcome ← search c
           return check s!"{label}: {describe outcome}" <| match outcome with
@@ -348,6 +416,10 @@ def suite : Suite where
       -- both sides get the same rows, so that one clause is empty and nothing is left for the solver
       [("`adds` swapped", swapped), ("the same shift", flags [0x40c8] [0x40c8])].map fun (label, c) =>
         return check s!"{label}: the solver has something to do" <|
-          (Sat.Arm.problem c).any (·.cnf.clauses.any (·.isEmpty))
+          (do
+            let images ← ArmEquivalent.imageClaim c
+            let input := ArmEquivalent.imageInput ((ArmDifferent.startOf c).getD (.replicate 19 1))
+            let plans ← (Sat.plans images [input]).toOption
+            Sat.Arm.problem c plans.left plans.right : Option Sat.Problem).any (·.cnf.clauses.any (·.isEmpty))
 
 end Tests.ArmEquivalent

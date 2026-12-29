@@ -89,16 +89,16 @@ outside of what the claim names gets no verdict.
 
 Firmware for the Cortex-M0 and M0+, whose instruction set is Armv6-M. [Armv6-M](design/cortex-m.md) has the design.
 
-- [x] `equivalent` and `different`, with claim files and certificates, for straight-line code of covered instructions
-  that ends with `bx lr`
+- [x] `equivalent` and `different`, with claim files and certificates, for code of covered instructions
 - [x] [Examples](../examples/README.md) whose answers the solver Z3 confirms independently
 - [x] `mov` and `add` with any register up to `lr`, and `nop`
 - [ ] [Multiplication](../tasks/arm-multiply.md)
 - [x] [Constants](../tasks/arm-load-constants.md) that stand behind the code
-- [x] [Branches in the model](../tasks/arm-branches-in-the-model.md), and differences in code with branches and loops
-- [ ] Branches, loops and memory, as on RISC-V ([design](design/cortex-m.md#branches-memory-and-the-stack)):
-  [the image in RISC-V code](../tasks/arm-image.md),
-  [proofs with branches](../tasks/arm-prove-branches.md),
+- [x] Branches and loops: [in the model](../tasks/arm-branches-in-the-model.md), and
+  [proofs](../tasks/arm-prove-branches.md) with the search for RISC-V, through
+  [RISC-V code that does the same](../tasks/arm-image.md)
+- [ ] [Loops without a known limit](../tasks/arm-loops-in-step.md)
+- [ ] Memory, as on RISC-V ([design](design/cortex-m.md#branches-memory-and-the-stack)):
   [loads and stores](../tasks/arm-memory-in-the-model.md),
   [memory in claims](../tasks/arm-memory-in-claims.md),
   [the stack](../tasks/arm-stack-in-the-model.md),

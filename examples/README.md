@@ -21,17 +21,20 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [absolute-branch](absolute-branch/) | RV32I | equivalent | equivalent | Absolute value with a branch against one without. |
 | [add-commutes](add-commutes/) | RV32I | equivalent | equivalent | Addition with swapped operands. |
 | [and-commutes](and-commutes/) | RV32I | equivalent | equivalent | AND with swapped operands. |
+| [arm-absolute-branch](arm-absolute-branch/) | Armv6-M | equivalent | equivalent | Absolute value with a branch against one without. |
 | [arm-add-64](arm-add-64/) | Armv6-M | equivalent | equivalent | Two 64-bit numbers added into `r1:r0`, in either order of the inputs. |
 | [arm-add-commutes](arm-add-commutes/) | Armv6-M | equivalent | equivalent | Addition produces the same value and flags when its inputs are swapped. |
 | [arm-average](arm-average/) | Armv6-M | different | different | The direct sum can overflow before the shift, unlike the split calculation. |
 | [arm-average-in-range](arm-average-in-range/) | Armv6-M | equivalent | equivalent | When both inputs are below 2^31 their sum cannot overflow; the split calculation keeps the odd-bit carry. |
 | [arm-borrow-lr](arm-borrow-lr/) | Armv6-M | equivalent | equivalent | Code that keeps the return address in r8 while it uses lr for a sum returns to the same place with the same sum. |
+| [arm-byte-sum-unrolled](arm-byte-sum-unrolled/) | Armv6-M | equivalent | equivalent | The sum of the four bytes of a word, in a loop of four rounds and without a loop. |
 | [arm-clear](arm-clear/) | Armv6-M | equivalent | equivalent | Subtracting a value from itself and loading zero both clear r0; flags are not compared. |
 | [arm-clear-flags](arm-clear-flags/) | Armv6-M | different | different | Both clear r0, but subtraction sets carry while the immediate move preserves it. |
 | [arm-compare-negative](arm-compare-negative/) | Armv6-M | different | different | Comparing a number differs from adding its negative in the carry or overflow flag. |
 | [arm-compare-subtract](arm-compare-subtract/) | Armv6-M | equivalent | equivalent | Comparison sets the same flags as subtraction. |
 | [arm-double](arm-double/) | Armv6-M | different | different | Doubling by addition and by shifting differs in the overflow flag. |
 | [arm-larger](arm-larger/) | Armv6-M | different | different | The larger of two numbers, by a branch for signed and by a branch for unsigned numbers. |
+| [arm-larger-swapped](arm-larger-swapped/) | Armv6-M | equivalent | equivalent | The larger of two signed numbers, by `bge` and, with the comparison the other way round, by `blt`. |
 | [arm-lost-carry](arm-lost-carry/) | Armv6-M | different | different | Both add three, but the last addition can report a different carry or signed overflow. |
 | [arm-low-byte](arm-low-byte/) | Armv6-M | equivalent | equivalent | Masking to a byte matches moving it to the top and shifting it back. |
 | [arm-merge-under-mask](arm-merge-under-mask/) | Armv6-M | equivalent | equivalent | Two bitwise expressions merge bits from a second number under a mask. |
