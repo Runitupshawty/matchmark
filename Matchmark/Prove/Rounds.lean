@@ -10,7 +10,7 @@ import Matchmark.Prove.Sat.Solve
 # Two loops in step, by the SAT solver
 
 The same proof as in `InStep`, for two loops that go round together with a connecting statement, but each of its
-three lemmas comes from the SAT solver: one for the start, one for a round and one for the finish. Each is a problem
+lemmas comes from the SAT solver: one for the start, one for a round and one for the finish. Each is a problem
 in `Matchmark/Prove/Sat/Round.lean`, and `equivalent_of_rounds` turns the three contradictions into a proof. A loop
 behind a check for no rounds needs a fourth lemma, for the inputs that do not get to it, and
 `equivalent_of_rounds_behind_check`.
@@ -146,6 +146,9 @@ def trialOf (c : Claim) (inside : Bool) (legs : Sat.Legs) (rows : List Word) : T
   { start := (⟨[], loaded ++ knownBytes c start⟩ : Input).mem |> (⟨start, ·⟩)
     inside := if inside then some (row ∘ legs.now, regs legs.left, regs legs.right) else none }
 
+/-- What the lemma with this name is about. -/
+def about (name : String) : String := if name = "idle" then "run without a step" else name
+
 /-- Asks the solver about each lemma, and tries the proof from its answers. -/
 def attempt (w : Workshop) (st : Statement) (at' : Meeting) (start : Input) (seconds : Nat) :
     IO Attempt := do
@@ -153,7 +156,7 @@ def attempt (w : Workshop) (st : Statement) (at' : Meeting) (start : Input) (sec
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
   let mut families := []
   for { name, problem, legs, .. } in parts w.claim st at' do
-    let some problem := problem | return .failed s!"the {name} has no clauses: a side does not get there"
+    let some problem := problem | return .failed s!"the {about name} has no clauses: a side does not get there"
     let legs := legs ()
     match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) ((legs.map rowsFor).getD 32) with
     | .contradiction steps =>
@@ -167,7 +170,7 @@ def attempt (w : Workshop) (st : Statement) (at' : Meeting) (start : Input) (sec
 
 /-- Why there is no proof if the solver refutes a statement. -/
 def refuted (name : String) : String :=
-  if name = "idle" then "the SAT solver found that the sides may not agree where there is no step to do"
+  if name = "idle" then "the SAT solver found that the sides may not agree if there is no step to do"
   else s!"the SAT solver found that the statement may not hold for the {name}"
 
 /-- The proof from this statement, or the first thing that stops it. -/

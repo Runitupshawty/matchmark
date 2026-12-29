@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim with a1 below 12, and no load or store that the claim does not allow; reproduce with examples/evidence.py. For larger counts both loops add the same words in the same order: both read a0 and add 4 to it until it is a0 + 4*a1, which does not wrap because a1 is below 0x40000000. The test at the end comes after the first word, and both sides return before the loop if a1 is 0.",
+  "description": "A sum of any number of words from C, at `-O1` and `-O2`, where no words skip the loop."
+}

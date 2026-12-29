@@ -15,7 +15,8 @@ sides at the start of their loops, with `k` steps done. `Returns.together` in `M
 takes it from step to step.
 
 `Matchmark/Prove/Rounds.lean` proves the same lemmas with the SAT solver, from the same statement, for loops with
-branches inside. `Loop.of` finds those. The search here has three parts:
+branches inside, and for loops that a check in front of them can skip. `Loop.of` finds those, and `loops` says where the
+sides meet. The search here has three parts:
 
 1. `Shape.of` finds the start of each loop from the code. Only one form is covered: code without branches up to the
    loop, one loop with one way back to its start and one way out, no branch inside the loop other than the one that
@@ -27,6 +28,7 @@ branches inside. `Loop.of` finds those. The search here has three parts:
    registers are left over on both sides, it compares them with the sum of the first `k` words that a loop reads and
    with that of the last `k`. Then it starts both loops from states in which the statement holds, with any values in
    the other registers, and drops each part that is false after one step, until what is left is kept by every step.
+   Two registers that lose the same value this way may still be equal, which is tried next.
 3. `Statement.draft` writes the proof as Lean source: one fact for each instruction on the way, the statement, the
    `start`, `round` and `finish` lemmas, and the verdict. Each lemma follows the instructions one by one with the
    step lemmas of `Loops.lean`, and closes every goal with `simp` and `bv_omega`.
@@ -439,7 +441,27 @@ def randomTrials (st : Statement) (c : Claim) : List Trial :=
     let now : Now := fun | .done => k | .forward => sum 0 | .backward => sum 1
     return ⟨s, some (now, noise 0, noise 1)⟩
 
-/-- Drops the facts that one of the trials breaks, until what is left holds in all of them. -/
+/--
+For registers whose values are dropped on both sides: they may still be equal, if the values were. A count of words
+that no test run comes across is 0 in all runs, and only the same on both sides otherwise.
+-/
+def pairsOf (dropped : List Fact) : List Fact := Id.run do
+  let values (right : Bool) := dropped.filterMap fun
+    | .linear side reg v => if side == right then some (reg, v) else none
+    | .same .. => none
+  let mut free := values true
+  let mut pairs := []
+  for (a, v) in values false do
+    let candidates := free.filter (·.2 == v)
+    if let some (b, _) := candidates.find? (·.1 == a) <|> candidates.head? then
+      pairs := pairs ++ [.same a b]
+      free := free.filter (·.1 != b)
+  return pairs
+
+/--
+Drops the facts that one of the trials breaks, until what is left holds in all of them. Two values that are dropped
+leave at most one fact, so the statement gets smaller each time.
+-/
 def Statement.prune (st : Statement) (c : Claim) (left right : Loop) (trials : List Trial) :
     Except String Statement := do
   let mut st := st
@@ -448,6 +470,7 @@ def Statement.prune (st : Statement) (c : Claim) (left right : Loop) (trials : L
     for t in trials do
       let broken ← kept.broken c left right t
       kept := { kept with facts := kept.facts.filter (· ∉ broken) }
+    kept := { kept with facts := kept.facts ++ pairsOf (st.facts.filter (· ∉ kept.facts)) }
     if kept.facts.length = st.facts.length then break
     st := kept
   let sums := st.facts.any fun | .linear _ _ v => v.sums | .same .. => false

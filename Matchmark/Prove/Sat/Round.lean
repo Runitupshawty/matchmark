@@ -26,12 +26,19 @@ end the clauses compare what the statement says with what the rows hold:
   with `k + 1`;
 - for the finish, `k` is the number of rounds, both sides return, and they agree as the claim says.
 
+A side whose loop is behind a check does not get to it if there is no round to do. Two problems take the place of the
+one for the start then:
+
+- for no round, the clauses say that there is none to do, both sides return without their loops, and they agree;
+- for the first round, the clauses say that there is one, both sides go from the first instruction to where that round
+  is done, and the statement holds there with `k = 1`.
+
 If the statement names sums of words, each has a row of its own in a round, with nothing known about it, and the round
 adds one word to it. Those words are like the ones that the code loads: the same address gives the same word.
 
 Each problem also says that no run is anywhere else at the end, such as out of the loop in the middle of a round.
 
-`equivalent_of_rounds` is the theorem behind such a proof. A statement that is wrong only leaves clauses without a
+`equivalent_of_rounds` and `equivalent_of_rounds_behind_check` are the theorems behind such a proof. A statement that is wrong only leaves clauses without a
 contradiction.
 -/
 
