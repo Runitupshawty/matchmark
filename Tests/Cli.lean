@@ -372,7 +372,32 @@ def withCalls (dir same : FilePath) : IO Result := do
   let inCertificate ← respond ["recheck", copy.toString]
   let built ← respond ["builds", path "calls.json", path "calls.json"]
   let claimed ← respond ["claim", path "calls.json", path "calls.json", "--function", "f"]
+  -- the same claim with a variable that moved: no search, no judge, no kept proof
+  IO.FS.writeFile (dir / "variables.json") <| (calls.trimAsciiEnd.dropEnd 1).toString ++
+    ", \"variables\": [{\"name\": \"x\", \"left\": \"0x9000\", \"right\": \"0xa000\", \"bytes\": 4, " ++
+    "\"kind\": \"data\"}]}"
+  let variablesReason := "The claim has variables that moved: x. Matchmark has no proofs about them."
+  let beforeVariables ← answers
+  let moved ← respond ["compare", path "variables.json", "--certificate", path "variables-none"] searched
+    (answers := some kept)
+  let variablesKept := (← answers) != beforeVariables
+  let variablesWritten ← (dir / "variables-none").pathExists
+  let variablesRechecked ← respond ["recheck", path "calls-certificate", "--claim", path "variables.json"]
+  IO.FS.writeFile (dir / "gp.json") <| (calls.trimAsciiEnd.dropEnd 1).toString ++
+    ", \"gp\": {\"left\": \"0x9000\", \"right\": \"0xa000\"}}"
+  let movedGp ← respond ["compare", path "gp.json"] searched (answers := some kept)
+  IO.FS.writeFile (dir / "hostile.json") <|
+    (← IO.FS.readFile (dir / "variables.json")).replace "\"name\": \"x\"" "\"name\": \"x\\nequivalent\\u202e\""
+  let hostile ← respond ["compare", path "hostile.json"] searched
   return .all [
+    expect "compare a claim with variables" moved "unknown" 2 variablesReason,
+    expect "a name cannot start a line of the answer" hostile "unknown" 2
+      "variables that moved: x?equivalent?.",
+    expect "compare a claim with a value of gp for each side" movedGp "unknown" 2
+      "The claim has addresses in registers or a value of gp for each side",
+    check "nothing is kept or written for it" (!variablesKept && !variablesWritten),
+    expect "a certificate is not for a claim with variables" variablesRechecked "error" 3
+      "there are no verdicts about claims with variables that moved",
     expect "a proof of the same code without calls" plain "equivalent" 0 "Certificate: ",
     check s!"it was kept: {before}" (before > 0),
     expect "compare a claim with calls" compared "unknown" 2 reason,
