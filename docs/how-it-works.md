@@ -65,7 +65,7 @@ The search files divide the work this way:
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |
 | `Prove/Loops.lean` | The lemmas that proofs about loops use: runs between two places, and both loops round by round |
-| `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
+| `Prove/Joined.lean`, `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
 | `Prove/Workshop.lean` | Compiles and exports a proposed proof |
 
 ## The statement
@@ -350,7 +350,8 @@ not a multiple of four, it is asked again with bits 0 and 1 of `sp` fixed to zer
 contradict each other, the answer is `unknown` and names the two conditions that the claim is missing.
 
 Covered are the instructions of the [Arm model](../Matchmark/Trusted/Armv6M.lean), up to the first `bx lr`.
-There are no branches among them.
+Code with a branch, or that returns through another register, has no clauses. If the search for a difference finds
+none there, the answer is `unknown` and names that instruction.
 
 ### From the solver's answer to a proof
 

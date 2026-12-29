@@ -34,8 +34,9 @@ find differences in code with branches and loops.
 - `tools/plant_mistakes.py` has mistakes that are all noticed: `bhi` and `bls` swapped, `bge` as `N = 0`, the offset
   counted from `k + 1`, the offset not sign extended, and `cccc` = `1110` taken as "always".
 - `matchmark compare` finds `different` for a pair with a branch whose sides differ on some inputs, such as a
-  maximum with `bge` against one with `bgt` that returns the other register when the two are equal, and the
-  certificate checks. A loop with a known limit finds its difference too. The search for a proof answers `unknown`
+  code that ends with 1 or 0 depending on whether `bge` or `bgt` was taken, or a maximum with the signed `bge` against
+  one with the unsigned `bcs`, and the certificate checks. (A maximum with `bge` against one with `bgt` is the same
+  number for every input, because the two only part when both registers are equal.) A loop with a known limit finds its difference too. The search for a proof answers `unknown`
   for code with a branch, and the reason names the branch.
 - `matchmark show` prints each branch with its target as a place in the code.
 - [The design](../docs/design/cortex-m.md) moves the three instructions to the first table as covered, and

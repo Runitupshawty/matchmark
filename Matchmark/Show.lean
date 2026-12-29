@@ -157,6 +157,11 @@ def claim (c : Claim) : String :=
   s!"{code c}\n{scope c}\n"
 
 
+/-- How far a branch goes from its own address, as assemblers write it. -/
+def armOffset (offset : Int) : String :=
+  let bytes := 2 * offset + 4
+  if bytes < 0 then s!".-{-bytes}" else s!".+{bytes}"
+
 def armWord (w : BitVec 16) : String :=
   let r (n : Armv6M.LowReg) := s!"r{n.toNat}"
   match Armv6M.decode w with
@@ -195,16 +200,56 @@ def armWord (w : BitVec 16) : String :=
   | some (.cmn n m) => s!"cmn {r n}, {r m}"
   | some (.tst n m) => s!"tst {r n}, {r m}"
   | some (.ldrPc t i) => s!"ldr {r t}, [pc, #{4 * i.toNat}]"
-  | some .bxLr => "bx lr"
+  | some (.branch c offset) =>
+    let name := match c with
+      | .eq => "beq" | .ne => "bne" | .cs => "bcs" | .cc => "bcc" | .mi => "bmi" | .pl => "bpl" | .vs => "bvs"
+      | .vc => "bvc" | .hi => "bhi" | .ls => "bls" | .ge => "bge" | .lt => "blt" | .gt => "bgt" | .le => "ble"
+    s!"{name} {armOffset offset.toInt}"
+  | some (.jump offset) => s!"b {armOffset offset.toInt}"
+  | some (.bx m) => s!"bx {ClaimFile.armRegName m}"
+
+/-- Where a branch at this place leads, with the instructions counted from 1. Nothing for other instructions. -/
+def armTarget (code : List (BitVec 16)) (index : Nat) (w : BitVec 16) : String :=
+  let to (offset : Int) := match Armv6M.target code index offset with
+    | some place => s!" (to instruction {place + 1})"
+    | none => " (leads out of the listed code or into the middle of an instruction)"
+  match Armv6M.decode w with
+  | some (.branch _ offset) => to offset.toInt
+  | some (.jump offset) => to offset.toInt
+  | _ => ""
+
+/-- The places at which a run can go on after this one, whatever the registers and flags hold. -/
+def armNext (code : List (BitVec 16)) (index : Nat) : List Nat :=
+  match code[index]?.map Armv6M.decode with
+  | none | some (some (.bx _)) => []
+  | some (some (.branch _ offset)) => (index + 1) :: (Armv6M.target code index offset.toInt).toList
+  | some (some (.jump offset)) => (Armv6M.target code index offset.toInt).toList
+  -- a processor may go on behind an instruction that the model does not cover
+  | _ => [index + 1]
+
+/-- Which halfwords some way through the code gets to. -/
+def armReached (code : List (BitVec 16)) : Array Bool := Id.run do
+  let mut reached := Array.replicate code.length false
+  let mut waiting := [0]
+  -- each place adds two others at most, and only once
+  for _ in [:2 * code.length + 1] do
+    match waiting with
+    | [] => break
+    | index :: rest =>
+      if reached[index]? == some false then
+        reached := reached.set! index true
+        waiting := armNext code index ++ rest
+      else waiting := rest
+  return reached
 
 /--
-One line for each halfword. Behind the first `bx lr` the halfwords are numbers that the code may load, not
-instructions. A load shows the word that it loads, or why it loads none.
+One line for each halfword. Those that no way through the code gets to are not run: they can be numbers that the
+code loads. A load shows the word that it loads, or why it loads none.
 -/
 def armSide (name : String) (code : List (BitVec 16)) (aligned : Bool) : String :=
-  let returns := code.findIdx? (Armv6M.decode · == some .bxLr)
+  let reached := armReached code
   let line (w : BitVec 16) (index : Nat) :=
-    if returns.any (· < index) then s!"  {w.toHex}  (a number, not run)" else
+    if reached[index]? != some true then s!"  {w.toHex}  (not run)" else
     match Armv6M.decode w with
     | some (.ldrPc _ offset) =>
       let loads := if !aligned then
@@ -213,7 +258,7 @@ def armSide (name : String) (code : List (BitVec 16)) (aligned : Bool) : String 
           | some v => s!"loads 0x{v.toHex}"
           | none => "loads nothing: the word is not in the listed code"
       s!"  {w.toHex}  {armWord w}  ({loads})"
-    | _ => s!"  {w.toHex}  {armWord w}"
+    | _ => s!"  {w.toHex}  {armWord w}{armTarget code index w}"
   "\n".intercalate (name :: code.zipIdx.map fun (w, index) => line w index)
 
 def armCode (c : Armv6M.Claim) : String :=
@@ -233,10 +278,11 @@ def armScope (c : Armv6M.Claim) : String :=
     | .eq r v => r.val == 14 && v.getLsbD 0
     | .bit r i v => r.val == 14 && i.val == 0 && v
     | _ => false
-  let writesLr := (c.left ++ c.right).any fun w => match Armv6M.decode w with
+  let otherReturn := (c.left ++ c.right).any fun w => match Armv6M.decode w with
     | some (.mov d _) | some (.add d _) => d.val == 14
+    | some (.bx m) => m.val != 14
     | _ => false
-  let warning := if odd || writesLr then "" else
+  let warning := if odd || otherReturn then "" else
     "\nThe code does not return for an even lr, so nothing can be equivalent."
   let start := if c.align then "\nBoth pieces of code start at a multiple of four." else ""
   s!"Inputs: {inputs}\nCompared: the return address and all registers{regs}{flags}{start}{warning}"
@@ -374,8 +420,9 @@ def markdownClaim (c : Challenge.AnyClaim) : String :=
       let line (i : Encoded) := s!"`{i.toHex}  {word i}`"
       (scope c, c.left.map line, c.right.map line)
     | .armv6m c =>
-      let line (w : BitVec 16) := s!"`{w.toHex}  {armWord w}`"
-      (armScope c, c.left.map line, c.right.map line)
+      let side (code : List (BitVec 16)) := code.mapIdx fun (i : Nat) (w : BitVec 16) =>
+        s!"`{w.toHex}  {armWord w}{armTarget code i w}`"
+      (armScope c, side c.left, side c.right)
     | .calls _ => ("", [], [])
   let rows := (List.range (max left.length right.length)).map fun i =>
     [left.toArray.getD i "", right.toArray.getD i ""]

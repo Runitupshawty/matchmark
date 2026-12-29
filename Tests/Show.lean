@@ -126,13 +126,38 @@ def armLoadsText : String :=
 "Left:
   4800  ldr r0, [pc, #0]  (loads 0xffff5678)
   4770  bx lr
-  5678  (a number, not run)
-  ffff  (a number, not run)
+  5678  (not run)
+  ffff  (not run)
 Right:
   4801  ldr r0, [pc, #4]  (loads nothing: the word is not in the listed code)
   4770  bx lr
-  5678  (a number, not run)
-  1234  (a number, not run)"
+  5678  (not run)
+  1234  (not run)"
+
+/--
+`cmp r0, #0` and `beq` over the next instruction, `b` back to the start, a `bx r3`, and a halfword that nothing
+leads to. On the right a branch to itself, one that leaves the code, one into the second half of an instruction
+of 32 bits, and the last place of the list.
+-/
+def armBranches : Armv6M.Claim :=
+  ⟨[0x2800, 0xd000, 0xe7fc, 0x4718, 0x3001], [0xd0fe, 0xd17f, 0xd200, 0xf000, 0xf801, 0xe7ff, 0x4770], [], [],
+    false, false⟩
+
+def armBranchesText : String :=
+"Left:
+  2800  cmp r0, #0
+  d000  beq .+4 (to instruction 4)
+  e7fc  b .-4 (to instruction 1)
+  4718  bx r3
+  3001  (not run)
+Right:
+  d0fe  beq .+0 (to instruction 1)
+  d17f  bne .+258 (leads out of the listed code or into the middle of an instruction)
+  d200  bcs .+4 (leads out of the listed code or into the middle of an instruction)
+  f000  (not covered by the model)
+  f801  (not covered by the model)
+  e7ff  b .+2 (to instruction 7)
+  4770  bx lr"
 
 def armPlain : String :=
 "Left:
@@ -193,6 +218,14 @@ def armOdd : List (Armv6M.Cond × Bool) := [
   (.bit 14 0 true, true), (.bit 14 0 false, false), (.bit 14 1 true, false), (.bit 13 0 true, false),
   (.flag .n true, false)]
 
+/-- The conditions as assemblers write them, in the order in which the record counts them. -/
+def conditionNames : List String :=
+  ["eq", "ne", "cs", "cc", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le"]
+
+/-- How far this address is from the halfword `w`, which the record of branches has at the address `4 * w`. -/
+def away (w target : Nat) : String :=
+  if target < 4 * w then s!".-{4 * w - target}" else s!".+{target - 4 * w}"
+
 def recordedText : List Nat → Option (Nat × String)
   | [w, 1, d, n, m] => some (w, s!"adds r{d}, r{n}, r{m}")
   | [w, 2, d, n, m] => some (w, s!"subs r{d}, r{n}, r{m}")
@@ -231,6 +264,9 @@ def recordedText : List Nat → Option (Nat × String)
   | [w, 35, d, m] => some (w, s!"mov {ClaimFile.armRegName (.ofNat 15 d)}, {ClaimFile.armRegName (.ofNat 15 m)}")
   | [w, 36, d, m] => some (w, s!"add {ClaimFile.armRegName (.ofNat 15 d)}, {ClaimFile.armRegName (.ofNat 15 m)}")
   | [w, 37] => some (w, "nop")
+  | [w, 39, c, target] => some (w, s!"b{conditionNames.getD c ""} {away w target}")
+  | [w, 40, target] => some (w, s!"b {away w target}")
+  | [w, 41, m] => some (w, s!"bx {ClaimFile.armRegName (.ofNat 15 m)}")
   | _ => none
 
 def suite : Suite where
@@ -260,6 +296,11 @@ def suite : Suite where
     check "Arm nop" (Show.armWord 0xbf00#16 == "nop"),
     check "Arm load" (Show.armWord 0x4dff#16 == "ldr r5, [pc, #1020]"),
     check s!"Arm loads and numbers:\n{Show.armCode armLoads}" (Show.armCode armLoads == armLoadsText),
+    check s!"Arm branches:\n{Show.armCode armBranches}" (Show.armCode armBranches == armBranchesText),
+    check "an Arm branch as Markdown" <|
+      (Show.markdownClaim (.armv6m armBranches)).contains "| `d000  beq .+4 (to instruction 4)` |",
+    check "no warning about even lr if the code returns through another register" <|
+      !(Show.armScope armBranches).contains "even lr",
     check "Arm loads without align" <|
       ((Show.armCode { armLoads with align := false }).splitOn "\n")[1]? ==
         some ("  4800  ldr r0, [pc, #0]  " ++

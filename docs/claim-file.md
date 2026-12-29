@@ -288,7 +288,7 @@ from 0 to 31 and a numeric 0 or 1, for example `{"register": "lr", "bit": 0, "eq
 A flag condition uses `N`, `Z`, `C` or `V`, for example `{"flag": "C", "equals": 1}`.
 `compareFlags` is a boolean; if omitted, flags may differ.
 
-A return requires bit 0 of `lr` to be one when `bx lr` runs. Put that condition in the claim yourself:
+A return requires bit 0 of `lr` to be one when `bx lr` runs, and bit 0 of `Rm` for `bx Rm`. Put that condition in the claim yourself:
 Matchmark never adds it. If even `lr` inputs count, the code cannot return for every permitted input and
 there can be no `equivalent` verdict. When that is the only obstacle that the search finds, the answer
 names the missing condition. Code that writes `lr` with `mov` or `add` returns to the value it wrote, so
@@ -347,7 +347,7 @@ Neither side writes anything that is compared.
 Instructions are counted from 1 on each side. `compare` runs both sides on many inputs that meet the conditions, and
 the first kind of line names the instructions that none of those runs got to. That does not show that no input gets
 there: the trial runs may have missed it. Code that nothing leads to, such as code behind a `ret` or a `bx lr`, is
-named too. Words behind the code that it loads with `ldr` are not instructions and are not named, nor is the
+named too. Words that Arm code loads with `ldr` and does not run are not instructions and are not named, nor is the
 halfword of padding that aligns them. Look at the conditions under `assume`. One that no input meets on one side of
 a branch makes the proof say nothing about that side.
 

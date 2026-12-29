@@ -144,13 +144,13 @@ Read this list before step 3.
 - **Numbers of 32 bits.** The search calculates with 32 registers of 32 bits, of which the first is always zero.
   For Armv6-M, `r0` to `lr` and the four flags take 19 of the others, and the rest hold numbers on the way. More
   registers or 64 bits need a change to the search first, in a task of its own.
-- **Branches.** The Armv6-M model has none. [Branches, memory and loops](design/beyond-straight-line.md) says
+- **Branches.** Proofs for Armv6-M cover none, only the model and the search for differences do. [Branches, memory and loops](design/beyond-straight-line.md) says
   how they work on RISC-V.
 - **Sizes of instructions.** [A place in the code](design/README.md#places-in-the-code) is a count of
   instructions, whatever their size. RISC-V code mixes instructions of 16 and of 32 bits. The Arm model has
   16-bit instructions only.
 - **Memory.** Only the RISC-V model has memory, where the lowest byte of a number comes first.
-- **A return through a register**, as with `ret` on RISC-V and `bx lr` on Arm. Not covered for any processor:
+- **A return through a register**, as with `ret` on RISC-V and `bx` on Arm. Not covered for any processor:
   a return instruction that takes its address from the stack, a return that reads registers back from memory
   (TriCore), and a call that gives the registers new numbers (Xtensa).
 - **One instruction after the other.** Untested: an instruction that is carried out after a jump (a *delay
