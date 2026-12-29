@@ -249,6 +249,14 @@ def arm_execute(words, initial, flags):
                 f[2] = z3.Extract(amount - 1, amount - 1, x) == 1
         elif w & 0xf800 == 0x2000:
             d, v = (w >> 8) & 7, num(w & 255)
+        elif w & 0xffc0 in (0x4140, 0x4180):
+            # ADC and SBC (register), through the manual's AddWithCarry: add in 34 bits, where nothing is lost
+            x, y = regs[d], regs[n] if w & 0xffc0 == 0x4140 else ~regs[n]
+            carry = z3.If(f[2], z3.BitVecVal(1, 34), z3.BitVecVal(0, 34))
+            unsigned = z3.ZeroExt(2, x) + z3.ZeroExt(2, y) + carry
+            signed = z3.SignExt(2, x) + z3.SignExt(2, y) + carry
+            v = z3.Extract(31, 0, unsigned)
+            f[2], f[3] = z3.ZeroExt(2, v) != unsigned, z3.SignExt(2, v) != signed
         elif w & 0xffc0 == 0x4000:
             v = regs[d] & regs[n]
         elif w & 0xffc0 == 0x4040:

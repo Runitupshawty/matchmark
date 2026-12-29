@@ -36,8 +36,8 @@ planned, and the link goes to its task.
 | `0100000010mmmddd` | `lsls Rd, Rm` | shift left | N Z C | covered |
 | `0100000011mmmddd` | `lsrs Rd, Rm` | shift right with zeros | N Z C | covered |
 | `0100000100mmmddd` | `asrs Rd, Rm` | shift right with sign | N Z C | covered |
-| `0100000101mmmddd` | `adcs Rd, Rm` | add with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
-| `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | [arm-carry-sums](../../tasks/arm-carry-sums.md) |
+| `0100000101mmmddd` | `adcs Rd, Rm` | add with carry | N Z C V | covered |
+| `0100000110mmmddd` | `sbcs Rd, Rm` | subtract with carry | N Z C V | covered |
 | `0100000111mmmddd` | `rors Rd, Rm` | rotate right | N Z C | covered |
 | `0100001000mmmnnn` | `tst Rn, Rm` | test bits | N Z | covered |
 | `0100001001nnnddd` | `rsbs Rd, Rn, #0` | subtract from zero | N Z C V | covered |
@@ -104,6 +104,9 @@ So `"mayDiffer": ["r2", "r3", "r12", "lr"]` without flags is a good start for mo
 - Constants are zero extended; the 8-bit forms read their destination before writing it.
 - After `subs` or `rsbs`, C means "no borrow": it is one if the first operand is not below the second as
   an unsigned number.
+- `adcs` adds C to the sum. `sbcs` is `Rd + ~Rm + C`: with C clear it subtracts one more. After it, C again
+  means "no borrow". So the low halves of two 64-bit numbers need `adds` or `subs` and the high halves `adcs`
+  or `sbcs`.
 - `ands` and `movs` leave C and V as they were, and `lsrs` leaves V.
 - `cmn` with a number is not `cmp` with its negative: C differs for 0, V for 0x80000000.
 - The flags at the start can be anything, and an instruction can keep one of them until the end.

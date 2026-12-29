@@ -20,6 +20,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [absolute-branch](absolute-branch/) | RV32I | equivalent | equivalent | Absolute value with a branch against one without. |
 | [add-commutes](add-commutes/) | RV32I | equivalent | equivalent | Addition with swapped operands. |
 | [and-commutes](and-commutes/) | RV32I | equivalent | equivalent | AND with swapped operands. |
+| [arm-add-64](arm-add-64/) | Armv6-M | equivalent | equivalent | Two 64-bit numbers added into `r1:r0`, in either order of the inputs. |
 | [arm-add-commutes](arm-add-commutes/) | Armv6-M | equivalent | equivalent | Addition produces the same value and flags when its inputs are swapped. |
 | [arm-average](arm-average/) | Armv6-M | different | different | The direct sum can overflow before the shift, unlike the split calculation. |
 | [arm-average-in-range](arm-average-in-range/) | Armv6-M | equivalent | equivalent | When both inputs are below 2^31 their sum cannot overflow; the split calculation keeps the odd-bit carry. |
