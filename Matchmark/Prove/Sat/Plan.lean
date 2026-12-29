@@ -23,6 +23,9 @@ the claim allows it. From then on every open place has one more row, and so does
 Four bytes that are only used together are one cell. If some load or store uses one of them without the others,
 each is a cell of its own. That can turn out late, and then the search for the cells begins again.
 
+An address can depend on the input, as in `table[x & 15]`. Then the test run that is there says which part of memory
+has it, and all numbers of that part become the table of this load or store.
+
 Nothing here is trusted, and nothing is proved about it: with a bad plan there is just no proof.
 -/
 
@@ -120,32 +123,71 @@ private def Walk.add (c : Claim) (w : Walk) (cell : Cell) : Walk :=
       facts := ownBytes bytes w.s.facts }
     row := more w.row
     cells := w.cells ++ [cell]
-    layout := { width := number + 1, slots := w.layout.slots.add slot (key cell.reg.toNat cell.offset) } }
+    layout := { w.layout with width := number + 1, slots := w.layout.slots.add slot (key cell.reg.toNat cell.offset) } }
 
 /-- These bytes, from the constant `plus` on. -/
 private def bytesFrom (plus : Word) (n : Nat) : List Word := (List.range n).map fun k => plus + .ofNat 32 k
 
 /--
-With the cells that the next instruction needs and that are not there, if the claim allows them. Whether two cells
-can have a byte in common does not matter here.
+With the cells for this load or store that are not there, if the claim allows them. Whether two cells can have a byte
+in common does not matter here.
 -/
+private def Walk.cover (c : Claim) (w : Walk) (base : Nat) (plus : Word) (size : Nat) (store : Bool) : Walk :=
+  let reg : Reg := .ofNat 5 base
+  let bytes := bytesFrom plus size
+  let split := size < 4 || bytes.any fun byte => w.single.contains (base, byte)
+  let needed : List Cell := if split then bytes.map (⟨reg, ·, false⟩) else [⟨reg, plus, true⟩]
+  let missing := needed.filter fun cell => (w.layout.find base cell.offset).all (·.cell != cell)
+  if 32 ≤ base || missing.isEmpty || !(Cell.mk reg plus false).allowed c store size then w
+  else
+    let w := missing.foldl (Walk.add c) w
+    if !split then w
+    else
+      let mixed := w.cells.any fun cell =>
+        cell.word && cell.reg == reg && bytes.any fun byte => (byte - cell.offset).toNat < 4
+      { w with single := (bytes.map (base, ·) ++ w.single).eraseDups, again := w.again || mixed }
+
+/-- The table for the next instruction, if its address is not known. -/
+private def Walk.table (w : Walk) (base : Nat) : Option Table := do
+  let p ← w.s.places.head?
+  if base < 32 then none else w.layout.tables.find? (·.index == p.index)
+
+/-- With the cells that the next instruction needs: the one that it names, or all of its table. -/
 private def Walk.widen (c : Claim) (at' : Index (Encoded × Nat)) (w : Walk) : Walk :=
   match w.access at' with
   | none => w
   | some (base, plus, size, store) =>
-    let reg : Reg := .ofNat 5 base
-    let bytes := bytesFrom plus size
-    let split := size < 4 || bytes.any fun byte => w.single.contains (base, byte)
-    let needed : List Cell := if split then bytes.map (⟨reg, ·, false⟩) else [⟨reg, plus, true⟩]
-    let missing := needed.filter fun cell => (w.layout.find base cell.offset).all (·.cell != cell)
-    if 32 ≤ base || missing.isEmpty || !(Cell.mk reg plus false).allowed c store size then w
-    else
-      let w := missing.foldl (Walk.add c) w
-      if !split then w
-      else
-        let mixed := w.cells.any fun cell =>
-          cell.word && cell.reg == reg && bytes.any fun byte => (byte - cell.offset).toNat < 4
-        { w with single := (bytes.map (base, ·) ++ w.single).eraseDups, again := w.again || mixed }
+    match w.table base with
+    | none => w.cover c base plus size store
+    | some t => (bytesFrom 0#32 t.count).foldl (init := w) fun w j =>
+        w.cover c t.reg.toNat (t.first + j * .ofNat 32 size) size store
+
+/-- The most numbers of a table from which a load or store takes one. -/
+def tableLimit : Nat := 256
+
+/-- The address of the load or store that comes next in this run. -/
+private def Run.address (run : Run) (code : List Encoded) : Word :=
+  match (code.getD run.index (.word 0#32)).decode with
+  | some (.load _ _ rs1 offset) | some (.store _ rs1 _ offset) => run.values.getD rs1.toNat 0#32 + offset
+  | _ => 0#32
+
+/-- The part of memory with these bytes in this run, and how far behind its start they are. -/
+private def Run.part (c : Claim) (run : Run) (address : Word) (size : Nat) (store : Bool) : Option (Part × Word) :=
+  let there := c.memory.filter fun part => (part.region run.input.regs).Has address size
+  -- two parts can have a byte in common
+  (there.find? fun part => !store || part.access != .read).orElse (fun _ => there.head?) |>.map fun part =>
+    (part, address - (part.region run.input.regs).base)
+
+/-- All numbers of this size in the part, as a table for instruction `index`. -/
+private def tableOf (c : Claim) (index : Nat) (part : Part) (size : Nat) : Table :=
+  let first := firstByte c.assume part
+  let before := (size - first.offset.toNat % size) % size
+  { index, reg := first.reg, first := first.offset + .ofNat 32 before, count := (part.size - before) / size }
+
+/-- Whether the number at this address is one of the table. -/
+private def Table.has (t : Table) (r : Regs) (address : Word) (size : Nat) : Bool :=
+  let distance := (address - (r t.reg + t.first)).toNat
+  distance < t.count * size && distance % size == 0
 
 /-- Why there is no cell for this load or store. -/
 private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (size : Nat) (store : Bool) : String :=
@@ -156,8 +198,7 @@ private def Walk.noCell (c : Claim) (w : Walk) (base : Nat) (plus : Word) (size 
   let cell : Cell := ⟨reg, plus, false⟩
   let there := s!"{use} {bytes cell size}"
   let parts := c.memory.filter (cell.inside c.assume · size)
-  if 32 ≤ base then s!"{use} an address that is not a register's first value plus a constant"
-  else if parts.isEmpty then
+  if parts.isEmpty then
     s!"{there}, and the claim names no part of memory that has {if size == 1 then "it" else "all of them"}"
   else if store && parts.all (·.access == .read) then s!"{there}, which the claim only lets the code read"
   else if !cell.aligned c.assume size then s!"{there}, and no condition says that this is a multiple of {size}"
@@ -177,12 +218,28 @@ private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (w : Wal
       if let some reason := memoryObstacle c i then "which " ++ reason
       else if leaves i then "which leads out of the code"
       else if let some (base, plus, size, store) := w.access (lines code) then
-        "which " ++ w.noCell c base plus size store
+        if base < 32 then "which " ++ w.noCell c base plus size store else noTable size store
       -- all other calculations go on, and so do these if both numbers are the same in every run
       else "which multiplies or divides numbers that depend on the input. " ++
         "Matchmark cannot prove that such code does the same"
   s!"With {Show.input c run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
 where
+  /-- why no table has the address, which depends on the input -/
+  noTable (size : Nat) (store : Bool) : String :=
+    let address := run.address code
+    match run.part c address size store with
+    | none =>
+      s!"which {if store then "stores to" else "loads from"} 0x{address.toHex}, and the claim names no part of " ++
+        s!"memory that has {if size == 1 then "this byte" else "all of these bytes"}"
+    | some (part, behind) =>
+      let first := firstByte c.assume part
+      let table := tableOf c run.index part size
+      if tableLimit < table.count then
+        s!"which chooses between {table.count} numbers in memory. Matchmark goes through at most {tableLimit}"
+      else if w.layout.tables.any fun t => t.index == run.index && !t.has run.input.regs address size then
+        "whose address is not in the same part of memory in every run. Matchmark cannot prove that such code does " ++
+          "the same"
+      else "which " ++ w.noCell c first.reg.toNat (first.offset + behind) size store
   leaves : Instr → Bool
     | .branch .. | .jump _ => (run.next c code).isNone
     | _ => code.length ≤ run.index + 1
@@ -199,7 +256,15 @@ private structure Stop where
 
 private def Walk.stop (w : Walk) (why : String) : Stop := { why, single := if w.again then some w.single else none }
 
-private def Plan.hints (plan : Plan) : Hints := { apart := plan.apart, split := plan.split }
+private def Plan.hints (plan : Plan) : Hints := { apart := plan.apart, split := plan.split, tables := plan.tables }
+
+/-- The hints with a table for the next instruction of this run, if there is none and the claim has the numbers. -/
+private def Hints.withTable (hints : Hints) (c : Claim) (code : List Encoded) (run : Run) (size : Nat)
+    (store : Bool) : Option Hints := do
+  let (part, _) ← run.part c (run.address code) size store
+  let table := tableOf c run.index part size
+  if tableLimit < table.count || hints.tables.any (·.index == run.index) then none
+  else some { hints with tables := hints.tables ++ [table] }
 
 /-- Whether the instruction with this turn is in the part of the code where `a` keeps places apart. -/
 private def Apart.covers (a : Apart) (turn : Nat) : Bool := a.first ≤ turn && turn ≤ a.last
@@ -242,11 +307,11 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
         let stop := w.stop (run.stuck c side code w)
         let hints := match w.access at' with
           | none => none
-          | some (row, _) =>
+          | some (row, _, size, store) =>
             if row < 32 || w.again then none
             else
               let (turns, loops) := allTurns code
-              trace.hints w.s turns loops plan.hints place row
+              trace.hints w.s turns loops plan.hints place row <|> plan.hints.withTable c code run size store
         throw { stop with hints := hints.map (·, w) }
       found := count :: found
       w := { w with s := w.s.giveUp code plan.order }
@@ -254,6 +319,10 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
     | some after =>
       if let some run := here.find? (·.next c code |>.isNone) then
         throw <| w.stop <| run.stuck c side code w
+      if let some (base, _, size, _) := w.access at' then
+        if let some table := w.table base then
+          if let some run := here.find? fun run => !table.has run.input.regs (run.address code) size then
+            throw <| w.stop <| run.stuck c side code w
       let moved := here.filterMap (·.next c code)
       if let some run := moved.find? (limit < ·.steps) then
         throw <| w.stop <| s!"With {Show.input c run.input}, the {side} code does not return within {limit} " ++
@@ -287,8 +356,9 @@ private def planFrom (c : Claim) (side : String) (code : List Encoded) (hints : 
   let mut first : Option Stop := none
   for _ in [0:walkLimit] do
     let turns := if hints.apart.isEmpty then turns code else (allTurns code).1
-    let plan : Plan := { steps := [], turns, apart := hints.apart, split := hints.split }
-    match follow c side code plan more began inputs with
+    let plan : Plan := { steps := [], turns, apart := hints.apart, split := hints.split, tables := hints.tables }
+    let began' := { began with layout := { began.layout with tables := hints.tables } }
+    match follow c side code plan more began' inputs with
     | .ok (steps, w) => return ({ plan with steps }, w)
     | .error stop =>
       let some (hints', w) := stop.hints | throw (if stop.long then first.getD stop else stop)
