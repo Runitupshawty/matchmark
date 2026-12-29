@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.Access
+import Matchmark.Prove.Sat.Lookup
 
 /-!
 # Following code along all its ways
@@ -173,6 +173,11 @@ def Paths.split (s : Paths) (order : Option Order) (width : Nat) (p : Place) (rd
 /-- An index that no run gets to, behind the one for a run that has returned. -/
 def nowhere (code : List Encoded) : Nat := code.length + 1
 
+/-- The run may be at `p`, and does not go on there. The place moves to `nowhere`, behind all others. -/
+def Paths.leave (s : Paths) (code : List Encoded) (order : Option Order) (p : Place) : Paths :=
+  let index := nowhere code
+  { s with places := s.places ++ [{ p with index, turn := turn order s.sums index p.row }] }
+
 /-- Where a branch goes on if it is taken, and if it is not. A way out of the code leads to `nowhere`. -/
 def forks (code : List Encoded) (index : Nat) (offset : Word) : Nat × Nat :=
   ((target code index offset).getD (nowhere code), if index + 1 < code.length then index + 1 else nowhere code)
@@ -180,8 +185,8 @@ def forks (code : List Encoded) (index : Nat) (offset : Word) : Nat × Nat :=
 /--
 Does one instruction, at the first of the open places. A `ret` leads to a place behind the last
 instruction. `none` means that a proof does not cover the instruction, or that every run leaves the code there. A run
-that leaves the code at a branch never returns, so that place is at `nowhere`. `at'` are the `lines` of the code, and
-`layout` has the cells of memory that it may use.
+that leaves the code at a branch never returns, so that place is at `nowhere`. So is one that is not in the table of a
+load or store. `at'` are the `lines` of the code, and `layout` has the cells of memory that it may use.
 -/
 def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : Layout) (order : Option Order)
     (s : Paths) : Option Paths :=
@@ -207,11 +212,18 @@ def Paths.step (code : List Encoded) (at' : Index (Encoded × Nat)) (layout : La
         match s.access layout p i with
         | some (row, s) => some (s.arrive order layout.width { p with index := p.index + 1, row })
         | none =>
-          (Sat.step (s.state p.row) i).map fun t =>
+          match Sat.step (s.state p.row) i with
+          | some t =>
             let next := { p with index := p.index + 1, row := t.row }
             match splitAt order p.index i with
-            | none => (s.having t).arrive order layout.width next
-            | some rd => (s.having t).split order layout.width next rd
+            | none => some ((s.having t).arrive order layout.width next)
+            | some rd => some ((s.having t).split order layout.width next rd)
+          | none =>
+            (s.lookup layout p i).map fun (hit, row, s) =>
+              let (there, s) := s.both p.guard hit
+              let (miss, s) := s.both p.guard hit.flip
+              (s.leave code order { p with guard := miss }).arrive order layout.width
+                { p with index := p.index + 1, guard := there, row }
       else none
 
 /-- `go s`, with the tables worked out first. A table can stay the same for many steps, and each step reads it. -/
@@ -246,8 +258,7 @@ def Paths.giveUp (code : List Encoded) (order : Option Order) (s : Paths) : Path
   | [] => s
   | p :: rest =>
     if p.index < code.length then
-      let index := nowhere code
-      { s with places := rest ++ [{ p with index, turn := turn order s.sums index p.row }] }
+      Paths.leave { s with places := rest } code order p
     else s
 
 /--
@@ -707,6 +718,22 @@ theorem target_lt {code : List Encoded} {index j : Nat} {offset : Word}
 variable {code : List Encoded} {parts : List Region} {cells : List (Word × Nat)} {start : RV32.State}
   {layout : Layout}
 
+theorem Paths.leave_holds {order : Option Order} (sound : s.Sound vs (.of code parts cells start))
+    (hp : p.Holds vs (.of code parts cells start) here now) :
+    (s.leave code order p).Sound vs (.of code parts cells start) ∧
+      (here = true ∨ s.Open vs (.of code parts cells start) →
+        (s.leave code order p).Open vs (.of code parts cells start)) := by
+  have moved : Place.Holds { p with index := nowhere code, turn := turn order s.sums (nowhere code) p.row } vs
+      (.of code parts cells start) here now := ⟨fun h => (hp.run h).nowhere, hp.guard, hp.row⟩
+  refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts, fun q hq => ?_⟩, ?_⟩
+  · rcases List.mem_append.1 hq with hq | hq
+    · exact sound.places q hq
+    · cases List.mem_singleton.1 hq
+      exact ⟨here, now, moved⟩
+  · rintro (rfl | ⟨q, hq, now', there⟩)
+    · exact ⟨_, List.mem_append_right _ (.head _), now, moved⟩
+    · exact ⟨q, List.mem_append_left _ hq, now', there⟩
+
 theorem Paths.step_holds {order : Option Order} {s' : Paths} (sound : s.Sound vs (.of code parts cells start))
     (began : Began layout parts cells start vs) (h : s.step code (lines code) layout order = some s') :
     ∃ vs', vs <+: vs' ∧ s'.Sound vs' (.of code parts cells start) ∧
@@ -813,9 +840,9 @@ theorem Paths.step_holds {order : Option Order} {s' : Paths} (sound : s.Sound vs
               here now' := ⟨fun h => (hp.run h).at (by omega) hnext hs rest, hp.guard.mono le1, rows⟩
           obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds sound1 width there
           exact ⟨vs2, le1.trans le2, sound2, fun h => open2 ((others h).imp id fun h => h.mono le1 same)⟩
+        split at h
         · -- an instruction that calculates
-          simp only [Option.map_eq_some_iff] at h
-          obtain ⟨t, ht, rfl⟩ := h
+          rename_i t ht
           have hs : RV32.step code parts p.index now =
               some (.at (p.index + 1) ⟨exec now.regs i, now.mem⟩) := by
             cases i with
@@ -830,13 +857,38 @@ theorem Paths.step_holds {order : Option Order} {s' : Paths} (sound : s.Sound vs
           have there : ({ p with index := p.index + 1, row := t.row } : Place).Holds
               (vs ++ newRows now.regs i) (.of code parts cells start) here ⟨exec now.regs i, now.mem⟩ :=
             ⟨fun h => (hp.run h).at (inside hd) hnext hs fun _ _ => rfl, hp.guard.mono le, rows⟩
-          split
-          · obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds sound1 width there
+          split at h
+          · cases h
+            obtain ⟨vs2, le2, sound2, open2⟩ := arrive_holds sound1 width there
             exact ⟨vs2, le.trans le2, sound2, fun h => open2 ((others h).imp id fun h => h.mono le rfl)⟩
           · rename_i rd hrd
+            cases h
             have ⟨ne, bit⟩ := bit_holds (bit_of_splitAt hrd) now.regs
             obtain ⟨vs2, le2, sound2, open2⟩ := split_holds sound1 width there ne bit
             exact ⟨vs2, le.trans le2, sound2, fun h => open2 ((others h).imp id fun h => h.mono le rfl)⟩
+        · -- a load or store in a table
+          obtain ⟨⟨hit, row, s1⟩, hq, rfl⟩ := Option.map_eq_some_iff.1 h
+          obtain ⟨vs1, now', value, le1, sound1, same1, hhit, rows, yes⟩ := lookup_holds sound0 began hp hd hq
+          obtain ⟨vs2, le2, sound2, same2, hthere⟩ := both_holds sound1 (hp.guard.mono le1) hhit
+          have le := le1.trans le2
+          obtain ⟨vs3, le3, sound3, same3, hmiss⟩ := both_holds sound2 (hp.guard.mono le) (hhit.mono le2).flip
+          have le := le.trans le3
+          have missed : Place.Holds { p with guard := ((s1.both p.guard hit).2.both p.guard hit.flip).1 } vs3
+              (.of code parts cells start) (here && !value) now :=
+            ⟨fun h => hp.run (Bool.and_eq_true_iff.1 h).1, hmiss, (hp.mono le).row⟩
+          have ⟨sound4, open4⟩ := leave_holds (order := order) sound3 missed
+          have there : Place.Holds { p with index := p.index + 1, guard := (s1.both p.guard hit).1, row } vs3
+              (.of code parts cells start) (here && value) now' :=
+            ⟨fun h => have ⟨h, on⟩ := Bool.and_eq_true_iff.1 h
+              (hp.run h).at (by omega) hnext (yes on).1 (yes on).2, hthere.mono le3,
+              fun i hi => (rows i hi).mono (le2.trans le3)⟩
+          obtain ⟨vs4, le4, sound5, open5⟩ := arrive_holds (order := order) sound4 width there
+          refine ⟨vs4, le.trans le4, sound5, fun h => open5 ?_⟩
+          rcases others h with rfl | h
+          · cases value with
+            | true => exact .inl rfl
+            | false => exact .inr (open4 (.inl rfl))
+          · exact .inr (open4 (.inr (h.mono le (same3.trans (same2.trans same1)))))
       · cases h
 
 /--
@@ -877,22 +929,17 @@ theorem Paths.giveUp_fits {order : Option Order} (fits : s.Fits vs (.of code par
   · exact fits
   · rename_i p rest hs
     split
-    · have moved {turn : Nat} {here : Bool} {now : RV32.State}
-          (h : p.Holds vs (.of code parts cells start) here now) :
-          Place.Holds { p with index := nowhere code, turn } vs (.of code parts cells start) here now :=
-        ⟨fun hh => (h.run hh).nowhere, h.guard, h.row⟩
-      have ⟨sound, q, hq, now, there⟩ := fits
-      refine ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.sums,
-        sound.facts, fun q hq => ?_⟩, ?_⟩
-      · rcases List.mem_append.1 hq with hq | hq
-        · exact sound.places q (hs ▸ .tail _ hq)
-        · cases List.mem_singleton.1 hq
-          obtain ⟨here, now, h⟩ := sound.places p (hs ▸ .head _)
-          exact ⟨here, now, moved h⟩
-      · rw [hs] at hq
-        rcases List.mem_cons.1 hq with rfl | hq
-        · exact ⟨_, List.mem_append_right _ (.head _), now, moved there⟩
-        · exact ⟨q, List.mem_append_left _ hq, now, there⟩
+    · have ⟨sound, q, hq, now, there⟩ := fits
+      have sound0 : Paths.Sound { s with places := rest } vs (.of code parts cells start) :=
+        ⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
+          fun q hq => sound.places q (hs ▸ .tail _ hq)⟩
+      obtain ⟨here, _, hp⟩ := sound.places p (hs ▸ .head _)
+      have ⟨sound1, open1⟩ := leave_holds (order := order) sound0 hp
+      refine ⟨sound1, open1 ?_⟩
+      rw [hs] at hq
+      rcases List.mem_cons.1 hq with rfl | hq
+      · exact .inl (hp.guard.unique there.guard)
+      · exact .inr ⟨q, hq, now, there⟩
     · exact fits
 
 theorem Paths.along_fits {order : Option Order} {plan : List Nat} {s' : Paths}

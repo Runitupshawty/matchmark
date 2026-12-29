@@ -64,15 +64,18 @@ def Paths.extend (s : Paths) (row : Rows) (rd : Reg) (n : Word) : Option (Rows �
   (Sat.step (s.state row) (.imm .sll rd rd n)).bind fun t =>
   (Sat.step t (.imm .sra rd rd n)).map fun t => (t.row, s.having t)
 
+/-- `rd` gets what a load makes of the number in row `z`. -/
+def Paths.loaded (s : Paths) (row : Rows) (op : Load) (rd : Reg) (z : Nat) : Option (Rows × Paths) :=
+  match op with
+  | .byte => s.extend (setRow row rd z) rd 24#32
+  | .half => s.extend (setRow row rd z) rd 16#32
+  | _ => some (setRow row rd z, s)
+
 /-- A load from cells of one byte: `rd` is in a row that holds the number which they are together. -/
 def Paths.loadBytes (s : Paths) (row : Rows) (op : Load) (rd : Reg) (slots : List Slot) : Option (Rows × Paths) :=
   readyList (slots.map fun slot => row slot.number) fun xs =>
     match s.join xs with
-    | (z, s) => ready z fun z =>
-      match op with
-      | .byte => s.extend (setRow row rd z) rd 24#32
-      | .half => s.extend (setRow row rd z) rd 16#32
-      | _ => some (setRow row rd z, s)
+    | (z, s) => ready z fun z => s.loaded row op rd z
 
 /-- A `sw` to a cell of four bytes: the cell is in the row of `rs2`. -/
 def Paths.storeWord (s : Paths) (row : Rows) (op : Store) (rs2 : Reg) (slot : Slot) : Option (Rows × Paths) :=
@@ -235,6 +238,40 @@ theorem Paths.extend_holds {row row' : Rows} {r : Regs} {rd : Reg} {n : Word} {s
   exact ⟨_, (List.prefix_append ..).trans (List.prefix_append ..), sound2, rfl,
     fun i rows hr => (fits2 rows hr).row i, fun k hk => (step_behind hu hk).trans (step_behind ht hk)⟩
 
+theorem Paths.loaded_holds {op : Load} {rd : Reg} {row row' : Rows} {r : Regs} {z : Nat} {v : Word} {s' : Paths}
+    (sound : s.Sound vs course) (regs : ∀ i : Reg, Puts vs (row i.toNat) (read r i)) (hz : Puts vs z v)
+    (h : s.loaded row op rd z = some (row', s')) :
+    ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧
+      (∀ i : Reg, Puts vs' (row' i.toNat) (read (write r rd (op.extend v)) i)) ∧
+      ∀ k, 32 ≤ k → row' k = row k := by
+  have regs (i : Reg) : Puts vs (setRow row rd z i.toNat) (read (write r rd v) i) :=
+    fun rows hr => setRow_fits (fun i => regs i rows hr) (hz rows hr) i
+  have behind (k : Nat) (hk : 32 ≤ k) : setRow row rd z k = row k := setRow_behind _ _ _ hk
+  cases op with
+  | byte =>
+    obtain ⟨vs', le, sound', same, regs, others⟩ := extend_holds sound regs h
+    exact ⟨vs', le, sound', same, fun i => signed_byte _ ▸ read_extended .. ▸ regs i,
+      fun k hk => (others k hk).trans (behind k hk)⟩
+  | half =>
+    obtain ⟨vs', le, sound', same, regs, others⟩ := extend_holds sound regs h
+    exact ⟨vs', le, sound', same, fun i => signed_half _ ▸ read_extended .. ▸ regs i,
+      fun k hk => (others k hk).trans (behind k hk)⟩
+  | byteUnsigned | halfUnsigned | word =>
+    cases h
+    exact ⟨vs, List.prefix_rfl, sound, rfl, regs, behind⟩
+
+/-- The rows of these cells hold the bytes from address `a` on. -/
+theorem Found.rows {a : Word} {n : Nat} {slots : List Slot} {row : Rows} {mem : Mem}
+    (cell : ∀ i b m, course.cells[i]? = some (b, m) → Puts vs (row (32 + i)) (readMem mem b m))
+    (found : Found slots parts start.regs course.cells a n) :
+    HoldBytes vs (slots.map fun slot => row slot.number) mem a := by
+  intro k x hx
+  rw [List.getElem?_map] at hx
+  obtain ⟨slot, hslot, rfl⟩ := Option.map_eq_some_iff.1 hx
+  obtain ⟨hs, size, address⟩ := found.holds k slot hslot
+  have cell := cell _ _ _ hs.address
+  rwa [Nat.add_sub_cancel' hs.number, address, size, read_one] at cell
+
 theorem Paths.loadBytes_holds {op : Load} {rd : Reg} {a : Word} {slots : List Slot} {row : Rows} {s' : Paths}
     (sound : s.Sound vs course) (hp : p.Holds vs course here now)
     (found : Found slots parts start.regs course.cells a op.size) (h : s.loadBytes p.row op rd slots = some (row, s')) :
@@ -243,15 +280,8 @@ theorem Paths.loadBytes_holds {op : Load} {rd : Reg} {a : Word} {slots : List Sl
         (read (write now.regs rd (op.extend (readMem now.mem a op.size))) i)) ∧
       ∀ k, 32 ≤ k → row k = p.row k := by
   have few : op.size ≤ 4 := by cases op <;> decide
-  have bytes : HoldBytes vs (slots.map fun slot => p.row slot.number) now.mem a := by
-    intro k x hx
-    rw [List.getElem?_map] at hx
-    obtain ⟨slot, hslot, rfl⟩ := Option.map_eq_some_iff.1 hx
-    obtain ⟨hs, size, address⟩ := found.holds k slot hslot
-    have cell := hp.cell hs.address
-    rwa [Nat.add_sub_cancel' hs.number, address, size, read_one] at cell
   obtain ⟨vs1, le1, sound1, same1, hz⟩ :=
-    join_holds sound (by rwa [List.length_map, found.length]) bytes
+    join_holds sound (by rwa [List.length_map, found.length]) (found.rows fun _ _ _ => hp.cell)
   rw [List.length_map, found.length] at hz
   unfold Paths.loadBytes at h
   rw [readyList_eq] at h
@@ -259,21 +289,8 @@ theorem Paths.loadBytes_holds {op : Load} {rd : Reg} {a : Word} {slots : List Sl
   rename_i z s1 joined
   rw [joined] at sound1 same1 hz
   rw [Sat.ready_eq] at h
-  have regs (i : Reg) : Puts vs1 (setRow p.row rd z i.toNat) (read (write now.regs rd (readMem now.mem a op.size)) i) :=
-    fun rows hr => setRow_fits (fun i => (hp.reg i).mono le1 rows hr) (hz rows hr) i
-  have behind (k : Nat) (hk : 32 ≤ k) : setRow p.row rd z k = p.row k := setRow_behind _ _ _ hk
-  cases op with
-  | byte =>
-    obtain ⟨vs2, le2, sound2, same2, regs, others⟩ := extend_holds sound1 regs h
-    exact ⟨vs2, le1.trans le2, sound2, same2.trans same1,
-      fun i => signed_byte _ ▸ read_extended .. ▸ regs i, fun k hk => (others k hk).trans (behind k hk)⟩
-  | half =>
-    obtain ⟨vs2, le2, sound2, same2, regs, others⟩ := extend_holds sound1 regs h
-    exact ⟨vs2, le1.trans le2, sound2, same2.trans same1,
-      fun i => signed_half _ ▸ read_extended .. ▸ regs i, fun k hk => (others k hk).trans (behind k hk)⟩
-  | byteUnsigned | halfUnsigned | word =>
-    cases h
-    exact ⟨vs1, le1, sound1, same1, regs, behind⟩
+  obtain ⟨vs2, le2, sound2, same2, regs, others⟩ := loaded_holds sound1 (fun i => (hp.reg i).mono le1) hz h
+  exact ⟨vs2, le1.trans le2, sound2, same2.trans same1, regs, others⟩
 
 /-- The row of a cell is the one that was put there, and the others stay. -/
 theorem putAll_apply {slots : List Slot} {zs : List Nat} {row : Rows} {j : Nat} (long : slots.length = zs.length) :
@@ -293,6 +310,74 @@ theorem putAll_apply {slots : List Slot} {zs : List Nat} {row : Rows} {j : Nat} 
         · exact .inl ⟨0, slot, z, rfl, rfl, here.symm, same.trans (by rw [Rows.put_apply, ite_eq_left here])⟩
         · exact .inr ⟨fun other h => (List.mem_cons.1 h).elim (fun e => e ▸ here) (others other),
             same.trans (by rw [Rows.put_apply, ite_eq_right here])⟩
+
+/-- These cells have all of the `n` bytes from address `a` on, and code may store there. -/
+structure Covers (slots : List Slot) (parts : List Region) (r : Regs) (cells : List (Word × Nat)) (a : Word)
+    (n : Nat) : Prop where
+  holds : ∀ slot ∈ slots, slot.Holds parts r cells ∧ 0 < slot.store
+  byte : ∀ k < n, ∃ slot ∈ slots, ∃ j < slot.cell.size, a + .ofNat 32 k = slot.cell.address r + .ofNat 32 j
+
+theorem Found.covers {slots : List Slot} {r : Regs} {a : Word} {n : Nat} (found : Found slots parts r cells a n)
+    (store : ∀ slot ∈ slots, 0 < slot.store) : Covers slots parts r cells a n := by
+  refine ⟨fun slot hs => ?_, fun k hk => ?_⟩
+  · obtain ⟨k, hk⟩ := List.getElem?_of_mem hs
+    exact ⟨(found.holds k slot hk).1, store slot hs⟩
+  · have hslot := List.getElem?_eq_getElem (found.length.symm ▸ hk)
+    obtain ⟨_, size, address⟩ := found.holds k _ hslot
+    exact ⟨_, List.mem_of_getElem? hslot, 0, size ▸ Nat.one_pos, by rw [address, BitVec.add_zero]⟩
+
+theorem Slot.Holds.covers {slot : Slot} {r : Regs} (hs : slot.Holds parts r cells) (store : 0 < slot.store) :
+    Covers [slot] parts r cells (slot.cell.address r) slot.cell.size :=
+  ⟨fun _ h => List.mem_singleton.1 h ▸ ⟨hs, store⟩, fun k hk => ⟨slot, .head _, k, hk, rfl⟩⟩
+
+/-- A store there leaves all bytes behind the cells as they are. -/
+theorem Covers.far {slots : List Slot} {r : Regs} {mem : Mem} {a x : Word} {n : Nat}
+    (covers : Covers slots parts r cells a n) {address : Word}
+    (far : ∀ cell ∈ cells, cell.2 ≤ (address - cell.1).toNat) : writeMem mem a x n address = mem address := by
+  refine write_other _ _ _ _ n fun k hk => ?_
+  obtain ⟨slot, member, j, hj, address⟩ := covers.byte k hk
+  exact address ▸ ne_of_far (far _ (List.mem_of_getElem? (covers.holds slot member).1.address)) hj
+
+/-- Where a store puts its number, and all other bytes. `zs` are the rows with what is in the cells behind it. -/
+theorem putAll_holds {slots : List Slot} {zs : List Nat} {row : Rows} {r : Regs} {mem : Mem} {a x : Word} {n : Nat}
+    (cell : ∀ i b m, cells[i]? = some (b, m) → Puts vs (row (32 + i)) (readMem mem b m))
+    (covers : Covers slots parts r cells a n) (long : slots.length = zs.length)
+    (new : ∀ (k : Nat) (slot : Slot) (z : Nat), slots[k]? = some slot → zs[k]? = some z →
+      Puts vs z (readMem (writeMem mem a x n) (slot.cell.address r) slot.cell.size)) :
+    (∀ i b m, cells[i]? = some (b, m) →
+        Puts vs (putAll slots zs row (32 + i)) (readMem (writeMem mem a x n) b m)) ∧
+      ∀ address, (∀ cell ∈ cells, cell.2 ≤ (address - cell.1).toNat) → writeMem mem a x n address = mem address := by
+  refine ⟨fun i b m hi => ?_, fun _ => covers.far⟩
+  · rcases putAll_apply (row := row) (j := 32 + i) long with ⟨k, slot, z, hslot, hz, number, same⟩ | ⟨others, same⟩
+    · have at_cell := (covers.holds _ (List.mem_of_getElem? hslot)).1.address
+      rw [number, Nat.add_sub_cancel_left, hi] at at_cell
+      cases at_cell
+      exact same ▸ new k slot z hslot hz
+    · rw [same, read_same fun j hj => write_other _ _ _ _ n fun k hk => ?_]
+      · exact cell i b m hi
+      · obtain ⟨slot, member, j', hj', address⟩ := covers.byte k hk
+        obtain ⟨hs, store⟩ := covers.holds slot member
+        have ne : i ≠ slot.number - 32 := fun e => others slot member (by rw [e, Nat.add_sub_cancel' hs.number])
+        have ⟨far, far'⟩ := hs.apart store i b m ne hi
+        exact address ▸ ne_of_apart far' far hj hj'
+
+/-- The registers are not among the cells that a store changes. -/
+theorem putAll_reg {slots : List Slot} {zs : List Nat} {row : Rows} {r : Regs} {a : Word} {n : Nat}
+    (covers : Covers slots parts r cells a n) (long : slots.length = zs.length) (i : Reg) :
+    putAll slots zs row i.toNat = row i.toNat := by
+  rcases putAll_apply (row := row) (j := i.toNat) long with ⟨k, slot, _, hslot, _, number, _⟩ | ⟨_, same⟩
+  · exact absurd (number ▸ (covers.holds _ (List.mem_of_getElem? hslot)).1.number) (Nat.not_le.2 i.isLt)
+  · exact same
+
+/-- The bytes of a number, in the cells where a store puts them. -/
+theorem Found.new {slots : List Slot} {zs : List Nat} {r : Regs} {mem : Mem} {a x : Word} {n : Nat}
+    (found : Found slots parts r cells a n) (few : n ≤ 4)
+    (bytes : ∀ j z, zs[j]? = some z → Puts vs z (byteOf x j)) (k : Nat) (slot : Slot) (z : Nat)
+    (hslot : slots[k]? = some slot) (hz : zs[k]? = some z) :
+    Puts vs z (readMem (writeMem mem a x n) (slot.cell.address r) slot.cell.size) := by
+  obtain ⟨_, size, address⟩ := found.holds k slot hslot
+  rw [size, address, read_one, write_byte _ _ _ few (found.length ▸ (List.getElem?_eq_some_iff.1 hslot).1)]
+  exact bytes k z hz
 
 theorem Paths.storeBytes_holds {rs2 : Reg} {a : Word} {n : Nat} {slots : List Slot} {row : Rows} {s' : Paths}
     (sound : s.Sound vs course) (hp : p.Holds vs course here now)
@@ -323,37 +408,9 @@ theorem Paths.storeBytes_holds {rs2 : Reg} {a : Word} {n : Nat} {slots : List Sl
       cases four : slots.length.beq 4 with
       | false => exact ⟨sound1, rfl⟩
       | true => exact remember_holds sound1 (long.trans (Nat.eq_of_beq_eq_true four)) ((hp.reg rs2).mono le1) bytes
-    refine ⟨vs1, le1, after.1, after.2.trans same1, fun i => ?_, fun i b m hi => ?_, fun address far => ?_⟩
-    · rcases putAll_apply (row := p.row) (j := i.toNat) long.symm with ⟨k, slot, _, hslot, _, number, _⟩ | ⟨_, same⟩
-      · exact absurd (number ▸ (found.holds k slot hslot).1.number) (Nat.not_le.2 i.isLt)
-      · exact same ▸ (hp.reg i).mono le1
-    · rcases putAll_apply (row := p.row) (j := 32 + i) long.symm with
-        ⟨k, slot, z, hslot, hz, number, same⟩ | ⟨others, same⟩
-      · obtain ⟨hs, size, address⟩ := found.holds k slot hslot
-        have cell := hs.address
-        rw [number, Nat.add_sub_cancel_left, hi, address, size] at cell
-        cases cell
-        have hk : k < n := found.length ▸ (List.getElem?_eq_some_iff.1 hslot).1
-        rw [same, read_one, write_byte _ _ _ few hk]
-        exact bytes k z hz
-      · rw [same, read_same fun j hj => write_other _ _ _ _ n fun k hk => ?_]
-        · exact (hp.cell hi).mono le1
-        · have hk : k < slots.length := found.length ▸ hk
-          have hslot := List.getElem?_eq_getElem hk
-          obtain ⟨hs, _, address⟩ := found.holds k _ hslot
-          have store := List.all_eq_true.1 ok _ (List.mem_of_getElem? hslot)
-          have ne : i ≠ slots[k].number - 32 := fun e =>
-            others _ (List.mem_of_getElem? hslot) (by rw [e, Nat.add_sub_cancel' hs.number])
-          have far := (hs.apart (Nat.le_of_ble_eq_true store) i b m ne hi).2
-          rw [address] at far
-          exact (ne_of_far far hj).symm
-    · refine write_other _ _ _ _ n fun k hk => ?_
-      have hk : k < slots.length := found.length ▸ hk
-      obtain ⟨hs, size, address⟩ := found.holds k _ (List.getElem?_eq_getElem hk)
-      have far := far _ (List.mem_of_getElem? hs.address)
-      rw [address, size] at far
-      have := ne_of_far far Nat.one_pos
-      rwa [BitVec.add_zero] at this
+    have covers := found.covers fun slot hs => Nat.le_of_ble_eq_true (List.all_eq_true.1 ok slot hs)
+    exact ⟨vs1, le1, after.1, after.2.trans same1, fun i => (putAll_reg covers long.symm i).symm ▸ (hp.reg i).mono le1,
+      putAll_holds (fun i b m hi => (hp.cell hi).mono le1) covers long.symm (found.new few bytes)⟩
 
 /-- What the run does at a load or store, and the rows with its numbers behind it. -/
 theorem Paths.access_holds {i : Instr} {row : Rows} {s' : Paths} (sound : s.Sound vs course)
@@ -430,28 +487,14 @@ theorem Paths.access_holds {i : Instr} {row : Rows} {s' : Paths} (sound : s.Soun
         split at h
         · rw [Sat.ready_eq] at h
           cases h
+          have covers := hs.covers (Nat.lt_of_lt_of_le (by decide) enough)
           have size : slot.cell.size = 4 := by rw [Cell.size, word, Bool.cond_true]
-          have number := hs.number
-          have at_cell := hs.address
-          have apart := hs.apart (Nat.lt_of_lt_of_le (by decide) enough)
-          rw [address, size] at at_cell apart
-          refine ⟨vs, now', List.prefix_rfl, sound, rfl, step, fun address ha => ?_,
-            holds_rows (fun i => ?_) fun i a n ha => ?_⟩
-          · -- no other byte changes
-            have := ha _ (List.mem_of_getElem? at_cell)
-            exact write_other _ _ _ _ _ fun _ hk => ne_of_far this hk
-          · have : i.toNat ≠ slot.number := Nat.ne_of_lt (Nat.lt_of_lt_of_le i.isLt number)
-            simp only [Rows.put_apply, ite_eq_right this]
-            exact hp.reg i
-          · simp only [Rows.put_apply]
-            by_cases same : i = slot.number - 32
-            · subst same
-              cases Option.some.inj (ha.symm.trans at_cell)
-              rw [ite_eq_left (Nat.add_sub_cancel' number)]
-              exact read_write_four .. ▸ hp.reg rs2
-            · have rest := read_write_apart now.mem (read now.regs rs2) (apart i a n same ha).2 (apart i a n same ha).1
-              rw [ite_eq_right fun h => same ((Nat.add_sub_cancel_left ..).symm.trans (congrArg (· - 32) h))]
-              exact rest.symm ▸ hp.cell ha
+          rw [address, size] at covers
+          have ⟨cell, far⟩ := putAll_holds (x := read now.regs rs2) (zs := [p.row rs2.toNat])
+            (fun _ _ _ => hp.cell) covers rfl fun
+              | 0, _, _, rfl, rfl => by rw [address, size, read_write_four]; exact hp.reg rs2
+          exact ⟨vs, now', List.prefix_rfl, sound, rfl, step, far,
+            holds_rows (fun i => (putAll_reg (zs := [p.row rs2.toNat]) covers rfl i).symm ▸ hp.reg i) cell⟩
         · cases h
       | false =>
         rw [word, Bool.cond_false] at h
