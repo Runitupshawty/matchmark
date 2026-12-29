@@ -334,20 +334,39 @@ def withCalls (dir same : FilePath) : IO Result := do
     check s!"builds does not take it: {built.1}" (built.2 == 3 && built.1.startsWith "error\n"),
     check s!"claim does not take it: {claimed.1}" (claimed.2 == 3 && claimed.1.startsWith "error\n")]
 
-/-- The claim about a compiled function with a stack frame names the frame, and `compare` proves it. -/
+/-- The claims about compiled functions name their stack frames, and `compare` answers them. -/
 def stackFrames (dir : FilePath) : IO Result := do
   let claim (name : String) := Elf.claim "Tests/data/elf-frames-old.elf" "Tests/data/elf-frames-new.elf" name
-  let path := dir / "frame-blank.json"
-  let text ← claim "blank"
-  IO.FS.writeFile path text
-  let written ← IO.ofExcept (Json.parse text)
-  let field (key : String) := (written.getObjVal? key).toOption.map (·.compress)
+  -- the frame that the claim names, with the offset and the size of its memory
+  let named (name : String) (bytes : Nat) : IO Result := do
+    let text ← claim name
+    let written ← IO.ofExcept (Json.parse text)
+    let field (key : String) := (written.getObjVal? key).toOption.map (·.compress)
+    let memory := s!"[\{\"access\":\"scratch\",\"at\":\"sp\",\"bytes\":{bytes},\"name\":\"stack\"," ++
+      s!"\"offset\":-{bytes}}]"
+    return check s!"a frame of {bytes} bytes for {name}\n{text}" (field "format" == some "2" &&
+      field "memory" == some memory && field "assume" == some "[{\"multipleOf\":16,\"register\":\"sp\"}]")
+  let answered (name word : String) (code : UInt32) (mentions : String) : IO Result := do
+    let path := dir / s!"frame-{name}.json"
+    IO.FS.writeFile path (← claim name)
+    return expect s!"the function {name}" (← respond ["compare", path.toString]) word code mentions
+  -- without a frame the claim is written exactly like this
+  let without (name : String) (left right : List String) : IO Result := do
+    let text ← claim name
+    let want := (Json.mkObj [("format", toJson (1 : Nat)), ("processor", "rv32i"), ("left", toJson left),
+      ("right", toJson right), ("mayDiffer", toJson ["a1-a7", "t0-t6"])]).pretty ++ "\n"
+    return check s!"no frame for {name}\n{text}" (text == want)
   return .all [
-    check s!"a frame of 16 bytes\n{text}" (field "format" == some "2" &&
-      field "memory" == some
-        "[{\"access\":\"scratch\",\"at\":\"sp\",\"bytes\":16,\"name\":\"stack\",\"offset\":-16}]" &&
-      field "assume" == some "[{\"multipleOf\":16,\"register\":\"sp\"}]"),
-    expect "a function with a frame" (← respond ["compare", path.toString]) "equivalent" 0]
+    ← named "blank" 16, ← answered "blank" "equivalent" 0 "16 bytes from sp - 16",
+    -- the old code stores at the `sp` of the start, which is not part of the frame
+    ← named "above" 16, ← answered "above" "unknown" 2 "stores to the four bytes at sp",
+    -- frames of 16 and 32 bytes; the two sides leave other numbers in them
+    ← named "sizes" 32, ← answered "sizes" "equivalent" 0 "32 bytes from sp - 32",
+    ← named "twice" 48, ← answered "twice" "equivalent" 0 "48 bytes from sp - 48",
+    ← without "plain" ["00151513", "00008067"] ["00a50533", "00008067"],
+    ← without "byregister" ["ff000293", "00510133", "00a12023", "00012503", "40510133", "00008067"]
+      ["ff010113", "01010113", "00008067"],
+    ← named "unrestored" 16, ← answered "unrestored" "different" 1 "  sp is 0x"]
 
 /-- Checks build-comparison command outputs and exit codes. -/
 def buildCommands : IO Result := do
