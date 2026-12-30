@@ -170,6 +170,18 @@ def Body.of (pieces : List Calls.Piece) (isFunction : Nat → Bool) : Body := Id
     lines := lines.push { address, code, decoded, reads, writes, ways }
   return { pieces, lines, astray := astray.reverse }
 
+/-- Where the jumps and branches of code lead that begins at this address, and with `calls` its calls too. -/
+def jumps (start : Nat) (code : List Encoded) (calls : Bool := false) : List Nat := Id.run do
+  let mut found := []
+  let mut address := start
+  for i in code do
+    match i.decode, Calls.callOffset i with
+    | some (.branch _ _ _ offset), _ | some (.jump offset), _ => found := away address offset :: found
+    | none, some offset => if calls then found := away address offset :: found
+    | _, _ => pure ()
+    address := address + i.size
+  return found
+
 /-- The code of the function at an address, or why it cannot be read. -/
 def Places.body (p : Places) (space address : Nat) : Parse Body := do
   let some symbols := p.at_[(space, address)]? | throw "no function begins there"
@@ -182,20 +194,36 @@ def Places.body (p : Places) (space address : Nat) : Parse Body := do
   let mut pieces := [start]
   -- each round adds one cold part
   for _ in p.cold do
-    let outside := pieces.flatMap fun piece => Id.run do
-      let mut found := []
-      let mut at_ := piece.start.toNat
-      for code in piece.code do
-        match code.decode with
-        | some (.branch _ _ _ offset) | some (.jump offset) => found := away at_ offset :: found
-        | _ => pure ()
-        at_ := at_ + code.size
-      return found
+    let outside := pieces.flatMap fun piece => jumps piece.start.toNat piece.code
     let taken := pieces.map (·.start.toNat)
     let some cold := p.cold.find? fun s => p.file.space s == space && !taken.contains s.address &&
       outside.any (fun a => s.address ≤ a && a < s.address + s.size) | break
     pieces := pieces ++ [← read cold]
   return Body.of pieces isFunction
+
+/--
+For the name of each cold part, the name of the function that it belongs to. The name of the part alone does not show
+that: its code is in the claim about the function, and nothing but the code of that claim leads there.
+-/
+def Places.partOf (p : Places) : Parse (Std.HashMap String String) := do
+  if p.cold.isEmpty then return {}
+  let functions ← p.file.symbols 2
+  let ways := functions.flatMap fun s => match p.file.code s with
+    | .error _ => #[]
+    | .ok code => (jumps s.address code true).toArray.filterMap fun target =>
+        if s.address ≤ target && target < s.address + s.size then none else some (s, target)
+  let mut result := {}
+  for part in p.cold do
+    let owner := (part.name.splitOn ".cold").headD ""
+    let space := p.file.space part
+    unless functions.any (fun s => s.name == owner && p.file.space s == space) do continue
+    let some address := p.address space owner | continue
+    let .ok body := p.body space address | continue
+    let own := body.pieces.map (·.start.toNat)
+    if own.contains part.address && ways.all fun (from_, target) => own.contains from_.address ||
+        p.file.space from_ != space || target < part.address || part.address + part.size ≤ target then
+      result := result.insert part.name owner
+  return result
 
 /-! ## What one function does -/
 

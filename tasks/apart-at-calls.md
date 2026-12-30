@@ -2,7 +2,7 @@
 title: Prove that the memory of a called function is apart
 milestone: 5
 order: 72
-status: open
+status: done
 needs: prove-calls
 size: small
 touches: Matchmark/Prove/Sat/CallDemand.lean, Matchmark/Prove/Sat/CallEvent.lean, Matchmark/Prove/CallLook.lean, Tests/CallEquivalent.lean
