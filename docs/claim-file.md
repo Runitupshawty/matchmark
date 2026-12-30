@@ -188,7 +188,7 @@ if the claim does not say that they are separate.
 
 `multipleOf` also counts for code that uses no memory: `andi a0, a0, 3` and `li a0, 0` are
 [`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof uses `apart` only for
-loads and stores. If code compares two addresses, and the results are the same just because the parts there
+loads and stores, and for the conditions of [called functions](#claims-with-calls). If code compares two addresses, and the results are the same just because the parts there
 are apart, the answer is `unknown`, and the reason names the condition.
 
 ### Given numbers

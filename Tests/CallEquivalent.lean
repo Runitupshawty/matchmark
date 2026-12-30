@@ -142,6 +142,9 @@ inductive Expected
 /-- `p` and `q` do not point to one number. -/
 def notOne : List Cond := [.apart ⟨10#5, 0#32, 4, .write⟩ ⟨11#5, 0#32, 4, .write⟩]
 
+/-- The eight bytes from `p` and from `q` do not share one. -/
+def apartEight : List Cond := [.apart ⟨10#5, 0#32, 8, .read⟩ ⟨11#5, 0#32, 8, .read⟩]
+
 /-- Pairs and what the search finds for them -/
 def table : List (String × Calls.Claim × Expected) := [
   ("return g(2 * x) + 1 with a shift and with an addition", twice, .proof),
@@ -231,6 +234,20 @@ def table : List (String × Calls.Claim × Expected) := [
   ("two stores in the other order, where p is perhaps q", otherStoreOrder [], .reason "4 bytes from a0"),
   ("two stores in the other order, where p is not q", otherStoreOrder notOne, .proof),
   ("ten calls of g(&x)", tenLocal, .proof),
+  ("a copy from the memory of the caller to a local array", copyIn copy, .proof),
+  ("the same with another calculation after it", copyInOther, .difference),
+  ("a copy from one local array to another", copyLocal copy, .proof),
+  ("the same with another number in the first one", copyLocalOther, .difference),
+  ("a copy of 12 bytes from one local array of 8 to another", copyLocal (copy 12),
+    .reason "At call 1, of g, the proof does not show the condition no byte in both the 12 bytes"),
+  ("a condition that only parts of 12 bytes break", copyLocal { copy with assume := (copy 12).assume },
+    .reason "At call 1, of g, the proof does not show the condition no byte in both the 12 bytes"),
+  ("a copy to the next place of the same array", copyOverlap copy,
+    .reason "At call 1, of g, the proof does not show the condition no byte in both the 8 bytes"),
+  ("the same without a condition", copyOverlap { copy with assume := [] }, .proof),
+  ("a copy from *p to *q, where p is perhaps q", copyBetween [],
+    .reason "At call 1, of g, the proof does not show the condition no byte in both the 8 bytes"),
+  ("a copy from *p to *q, where they are apart", copyBetween apartEight, .proof),
   ("a call for x below 0", behindCondition, .proof),
   ("a call for x below 0 and one for x up to 0", otherCondition, .difference),
   ("a loop with ten calls", tenRounds, .proof),
