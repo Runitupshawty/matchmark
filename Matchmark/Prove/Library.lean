@@ -60,6 +60,7 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/Memory.lean", include_str "Sat/Memory.lean"),
   ("Matchmark/Prove/Sat/Total.lean", include_str "Sat/Total.lean"),
   ("Matchmark/Prove/Sat/Mix.lean", include_str "Sat/Mix.lean"),
+  ("Matchmark/Prove/Sat/Span.lean", include_str "Sat/Span.lean"),
   ("Matchmark/Prove/Sat/Step.lean", include_str "Sat/Step.lean"),
   ("Matchmark/Prove/Sat/Place.lean", include_str "Sat/Place.lean"),
   ("Matchmark/Prove/Sat/Bytes.lean", include_str "Sat/Bytes.lean"),
