@@ -261,6 +261,19 @@ asked again. If this drops the same value from a register on each side, the sear
 count of the words that are 7 is 0 on both sides in every test run, and the same on both sides in any other run. The
 [design](design/beyond-straight-line.md#loops-without-a-known-limit) says more.
 
+Before it writes a proof, the search tries the statement once more: it starts both loops where no step is left, with any
+values in the registers that the statement leaves open. If a compared register then differs at the end, no proof can
+come from this statement, and the answer names the register.
+
+These changes to a loop get `unknown`, because no round of one side goes with a round of the other:
+
+- one loop split in two, or two joined into one;
+- work done in blocks, such as four words in a round with a second loop for the words that are left;
+- rounds in another order, such as from both ends to the middle. A sum from the last word to the first is
+  [covered](../examples/sum-forward-backward/README.md).
+
+The answer names the instruction at which each loop starts.
+
 ### Using decisions again
 
 The search remembers by which condition it chose between which two rows,
@@ -371,11 +384,16 @@ one in the word that one side leaves out, and the input for
 
 ### Arm code
 
-Arm code has no clauses of its own. Each Arm instruction is written down as a few of the calculations that
-RISC-V has, one for its result and some for the flags, and from then on everything is the same: the rows,
-the clauses, the reuse of earlier results and the comparison at the end. A theorem says that these
-calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero, one
-that stays free for the address to return to, `r0` to `lr`, one for each flag, and some for numbers on the way.
+Arm code has no clauses of its own. It is turned into RISC-V code that does the same, its *image*
+(`Prove/ArmImage.lean`), and from then on everything is as for RISC-V: the ways through branches and loops, the rows,
+the clauses, the reuse of earlier results and the comparison at the end. Each Arm instruction becomes a few
+calculations, one for its result and some for the flags. A theorem says that the Arm code returns with exactly what
+its image returns with. The image needs 32 registers, as every RISC-V code: a zero, one for the address to return to,
+`r0` to `lr`, one for each flag, and some for numbers on the way.
+
+A branch with a condition works out in one register whether the condition holds, and then needs one RISC-V branch. A
+loop is followed as many rounds as an input needs, as [on RISC-V](#loops). A proof about a loop without a limit needs
+[another kind of proof](#loops-in-step), which there is only for RISC-V code.
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
 bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a
@@ -385,8 +403,8 @@ byte or a halfword is a mask, or a shift up and a shift back with the sign. Reve
 
 A flag is one bit of its row: the highest bit for N, C and V, because the sign of a number is there and the
 last carry too, and the lowest bit for Z. At the end the other bits of these rows are set to zero, so that
-they can be compared like any other register. If the claim does not compare flags and no instruction reads C,
-nothing is calculated for them. Two details of the flags:
+they can be compared like any other register. A flag is calculated only where a later instruction or branch can
+read it before it is set again, or where it is compared at the end. Two details of the flags:
 
 - C after `subs` says that nothing was borrowed. The clauses take `a - b` as `a + ~b + 1`, whose carry says
   just that.
@@ -398,18 +416,19 @@ nothing is calculated for them. Two details of the flags:
 `mov` and `add` copy or add whole rows. One that writes `sp` then masks its row with `0xfffffffc`, as the
 processor clears the lowest two bits.
 
-`bx lr` returns only if the lowest bit of `lr` is one. So the last clause also says that this bit could be
-zero at the end of either side, and the clauses contradict each other only if the conditions of the claim rule
-that out. The final values of `lr` are compared like the other registers, so the two sides return to the same
-place. If the lowest bit is all that is missing, the answer is `unknown` and says so.
+`bx` returns only if the lowest bit of its register is one. The image puts that register into the one for the
+address to return to. So the last clause also says that this bit could be zero at the end of either side, and the
+clauses contradict each other only if the conditions of the claim rule that out. The two addresses are compared like
+the other registers, so the two sides return to the same place. If the lowest bit is all that is missing, the answer
+is `unknown` and says so.
 
 The clauses let `sp` hold any value at the start. If the solver finds a difference only with an `sp` that is
 not a multiple of four, it is asked again with bits 0 and 1 of `sp` fixed to zero. If the clauses then
 contradict each other, the answer is `unknown` and names the two conditions that the claim is missing.
 
-Covered are the instructions of the [Arm model](../Matchmark/Trusted/Armv6M.lean), up to the first `bx lr`.
-Code with a branch, or that returns through another register, has no clauses. If the search for a difference finds
-none there, the answer is `unknown` and names that instruction.
+Covered are the instructions of the [Arm model](../Matchmark/Trusted/Armv6M.lean). Code that no input gets to can be
+anything. If an input gets to an instruction that is not covered, or never to a return, the answer is `unknown` and
+names the input and the instruction.
 
 ### From the solver's answer to a proof
 
@@ -446,8 +465,8 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `CallWays.lean` | Code with calls: the two ways behind a branch, and which runs a goal is about |
 | `CallWalk.lean` | Code with calls: both sides from call to call, along all their ways |
 | `CallProblem.lean` | What `Check.lean` does, for a claim with calls |
-| `Arm.lean` | Arm instructions as calculations that already have clauses, and the proof that these do the same |
-| `ArmCheck.lean` | What `Check.lean` does, for an Arm claim. It takes the comparison at the end from there |
+| `Arm.lean` | Arm instructions as RISC-V calculations, and the proof that these do the same |
+| `ArmCheck.lean` | What `Check.lean` does, for an Arm claim and the images of its code |
 | `Turns.lean` | Says in which order to go through code with loops that go back from several places. It needs no proof |
 | `Apart.lean` | Finds out which ways have to stay apart, and which results need two ways, so that each address is known. It needs no proof |
 | `Plan.lean` | Decides from test runs how far to follow a loop, and collects the cells and tables of memory. It needs no proof |

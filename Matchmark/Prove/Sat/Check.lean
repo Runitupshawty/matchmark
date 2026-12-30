@@ -22,7 +22,8 @@ there is no problem at all, and so no proof.
 theorem and the resolution steps that end with an empty clause.
 
 How the results are compared at the end does not depend on the processor: `compare` adds the clauses for
-it, and `compare_same` says what a contradiction means. `ArmCheck` uses both as well.
+it, and `compare_same` says what a contradiction means. `ArmCheck` uses both as well, and follows the RISC-V images
+of Arm code with `side_fits`.
 -/
 
 set_option autoImplicit false

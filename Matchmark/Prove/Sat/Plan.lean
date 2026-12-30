@@ -42,6 +42,12 @@ structure Plans where
   right : Plan
   deriving DecidableEq, Repr
 
+/-- A plan as Lean source. -/
+def Plan.source (p : Plan) : String :=
+  let part (a : Apart) := s!"⟨{a.first}, {a.last}, {a.reg}, {a.down}⟩"
+  let table (t : Table) := s!"⟨{t.index}, {t.reg.toNat}#5, {t.first.toNat}#32, {t.count}⟩"
+  s!"⟨{p.steps}, {p.turns}, {p.apart.map part}, {p.split}, {p.tables.map table}⟩"
+
 /-- A test run on its way: the next instruction, what registers and memory hold, and the steps so far. -/
 private structure Run where
   input : Input

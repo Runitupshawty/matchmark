@@ -2,20 +2,20 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Sat.Arm
+import Matchmark.Prove.ArmImage
 import Matchmark.Prove.Sat.Check
 
 /-!
 # From a computed answer to a proof about an Arm claim
 
-What `Check` does for RISC-V, for the calculations that `Arm` makes of Arm code. Both use the same rows,
-the same clauses for each calculation, and the same comparison at the end. Only the start differs, because
-a condition can also be about one bit or a flag, and Arm code with branches is not covered.
+What `Check` does for RISC-V, for the images that `ArmImage` makes of Arm code. Both follow the code in the same way,
+have the same rows and clauses, and compare the same at the end. The start differs, because a condition can also be
+about one bit or a flag.
 
-`bx lr` returns only if the lowest bit of `lr` is one when it runs. So the clause for the comparison also
-says that it could be zero at the end of either side, and a proof is found only if that is ruled out. `lr`
-always counts: with its lowest bit one on both sides, the two return addresses are the same exactly when the
-two values of `lr` are.
+`bx` returns only if the lowest bit of its register is one. The image puts that register into `x1` before it returns.
+So the clause for the comparison also says that this bit could be zero at the end of either side, and a proof is found
+only if that is ruled out. `x1` always counts: with its lowest bit one on both sides, the two return addresses are the
+same exactly when the two values of `x1` are.
 -/
 
 set_option autoImplicit false
@@ -47,51 +47,46 @@ def start (assume : List Armv6M.Cond) : State :=
   let s := Sat.start 32 (limits assume)
   { s with known := knownBits s.row assume ++ s.known }
 
-/-- The link register. -/
-abbrev lr : Armv6M.Reg := ⟨14, by decide⟩
-
-/-- Does calculations one after the other. -/
-def calculate : List RV32.Instr → State → Option State
-  | [], s => some s
-  | i :: rest, s =>
-    match step s i with
-    | none => none
-    | some s => ready s.next fun next => calculate rest { s with next }
-
-/-- The registers that count: `lr`, which gives the return address, those that may not differ and, if the claim
+/-- The registers that count: `x1`, which gives the return address, those that may not differ and, if the claim
 compares them, the flags. -/
 def counts (c : Armv6M.Claim) (i : Nat) : Bool :=
-  (2 ≤ i && i ≤ 16 && (i == 16 || !c.mayDiffer.any fun reg => reg.val + 2 == i)) ||
+  i == 1 || (2 ≤ i && i ≤ 16 && !c.mayDiffer.any fun reg => reg.val + 2 == i) ||
     (c.compareFlags && 17 ≤ i && i ≤ 20)
 
-/-- Whether the calculations follow the flags: the claim compares them, or an instruction takes C in. -/
-def follows (c : Armv6M.Claim) : Bool :=
-  c.compareFlags || (c.left ++ c.right).any fun w => (Armv6M.decode w).any readsCarry
+/-- There are only registers and no cells of memory. -/
+def layout : Layout := { width := 32, slots := .empty }
 
-/-- The clauses for an Arm claim. They contradict each other if it holds. -/
-def problem (c : Armv6M.Claim) : Option Problem :=
-  match calculations (follows c) c.left c.align 0 c.left, calculations (follows c) c.right c.align 0 c.right with
-  | some left, some right =>
+/-- Both sides at their ends: the places behind the last instructions, all others, and what is known by then. -/
+structure Sides where
+  left : Place
+  right : Place
+  others : List Place
+  last : Paths
+
+/-- Follows the images of both sides, each by its plan. -/
+def sides (c : Armv6M.Claim) (left right : Plan) : Option Sides :=
+  match ArmImage.image c.left c.align c.compareFlags, ArmImage.image c.right c.align c.compareFlags with
+  | some l, some r =>
     let s := start c.assume
-    match calculate left s with
+    match side l.code layout left s .empty with
     | none => none
     | some a =>
       -- the right side starts with the same registers, and may use what the left side calculated
-      match calculate right { a with row := s.row } with
+      match side r.code layout right (a.state s.row) a.facts with
       | none => none
       | some b =>
-        some (compare 32 (counts c) [⟨a.row (place lr).toNat, 0, false⟩, ⟨b.row (place lr).toNat, 0, false⟩]
-          a.row b.row b.next b.families b.known)
+        match a.ended l.code, b.ended r.code with
+        | some (p, lefts), some (q, rights) => some ⟨p, q, lefts ++ rights, b⟩
+        | _, _ => none
   | _, _ => none
 
-/-- The rows that hold `lr` at the end of the left side and of the right side, as in `problem`. -/
-def endRows (c : Armv6M.Claim) : Option (Nat × Nat) := do
-  let left ← calculations (follows c) c.left c.align 0 c.left
-  let right ← calculations (follows c) c.right c.align 0 c.right
-  let s := start c.assume
-  let a ← calculate left s
-  let b ← calculate right { a with row := s.row }
-  return (a.row (place lr).toNat, b.row (place lr).toNat)
+/-- The clauses for an Arm claim, with each side followed by its plan. They contradict each other if it holds. -/
+def problem (c : Armv6M.Claim) (left right : Plan) : Option Problem :=
+  match sides c left right with
+  | none => none
+  | some ⟨p, q, others, b⟩ =>
+    some (compare 32 (counts c) (⟨p.row 1, 0, false⟩ :: ⟨q.row 1, 0, false⟩ :: others.map (·.guard))
+      p.row q.row b.next b.families b.known)
 
 /-! ## Why this is right -/
 
@@ -130,81 +125,62 @@ theorem start_rows {assume : List Armv6M.Cond} {s : Armv6M.State} (hs : ∀ cond
       exact this
   · exact fits.known k hk
 
-theorem calculate_fits {is : List RV32.Instr} {s s' : State} {vs : List Word} {r : RV32.Regs}
-    (h : calculate is s = some s') (next : s.next = vs.length)
-    (fits : ∀ rows, Starts vs rows → s.Fits rows r) :
-    ∃ vs', vs <+: vs' ∧ s'.next = vs'.length ∧
-      ∀ rows, Starts vs' rows → s'.Fits rows (is.foldl RV32.exec r) := by
-  induction is generalizing s vs r with
-  | nil =>
-    cases h
-    exact ⟨vs, List.prefix_rfl, next, fits⟩
-  | cons i rest ih =>
-    simp only [calculate, ready_eq] at h
-    split at h
-    · cases h
-    · rename_i t ht
-      have le : vs <+: vs ++ newRows r i := List.prefix_append ..
-      have done (rows : Nat → Word) (hrows : Starts (vs ++ newRows r i) rows) :=
-        step_fits ht (fits rows (hrows.of_prefix le)) fun j hj => next ▸ hrows.behind hj
-      obtain ⟨vs', le', next', fits'⟩ := ih h
-        (by rw [(done _ (starts_getD _)).2, next, List.length_append]) fun rows hrows => (done rows hrows).1
-      exact ⟨vs', le.trans le', next', fits'⟩
-
-/-- What a contradiction means if the places are the 32 registers. -/
-theorem registers_same {counts : Nat → Bool} {others : List Lit} {a b : Nat → Nat} {next : Nat}
-    {families : List Family} {known : List Known} {vs : List Word} {ra rb : RV32.Regs}
-    (contradiction : ∀ rows,
-      (∀ f ∈ (compare 32 counts others a b next families known).families, f.Holds rows) →
-      (∀ k ∈ (compare 32 counts others a b next families known).known, k.Holds rows) → False)
-    (hnext : next = vs.length) (hfamilies : ∀ rows, Starts vs rows → ∀ f ∈ families, f.Holds rows)
-    (hknown : ∀ rows, Starts vs rows → ∀ k ∈ known, k.Holds rows)
-    (rowa : ∀ i : RV32.Reg, Puts vs (a i.toNat) (RV32.read ra i))
-    (rowb : ∀ i : RV32.Reg, Puts vs (b i.toNat) (RV32.read rb i)) :
-    (∀ l ∈ others, ¬ Settles vs l true) ∧
-      ∀ i : RV32.Reg, counts i.toNat = true → RV32.read ra i = RV32.read rb i := by
-  have number (i : Nat) (hi : i < 32) : (BitVec.ofNat 5 i).toNat = i := by simp; omega
-  obtain ⟨returned, same⟩ := compare_same (va := fun i => RV32.read ra (.ofNat 5 i))
-    (vb := fun i => RV32.read rb (.ofNat 5 i)) contradiction hnext hfamilies hknown
-    (fun i hi => by simpa only [number i hi] using rowa (.ofNat 5 i))
-    (fun i hi => by simpa only [number i hi] using rowb (.ofNat 5 i))
-  exact ⟨returned, fun i hi => by simpa using same i.toNat i.isLt hi⟩
-
 /--
 The theorem behind every proof about Arm code: if the empty clause follows from the clauses for the claim,
 and some input counts, then both pieces of code do the same.
 -/
 theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed : c.Allows input)
-    (room : Nat) (last : Derived (clauses (problem c) room) (knownFalse (problem c)))
+    (left right : Plan) (room : Nat)
+    (last : Derived (clauses (problem c left right) room) (knownFalse (problem c left right)))
     (h : Nat.beq last.clause 0 = true) : c.Equivalent := by
   refine ⟨⟨input, allowed⟩, fun s hs => ?_⟩
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   unfold problem at hp
-  simp only at hp
-  split at hp
-  case h_2 => cases hp
-  rename_i left right hleft hright
   split at hp
   case h_1 => cases hp
-  rename_i a ha
-  split at hp
-  case h_1 => cases hp
-  rename_i b hb
+  rename_i p q others b hsides
   cases hp
+  unfold sides at hsides
+  simp only at hsides
+  split at hsides
+  case h_2 => cases hsides
+  rename_i l r hl hr
+  split at hsides
+  case h_1 => cases hsides
+  rename_i a ha
+  split at hsides
+  case h_1 => cases hsides
+  rename_i b' hb
+  split at hsides
+  case h_2 => cases hsides
+  rename_i p' lefts q' rights hleft hright
+  cases hsides
   -- the numbers in the rows: first those at the start, and then what each side puts there
+  let now : RV32.State := ⟨registers s, fun _ => 0#8⟩
   obtain ⟨first, next, began⟩ := start_rows hs
-  obtain ⟨va, lea, nexta, fa⟩ := calculate_fits ha next began
-  obtain ⟨vb, leb, nextb, fb⟩ := calculate_fits hb nexta fun rows hrows =>
-    ⟨(began rows (hrows.of_prefix lea)).row, (fa rows hrows).families, (fa rows hrows).known,
-      (fa rows hrows).results, (fa rows hrows).sums⟩
-  obtain ⟨returned, same⟩ := registers_same contradiction nextb (fun rows hrows => (fb rows hrows).families)
-    (fun rows hrows => (fb rows hrows).known)
-    (fun i rows hrows => (fa rows (hrows.of_prefix leb)).row i) fun i rows hrows => (fb rows hrows).row i
-  -- so both sides end with an odd `lr`, return, and nothing that counts can differ
-  have like := registers_like (follows c) s
-  have oddAt {row : Nat} {v : Word} (puts : Puts vb row v) (l : Lit) (hl : l = ⟨row, 0, false⟩)
-      (no : ¬ Settles vb l true) : v.getLsbD 0 = true := by
-    subst hl
+  have own (i : RV32.Reg) : (start c.assume).row i.toNat = i.toNat := by
+    show (Sat.start 32 (limits c.assume)).row i.toNat = _
+    exact start_row i.isLt
+  have row (i : Nat) (hi : i < 32 + ([] : List (Word × Nat)).length) :
+      Puts first ((start c.assume).row i) (held [] now i) := fun rows hrows => by
+    have number : (BitVec.ofNat 5 i).toNat = i := by simp at hi ⊢; omega
+    have := (began rows hrows).row (.ofNat 5 i)
+    rw [number] at this
+    rw [this, ← held_reg [] now, number]
+  have there : Began layout [] [] now first :=
+    ⟨fun i rows hrows => own i ▸ (began rows hrows).row i, rfl, fun slot h => by simp [layout] at h⟩
+  obtain ⟨va, lea, fa⟩ := side_fits ha there next began row (by simp)
+  obtain ⟨vb, leb, fb⟩ := side_fits hb (there.mono lea) fa.sound.next (fun rows hrows =>
+    ⟨(began rows (hrows.of_prefix lea)).row, fa.sound.families rows hrows, fa.sound.known rows hrows,
+      fa.sound.results rows hrows, fa.sound.sums rows hrows⟩)
+    (fun i hi => (row i hi).mono lea) fa.sound.facts
+  obtain ⟨nowa, rowa, enda⟩ := Paths.ended_fits hleft fa
+  obtain ⟨nowb, rowb, endb⟩ := Paths.ended_fits hright fb
+  -- so both sides end with an odd `x1`, return, and nothing that counts can differ
+  obtain ⟨returned, same⟩ := compare_same contradiction fb.sound.next fb.sound.families fb.sound.known
+    (fun i hi => (rowa i hi).mono leb) (fun i hi => rowb i hi)
+  have odd {row : Nat} {v : Word} (puts : Puts vb row v) (no : ¬ Settles vb ⟨row, 0, false⟩ true) :
+      v.getLsbD 0 = true := by
     cases hodd : v.getLsbD 0 with
     | true => rfl
     | false =>
@@ -212,29 +188,35 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
       simp only [Lit.eval]
       rw [puts rows hrows, hodd]
       rfl
-  have odda := oddAt (fun rows hrows => (fa rows (hrows.of_prefix leb)).row (place lr)) _ rfl
-    (returned _ (.head _))
-  have oddb := oddAt (fun rows hrows => (fb rows hrows).row (place lr)) _ rfl
-    (returned _ (.tail _ (.head _)))
-  obtain ⟨sa, runa, enda⟩ := calculations_run (index := 0) hleft rfl like odda
-  obtain ⟨sb, runb, endb⟩ := calculations_run (index := 0) hright rfl like oddb
-  have sameLr : sa.regs lr = sb.regs lr := by
-    rw [← enda.regs, ← endb.regs]
-    exact same _ (by simp [counts, place])
-  refine ⟨_, _, runa, runb, ⟨by simp only [sameLr], fun i hi => ?_, fun flags => ?_⟩⟩
+  have odda := odd ((rowa 1 (by simp)).mono leb) (returned _ (.head _))
+  have oddb := odd (rowb 1 (by simp)) (returned _ (.tail _ (.head _)))
+  replace enda := enda.resolve_right fun ⟨q, hq, guard⟩ => returned _
+    (.tail _ (.tail _ (List.mem_map_of_mem (List.mem_append_left _ hq)))) (guard.mono leb)
+  replace endb := endb.resolve_right fun ⟨q, hq, guard⟩ => returned _
+    (.tail _ (.tail _ (List.mem_map_of_mem (List.mem_append_right _ hq)))) guard
+  have equal (i : RV32.Reg) (hi : counts c i.toNat = true) : RV32.read nowa.regs i = RV32.read nowb.regs i := by
+    rw [← held_reg [], ← held_reg []]
+    exact same i.toNat i.isLt hi
+  have enda' := enda.run
+  have endb' := endb.run
+  rw [ite_eq_left rfl] at enda' endb'
+  obtain ⟨sa, runa, enda, -⟩ := ArmImage.returns_of_image hl (registers_like true s) enda' odda
+  obtain ⟨sb, runb, endb, -⟩ := ArmImage.returns_of_image hr (registers_like true s) endb' oddb
+  refine ⟨_, _, runa, runb, ⟨?_, fun i hi => ?_, fun flags => ?_⟩⟩
+  · show RV32.read nowa.regs 1#5 &&& _ = RV32.read nowb.regs 1#5 &&& _
+    rw [equal 1#5 rfl]
   · rw [← enda.regs, ← endb.regs]
-    refine same _ ?_
+    refine equal _ ?_
     have := i.isLt
     have number : (place i).toNat = i.val + 2 := by simp [place]; omega
     simp only [counts, number, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
       List.any_eq_false, beq_iff_eq]
-    refine .inl ⟨by omega, .inr fun reg hreg he => hi ?_⟩
+    refine .inl (.inr ⟨by omega, fun reg hreg he => hi ?_⟩)
     have : reg = i := Fin.ext (by omega)
     exact this ▸ hreg
-  · have followed : follows c = true := by simp [follows, flags]
-    have equal (f : Armv6M.Flag) : f.read sa.flags = f.read sb.flags := by
-      have := same (flagPlace f) (by cases f <;> simp [counts, flags, flagPlace])
-      rw [enda.flag followed, endb.flag followed] at this
+  · have equal (f : Armv6M.Flag) : f.read sa.flags = f.read sb.flags := by
+      have := equal (flagPlace f) (by cases f <;> simp [counts, flags, flagPlace])
+      rw [enda.flag flags, endb.flag flags] at this
       revert this
       generalize f.read sa.flags = x
       generalize f.read sb.flags = y

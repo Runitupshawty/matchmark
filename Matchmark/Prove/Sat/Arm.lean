@@ -9,14 +9,12 @@ import Matchmark.Trusted.ArmClaim
 # Arm instructions as calculations that already have clauses
 
 `Step` turns the calculations of RISC-V into rows and clauses. An Arm instruction does nothing but a few of
-the same calculations: one for its result, and some for the flags. So it is written down as such a list
-here, and needs no clauses of its own.
+the same calculations: one for its result, and some for the flags. So `translate` writes it down as such a
+list, and it needs no clauses of its own. `translate_like` says that the list does the same as the instruction.
 
 The calculations work on 32 registers, of which the first is always zero. The Arm registers `r0` to `r14` are
 in 2 to 16, each flag is one bit of a register from 17 to 20, and those from 21 on hold numbers on the way.
-Register 1 is free: in RISC-V code it holds the address to return to.
-
-`calculations_run` says that this is right: the calculations end with what the Arm code returns with.
+Register 1 is for the address to return to, as in all RISC-V code.
 -/
 
 set_option autoImplicit false
@@ -220,34 +218,16 @@ def translate (flags : Bool) : Instr → List RV32.Instr
 def onlyFlags : List RV32.Instr :=
   [Flag.n, .z, .c, .v].map fun f => .imm .and (flagPlace f) (flagPlace f) (flagWord f true)
 
-/--
-The calculations of the Arm code `rest`, which starts at halfword `index` of `code`, up to its first return. `none`
-means that there is none, that it is not `bx lr`, that a branch or an instruction that the model does not cover is
-before it, or that one takes C in and the flags are left out. A load puts the word that it loads into its register.
--/
-def calculations (flags : Bool) (code : List (BitVec 16)) (aligned : Bool) (index : Nat) :
-    List (BitVec 16) → Option (List RV32.Instr)
-  | [] => none
-  | w :: rest =>
-    match decode w with
-    | none => none
-    | some (.bx m) => if m = ⟨14, by decide⟩ then some (if flags then onlyFlags else []) else none
-    | some (.branch ..) | some (.jump ..) => none
-    | some (.ldrPc t offset) =>
-      if aligned then match literal code index offset with
-        | some v => (calculations flags code aligned (index + 1) rest).map (.lui (place (low t)) v :: ·)
-        | none => none
-      else none
-    | some i =>
-      if readsCarry i && !flags then none
-      else (calculations flags code aligned (index + 1) rest).map (translate flags i ++ ·)
-
 /-! ## Why this is right -/
 
 /-- The registers hold what the Arm registers and, if they count, the flags hold. -/
 structure Like (flags : Bool) (r : RV32.Regs) (s : State) : Prop where
   regs : ∀ i, RV32.read r (place i) = s.regs i
   flag : flags = true → ∀ f : Flag, (RV32.read r (flagPlace f)).getLsbD (flagBit f) = f.read s.flags
+
+theorem Like.weaken {before after : Bool} {r : RV32.Regs} {s : State} (h : Like before r s)
+    (less : after = true → before = true) : Like after r s :=
+  ⟨h.regs, fun counts => h.flag (less counts)⟩
 
 theorem read_write (r : RV32.Regs) (i j : RV32.Reg) (v : Word) :
     RV32.read (RV32.write r i v) j = if j = 0#5 then 0#32 else if j = i then v else RV32.read r j := by
@@ -974,73 +954,6 @@ theorem onlyFlags_ends {r : RV32.Regs} {s : State} (h : Like true r s) :
     calculate
   · rw [← h.flag rfl f, ← and_flagWord]
     cases f <;> simp only [onlyFlags, List.map_cons, List.map_nil, flagPlace] <;> calculate
-
-/-- The code returns, and the calculations end with what it returns with. The return address is the final `lr`
-with its lowest bit cleared; `odd` says that the calculations end with an odd `lr`. -/
-theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {is : List RV32.Instr}
-    {index : Nat} {r : RV32.Regs} {s : State} (h : calculations flags code aligned index rest = some is)
-    (there : code.drop index = rest) (like : Like flags r s)
-    (odd : (RV32.read (is.foldl RV32.exec r) (place ⟨14, by decide⟩)).getLsbD 0 = true) :
-    ∃ s', Returns code aligned ⟨s'.regs ⟨14, by decide⟩ &&& 0xfffffffe#32, s'⟩ index s ∧
-      Ends flags (is.foldl RV32.exec r) s' := by
-  induction rest generalizing index is r s with
-  | nil => cases h
-  | cons w rest ih =>
-    have now : code[index]? = some w := by
-      have := congrArg (·[0]?) there
-      simpa using this
-    unfold calculations at h
-    split at h
-    · cases h
-    · rename_i m hw
-      split at h
-      case isFalse => cases h
-      rename_i hm
-      subst hm
-      cases h
-      have ends : Ends flags ((if flags then onlyFlags else []).foldl RV32.exec r) s := by
-        cases flags with
-        | false => exact ⟨like.regs, nofun⟩
-        | true => exact onlyFlags_ends like
-      rw [ends.regs] at odd
-      exact ⟨s, .ret (by simp only [step, now, hw, Option.bind_some, odd, ↓reduceIte]), ends⟩
-    · cases h
-    · cases h
-    · rename_i t offset hw
-      split at h
-      case isFalse => cases h
-      rename_i al
-      split at h
-      case h_2 => cases h
-      rename_i v hv
-      simp only [Option.map_eq_some_iff] at h
-      obtain ⟨more, hm, rfl⟩ := h
-      have next : code.drop (index + 1) = rest := by
-        rw [← List.drop_drop, there]
-        rfl
-      rw [List.foldl_cons] at odd
-      obtain ⟨s', run, ends⟩ := ih hm next (load_like like t v) odd
-      refine ⟨s', .step ?_ run, by rwa [List.foldl_cons]⟩
-      simp only [step, now, hw, Option.bind_some, al, hv, ↓reduceIte, Option.map_some]
-    · rename_i i notReturn notBranch notJump notLoad hw
-      split at h
-      · cases h
-      rename_i asked
-      simp only [Option.map_eq_some_iff] at h
-      obtain ⟨more, hm, rfl⟩ := h
-      have next : code.drop (index + 1) = rest := by
-        rw [← List.drop_drop, there]
-        rfl
-      rw [List.foldl_append] at odd
-      obtain ⟨s', run, ends⟩ := ih hm next (translate_like like i fun reads => by
-        cases flags <;> simp_all) odd
-      refine ⟨s', .step ?_ run, by rwa [List.foldl_append]⟩
-      cases i with
-      | bx m => exact absurd rfl (notReturn m)
-      | branch c offset => exact absurd rfl (notBranch c offset)
-      | jump offset => exact absurd rfl (notJump offset)
-      | ldrPc t offset => exact absurd rfl (notLoad t offset)
-      | _ => simp only [step, now, hw, Option.bind_some]
 
 /-- The 32 registers for a state at the start. -/
 def registers (s : State) : RV32.Regs := fun k =>

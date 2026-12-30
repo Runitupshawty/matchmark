@@ -532,7 +532,8 @@ symbol tables tell which function an address belongs to:
   part that the compiler split off, such as `parse.cold` or `parse.part.0`. The functions that this code calls are
   treated in the same way.
 
-The descriptions come from the code of both files:
+The descriptions come from the code of both files, and nothing behind a call of a function that never comes back is
+followed:
 
 | Key | What `claim` writes |
 |---|---|
@@ -540,13 +541,14 @@ The descriptions come from the code of both files:
 | `mayRead` | Those that it perhaps reads: only in one of the files, behind a call to code that the file does not have, or all eight if it is that code. An argument that is an address in the stack of the caller is here too, because [the two stacks can be at different places](design/calls.md) |
 | `results` | `a0` for the compared function. For a named function, `a0` and `a1` if one of the sides reads or returns them after a call |
 | `memory` | The words above `sp` that the function uses, with `scratch`: arguments that did not fit into registers |
+| `returns` | `false` for a named function if its code shows, in both files, that it never comes back: every path from its first instruction ends in a loop or in a call of such a function. A jump to an unknown place, and code that the file does not have, count as a return |
 | `stack` | For the compared function and for each named one, the most that it can need together with everything that it calls. If that cannot be told, 4096 is counted: for a function that calls itself, one whose `sp` cannot be followed, and one whose code the file does not have |
 
 Look at the claim with `show`, and add what the code does not tell:
 
 - the memory behind a pointer, such as a variable of the caller whose address is an argument, and global variables,
 - `a1` in the `results` of the compared function if it returns 64 bits, or no results if it returns nothing,
-- `"returns": false` for a function that never comes back,
+- `"returns": false` for a function that never comes back, if its code does not show it,
 - more `stack` for a function that calls itself more often than 4096 bytes allow.
 
 Four things are errors, and no claim is written: a call to an address where no function begins, a call to a function
@@ -573,7 +575,9 @@ of a function that is `same code` itself. `changed` means the instructions diffe
 functions. `only in old` and `only in new` identify missing names. `duplicate` means a name
 is defined more than once. `part of a function` is [rarely used code](#parts-that-the-compiler-split-off) that the
 compiler split off from another function. `unreadable` gives the reason a function cannot be read. `same words but
-not covered` identifies equal instructions whose meaning may depend on their location or is not covered.
+not covered` identifies equal instructions whose meaning may depend on their location or is not covered. Code that ends
+with a call has to go on behind it, so it is one of those, unless the called function
+[never comes back](#functions-with-calls).
 
 With `--claims DIR`, the command creates a claim for each changed function in a new or empty folder,
 then compares it. For example, `matchmark builds old.elf new.elf --claims claims` can print:

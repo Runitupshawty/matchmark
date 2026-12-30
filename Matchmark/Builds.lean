@@ -50,22 +50,25 @@ private def leading (i : RV32.Encoded) : Option (Option RV32.Instr × RV32.Word)
 
 /--
 Compares the code of a function in two files. Two calls or jumps that lead to the same function are the same, also
-over another distance. `outside` says where two of them lead that go this many bytes from the first instruction.
+over another distance. `outside` says where two of them lead that go this many bytes from the first instruction, and
+`never` if a call that leads there never comes back, in both files.
 -/
-def state (old new : List RV32.Encoded) (outside : RV32.Word → RV32.Word → Outside := fun _ _ => .nowhere) : State :=
-    Id.run do
+def state (old new : List RV32.Encoded) (outside : RV32.Word → RV32.Word → Outside := fun _ _ => .nowhere)
+    (never : RV32.Word → RV32.Word → Bool := fun _ _ => false) : State := Id.run do
   if old.length != new.length then return .changed
   let mut uncovered := none
   let mut start := 0#32
+  let mut goesOn := true
   for ((x, y), index) in (old.zip new).zipIdx do
     let text := s!"instruction {index + 1}, {x.toHex}"
     if x.size != y.size then return .changed
+    goesOn := !(x.decode matches some .ret | some (.jump _))
     match leading x, leading y with
     | some (kind, far), some (kind', far') =>
       if kind != kind' then return .changed
       let isInside := kind.isSome && ((RV32.target old index far).isSome || (RV32.target new index far').isSome)
       match if isInside then .nowhere else outside (start + far) (start + far') with
-      | .same => pure ()
+      | .same => if kind.isNone && never (start + far) (start + far') then goesOn := false
       | .other => return .changed
       | .nowhere =>
         if x != y then return .changed
@@ -74,9 +77,6 @@ def state (old new : List RV32.Encoded) (outside : RV32.Word → RV32.Word → O
       if x != y then return .changed
       if x.decode.isNone then uncovered := uncovered <|> some s!"the model does not cover {text}"
     start := start + BitVec.ofNat 32 x.size
-  let goesOn := match old.getLast?.bind (·.decode) with
-    | some .ret | some (.jump _) => false
-    | _ => true
   if goesOn then uncovered := uncovered <|> some "the code runs on past its last instruction"
   return uncovered.elim .same .uncovered
 
@@ -106,6 +106,22 @@ private def leadTo (old new : Elf.Places) (isListed : String → Bool) (inside :
         a.address ≤ x && x < a.address + a.size && x - a.address + b.address == y then .same else .nowhere
   | _, _ => .nowhere
 
+/--
+The functions of a file that never return, of those that a function ends with a call of. Each has the section and the
+address where it begins.
+-/
+private def neverReturn (places : Elf.Places) (functions : Array Elf.Symbol) : Std.HashSet (Nat × Nat) := Id.run do
+  let mut last : Std.HashMap Nat (List Nat) := {}
+  for symbol in functions do
+    let .ok code := places.file.code symbol | continue
+    let some far := code.getLast?.bind Calls.callOffset | continue
+    let before := (code.dropLast.map (·.size)).sum
+    last := last.alter (places.file.space symbol) fun found =>
+      some (Elf.away (symbol.address + before) far :: found.getD [])
+  let bodies := places.bodies
+  return last.fold (init := {}) fun all space roots =>
+    (Elf.neverReturn (bodies.reached space roots)).fold (init := all) fun all address => all.insert (space, address)
+
 /-- What the list says about a function, given what the comparison of one of its parts says. -/
 private def State.withPart (state : State) (name : String) : State → State
   | .changed | .onlyOld | .onlyNew => if state matches .same | .uncovered _ then .changed else state
@@ -123,6 +139,7 @@ def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
   let rm := byName right
   let names := ((lm.toList.map Prod.fst) ++
     (rm.toList.filter (fun (name, _) => !lm.contains name)).map Prod.fst).mergeSort (· ≤ ·)
+  let (neverOld, neverNew) := (neverReturn oldPlaces left, neverReturn newPlaces right)
   let isListed (name : String) := lm.contains name && rm.contains name
   let compare (inside : List (Elf.Symbol × Elf.Symbol)) (name : String) : State :=
     let ls := lm[name]?.getD #[]
@@ -134,7 +151,9 @@ def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
       | some l, some r => match old.code l, new.code r with
         | .error e, _ => .unreadable s!"old: {e}"
         | _, .error e => .unreadable s!"new: {e}"
-        | .ok a, .ok b => Builds.state a b (leadTo oldPlaces newPlaces isListed inside l r)
+        | .ok a, .ok b => Builds.state a b (leadTo oldPlaces newPlaces isListed inside l r) fun far far' =>
+            neverOld.contains (old.space l, Elf.away l.address far) &&
+              neverNew.contains (new.space r, Elf.away r.address far')
   let first := names.map fun name => (name, compare [] name)
   let same := first.filterMap fun (name, state) => do
     guard (state == .same)

@@ -104,8 +104,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   if trials.late > 0 && trials.outside = 0 then
     match ← Rounds.search workshop ((← left) / 1000) with
     | .proved exported => return .equivalent exported
-    | .failed why => reason := s!"{reason}\n{why}"
-    | .notCovered why => reason := s!"{reason}\nLoops in step: {why}."
+    | other => reason := s!"{reason}\n{Rounds.reasonText claim other}"
   return .none s!"{Different.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /-- The same for Arm code. -/
@@ -123,7 +122,9 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   -- most differences show up at once
   let first ← ArmDifferent.find claim (min 1000 (← left))
   if let some v := first.input then return ← different v
-  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
+  -- if a side takes too many steps, there cannot be a proof, and the reason names that input
+  let inputs := first.lateInput.toList ++ first.longest
+  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported (some first.reached)
     | .refuted v =>
       if let some v := ArmDifferent.simplify claim v then return ← different v
