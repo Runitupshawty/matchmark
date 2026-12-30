@@ -212,7 +212,7 @@ it does not count.
 [`Matchmark/Prove/VariableCheck.lean`](../../Matchmark/Prove/VariableCheck.lean) has the check for an example. If it
 holds, the claim is `different` (`different_of_check`). The proof that the search writes has Lean evaluate the check.
 Lean looks at every byte of every variable at the start, at each call and after it, so the time of the proof grows with
-the size of the variables: a table of 4 KB takes seconds, one of 64 KB a minute or more.
+the size of the variables. A table of 4 KB takes some seconds.
 [`Tests/VariableDifferent.lean`](../../Tests/VariableDifferent.lean) has the pairs of the table of answers with what the
 search finds for each.
 
