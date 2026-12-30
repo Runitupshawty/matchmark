@@ -42,10 +42,16 @@ class ArmBranchTest(unittest.TestCase):
     def test_branch_without_condition(self):
         self.assertEqual(self.results(['e001', '2001', '4770', '2002', '4770']), 2)
 
+    def test_loop_with_a_fixed_number_of_rounds(self):
+        # movs r1, #3; adds r0, r0, #2; subs r1, r1, #1; bne back to the second; bx lr
+        self.assertEqual(self.results(['2103', '1c80', '1e49', 'd1fc', '4770']), 6)
+
     def test_ways_that_are_not_followed(self):
-        for word in ('e7fe', 'e001', 'd0fd', 'd001'):  # to itself, behind the code, backward, behind the code
-            with self.assertRaisesRegex(ValueError, 'a branch backward or out of the code: ' + word):
-                self.results([word, '4770', '4770'])
+        for word in ('e001', 'd0fc', 'd001'):  # behind the code, before the code, behind the code
+            with self.assertRaisesRegex(ValueError, 'a branch out of the code: ' + word):
+                self.results([word, '4770', '4770'], 4)
+        with self.assertRaisesRegex(ValueError, 'too many branches back: e7fe'):  # to itself
+            self.results(['e7fe', '4770'])
 
 
 if __name__ == '__main__':

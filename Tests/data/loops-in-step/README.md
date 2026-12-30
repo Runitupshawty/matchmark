@@ -65,6 +65,16 @@ Alike but not equal, and `compare` shows an input where they differ:
 In `check-left-out`, the right side is the `-O2` code of `check-and-test-first` without the check. It does not stop
 before 2^30 rounds if `a1` is 0. `compare` says `unknown`.
 
+These are equal, but the rounds of one side do not go with those of the other. `compare` says `unknown` and names the
+loops:
+
+| Pair | The two sides |
+|---|---|
+| `one-loop-split` | Adds up two buffers in one loop, or in a loop for each |
+| `two-loops-joined` | A loop for the sum of the words and one for their exclusive or, or one loop for both |
+| `blocks-of-four` | Adds one word in a round, or four, with a second loop for the words that are left |
+| `from-both-ends` | Adds up from the first word on, or from both ends to the middle |
+
 [`Tests/Rounds.lean`](../../Rounds.lean) proves pairs with the SAT solver, and changes one thing in a pair or in a
 statement to see that there is no proof. It also uses `registers-only`, two loops that add up the numbers below `a1`
 without memory. Nothing bounds `a1` there, so almost every test run is too long to take a statement from, and the test

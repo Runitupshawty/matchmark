@@ -166,6 +166,16 @@ class ArmEvidenceTest(unittest.TestCase):
             with self.subTest(words=words, align=align), self.assertRaises(ValueError):
                 evidence.arm_execute(words, start, [z3.BoolVal(False)] * 4, align)
 
+    def test_arm_branch_back(self):
+        # `movs r1, #3; adds r0, r0, r2; subs r1, #1; bne` back to the sum
+        regs, _, returned = self.run_arm(['2103', '1880', '3901', 'd1fc'], [10, 0, 5])
+        self.assertTrue(returned)
+        self.assertEqual(regs[:3], [25, 0, 5])
+        # the same loop with any number of rounds
+        with self.assertRaisesRegex(ValueError, 'some inputs take'):
+            evidence.arm_execute(['1880', '3901', 'd1fc', '4770'], [z3.BitVec('r%d' % i, 32) for i in range(15)],
+                                 [z3.BoolVal(False)] * 4)
+
     def test_even_link_register_cannot_return(self):
         _, _, returned, _ = evidence.arm_execute(['4770'], [evidence.num(0)] * 15, [z3.BoolVal(False)] * 4)
         self.assertTrue(z3.is_false(z3.simplify(returned)))

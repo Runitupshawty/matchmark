@@ -195,14 +195,15 @@ def oddlyNamed (c : Calls.Claim) : Calls.Claim :=
 /-- Whether the lines of the simplest example that the search finds hold no odd character of the name -/
 def plainLines (c : Calls.Claim) : IO (Bool × List String) := do
   let some e := (← find c 5000).shown | return (false, [])
-  let lines := (simplify c e).lines c
+  let lines := (← simplify c e 60000).lines c
   let plain := lines.all fun line => !line.any fun ch => ch == '\n' || ch == '\r' || ch == '\x1b' || ch == '\u202e'
   return (plain && lines.any (·.contains "g?equivalent"), lines)
 
 /-- Whether the search finds an example for which the check of the proof holds -/
 def found (c : Calls.Claim) : IO Bool := do
   let result ← find c 5000
-  return result.shown.any fun e => e.holds c && (simplify c e).holds c
+  let some e := result.shown | return false
+  return e.holds c && (← simplify c e 60000).holds c
 
 /-- Whether no trial run of the search differs, not even in a way that perhaps does not count -/
 def quiet (c : Calls.Claim) : IO Bool := do
@@ -210,14 +211,35 @@ def quiet (c : Calls.Claim) : IO Bool := do
   return result.shown.isNone && result.perhaps.isNone
 
 /-- Whether a difference that perhaps does not count keeps only the numbers that it needs, from a dense example -/
-def perhapsSimplified : Bool :=
+def perhapsSimplified : IO Bool := do
   let e := Example.ofSeed perhapsRead (numbers perhapsRead) 1
   match CallRuns.compare perhapsRead e.input e.answer with
   | some d =>
-    let (simple, _) := simplifyPerhaps perhapsRead e d
-    e.registers.length > 2 && simple.registers.map (·.1) == [1#5, 2#5] && simple.bytes.isEmpty &&
+    let (simple, _) ← simplifyPerhaps perhapsRead e d 60000
+    return e.registers.length > 2 && simple.registers.map (·.1) == [1#5, 2#5] && simple.bytes.isEmpty &&
       simple.replies.all fun r => r.registers.isEmpty && r.bytes.isEmpty && r.parts.isEmpty
-  | none => false
+  | none => return false
+
+/--
+`g(a ^ b);` and `g(a | b);` behind a loop of 2000 rounds that stores a word and loads another one, so each run of the
+check takes long.
+-/
+def behindALongLoop : Calls.Claim :=
+  let code (operation : RV32.Word) := [0xff010113#32, 0x00112623#32, 0x7d000293#32, 0x00512423#32, 0x00c12303#32,
+    0xfff28293#32, 0xfe029ae3#32, operation, 0x7e1010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  claim { f with args := [10#5, 11#5] } (code 0x00b54533#32) (code 0x00b56533#32) [{ g with args := [10#5] }]
+
+/--
+Whether an example with long runs still shows the difference if there is no time to take out all numbers. Only `ra`,
+`sp`, `a0` and `a1` are needed.
+-/
+def simplifiedInTime : IO Result := do
+  let some e := (← find behindALongLoop 60000).shown | return check "long runs: a difference is found" false
+  let start ← IO.monoMsNow
+  let simple ← simplify behindALongLoop e 300
+  let took := (← IO.monoMsNow) - start
+  return check s!"long runs: {simple.registers.length} of {e.registers.length} registers are left after {took} ms" <|
+    simple.holds behindALongLoop && simple.registers.length > 4
 
 /-- The answers of `compare` for claim files with calls -/
 def compared (dir : FilePath) : IO Result := do
@@ -304,7 +326,8 @@ def suite : Suite where
       fun (label, c) => do
         let (ok, lines) ← plainLines (oddlyNamed c)
         return check s!"{label}, with an odd name: the example lines hold the name only printable\n{lines}" ok
-    let simple := check "a difference that perhaps does not count is shown with few numbers" perhapsSimplified
-    return .all (pairs ++ alike ++ same ++ named ++ met ++ conditions ++ [words, constant, simple, ← compared dir])
+    let simple := check "a difference that perhaps does not count is shown with few numbers" (← perhapsSimplified)
+    return .all (pairs ++ alike ++ same ++ named ++ met ++ conditions ++
+      [words, constant, simple, ← simplifiedInTime, ← compared dir])
 
 end Tests.CallDifferent

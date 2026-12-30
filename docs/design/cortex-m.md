@@ -1,9 +1,10 @@
 # Arm Cortex-M
 
 How Matchmark handles Armv6-M, the instruction set of the Cortex-M0 and M0+
-([milestone 4](../roadmap.md#4-arm-cortex-m)). For straight-line code that calculates and then returns with `bx lr`,
-Matchmark can prove that two pieces of modeled code do the same, or that they differ. In code with branches and
-loops, or with a return through another register, it finds differences, and does not prove that there are none.
+([milestone 4](../roadmap.md#4-arm-cortex-m)). For code that calculates, branches, loops and returns with `bx`,
+Matchmark can prove that two pieces of modeled code do the same, or that they differ. A proof that they do the same
+needs a [limit](../how-it-works.md#loops) for the rounds of each loop
+([planned](../../tasks/arm-loops-in-step.md): loops without one).
 
 Not covered: memory other than the words behind the code, calls, interrupts, faults and timing.
 Whatever the model does not cover gets no verdict. [Branches, memory and the stack](#branches-memory-and-the-stack)
@@ -365,7 +366,7 @@ to a place of their own.
 *image*, and runs the RISC-V search on it: following all paths (`Sat/Paths.lean`), places and memory
 (`Sat/Place.lean`, `Sat/Memory.lean`, `Sat/Bytes.lean`), lookups in tables, separate parts, loops by rounds and
 loops in step. Each Arm instruction becomes the RISC-V calculations that `Sat/Arm.lean` writes for it and proves
-right in `calculations_run`; a load, a store or a branch becomes the RISC-V instructions that do the same. In
+right in `translate_like`; a load, a store or a branch becomes the RISC-V instructions that do the same. In
 the image, r0 to r14 are `x2` to `x16`, the flags are in `x17` to `x20` as `flagBit` places them, `x21` and
 above hold values in between, and `x1` holds the target of a return, which the image leaves with `ret`. A
 constant that is too long for one instruction takes `lui` and `addi` into `x31`. A branch with a condition works
@@ -373,7 +374,8 @@ out the condition in the highest bit of one register, where N, C and V are alrea
 on the sign of that register and one jump. A branch to a place where no instruction begins goes to a word that
 the RISC-V model does not decode, and so does code that the Arm model does not cover. The theorem
 `returns_of_image` in `ArmImage.lean` turns every run of the image that returns to an odd address into a run of
-the Arm code that ends in the same way, so a proof about the image is one about the Arm code. The conditions on
+the Arm code that ends in the same way, so a proof about the image is one about the Arm code. The image calculates a
+flag only where a later instruction can read it, or where the claim compares it at the end. The conditions on
 a bit or a flag, which RISC-V claims do not have, enter the search as known bits, as in `Sat/ArmCheck.lean`, and
 so does the lowest bit of the target of each return.
 
@@ -400,6 +402,7 @@ In this order, each for one sitting. A task that changes `Matchmark/Trusted/` ne
    arithmetic in the model; `pop {pc}` as a return.
 7. [arm-memory-differences](../../tasks/arm-memory-differences.md): differences in Arm code with memory.
 8. [arm-prove-memory](../../tasks/arm-prove-memory.md): `equivalent` for Arm code with memory and a stack frame.
+   [arm-loops-in-step](../../tasks/arm-loops-in-step.md) does the same for loops without a known limit.
 9. [arm-whole-functions](../../tasks/arm-whole-functions.md): whole functions compiled for the Cortex-M0.
 10. [arm-code-addresses](../../tasks/arm-code-addresses.md): `adr` and addresses in the code.
 11. [arm-calls](../../tasks/arm-calls.md): `bl` and `blx`; waits for the one statement.

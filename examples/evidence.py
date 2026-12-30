@@ -278,11 +278,13 @@ def arm_condition(number, flags):
     return z3.Not(base) if number & 1 else base
 
 
-def arm_execute(words, initial, flags, align=None, start=0):
+def arm_execute(words, initial, flags, align=None, start=0, back=500):
     """
     Interpret the Armv6-M instructions in these examples, using the Arm ARM A6.7, from the byte `start` of the
-    code. With `align` 4 the code starts at an address that is a multiple of four, here address 0. Branches lead
-    forward only; both ways of a branch with a condition are run, and the condition chooses between the results.
+    code. With `align` 4 the code starts at an address that is a multiple of four, here address 0. Both ways of a
+    branch are run, and its condition chooses between the results. If all inputs go the same way, as at the end of a
+    loop with a fixed number of rounds, only that way is run. A branch back has to be such a branch, and at most `back` of
+    them are followed.
     """
     regs, f = initial[:], flags[:]
     # the code in memory, the lowest byte of each halfword first
@@ -299,13 +301,22 @@ def arm_execute(words, initial, flags, align=None, start=0):
             if offset >> (bits - 1):
                 offset -= 1 << bits
             target = address + 4 + 2 * offset
-            if not address < target < len(memory):
-                raise ValueError('a branch backward or out of the code: ' + word)
-            taken = arm_execute(words, regs, f, align, target)
-            if always:
-                return taken
-            other = arm_execute(words, regs, f, align, address + 2)
-            condition = arm_condition((w >> 8) & 15, f)
+            if not 0 <= target < len(memory):
+                raise ValueError('a branch out of the code: ' + word)
+            condition = z3.BoolVal(True) if always else arm_condition((w >> 8) & 15, f)
+            known = z3.simplify(condition)
+            if z3.is_true(known):
+                if target <= address:
+                    back -= 1
+                    if back < 0:
+                        raise ValueError('too many branches back: ' + word)
+                return arm_execute(words, regs, f, align, target, back)
+            other = arm_execute(words, regs, f, align, address + 2, back)
+            if z3.is_false(known):
+                return other
+            if target <= address:
+                raise ValueError('a branch back that some inputs take and others do not: ' + word)
+            taken = arm_execute(words, regs, f, align, target, back)
 
             def choose(one, two):
                 return z3.If(condition, one, two)

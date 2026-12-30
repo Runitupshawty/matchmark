@@ -493,6 +493,9 @@ of functions such as `wordsSum`. These changes are not covered, and the answer i
 - rounds in another order, as in a loop that goes from both ends to the middle. The one case that is covered is a
   sum taken from the other end, through `wordsSum`.
 
+The answer names the loops that the search could not match, by the instruction at which each one starts
+(`loopStarts` in `Matchmark/Prove/InStep.lean`).
+
 None of these can be proved with one statement at the start of two loops, because no round on one side goes with one
 round on the other. A loop that writes to memory in another order is harder still: the statement would have to say
 which of an unlimited number of words have been written.

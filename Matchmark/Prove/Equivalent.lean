@@ -46,20 +46,17 @@ private def filled (input : Input) (contents : List (Sat.Cell × RV32.Word)) : I
 private def draft (start : Input) (plans : Sat.Plans) (families : Nat) : Draft :=
   let room := Sat.depthFor families
   let cells := plans.cells.map fun cell => s!"⟨{cell.reg.toNat}#5, {cell.offset.toNat}#32, {cell.word}⟩"
-  let part (a : Sat.Apart) := s!"⟨{a.first}, {a.last}, {a.reg}, {a.down}⟩"
-  let table (t : Sat.Table) := s!"⟨{t.index}, {t.reg.toNat}#5, {t.first.toNat}#32, {t.count}⟩"
-  let plan (p : Sat.Plan) := s!"⟨{p.steps}, {p.turns}, {p.apart.map part}, {p.split}, {p.tables.map table}⟩"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Load"]
     -- the checks below grow with the clauses, so only the time that Lean gets for the whole file limits them
     lemmas :=
-s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plan plans.left} {plan plans.right}) {room}
+s!"load_steps last (Matchmark.Prove.Sat.problem claim {cells} {plans.left.source} {plans.right.source}) {room}
   \"steps.txt\"
 
 set_option maxHeartbeats 0\n"
     proof :=
 s!"  exact Matchmark.Prove.Sat.equivalent_of_derived claim {cells} ({start.source})
-    (by decide +kernel) {plan plans.left} {plan plans.right} {room} last (by decide +kernel)" }
+    (by decide +kernel) {plans.left.source} {plans.right.source} {room} last (by decide +kernel)" }
 
 /--
 Looks for a proof for about this long at most. A loop is followed as far as one of the `inputs` needs it, so

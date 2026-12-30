@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.MemoryDifferent
 import Matchmark.Prove.Statement
 import Matchmark.Prove.Workshop
+import Matchmark.Trusted.ClaimFile
 
 /-!
 # Two loops in step
@@ -171,6 +172,41 @@ private def Loop.at (code : List Encoded) (instrs : Array Instr) (head : Nat) : 
     before := before.filter toHead
     back := match round.filter fun i => (next i).contains head with | [i] => some i | _ => none
     skipped := before.any fun i => (instrs[i]? : Option Instr) == some .ret }
+
+/--
+Where the loops among these instructions start, for each the first instruction of it that the code gets to. `nodes` has
+the instructions in the order in which the code gets to them. Inside a loop, those that do not go through its start are
+next.
+-/
+private def startsIn (next : Nat → List Nat) (size : Nat) : Nat → List Nat → List Nat
+  | 0, _ => []
+  | fuel + 1, nodes =>
+    let ways (i : Nat) := reached (fun j => (next j).filter nodes.contains) size none ((next i).filter nodes.contains)
+    match nodes.find? fun i => (ways i).contains i with
+    | none => []
+    | some head =>
+      let around := (ways head).filter fun i => (ways i).contains head
+      head :: startsIn next size fuel (around.filter (· != head)) ++
+        startsIn next size fuel (nodes.filter (!around.contains ·))
+
+/-- The instructions at which the loops of a piece of code start. Code that the model does not cover has none. -/
+def loopStarts (code : List Encoded) : List Nat :=
+  match decoded code with
+  | .error _ => []
+  | .ok instrs =>
+    let next := nexts code instrs
+    (startsIn next instrs.size instrs.size (reached next instrs.size none [0])).mergeSort
+
+/-- Says which loops could not be matched, if both sides have one. -/
+def unmatched (c : Claim) : Option String :=
+  let named (side : String) (starts : List Nat) : Option String :=
+    match starts.map fun i => toString (i + 1) with
+    | [] => none
+    | [one] => some s!"the loop at instruction {one} of the {side} code"
+    | many => some s!"the loops at instructions {", ".intercalate many.dropLast} and {many.getLast!} of the {side} code"
+  match named "left" (loopStarts c.left), named "right" (loopStarts c.right) with
+  | some left, some right => some s!"The search could not match {left} with {right}."
+  | _, _ => none
 
 /--
 Finds the only loop in a piece of code, or says why there is none. The loop starts at its first instruction that the
@@ -441,6 +477,40 @@ def randomTrials (st : Statement) (c : Claim) : List Trial :=
     let now : Now := fun | .done => k | .forward => sum 0 | .backward => sum 1
     return ⟨s, some (now, noise 0, noise 1)⟩
 
+/-- Runs code from an instruction until it returns, if it does. -/
+private def runOut (code : List Encoded) (parts : List Region) (first : Nat) (s : State) (limit : Nat) :
+    Option Regs := Id.run do
+  let mut index := first
+  let mut s := s
+  for _ in [:limit] do
+    match step code parts index s with
+    | some (.at i s') =>
+      let values := table s'.regs
+      s := ⟨ofArray values, s'.mem⟩
+      index := i
+    | some (.exit e) => return some e.regs
+    | none => return none
+  return none
+
+/--
+A register that can differ at the end although the statement holds with all steps done, so that there is no proof from
+it. The registers that the statement leaves open have random values here, and the two sums are any number, the same one.
+-/
+def Statement.open? (st : Statement) (c : Claim) (left right : Loop) : Option Reg :=
+  (List.range runCount).findSome? fun n => do
+    let s ← sample c (n + 5000) false
+    let steps := (read s.regs st.rounds).toNat / 2 ^ st.shift
+    if steps = 0 && left.behind.isSome then none
+    let noise (side : Nat) (i : Reg) : Word := .ofNat 32 (mix (UInt64.ofNat (n * 97 + side * 31 + i.toNat))).toNat
+    let sum : Word := .ofNat 32 (mix (UInt64.ofNat (n * 89 + 9000))).toNat
+    let now : Now := fun | .done => .ofNat 32 steps | .forward | .backward => sum
+    let out (code : List Encoded) (loop : Loop) (right : Bool) :=
+      runOut code (c.parts s.regs) loop.head
+        ⟨ofArray (table (st.fit s.regs now (noise 0) (noise 1) right)), s.mem⟩ 4096
+    let l ← out c.left left false
+    let r ← out c.right right true
+    allRegs.find? fun i => !c.mayDiffer.contains i && read l i != read r i
+
 /--
 For registers whose values are dropped on both sides: they may still be equal, if the values were. A count of words
 that no test run comes across is 0 in all runs, and only the same on both sides otherwise.
@@ -571,7 +641,10 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
     match sumFacts c (left, right) first (free false) (free true) runs with
     | some (first, sums) => { st with facts := st.facts ++ sums, words := some first }
     | none => st
-  st.prune c left right (randomTrials st c)
+  let st ← st.prune c left right (randomTrials st c)
+  if let some reg := st.open? c left right then
+    throw s!"what test runs show about the start of each step does not say that {ClaimFile.regName reg} is the same at the end"
+  return st
 
 /-! ## The proof as Lean source -/
 

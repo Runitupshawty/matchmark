@@ -104,8 +104,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   if trials.late > 0 && trials.outside = 0 then
     match ← Rounds.search workshop ((← left) / 1000) with
     | .proved exported => return .equivalent exported
-    | .failed why => reason := s!"{reason}\n{why}"
-    | .notCovered why => reason := s!"{reason}\nLoops in step: {why}."
+    | other => reason := s!"{reason}\n{Rounds.reasonText claim other}"
   return .none s!"{Different.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /-- The same for Arm code. -/
@@ -123,7 +122,9 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   -- most differences show up at once
   let first ← ArmDifferent.find claim (min 1000 (← left))
   if let some v := first.input then return ← different v
-  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
+  -- if a side takes too many steps, there cannot be a proof, and the reason names that input
+  let inputs := first.lateInput.toList ++ first.longest
+  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported (some first.reached)
     | .refuted v =>
       if let some v := ArmDifferent.simplify claim v then return ← different v
@@ -142,9 +143,11 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
     return .none (NoInput.contradiction conditions).text
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
+  -- half of the time that is left, and enough for short runs if there is none
+  let toSimplify : IO Nat := return max 1000 ((← left) / 2)
   let workshop ← Workshop.setUpCalls dir claim
   let different (e : CallDifferent.Example) : IO Proposal := do
-    let e := CallDifferent.simplify claim e
+    let e ← CallDifferent.simplify claim e (← toSimplify)
     match ← CallDifferent.prove workshop claim e (max 10 ((← left) / 1000)) with
     | .ok exported => return .callsDifferent (e.lines claim) exported
     | .error messages => return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
@@ -164,7 +167,7 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
   | some (e, d) =>
     -- a run that does not end shows nothing, and the search for a proof knows the loop
     if d.place == .unfinished then return .none (tried ++ s!"no difference that counts showed up.\n{reason}")
-    let (e, d) := CallDifferent.simplifyPerhaps claim e d
+    let (e, d) ← CallDifferent.simplifyPerhaps claim e d (← toSimplify)
     return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
   | none =>
     return .none (tried ++ s!"both sides did the same. There is no proof that they always do.\n{reason}")
