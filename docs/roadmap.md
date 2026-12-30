@@ -145,7 +145,7 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [ ] Answers that say more: [what no trial run reached](../tasks/say-what-was-not-tried.md),
   [a test program](../tasks/replay-a-difference.md) that shows a difference on a board, and
   [a condition](../tasks/suggest-a-condition.md) under which two versions agree
-- [ ] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
+- [x] A [GitHub check](../tasks/github-check.md) that other projects add in a few lines
 - [x] [Releases](https://github.com/Runitupshawty/matchmark/releases) that install with one command
 
 **Done when** another open-source firmware project uses it on its own changes.

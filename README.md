@@ -128,6 +128,15 @@ may be.
 matchmark compare claim.json --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
+To check the claims of a project on every pull request, [add a step to its workflow](docs/github-check.md):
+
+```yaml
+- uses: Runitupshawty/matchmark@main
+  with:
+    claims: |
+      claims/parse.json
+```
+
 The [examples](examples/README.md) have claims to try, among them bugs from [a C library](examples/digit-range/) and
 from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all options.
 
@@ -167,7 +176,7 @@ A mistake in the search can cost an answer, but it cannot make one wrong. What a
 
 | | |
 |---|---|
-| **Use it** | [Claim files](docs/claim-file.md), [certificates](docs/certificate.md), [examples](examples/README.md) |
+| **Use it** | [Claim files](docs/claim-file.md), [checks on GitHub](docs/github-check.md), [certificates](docs/certificate.md), [examples](examples/README.md) |
 | **Know what an answer is worth** | [What Matchmark is for](docs/charter.md), [what you have to trust](docs/trusted-base.md), [how the processor models are checked](docs/model-check.md) |
 | **Understand it** | [How it works](docs/how-it-works.md), [design](docs/design/README.md), [research](docs/research/README.md) on similar tools and processor models |
 | **Extend it** | [Adding a processor](docs/adding-a-processor.md), [contributing](CONTRIBUTING.md), [working in the code](AGENTS.md) |

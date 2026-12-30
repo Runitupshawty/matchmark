@@ -1,0 +1,68 @@
+# A step for the workflows of other projects: docs/github-check.md says how to use it. It installs a
+# release of Matchmark and compares claim files. From the project it reads these files and nothing else,
+# so every program here is named by its whole path, and no step starts in the project's folder.
+name: Matchmark
+description: Checks claims that two pieces of machine code do the same
+
+inputs:
+  claims:
+    description: The claim files, one on a line. After a colon, the answers to accept, such as `equivalent or unknown`
+    required: true
+  seconds:
+    description: How long to search for a proof of each claim
+    default: '60'
+  version:
+    description: Which release of Matchmark to install, if not the one that this action belongs to
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Read the list of claims
+      id: settings
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        CLAIMS: ${{ inputs.claims }}
+        SECONDS_EACH: ${{ inputs.seconds }}
+        VERSION: ${{ inputs.version }}
+      run: python3 -I "$GITHUB_ACTION_PATH/tools/github_check.py" settings
+
+    - name: Install Matchmark
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        MATCHMARK_PREFIX: ${{ runner.temp }}/matchmark
+        MATCHMARK_VERSION: ${{ steps.settings.outputs.version }}
+      run: | # a download sometimes fails for a short time
+        for pause in 10 30 0; do
+          if bash "$GITHUB_ACTION_PATH/tools/install.sh"; then exit 0; fi
+          sleep "$pause"
+        done
+        echo "::error::Matchmark could not be installed"
+        exit 1
+
+    - name: Get the kept proofs
+      id: kept
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/matchmark-cache/matchmark/answers
+        key: matchmark-${{ runner.os }}-${{ runner.arch }}-${{ steps.settings.outputs.version }}-${{ steps.settings.outputs.key }}
+        restore-keys: matchmark-${{ runner.os }}-${{ runner.arch }}-${{ steps.settings.outputs.version }}-
+
+    - name: Compare
+      id: compare
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      env:
+        CLAIMS: ${{ inputs.claims }}
+        SECONDS_EACH: ${{ inputs.seconds }}
+        XDG_CACHE_HOME: ${{ runner.temp }}/matchmark-cache
+      run: python3 -I "$GITHUB_ACTION_PATH/tools/github_check.py" compare "$RUNNER_TEMP/matchmark/bin/matchmark"
+
+    - name: Keep the proofs
+      if: "!cancelled() && steps.compare.outputs.finished == 'true' && steps.kept.outputs.cache-hit != 'true'"
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/matchmark-cache/matchmark/answers
+        key: ${{ steps.kept.outputs.cache-primary-key }}
