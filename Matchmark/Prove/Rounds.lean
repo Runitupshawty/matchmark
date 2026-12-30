@@ -225,8 +225,8 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
 
 /--
 Looks for a proof of two loops in step in both ways. The proof with `simp` and `bv_omega` goes first, with half the
-time: where both work, the search and the judge are done sooner with it. The solver covers branches in the loop and
-around it, which the other does not, and the other covers stores.
+time: where both work, the search and the judge are done sooner with it. The solver also covers branches in the loop
+and around it.
 -/
 def search (w : Workshop) (seconds : Nat) : IO Outcome := do
   let began ← IO.monoMsNow

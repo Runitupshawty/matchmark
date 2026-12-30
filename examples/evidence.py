@@ -36,6 +36,9 @@ ROUNDS = {
                              'and add 4 to it until it is a0 + 4*a1, which does not wrap because a1 is below '
                              '0x40000000. The test at the end comes after the first word, and both sides return '
                              'before the loop if a1 is 0.'),
+    'negatives-to-zero': ('a1', 6, 'For larger counts both loops write 0 over the same words: both read the word at a0 '
+                          'and add 4 to the address until it is a0 + 4*a1, which does not wrap because a1 is below '
+                          '0x1000, and a store changes only the word that its own round has read.'),
     'crc32-table': ('a1', 2, 'For every length that the claim allows: exhaustive.py runs the machine words '
                     'natively on all buffers of 0 to 4 bytes, with the buffer and the table at fixed addresses.'),
     'crc32-table-wrong': ('a1', 2, ''),

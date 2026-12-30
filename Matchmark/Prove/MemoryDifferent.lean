@@ -230,16 +230,25 @@ def allowed (c : Claim) : Option Input := do
 def fit (c : Claim) (reg : Reg) (value : Word) : Word :=
   fitted c.assume reg value
 
+/--
+1, or the least number behind it that the conditions about this register allow, if it has to be a multiple of a number.
+A loop that goes round so many times stands still at 0, and no run comes to the loads and stores in it.
+-/
+def least (c : Claim) (reg : Reg) : Word :=
+  let one := fit c reg 1#32
+  if one = 0#32 then fit c reg (.ofNat 32 (multipleOf c.assume reg)) else one
+
 /-- The most cells that the search knows by name. -/
 private def mostCells : Nat := 64
 
 /--
 Inputs with which the search begins, and the question with the cells that they use. The parts of memory are far from
-each other, the other registers hold 1, and the simplest contents of memory come first.
+each other, the other registers hold 1 or the least number that they may hold instead, and the simplest contents of
+memory come first.
 -/
 private def Question.starts (q : Question) (start : Values) : Question × Array Values :=
   let numbered := (q.numbers.filter (· ≠ 1#5)).foldl (init := q.apart start) fun values reg =>
-    values.set! reg.toNat (fit q.claim reg 1#32)
+    values.set! reg.toNat (least q.claim reg)
   let starts := #[0#32, 1#32, 2#32].map numbered.push
   let cells := starts.foldl (init := #[]) fun cells values =>
     q.cellsFor values mostCells cells (q.accesses quickSteps values)

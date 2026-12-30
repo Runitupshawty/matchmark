@@ -122,7 +122,8 @@ theorem Statement.now_zero (st : Statement) (s : State) (n : Nat) (c : Count) : 
 
 /-- What the statement says when both loops are at their start with `n` steps left: `k` steps are done. -/
 def Statement.Holds (st : Statement) (s : State) (n : Nat) (l r : State) : Prop :=
-  ∃ k : Word, 2 ^ st.shift * (k.toNat + n) = (read s.regs st.rounds).toNat ∧ l.mem = s.mem ∧ r.mem = s.mem ∧
+  ∃ k : Word, 2 ^ st.shift * (k.toNat + n) = (read s.regs st.rounds).toNat ∧ l.mem = r.mem ∧
+    (st.sameMemory = false → l.mem = s.mem) ∧
     (∀ f ∈ st.facts, f.Holds s.regs (st.now s k n) l.regs r.regs = true) ∧
     (∀ x, x ∉ st.leftWritten → read l.regs x = read s.regs x) ∧
     (∀ x, x ∉ st.rightWritten → read r.regs x = read s.regs x)

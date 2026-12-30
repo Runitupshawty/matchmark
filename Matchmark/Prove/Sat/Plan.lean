@@ -275,6 +275,12 @@ private def Hints.withTable (hints : Hints) (c : Claim) (code : List Encoded) (r
 /-- Whether the instruction with this turn is in the part of the code where `a` keeps places apart. -/
 private def Apart.covers (a : Apart) (turn : Nat) : Bool := a.first ≤ turn && turn ≤ a.last
 
+/--
+The most rows that a walk makes. A loop that stores gets a cell more in each round, and each round has rows for all
+cells, so a walk along a long buffer would take minutes and leave a problem that no proof gets through.
+-/
+def rowLimit : Nat := 2 ^ 16
+
 /-- How many steps to follow on one side until each place is given up, and what comes out of that. -/
 private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Plan) (more : Bool) (began : Walk)
     (inputs : List Input) : Except Stop (List Nat × Walk) := do
@@ -336,6 +342,10 @@ private def follow (c : Claim) (side : String) (code : List Encoded) (plan : Pla
       -- the places go both ways at a branch, so they take more steps than a run
       if max (4 * searchStepLimit) code.length ≤ steps then
         let why := s!"The {side} code can take so many ways that Matchmark does not follow all of them."
+        throw { w.stop why with long := true }
+      if rowLimit < w.s.next then
+        let why := s!"The {side} code changes so much on its way that Matchmark does not follow all of it: " ++
+          s!"{steps} steps, with {w.cells.length} places in memory."
         throw { w.stop why with long := true }
       if heads.contains index then
         seen := seen.insert (index, place.turn)

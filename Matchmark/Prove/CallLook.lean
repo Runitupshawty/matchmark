@@ -112,12 +112,16 @@ private def follow (f : Calls.Function) (code : List Piece) (named : List (Word 
   | _, w, t => return (w, t, passed)
 
 /-- The conditions of a called function as needs. This does what `Two.demand` does. -/
-private def demands (place : String) (g : Calls.Function) (t : Two) : Except String (List Need × Two) := do
+private def demands (place : String) (f g : Calls.Function) (t : Two) : Except String (List Need × Two) := do
   let mut needs : Array Need := #[]
   let mut rows := t.rows
   for (side, half) in [("left", t.own), ("right", t.other)] do
+    let start := rows
     for cond in g.assume do
       let text := s!"the condition {Show.condition cond} of {Show.named g} on the {side} side"
+      if aboutParts cond then
+        unless half.keepsApart f start cond do throw s!"{place} the proof does not show {text}."
+        continue
       let some (goal, next) := (testOf cond).bind (half.test rows) | throw s!"{place} the proof does not cover {text}."
       needs := needs.push { rows := goal, text := s!"{place} the proof does not show {text}." }
       rows := next
@@ -257,8 +261,8 @@ private def meeting (c : Calls.Claim) (t : Two) (x : Path) (goals : List (Nat ×
       return ← apart s!"At call {k} the left side calls {Show.named g} and the right side {Show.named g'}."
     let place := s!"At call {k}, of {Show.named g},"
     let uncovered := s!"{place} the proof does not cover the call."
-    let (needs, _) ← demands place g t
-    let (conditions, t) ← orElseSay uncovered (t.demand g.assume)
+    let (needs, _) ← demands place f g t
+    let (conditions, t) ← orElseSay uncovered (t.demand f g.assume)
     for (side, half) in [("left", t.own), ("right", t.other)] do
       unless (half.depth f t.rows).any fun d => d + g.stack ≤ f.stack do
         throw <| s!"{place} `sp` on the {side} side is not known to be a multiple of 16 with {g.stack} bytes " ++
