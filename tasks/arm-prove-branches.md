@@ -2,7 +2,7 @@
 title: Prove Armv6-M code with branches and loops equivalent
 milestone: 4
 order: 220
-status: open
+status: done
 needs: arm-image
 size: medium
 touches: Matchmark/Prove/ArmEquivalent.lean, Matchmark/Prove/Sat/ArmCheck.lean, Tests/ArmEquivalent.lean, examples, docs
@@ -36,4 +36,4 @@ kernel works out the image, so measure how long that takes for the longest Arm e
 before a goal for every branch.
 
 Loops by rounds and loops in step (`Prove/Loops.lean`, `Prove/InStep.lean`) take RISC-V code. Try one Arm loop
-with each.
+with each. [Loops in step](arm-loops-in-step.md) says what the second needs.

@@ -147,8 +147,8 @@ from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all op
 | Calculations | All but `auipc` | The ones marked `covered` in [this table](docs/design/cortex-m.md#first-instructions) |
 | 16-bit instructions | Those of the [C extension](docs/claim-file.md#16-bit-instructions) that stand for a covered 32-bit one | All that are covered have 16 bits |
 | Multiplication and division | Matchmark finds differences, but does not prove that [there are none](docs/claim-file.md#processors-that-multiply-and-divide) | Not covered |
-| Branches and loops | Up to 4,096 steps for each input, and [two loops that go round together](docs/how-it-works.md#loops-in-step) any number of times | Matchmark finds differences, with up to 4,096 steps for each input, but does not prove that there are none |
-| Jumps to an address in a register | Only `ret` | Only returns with `bx`; proofs only with `bx lr` |
+| Branches and loops | Up to 4,096 steps for each input, and [two loops that go round together](docs/how-it-works.md#loops-in-step) any number of times | Up to 4,096 steps for each input |
+| Jumps to an address in a register | Only `ret` | Only returns with `bx` |
 | Memory | In the [parts of it that the claim names](docs/claim-file.md#memory): differences with every load and store, proofs where each address is a register's first value plus a constant, as in a stack frame, an array of fixed length or a copy from one buffer to another, is in a [table of up to 256 numbers](docs/how-it-works.md#tables), or moves with [two loops that go round together](docs/how-it-works.md#loops-in-step) | Not covered |
 | Calls | `jal` to functions that the [claim describes](docs/design/calls.md): differences, with what each call answers, and [proofs](docs/design/calls.md#how-a-proof-goes) | Not covered |
 | Interrupts, system instructions, floating point | Not covered | Not covered |

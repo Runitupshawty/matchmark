@@ -122,7 +122,9 @@ def proposeArm (claim : Armv6M.Claim) (dir : FilePath) (seconds : Nat) : IO Prop
   -- most differences show up at once
   let first ← ArmDifferent.find claim (min 1000 (← left))
   if let some v := first.input then return ← different v
-  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) with
+  -- if a side takes too many steps, there cannot be a proof, and the reason names that input
+  let inputs := first.lateInput.toList ++ first.longest
+  let reason ← match ← ArmEquivalent.prove workshop claim start ((← left) / 1000) inputs with
     | .proved exported => return .equivalent exported (some first.reached)
     | .refuted v =>
       if let some v := ArmDifferent.simplify claim v then return ← different v

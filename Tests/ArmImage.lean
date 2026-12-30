@@ -30,11 +30,14 @@ def imageSteps : Nat := 4000
 /-- So many Arm steps have at most `imageSteps` lines. -/
 def armSteps : Nat := 100
 
-/-- Whether an image ends with what the Arm code ends with, in the way that `returns_of_image` says. -/
-def sameEnd (e : RV32.Exit) (a : Armv6M.Exit) : Bool :=
+/--
+Whether an image ends with what the Arm code ends with, in the way that `returns_of_image` says. `last` says whether
+the flags count.
+-/
+def sameEnd (last : Bool) (e : RV32.Exit) (a : Armv6M.Exit) : Bool :=
   e.target == a.target && ((List.finRange 15).all fun i => RV32.read e.regs (Sat.Arm.place i) == a.state.regs i) &&
-    [Flag.n, .z, .c, .v].all fun f =>
-      RV32.read e.regs (Sat.Arm.flagPlace f) == Sat.Arm.flagWord f (f.read a.state.flags)
+    (!last || [Flag.n, .z, .c, .v].all fun f =>
+      RV32.read e.regs (Sat.Arm.flagPlace f) == Sat.Arm.flagWord f (f.read a.state.flags))
 
 /-- What the two models do from halfword `index` on. -/
 inductive Outcome
@@ -49,14 +52,14 @@ inductive Outcome
 Runs Arm code and its image from the same state. An image whose target is even counts as one that does not return,
 because the Arm model has no such return.
 -/
-def compare (img : Image) (code : List (BitVec 16)) (aligned : Bool) (index : Nat) (s : Armv6M.State) : Outcome :=
+def compare (img : Image) (code : List (BitVec 16)) (aligned last : Bool) (index : Nat) (s : Armv6M.State) : Outcome :=
   let first := (img.places[index]?.bind id).getD img.code.length
   let image := (runFor img.code [] imageSteps first ⟨Sat.Arm.registers s, fun _ => 0#8⟩).filter fun e =>
     (RV32.read e.regs 1#5).getLsbD 0
   match image with
   -- each Arm step has at least one line
   | some e => match armRun code aligned imageSteps index s with
-    | some a => if sameEnd e a then .same else .different
+    | some a => if sameEnd last e a then .same else .different
     | none => .different
   | none => if (armRun code aligned armSteps index s).isNone then .neither else .different
 
@@ -81,7 +84,7 @@ def pickState : StateM Nat Armv6M.State := do
 
 /--
 Each halfword, before a return and a word that a load can read. The image has a place for it exactly if the model
-covers it, and does the same. `part` is a part of all halfwords, below 8.
+covers it, and does the same. The flags count for every other one. `part` is a part of all halfwords, below 8.
 -/
 def halfwords (part : Nat) : Result := Id.run do
   let mut seed := part + 1
@@ -90,7 +93,8 @@ def halfwords (part : Nat) : Result := Id.run do
   for n in List.range 8192 do
     let w := BitVec.ofNat 16 (8 * n + part)
     let code := [w, 0x4770#16, 0x4770#16, 0x0800#16, 0x8001#16]
-    let some img := image code true | wrong := s!"{w} has no image" :: wrong
+    let last := n % 2 = 0
+    let some img := image code true last | wrong := s!"{w} has no image" :: wrong
     let covers := match Armv6M.decode w with
       | some (.ldrPc _ offset) => (Armv6M.literal code 0 offset).isSome
       | i => i.isSome
@@ -99,7 +103,7 @@ def halfwords (part : Nat) : Result := Id.run do
       for _ in [:3] do
         let (s, next) := pickState.run seed
         seed := next
-        match compare img code true 0 s with
+        match compare img code true last 0 s with
         | .same => returned := returned + 1
         | .neither => pure ()
         | .different => wrong := s!"{w} is not the same as its image" :: wrong
@@ -161,12 +165,12 @@ def cases (count : Nat) : List (List (BitVec 16) × Nat × Armv6M.State) := Id.r
 def show_ (code : List (BitVec 16)) (index : Nat) (s : Armv6M.State) : String :=
   s!"{code.map (·.toHex)} from {index} with {(List.finRange 15).map fun i => (s.regs i).toHex} and {repr s.flags}"
 
-def madeUp (all : List (List (BitVec 16) × Nat × Armv6M.State)) : Result := Id.run do
+def madeUp (all : List (List (BitVec 16) × Nat × Armv6M.State)) (last : Bool) : Result := Id.run do
   let mut results := []
   let mut returned := 0
   for (code, index, s) in all do
-    let some img := image code true | results := check s!"{code.map (·.toHex)} has an image" false :: results
-    let outcome := compare img code true index s
+    let some img := image code true last | results := check s!"{code.map (·.toHex)} has an image" false :: results
+    let outcome := compare img code true last index s
     if outcome == .same then returned := returned + 1
     results := check (show_ code index s) (outcome != .different) :: results
   return .all <| check s!"{returned} of {all.length} pieces of code return"
@@ -206,10 +210,17 @@ def mistakes : List (String × (RV32.Instr → RV32.Instr)) := [
     | .reg .and 17#5 a _ => .reg .or 17#5 a 0#5
     | i => i)]
 
+/-- Mistakes that count even where the flags do not count at the end, because code reads them before. -/
+def flagMistakes : List (String × (RV32.Instr → RV32.Instr)) :=
+  [Flag.n, .z, .c, .v].map fun f => (s!"{repr f} is not calculated", fun
+    | .reg op rd a b => .reg op (if rd = Sat.Arm.flagPlace f then 0#5 else rd) a b
+    | .imm op rd a value => .imm op (if rd = Sat.Arm.flagPlace f then 0#5 else rd) a value
+    | i => i)
+
 def noticed (all : List (List (BitVec 16) × Nat × Armv6M.State)) (label : String)
-    (change : RV32.Instr → RV32.Instr) : Result :=
-  let found := all.countP fun (code, index, s) => match image code true with
-    | some img => compare (changed change img) code true index s == .different
+    (change : RV32.Instr → RV32.Instr) (last : Bool) : Result :=
+  let found := all.countP fun (code, index, s) => match image code true last with
+    | some img => compare (changed change img) code true last index s == .different
     | none => false
   check s!"{label}: noticed by {found} pieces of code" (0 < found)
 
@@ -228,11 +239,11 @@ def examples : IO Result := do
         let mut seed := 1
         let mut returned := 0
         let mut wrong := 0
-        let some img := image code c.align | results := check s!"{file}, {side}, has an image" false :: results
+        let some img := image code c.align c.compareFlags | results := check s!"{file}, {side}, has an image" false :: results
         for _ in [:50] do
           let (s, next) := pickState.run seed
           seed := next
-          match compare img code c.align 0 s with
+          match compare img code c.align c.compareFlags 0 s with
           | .same => returned := returned + 1
           | .neither => pure ()
           | .different => wrong := wrong + 1
@@ -249,8 +260,8 @@ def outside : Result := .all <| [
   ("the end of the code", [0x2001#16], true, 0),
   ("a load behind the code", [0x4801#16, 0x4770#16], true, 0),
   ("a load in code that is not aligned", [0x4800#16, 0x4770#16, 0x1234#16, 0x5678#16], false, 0)].map
-    fun (label, code, aligned, index) => check label <| match image code aligned with
-      | some img => compare img code aligned index ⟨fun _ => 1#32, flags 0⟩ == .neither
+    fun (label, code, aligned, index) => check label <| match image code aligned true with
+      | some img => compare img code aligned true index ⟨fun _ => 1#32, flags 0⟩ == .neither
       | none => false
 
 def suite : Suite where
@@ -259,8 +270,9 @@ def suite : Suite where
     let all := cases 1000
     let one (f : Unit → Result) : IO Result := IO.lazyPure f
     Samples.sideBySide <|
-      [examples, one fun _ => .all [words, outside], one fun _ => madeUp all] ++
+      [examples, one fun _ => .all [words, outside], one fun _ => madeUp all true, one fun _ => madeUp all false] ++
       (List.range 8).map (fun part => one fun _ => halfwords part) ++
-      mistakes.map fun (label, change) => one fun _ => noticed all label change
+      mistakes.map (fun (label, change) => one fun _ => noticed all label change true) ++
+      flagMistakes.map fun (label, change) => one fun _ => noticed all label change false
 
 end Tests.ArmImage

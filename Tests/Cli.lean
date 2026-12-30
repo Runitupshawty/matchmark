@@ -178,7 +178,10 @@ def armSearch (dir : FilePath) : IO Result := do
   let badBranch ← respond ["recheck", changedBranch.toString]
   let branchSame := dir / "arm-search-branch-same.json"
   IO.FS.writeFile branchSame (ClaimFile.renderAny (.armv6m { branches with right := larger 0xdc00 }))
-  let branchUnknown ← respond ["compare", branchSame.toString, "--seconds", "5"]
+  let branchSameCertificate := dir / "arm-search-branch-same-certificate"
+  let branchProved ← respond ["compare", branchSame.toString, "--seconds", "60",
+    "--certificate", branchSameCertificate.toString]
+  let branchProvedAgain ← respond ["recheck", branchSameCertificate.toString]
   -- `movs r0, #0`, `movs r1, #n`, then `adds r0, #1`, `subs r1, #1` and `bne` back to the sum: 100 and 99 rounds
   let rounds (n : BitVec 16) : List (BitVec 16) := [0x2000, 0x2100 ||| n, 0x3001, 0x3901, 0xd1fc, 0x4770]
   let loop := dir / "arm-search-loop.json"
@@ -226,7 +229,8 @@ def armSearch (dir : FilePath) : IO Result := do
     expect "a signed and an unsigned branch" branchDiffers "different" 1 "Proof accepted",
     expect "a signed and an unsigned branch again" branchAgain "different" 1 "Proof accepted",
     expect "a changed branch" badBranch "rejected" 2,
-    expect "branches with the same results" branchUnknown "unknown" 2 "bge",
+    expect "branches with the same results" branchProved "equivalent" 0 "Proof accepted",
+    expect "branches with the same results again" branchProvedAgain "equivalent" 0 "Proof accepted",
     expect "loops of 100 and 99 rounds" loopDiffers "different" 1 "Proof accepted",
     expect "loops of 100 and 99 rounds again" loopAgain "different" 1 "Proof accepted"]
 

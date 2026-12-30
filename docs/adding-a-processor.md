@@ -130,7 +130,9 @@ hold what is not.
 
 Then `equivalent`: write each instruction as a list of calculations for which there are
 [conditions for the SAT solver](how-it-works.md#proofs-from-a-sat-solver), and prove that the list does the
-same as `step`. [`Sat/Arm.lean`](../Matchmark/Prove/Sat/Arm.lean) has this for Armv6-M.
+same as `step`. [`Sat/Arm.lean`](../Matchmark/Prove/Sat/Arm.lean) has this for Armv6-M. Then turn whole code into
+RISC-V code that does the same, as [`ArmImage.lean`](../Matchmark/Prove/ArmImage.lean) does, and the search for RISC-V
+follows its branches and loops.
 
 ## 9. Examples
 
@@ -144,8 +146,8 @@ Read this list before step 3.
 - **Numbers of 32 bits.** The search calculates with 32 registers of 32 bits, of which the first is always zero.
   For Armv6-M, `r0` to `lr` and the four flags take 19 of the others, and the rest hold numbers on the way. More
   registers or 64 bits need a change to the search first, in a task of its own.
-- **Branches.** Proofs for Armv6-M cover none, only the model and the search for differences do. [Branches, memory
-  and loops](design/beyond-straight-line.md) says how they work on RISC-V.
+- **Branches and loops.** Proofs follow them in RISC-V code, as [Branches, memory and
+  loops](design/beyond-straight-line.md) says, and so in every code that is turned into RISC-V code.
 - **Sizes of instructions.** [A place in the code](design/README.md#places-in-the-code) is a count of
   instructions, whatever their size. RISC-V code mixes instructions of 16 and of 32 bits. The Arm model has
   16-bit instructions only.
