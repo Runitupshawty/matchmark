@@ -160,8 +160,8 @@ large `r` can be, so the search works it out:
   with known limits.
 - The same holds for sums and differences of such numbers. Their errors add up. The search keeps the errors as whole
   numbers, for a multiple of the result, so nothing is rounded.
-- In `x - 3 * q` the multiples of `x` nearly cancel out, and mostly the errors are left. In the example they add up to
-  at most 15.
+- In `x - 3 * q` the multiples of `x` nearly cancel out, and mostly the errors are left. In the example `r` is at most
+  15.
 
 Then the solver is told that the highest bits of `r` are zero, here all but the lowest four. This counts only if no sum
 on the way is too large for 32 bits and no difference is negative. The limits themselves show that too.
