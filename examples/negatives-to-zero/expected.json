@@ -1,0 +1,6 @@
+{
+  "truth": "equivalent",
+  "answer": "equivalent",
+  "evidence": "Z3 5.5.0 found no differing compared register or byte for any registers and memory satisfying the claim with a1 below 6, and no load or store that the claim does not allow; reproduce with examples/evidence.py. For larger counts both loops write 0 over the same words: both read the word at a0 and add 4 to the address until it is a0 + 4*a1, which does not wrap because a1 is below 0x1000, and a store changes only the word that its own round has read.",
+  "description": "A C loop that writes 0 over negative words, at `-O1` and `-O2`, with a branch and a store in each loop."
+}

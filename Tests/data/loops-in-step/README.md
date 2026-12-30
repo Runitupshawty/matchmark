@@ -24,7 +24,17 @@ Equal, and `compare` proves them `equivalent`:
 | `taken-away` | The same, and both take the words away from what `a2` holds at the start |
 | `rare-word` | The left also sets `a6` if one of the words is `0x12345000`, which no test run comes across |
 
-In these, a branch in front of the loop returns if `a1` is 0, and the loop tests at its end, as a compiler writes it:
+These write memory in each round:
+
+| Pair | The two sides |
+|---|---|
+| `copy-positive` | Copies `a2` words from `a0` to `a1` and writes 0 for a negative one, with an `if` in each loop |
+| `copy-loads-first` | Copies two words in a round: each load before its store, or both loads first |
+| `load-behind-store` | Adds `a2` to each word in place, and sums what it loads back or what it has stored |
+| `fill-by-bytes` | Writes a word of zeros with one `sw` or with four `sb` |
+
+In these, a branch in front of the loop returns if there are no words, and the loop tests at its end, as a compiler
+writes it:
 
 | Pair | The two sides |
 |---|---|
@@ -32,6 +42,8 @@ In these, a branch in front of the loop returns if `a1` is 0, and the loop tests
 | `check-backward` | A sum from the last word to the first, and the `-O2` code |
 | `check-two` | The `-O2` code, and a loop that adds two words in a round, and `a1` is a multiple of 2 |
 | `check-counts-sevens` | GCC's code with `-O1` and `-O2` for the number of words equal to 7, which no test run comes across |
+| `check-copy` | GCC's code for a copy of `a2` words with `-O1` and `-O2` |
+| `check-fill` | GCC's code to store `a1` in `a2` words with `-O2` and with `-Os`, which tests at the start |
 
 Alike but not equal, and `compare` shows an input where they differ:
 
@@ -45,12 +57,15 @@ Alike but not equal, and `compare` shows an input where they differ:
 | `odd-length` | adds two words in a round, and nothing says that `a1` is even |
 | `second-word-twice` | adds two words in a round, but reads the first one twice |
 | `rare-word-counts` | does not add 1 if one of the words is `0x12345000`, as the left one of `rare-word` does here |
+| `copy-may-overlap` | is that of `copy-loads-first`, and nothing says that the buffers are apart |
+| `old-word` | is that of `load-behind-store`, and sums the words from before the store |
 | `check-returns-one` | returns 1 instead of 0 if there are no words |
 | `check-first-left-out` | moves its pointer to the second word before the first round |
 
 In `check-left-out`, the right side is the `-O2` code of `check-and-test-first` without the check. It does not stop
 before 2^30 rounds if `a1` is 0. `compare` says `unknown`.
 
-[`Tests/Rounds.lean`](../../Rounds.lean) proves the equal pairs without stores with the SAT solver. It also uses `registers-only`, two loops
-that add up the numbers below `a1` without memory. Nothing bounds `a1` there, so almost every test run is too long to
-take a statement from, and the test gives the statement.
+[`Tests/Rounds.lean`](../../Rounds.lean) proves pairs with the SAT solver, and changes one thing in a pair or in a
+statement to see that there is no proof. It also uses `registers-only`, two loops that add up the numbers below `a1`
+without memory. Nothing bounds `a1` there, so almost every test run is too long to take a statement from, and the test
+gives the statement.

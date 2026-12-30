@@ -386,8 +386,23 @@ addresses are equal, so are the words". The Lean proof uses that both read the s
 only if they read the same number of bytes. A literal says that the address is in a part of the claim and a multiple of
 the size; a run where it is false is one that does not come back.
 
-A store in a round is not covered: the loads behind it would read what it wrote, and the statement would have to say
-that the memory of both sides is the same after it ([planned](../../tasks/stores-in-rounds.md)).
+If the code stores, the statement says that both sides have the same memory at the start of a step, which may not be
+that of the input. Each side then keeps a list of the stores of the step
+([`Sat/Stores.lean`](../../Matchmark/Prove/Sat/Stores.lean)). For each there is a literal that says whether the run
+did it: it got there, the address is a multiple of the size, and a part of the claim that the code may write has it.
+
+- A load behind stores goes through the list from the oldest store to the newest. If the bytes of a store are none of
+  those of the load, the load gets what it would get without the store. If they are the same bytes, it gets the number
+  that was stored. If only some of them are the same, nothing is known about what the load gets.
+- If the claim says that two parts are `apart`, the solver gets clauses that keep them so. The difference of their
+  addresses, less the size of the first, is then below a constant. So a load from one part gets nothing that was
+  stored in the other.
+- At the end memory has to be the same on both sides again. The solver gets a row for an address, about which nothing
+  is known, and works out the byte that each side leaves there. It also has to refute that these two bytes differ.
+  The Lean proof puts each address in that row in turn. So the sides may store in another order or in other sizes, such
+  as one word on one side and four bytes on the other.
+
+The words that a sum adds up are those of the input, so a statement has no sums if the code stores.
 
 A sum of words is a row too, and the solver never learns what it means. A statement can name two: the sum of the first
 `k` words and that of the last `k`. The solver gets a row for each at `k` and at `k + 1`, and the clauses of an addition

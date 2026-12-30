@@ -20,6 +20,8 @@ import Matchmark.Prove.Sat.Place
 import Matchmark.Prove.Sat.Step
 import Matchmark.Prove.Sat.Total
 import Matchmark.Prove.Sat.Round
+import Matchmark.Prove.Sat.Stores
+import Matchmark.Prove.Sat.Values
 import Matchmark.Trusted.Project
 
 /-!
@@ -81,6 +83,8 @@ def files : List (String × String) := Project.files ++ [
   ("Matchmark/Prove/Sat/ArmCheck.lean", include_str "Sat/ArmCheck.lean"),
   ("Matchmark/Prove/Sat/Load.lean", include_str "Sat/Load.lean"),
   ("Matchmark/Prove/Statement.lean", include_str "Statement.lean"),
+  ("Matchmark/Prove/Sat/Values.lean", include_str "Sat/Values.lean"),
+  ("Matchmark/Prove/Sat/Stores.lean", include_str "Sat/Stores.lean"),
   ("Matchmark/Prove/Sat/Round.lean", include_str "Sat/Round.lean")]
 
 /-- Where Lake puts the compiled modules of a project. -/

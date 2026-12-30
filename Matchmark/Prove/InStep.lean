@@ -564,7 +564,8 @@ def Statement.find (c : Claim) (left right : Loop) : Except String Statement := 
         (l.zip r).all fun (x, y) => read x.regs a == read y.regs b then
       same := same ++ [.same a b]
   let st := { st with facts := onLeft ++ onRight ++ same }
-  let st := if leftRounds ≠ 1 || rightRounds ≠ 1 then st else
+  -- the words of a sum are those of the input, which the code must not change
+  let st := if leftRounds ≠ 1 || rightRounds ≠ 1 || st.sameMemory then st else
     let free (right : Bool) := (if right then otherRight else otherLeft).filter fun reg =>
       !same.any fun | .same a b => (if right then b else a) == reg | _ => false
     match sumFacts c (left, right) first (free false) (free true) runs with
