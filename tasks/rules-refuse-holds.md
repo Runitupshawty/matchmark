@@ -2,7 +2,7 @@
 title: Keep or refuse given numbers in the rules
 milestone: 5
 order: 91
-status: open
+status: done
 needs: rules-keep-the-frame
 size: small
 touches: Matchmark/Builds.lean, docs/claim-file.md, Tests/Builds.lean

@@ -128,6 +128,15 @@ may be.
 matchmark compare claim.json --markdown >> "$GITHUB_STEP_SUMMARY"
 ```
 
+To check the claims of a project on every pull request, [add a step to its workflow](docs/github-check.md):
+
+```yaml
+- uses: Runitupshawty/matchmark@main
+  with:
+    claims: |
+      claims/parse.json
+```
+
 The [examples](examples/README.md) have claims to try, among them bugs from [a C library](examples/digit-range/) and
 from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all options.
 
@@ -138,7 +147,7 @@ from [a compiler](examples/wrong-optimization/). `matchmark --help` lists all op
 | Calculations | All but `auipc` | The ones marked `covered` in [this table](docs/design/cortex-m.md#first-instructions) |
 | 16-bit instructions | Those of the [C extension](docs/claim-file.md#16-bit-instructions) that stand for a covered 32-bit one | All that are covered have 16 bits |
 | Multiplication and division | Matchmark finds differences, but does not prove that [there are none](docs/claim-file.md#processors-that-multiply-and-divide) | Not covered |
-| Branches and loops | Up to 4,096 steps for each input | Matchmark finds differences, with up to 4,096 steps for each input, but does not prove that there are none |
+| Branches and loops | Up to 4,096 steps for each input, and [two loops that go round together](docs/how-it-works.md#loops-in-step) any number of times | Matchmark finds differences, with up to 4,096 steps for each input, but does not prove that there are none |
 | Jumps to an address in a register | Only `ret` | Only returns with `bx`; proofs only with `bx lr` |
 | Memory | In the [parts of it that the claim names](docs/claim-file.md#memory): differences with every load and store, proofs where each address is a register's first value plus a constant, as in a stack frame, an array of fixed length or a copy from one buffer to another, or in a [table of up to 256 numbers](docs/how-it-works.md#tables) | Not covered |
 | Calls | `jal` to functions that the [claim describes](docs/design/calls.md): differences, with what each call answers, and [proofs](docs/design/calls.md#how-a-proof-goes) | Not covered |
@@ -167,7 +176,7 @@ A mistake in the search can cost an answer, but it cannot make one wrong. What a
 
 | | |
 |---|---|
-| **Use it** | [Claim files](docs/claim-file.md), [certificates](docs/certificate.md), [examples](examples/README.md) |
+| **Use it** | [Claim files](docs/claim-file.md), [checks on GitHub](docs/github-check.md), [certificates](docs/certificate.md), [examples](examples/README.md) |
 | **Know what an answer is worth** | [What Matchmark is for](docs/charter.md), [what you have to trust](docs/trusted-base.md), [how the processor models are checked](docs/model-check.md) |
 | **Understand it** | [How it works](docs/how-it-works.md), [design](docs/design/README.md), [research](docs/research/README.md) on similar tools and processor models |
 | **Extend it** | [Adding a processor](docs/adding-a-processor.md), [contributing](CONTRIBUTING.md), [working in the code](AGENTS.md) |

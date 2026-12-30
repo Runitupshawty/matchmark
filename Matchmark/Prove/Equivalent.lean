@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Different
+import Matchmark.Prove.Obstacle
 import Matchmark.Prove.Sat.Plan
 import Matchmark.Prove.Sat.Solve
 import Matchmark.Prove.Workshop
@@ -66,7 +67,7 @@ those for which the code takes many steps help. They have to meet the conditions
 all inputs, the solver names another one.
 -/
 def prove (w : Workshop) (seconds : Nat) (inputs : List Input := []) : IO Outcome := do
-  if let .error reason := Input.meeting w.claim.assume then return .failed s!"{reason.capitalize}."
+  if let .error why := Input.meeting w.claim.assume then return .failed s!"{why.text.capitalize}."
   let some start := MemoryDifferent.allowed w.claim
     | return .failed "The search found no input that counts: parts with given numbers share a byte and differ in it."
   let deadline := (← IO.monoMsNow) + 1000 * seconds

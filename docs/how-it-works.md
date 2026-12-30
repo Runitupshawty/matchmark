@@ -56,6 +56,7 @@ The search files divide the work this way:
 
 | File | What it does |
 |---|---|
+| `Prove/Obstacle.lean` | Says why there is no verdict for a claim that no search can settle |
 | `Prove/Search.lean` | Tries and simplifies inputs for either processor |
 | `Prove/Different.lean` | Runs and proves RISC-V differences |
 | `Prove/MemoryDifferent.lean` | Finds inputs that show a difference in RISC-V code with memory |
@@ -63,6 +64,7 @@ The search files divide the work this way:
 | `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
 | `Prove/Equivalent.lean` | Looks for a proof that two pieces of RISC-V code do the same |
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
+| `Prove/ArmImage.lean` | Turns Arm code into RISC-V code that does the same, and proves that it does |
 | `Prove/CallDifferent.lean` | Finds inputs and answers of called functions that show a difference in RISC-V code with calls |
 | `Prove/CallEquivalent.lean` | Looks for a proof that two pieces of RISC-V code with calls do the same |
 | `Prove/CallLook.lean` | Decides which ways through code with calls a proof follows, and says why one fails |
@@ -213,10 +215,8 @@ statement about both loops:
   loop, one loop with one way back to its start and one way out, and code without branches from there to `ret`.
 - *With the SAT solver*, in [`Rounds.lean`](../Matchmark/Prove/Rounds.lean). Each side has one loop, and there may be
   branches inside it and around it, as long as every way round goes through the same start. The loop may be entered
-  at a test at its end. A side with a store is not covered. Only this way covers sums of words (below).
-
-Both ways need every run to get to the start of both loops. So a loop behind a branch that skips it for zero rounds gets
-`unknown` ([planned](../tasks/loops-behind-a-check.md)).
+  at a test at its end. A side with a store is not covered. Only this way covers sums of words and loops behind a check
+  (both below).
 
 The tactics go first, with half the time. Where both ways work, the tactic proof is found and judged two to four times
 as fast. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
@@ -239,16 +239,24 @@ So one side can add up words from the first to the last, and the other from the 
 ([example](../examples/sum-forward-backward/README.md)). No sum on the way is the same, but both are the sum of all
 words when no steps are left. For the solver, the two sums are new rows, and each step adds one word to each of them.
 
-Then it starts both loops from states in which the statement holds, with any values in the registers that it does not
-fix, and drops each part that one step breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
+Compilers turn `while (i < n)` into a check that returns if there is nothing to do, and a loop behind it with the test
+at its end ([example](../examples/loops-behind-a-check/README.md)). A run without a step never gets to such a loop. So
+if a side can return without its loop, the sides first meet when one step is done. That side meets the other at the
+branch at the end of its rounds, and a side that always gets to its loop meets it at the start of the next round. The
+proof then has one more lemma, `idle`: if there is no step to do, both sides return and agree. The `start` lemma goes up
+to the end of the first step, and the other two are the same as without a check.
+
+The search then starts both loops from states in which the statement holds, with any values in the registers that it
+does not fix, and drops each part that one step breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
 verdict joins them with `Returns.together`. The tactic proof follows the instructions with the step lemmas of
-[`Loops.lean`](../Matchmark/Prove/Loops.lean) and closes each goal with `simp` and `bv_omega`. If Lean refuses a part
-of the statement, the search drops it and tries again. The other proof asks the solver three questions, one for each
-lemma, and Lean checks the three answers. Test runs can agree on something that is false, such as that a register stays
-0 which only one rare word in memory changes. The solver then names a state that breaks it. The search goes one step
-from there, drops the parts that are false afterwards, and keeps the state: each later statement has to hold there
-before the solver is asked again. [The design](design/beyond-straight-line.md#loops-without-a-known-limit) says
-more.
+[`Loops.lean`](../Matchmark/Prove/Loops.lean) and closes each goal with `simp` and `bv_omega`. If Lean refuses a part of
+the statement, the search drops it and tries again. The other proof asks the solver one question for each lemma, and
+Lean checks the answers. Test runs can agree on something that is false, such as that a register stays 0 which only one
+rare word in memory changes. The solver then names a state that breaks it. The search goes one step from there, drops
+the parts that are false afterwards, and keeps the state: each later statement has to hold there before the solver is
+asked again. If this drops the same value from a register on each side, the search asks whether the two are equal: a
+count of the words that are 7 is 0 on both sides in every test run, and the same on both sides in any other run. The
+[design](design/beyond-straight-line.md#loops-without-a-known-limit) says more.
 
 ### Using decisions again
 
@@ -362,8 +370,8 @@ one in the word that one side leaves out, and the input for
 Arm code has no clauses of its own. Each Arm instruction is written down as a few of the calculations that
 RISC-V has, one for its result and some for the flags, and from then on everything is the same: the rows,
 the clauses, the reuse of earlier results and the comparison at the end. A theorem says that these
-calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
-`r0` to `lr`, one for each flag, and some for numbers on the way.
+calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero, one
+that stays free for the address to return to, `r0` to `lr`, one for each flag, and some for numbers on the way.
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
 bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a

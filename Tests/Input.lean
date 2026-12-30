@@ -2,7 +2,7 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.Input
+import Matchmark.Prove.Obstacle
 import Tests.Suite
 
 /-! Checks which claims are ruled out before any search starts. -/
@@ -42,7 +42,7 @@ def meets (conditions : List Cond) : Bool :=
 def reason (conditions : List Cond) : Option String :=
   match Input.meeting conditions with
   | .ok _ => none
-  | .error reason => some reason
+  | .error why => some why.text
 
 /-- Each of these parts of memory, which have so many bytes from a register, is apart from all others. -/
 def apart : List (Reg × Nat) → List Cond
@@ -79,16 +79,69 @@ def possible : List (String × List Cond) := [
       ([0, 0xffffffc0, 0x1230] : List Word).map fun value =>
         (s!"three parts, one of them at {value} ({reg})", .eq reg value :: threeParts)
 
-/-- Conditions that no input meets, and the search is sure of it. -/
-def impossible : List (String × List Cond) := [
-  ("nothing is below zero", [.below 10 0]),
-  ("x0 is never one", [.eq 0 1]),
-  ("two values", [.eq 10 1, .eq 10 2]),
-  ("a value and a bound that do not fit", [.below 10 7, .eq 10 7]),
-  ("a value that is no multiple", [.multipleOf 10 4, .eq 10 6]),
-  ("two parts at one register that overlap", [.apart ⟨10, 0, 8, .write⟩ ⟨10, 4, 8, .read⟩]),
-  ("two parts that overlap where they are", [.eq 10 0x100, .eq 11 0x104] ++ apart [(10, 8), (11, 8)]),
-  ("a part that overlaps with one at zero", .eq 10 4 :: apart [(0, 8), (10, 8)])]
+/--
+Conditions that no input meets, and the search is sure of it. With each come those that contradict each other, in the
+words of `matchmark show`.
+-/
+def impossible : List (String × List Cond × List String) := [
+  ("nothing is below zero", [.below 10 0], ["a0 below 0x00000000 (unsigned)"]),
+  ("x0 is never one", [.eq 0 1], ["zero = 0x00000001"]),
+  ("two values", [.eq 10 1, .eq 10 2], ["a0 = 0x00000001", "a0 = 0x00000002"]),
+  ("a value and a bound that do not fit", [.eq 10 16, .below 10 8],
+    ["a0 = 0x00000010", "a0 below 0x00000008 (unsigned)"]),
+  ("a value that is no multiple", [.multipleOf 10 4, .eq 10 6], ["a0 a multiple of 4", "a0 = 0x00000006"]),
+  ("a value out of a signed range", [.signed 10 8, .eq 10 128],
+    ["a0 from -128 to 127 (signed)", "a0 = 0x00000080"]),
+  ("two of ten conditions", [.below 11 4, .eq 12 0x100, .multipleOf 10 2, .below 10 8, .signed 10 8,
+      .apart ⟨12, 0, 4, .read⟩ ⟨12, 4, 4, .read⟩, .eq 10 16, .multipleOf 10 8, .eq 13 1, .below 13 2],
+    ["a0 below 0x00000008 (unsigned)", "a0 = 0x00000010"]),
+  ("the same condition twice", [.eq 10 16, .below 10 8, .eq 10 16],
+    ["a0 below 0x00000008 (unsigned)", "a0 = 0x00000010"]),
+  ("two parts at one register that overlap", [.below 11 4, .apart ⟨10, 0, 8, .write⟩ ⟨10, 4, 8, .read⟩],
+    ["no byte in both the 8 bytes from a0 and the 8 bytes from a0 + 4"]),
+  ("two parts that overlap where they are", [.eq 10 0x100, .eq 11 0x104, .eq 12 0] ++ apart [(10, 8), (11, 8)],
+    ["a0 = 0x00000100", "a1 = 0x00000104", "no byte in both the 8 bytes from a0 and the 8 bytes from a1"]),
+  ("a part that overlaps with one at zero", .eq 10 4 :: apart [(0, 8), (10, 8)],
+    ["a0 = 0x00000004", "no byte in both the 8 bytes from address 0x00000000 and the 8 bytes from a0"])]
+
+/--
+Made-up conditions on `a0` and `a1`, with small numbers. If some numbers meet them, then also some below 8, because
+each register can hold the value that it has to equal, or else zero.
+-/
+def madeUp (seed : Nat) : List Cond := Id.run do
+  let mut g := mkStdGen seed
+  let mut conditions := []
+  for _ in List.range (1 + seed % 6) do
+    let (reg, g₁) := randNat g 10 11
+    let (kind, g₂) := randNat g₁ 0 3
+    let (n, g₃) := randNat g₂ 0 7
+    g := g₃
+    let reg := BitVec.ofNat 5 reg
+    conditions := conditions ++ [match kind with
+      | 0 => .eq reg (.ofNat 32 n)
+      | 1 => .below reg (.ofNat 32 n)
+      | 2 => .multipleOf reg (n + 1)
+      | _ => .signed reg (n % 3 + 1)]
+  return conditions
+
+/-- Whether numbers below 8 in `a0` and `a1` meet the conditions, by trying all of them. -/
+def someMeets (conditions : List Cond) : Bool :=
+  (List.range 8).any fun a => (List.range 8).any fun b =>
+    let input : Input := { registers := [(10, .ofNat 32 a), (11, .ofNat 32 b)] }
+    conditions.all (decide <| ·.Holds input.regs)
+
+/-- What is wrong with the answer for these conditions, if something is. -/
+def wrongMeeting (conditions : List Cond) : Option String :=
+  match Input.meeting conditions with
+  | .ok input =>
+    if conditions.all (decide <| ·.Holds input.regs) then none else some "the input does not meet the conditions"
+  | .error .notFound => some "the search is not sure"
+  | .error (.contradiction named) =>
+    if someMeets conditions then some "some input meets the conditions"
+    else if named.any (· ∉ conditions) then some "a condition that is not in the list"
+    else if someMeets named then some "the named conditions do not contradict each other"
+    else if (List.range named.length).any fun i => !someMeets (named.eraseIdx i) then some "a condition too many"
+    else none
 
 /-- Two words that are apart, at `a0` and at `a1`. -/
 def twoWords : List Cond := apart [(10, 4), (11, 4)]
@@ -137,15 +190,23 @@ def suite : Suite where
     check "the first of two obstacles" (obstacle (claim [ret] [unknown, load, ret, unknown]) ==
       some "the model does not cover instruction 1 of the right code, 00000073"),
     check "conditions nobody meets" (obstacle (claim [ret] [ret] [.eq 10 1, .eq 10 2]) ==
-      some "no input meets the conditions"),
+      some "no input meets the conditions a0 = 0x00000001 and a0 = 0x00000002"),
     check "the lowest limit of a register counts" (limitOf [.below 10 4, .below 10 100, .below 11 2] 10 == 4),
     check "a register without a limit" (limitOf [.below 10 4] 11 == 2 ^ 32),
     check "a multiple of 4 and of 6" (multipleOf [.multipleOf 10 4, .multipleOf 10 6, .multipleOf 11 5] 10 == 12),
     check "a register that can hold any number" (multipleOf [.multipleOf 10 4] 11 == 1),
     .all <| possible.map fun (label, conditions) =>
       check s!"an input for {label}: {repr (reason conditions)}" (meets conditions),
-    .all <| impossible.map fun (label, conditions) =>
-      check s!"no input: {label}" (reason conditions == some "no input meets the conditions"),
+    .all <| impossible.map fun (label, conditions, named) =>
+      let start := if named.length = 1 then "no input meets the condition " else "no input meets the conditions "
+      check s!"no input: {label}: {reason conditions}" <|
+        reason conditions == some (start ++ " and ".intercalate named),
+    .all <| (List.range 500).map fun seed =>
+      let wrong := wrongMeeting (madeUp seed)
+      check s!"made-up conditions {seed}: {wrong.getD ""}" wrong.isNone,
+    check "there are enough made-up conditions of both kinds" <|
+      let met := ((List.range 500).filter fun seed => someMeets (madeUp seed)).length
+      100 < met && met < 400,
     check "two parts for which the search finds no places" (reason
       ([.below 10 4096, .below 11 4096] ++ apart [(10, 4096), (11, 4096)]) ==
         some "the search found no input that meets the conditions"),

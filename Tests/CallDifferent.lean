@@ -289,7 +289,8 @@ def compared (dir : FilePath) : IO Result := do
     Tests.Cli.expect "a condition on the argument that hides the difference"
       (← respond ["compare", ← file "below.json" (sevenBits [.below 10#5 64#32])]) "equivalent" 0,
     ← unknownWith "conditions on the argument that no number meets"
-      (sevenBits [.eq 10#5 64#32, .below 10#5 64#32]) "found no input that meets the conditions",
+      (sevenBits [.eq 10#5 64#32, .below 10#5 64#32])
+      "no input meets the conditions a0 = 0x00000040 and a0 below 0x00000040 (unsigned)",
     check s!"a proof about calls is not kept: {kept}" kept.isEmpty] ++ keptTwice ++ odd)
 
 def suite : Suite where
