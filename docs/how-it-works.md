@@ -56,6 +56,7 @@ The search files divide the work this way:
 
 | File | What it does |
 |---|---|
+| `Prove/Obstacle.lean` | Says why there is no verdict for a claim that no search can settle |
 | `Prove/Search.lean` | Tries and simplifies inputs for either processor |
 | `Prove/Different.lean` | Runs and proves RISC-V differences |
 | `Prove/MemoryDifferent.lean` | Finds inputs that show a difference in RISC-V code with memory |

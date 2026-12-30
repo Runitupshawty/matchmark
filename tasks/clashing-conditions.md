@@ -2,10 +2,10 @@
 title: Name the conditions that contradict each other
 milestone: 5
 order: 66
-status: open
+status: done
 needs: conditions-about-addresses
 size: small
-touches: Matchmark/Prove/Input.lean, Matchmark/Prove/ArmDifferent.lean, Tests, docs/claim-file.md
+touches: Matchmark/Prove/Input.lean, Matchmark/Prove/Obstacle.lean, Matchmark/Prove/ArmDifferent.lean, Tests, docs/claim-file.md
 check: tools/check.sh
 ---
 
@@ -28,7 +28,8 @@ them.
 
 ## Notes
 
-`Input.meeting` looks for an input that meets the conditions, and `obstacle` in the same file writes the reason.
+`Input.meeting` looks for an input that meets the conditions, and `obstacle` in `Matchmark/Prove/Obstacle.lean` writes
+the reason.
 
 For Arm, `meeting` and `obstacle` are in `Matchmark/Prove/ArmDifferent.lean`. There, `meeting` also asks for an odd
 `lr`, which a return needs, and the reason is "no input with an odd `lr` meets the conditions". Conditions that only

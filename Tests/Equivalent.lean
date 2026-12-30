@@ -526,11 +526,13 @@ def suite : Suite where
       group [("a return address that is not a multiple of four", misaligned)]
         (fun _ outcome => outcome matches .refuted ..) ++
       group [("conditions that nothing meets", claim [] [] [.below 10#5 0#32])]
-        (fun _ outcome => outcome matches .failed "No input meets the conditions.") ++
+        (fun _ outcome => outcome matches .failed "No input meets the condition a0 below 0x00000000 (unsigned).") ++
       group ([(8, 128#32), (8, 0xffffff7f#32), (16, 0x8000#32), (16, 0xffff7fff#32)].map fun (bits, value) =>
           (s!"a signed range of {bits} bits and {value.toHex}, outside of it",
             claim [] [] [.signed 10#5 bits, .eq 10#5 value]))
-        (fun _ outcome => outcome matches .failed "No input meets the conditions.") ++
+        (fun _ outcome => match outcome with
+          | .failed why => why.startsWith "No input meets the conditions a0 from -"
+          | _ => false) ++
       -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`: the same if the two words do not start at one place
       group [("a condition that the solver does not know", claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32]
           [.apart ⟨10#5, 0#32, 4, .read⟩ ⟨11#5, 0#32, 4, .read⟩])] (fun c outcome => match outcome with
