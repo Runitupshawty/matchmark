@@ -203,6 +203,7 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       "functions: sum: with `assume` of `all`: assume: entry 1: unknown part 'x'")]
   -- mistakes with `addMemory`
   let x := "{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}"
+  let table := "{\"name\": \"table\", \"at\": \"a1\", \"bytes\": 4, \"access\": \"read\", \"holds\": [\"1\"]}"
   let refusals := refusals ++ [
     ("{\"all\": {\"addMemroy\": []}}", "all: unknown key 'addMemroy'"),
     ("{\"all\": {\"addMemory\": {}}}", "all: addMemory: a list is needed here"),
@@ -210,6 +211,9 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       "all: addMemory: entry 1: unknown key 'byte'"),
     ("{\"all\": {\"addMemory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\", " ++
       "\"holds\": [\"1\"]}]}}", "all: addMemory: entry 1: rules do not take `holds`"),
+    (s!"\{\"all\": \{\"memory\": [{x}, {table}]}}", "all: memory: entry 2: rules do not take `holds`"),
+    (s!"\{\"functions\": \{\"sum\": \{\"memory\": [{table}]}}}",
+      "functions: sum: memory: entry 1: rules do not take `holds`"),
     (s!"\{\"all\": \{\"addMemory\": [{x}, {x}]}}", "all: addMemory: entry 2: part name 'x' is used twice"),
     (s!"\{\"all\": \{\"memory\": [{x}], \"addMemory\": [{x}]}}",
       "all: addMemory: entry 1: part name 'x' is used twice"),
