@@ -364,7 +364,7 @@ one place to another, with branches. That is what the search proves with the
 
 ### Clauses for a round
 
-The solver gets each of the three lemmas as a problem of the kind it already solves, with a different start and
+The solver gets each of the lemmas 3 to 5 as a problem of the kind it already solves, with a different start and
 end. [`Sat/Round.lean`](../../Matchmark/Prove/Sat/Round.lean) has the three problems, and its theorem
 `equivalent_of_rounds` turns the three contradictions into the verdict:
 
@@ -395,6 +395,19 @@ that join them with the word at `a0 + 4 * k` for the first, and with the word at
 second. That is `wordsSum_succ`, and the Lean proof uses it there. These two words are loads like those of the code, so
 the clauses above say that a load at the same address reads the same word. At the start both sums are 0. At the finish
 both are the sum of all words, so they are one row.
+
+A loop behind a check has no place that every run gets to with no step done. The theorem
+`equivalent_of_rounds_behind_check` takes the verdict apart by the number of steps instead, and has two problems in place
+of the start:
+
+- **No step.** The clauses say that the register with the number of steps is 0. Each side is followed from the first
+  instruction to its `ret`, and the solver refutes "a place is open elsewhere, or the results differ". An instruction on
+  every way round the loop counts as elsewhere, so the search does not follow the loop.
+- **The first step.** The clauses say that the register is not 0. Each side is followed from the first instruction to
+  where the sides meet, and on from there as often as one step takes. The solver refutes "a place is open elsewhere, or
+  the statement with `k = 1` is false here".
+
+The round and the finish stay the same, because the statement does not say how the sides got to where they meet.
 
 The number of rounds left, `n`, is not a row. The statement names it only as "`k` + `n` is the length", so a round
 is a problem about `k` and `k + 1`.

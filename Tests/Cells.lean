@@ -606,7 +606,7 @@ def suite : Suite where
         let found := wrong mixedCells [word, ret] seed (2 ^ 32)
         check s!"{word.toHex} among bytes, with numbers {seed}: {found.getD ""}" found.isNone,
       .all <| cellsOf.map fun (label, c, right) =>
-        let found := (Input.meeting c.assume).bind fun input => Sat.plans c [input]
+        let found := ((Input.meeting c.assume).mapError (·.text)).bind fun input => Sat.plans c [input]
         check s!"cells for {label}: {repr found}" ((found.toOption.map (·.cells)) == some right),
       .all <| beforeCopy.map fun (before, steps) =>
         let others : List Part := [⟨a2, 0, 1, .read⟩, ⟨a3, 0, 1, .read⟩]

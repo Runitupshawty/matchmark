@@ -114,6 +114,72 @@ def claimRuns : IO Result := IO.FS.withTempDir fun dir => do
       noClaimLines.contains ("changed, no claim           nowhere: Tests/data/elf-calls-old.elf: " ++
         "the call at 0x000011fc leads to 0x0000124c, where no function begins"))]
 
+/-- `rare.cold` is a part of `rare`. The changed bytes are in `elf-calls-old.elf`, where offsets and addresses are equal. -/
+private def parts : IO Result := IO.FS.withTempDir fun dir => do
+  let bytes ← IO.FS.readBinFile "Tests/data/elf-calls-old.elf"
+  let word (at_ value : Nat) (bytes : ByteArray) := (List.range 4).foldl (init := bytes) fun bytes i =>
+    bytes.set! (at_ + i) (value / 256 ^ i).toUInt8
+  -- another name for the symbol with this one, as long as it
+  let rename (old new : String) (bytes : ByteArray) : ByteArray :=
+    let bytesOf (name : String) := ("\x00" ++ name ++ "\x00").toUTF8
+    match (List.range bytes.size).find? fun i => bytes.extract i (i + old.length + 2) == bytesOf old with
+    | some i => bytes.extract 0 i ++ bytesOf new ++ bytes.extract (i + old.length + 2) bytes.size
+    | none => bytes
+  let states (a b : ByteArray) (names : List String) : List (Option Builds.State) :=
+    let found := (do Builds.functions (← Elf.File.read a) (← Elf.File.read b) : Elf.Parse _).toOption.getD []
+    names.map fun name => found.lookup name
+  let both := ["rare", "rare.cold"]
+  let part : Option Builds.State := some (.part "rare")
+  -- `addi a0,a1,1` for `mv a0,a1`, and `ecall` in its place
+  let changed := word 0x1004 0x00158513 bytes
+  let system := word 0x1004 0x00000073 bytes
+  -- `outside_call` jumps to the part, or into it, and `other_call` calls it
+  let jumped := word 0x11f0 0xe11ff06f bytes
+  let inside := word 0x11f0 0xe15ff06f bytes
+  let called := word 0x11e0 0xe21ff0ef bytes
+  let otherOwner := rename "rare" "care" bytes
+  let otherPart := rename "rare.cold" "rare_cold" bytes
+  let case (label : String) (a b : ByteArray) (names : List String) (want : List (Option Builds.State)) :=
+    let got := states a b names
+    check s!"{label}: {repr got}" (got == want)
+  let old := dir / "old.elf"
+  let new := dir / "new.elf"
+  IO.FS.writeBinFile old bytes
+  IO.FS.writeBinFile new changed
+  let run (folder answer : String) : IO Builds.Report :=
+    Builds.answer old new (dir / folder) (fun _ => pure (answer, [])) (fun _ => pure ())
+  let report ← run "claims" "equivalent"
+  let files := (← (dir / "claims").readDir).toList.map (·.fileName)
+  let claim ← IO.FS.readFile (dir / "claims" / "rare.json")
+  let line := "part of a function          rare.cold: belongs to rare"
+  let clean : Builds.Comparison := ⟨[("rare", .same), ("rare.cold", .part "rare")], .ok [], []⟩
+  let changedOnce : Builds.Comparison := { clean with functions := [("rare", .changed), ("rare.cold", .part "rare")] }
+  return .all [
+    case "nothing changed" bytes bytes both [some .same, part],
+    case "a changed part" bytes changed both [some .changed, part],
+    case "a part that is not covered" system system both
+      [some (.uncovered "rare.cold: the model does not cover instruction 2, 00000073"), part],
+    case "a part in one file" bytes otherPart (both ++ ["rare_cold"]) [some .changed, part, some .onlyNew],
+    case "a part in the other file" otherPart bytes (both ++ ["rare_cold"]) [some .changed, part, some .onlyOld],
+    -- these lead there from another function, so the part means something alone
+    case "a jump from another function" jumped jumped both [some .same, some .same],
+    case "a jump into the middle" inside inside both [some .same, some .same],
+    case "a call from another function" called called both [some .same, some .same],
+    case "a jump in one file" bytes jumped both [some .same, some .same],
+    -- the function of the part has another name, in both files or in one
+    case "no function" otherOwner otherOwner ["care", "rare.cold"] [some .same, some .same],
+    case "no function in one file" bytes otherOwner ["care", "rare", "rare.cold"]
+      [some .onlyNew, some .onlyOld, some (.uncovered "instruction 4, 2100006f, leads out of the function")],
+    check s!"one claim, about the function: {files}" (files == ["rare.json"]),
+    check "the claim has the changed part" (claim.contains "00158513"),
+    check "text" (report.text.contains line),
+    check "Markdown" (report.markdown.contains "### part of a function\n\n```\nrare.cold: belongs to rare\n```"),
+    check "JSON" (report.json.contains
+      "{\"category\":\"part of a function\",\"name\":\"rare.cold\",\"reason\":\"belongs to rare\"}"),
+    check "a part does not count in the exit code" (clean.code == 0 && Builds.exitCode clean [] == 0 &&
+      changedOnce.code == 2 && Builds.exitCode changedOnce [("rare", .equivalent)] == 0 &&
+      Builds.exitCode changedOnce [("rare", .unknown)] == 2)]
+
 /-- What a run with these rules writes for each changed function, or the message and whether it did anything. -/
 private def claimsWith (dir : System.FilePath) (tag : String) (rules : Option String) :
     IO (Except String (List String)) := do
@@ -203,6 +269,7 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       "functions: sum: with `assume` of `all`: assume: entry 1: unknown part 'x'")]
   -- mistakes with `addMemory`
   let x := "{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\"}"
+  let table := "{\"name\": \"table\", \"at\": \"a1\", \"bytes\": 4, \"access\": \"read\", \"holds\": [\"1\"]}"
   let refusals := refusals ++ [
     ("{\"all\": {\"addMemroy\": []}}", "all: unknown key 'addMemroy'"),
     ("{\"all\": {\"addMemory\": {}}}", "all: addMemory: a list is needed here"),
@@ -210,6 +277,9 @@ private def rulesRuns : IO Result := IO.FS.withTempDir fun dir => do
       "all: addMemory: entry 1: unknown key 'byte'"),
     ("{\"all\": {\"addMemory\": [{\"name\": \"x\", \"at\": \"a0\", \"bytes\": 4, \"access\": \"read\", " ++
       "\"holds\": [\"1\"]}]}}", "all: addMemory: entry 1: rules do not take `holds`"),
+    (s!"\{\"all\": \{\"memory\": [{x}, {table}]}}", "all: memory: entry 2: rules do not take `holds`"),
+    (s!"\{\"functions\": \{\"sum\": \{\"memory\": [{table}]}}}",
+      "functions: sum: memory: entry 1: rules do not take `holds`"),
     (s!"\{\"all\": \{\"addMemory\": [{x}, {x}]}}", "all: addMemory: entry 2: part name 'x' is used twice"),
     (s!"\{\"all\": \{\"memory\": [{x}], \"addMemory\": [{x}]}}",
       "all: addMemory: entry 1: part name 'x' is used twice"),
@@ -434,16 +504,17 @@ def suite : Suite := ⟨"builds", fun _ => do
   let callsOld ← IO.FS.readBinFile "Tests/data/elf-calls-old.elf"
   let callsNew ← IO.FS.readBinFile "Tests/data/elf-calls-new.elf"
   let sameCalls := ["count", "g", "kept", "local", "main", "nine", "nine_arguments", "no_arguments", "nobody_reads",
-    "put", "rare", "rare.cold", "recursive", "same", "seven", "sum", "through", "twice", "variable"]
+    "put", "rare", "recursive", "same", "seven", "sum", "through", "twice", "variable"]
   let callStates : List (String × Builds.State) := (sameCalls.map (·, .same)) ++
     (["helped", "no_code", "nowhere", "other_call", "outside_call", "pair", "tail", "uneven"].map
       (·, .changed)) ++
-    [("inner", .onlyOld), ("outer", .onlyOld), ("part", .onlyNew)]
+    [("inner", .onlyOld), ("outer", .onlyOld), ("part", .onlyNew), ("rare.cold", .part "rare")]
   let sorted (states : List (String × Builds.State)) := states.mergeSort (·.1 ≤ ·.1)
   -- in a file and itself, the calls to `ext` are the same, but no line is about its code; `nowhere` calls into `g`
-  let ownCalls := ((compare callsOld callsOld).toOption.getD []).filter (·.2 != .same)
+  let ownCalls := ((compare callsOld callsOld).toOption.getD []).filter fun (_, state) =>
+    state != .same && state != .part "rare"
   -- the last jump of `rare.cold` goes back to `rare`, here to the instruction behind the right one
-  let otherPlace := (compare callsOld (callsOld.set! 0x100e 0x40)).toOption.bind (·.lookup "rare.cold")
+  let otherPlace := (compare callsOld (callsOld.set! 0x100e 0x40)).toOption.bind (·.lookup "rare")
   let identical := match compare oldBytes oldBytes with
     | .ok xs => xs.all fun (_, state) => state != .changed && state != .onlyOld && state != .onlyNew
     | .error _ => false
@@ -542,11 +613,12 @@ def suite : Suite := ⟨"builds", fun _ => do
   let filenames := Builds.fileNames nasty
   let code := Builds.exitCode clean
   let runs ← claimRuns
+  let parts ← parts
   let rules ← rulesRuns
   let withCalls ← rulesWithCalls
   let added ← addedRuns
   return .all [
-    runs, rules, withCalls, added,
+    runs, parts, rules, withCalls, added,
     check "portable filenames" (Builds.fileNames ["abc-Z_09.txt", ".hidden", "", "a/b", "é"] ==
       ["abc-Z_09.txt.json", "_hidden.json", "_.json", "a_b.json", "_-2.json"]),
     check "filename collisions include generated names" (Builds.fileNames ["a", "A", "a-2", "a"] ==

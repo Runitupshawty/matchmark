@@ -32,6 +32,10 @@ ROUNDS = {
                              'their order: the left reads a0 + 4*a3 for a3 = 0 to a1 - 1, and the right reads '
                              'a0 + 4*a1 after taking 1 from a1 until it is 0, which does not wrap because a1 is '
                              'below 0x40000000.'),
+    'loops-behind-a-check': ('a1', 12, 'For larger counts both loops add the same words in the same order: both read a0 '
+                             'and add 4 to it until it is a0 + 4*a1, which does not wrap because a1 is below '
+                             '0x40000000. The test at the end comes after the first word, and both sides return '
+                             'before the loop if a1 is 0.'),
     'crc32-table': ('a1', 2, 'For every length that the claim allows: exhaustive.py runs the machine words '
                     'natively on all buffers of 0 to 4 bytes, with the buffer and the table at fixed addresses.'),
     'crc32-table-wrong': ('a1', 2, ''),

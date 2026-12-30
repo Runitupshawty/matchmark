@@ -2,10 +2,10 @@
 title: Prove loops behind a check for zero rounds
 milestone: 3
 order: 144
-status: open
+status: done
 needs: sums-from-the-other-end
 size: medium
-touches: Matchmark/Prove/Loops.lean, Matchmark/Prove/Statement.lean, Matchmark/Prove/InStep.lean, Matchmark/Prove/Sat/Round.lean, Matchmark/Prove/Rounds.lean, Tests/InStep.lean, Tests/Rounds.lean, docs/how-it-works.md
+touches: README.md, examples, Matchmark/Prove/InStep.lean, Matchmark/Prove/Sat/Round.lean, Matchmark/Prove/Rounds.lean, Tests/InStep.lean, Tests/Rounds.lean, docs/how-it-works.md
 check: tools/check.sh
 ---
 
