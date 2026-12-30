@@ -11,8 +11,10 @@ import Matchmark.Prove.Sat.Compare
 # What the operations do with bits
 
 For each operation: which numbers it puts in new rows (`opRows`: the result, then whatever helps to
-describe it), the clauses about their bits (`opFamilies`), and the proof that these are true. An
-operation without clauses here is simply not covered, and claims that need it stay open.
+describe it), the clauses about their bits (`opFamilies`), and the proof that these are true.
+
+A product, a quotient and a remainder get no clauses, so the solver takes them for any number. That can only make a
+proof fail. `simpler` gives the ones by a power of two as another operation that has clauses.
 -/
 
 set_option autoImplicit false
@@ -20,6 +22,25 @@ set_option autoImplicit false
 namespace Matchmark.Prove.Sat
 
 open RV32
+
+/-- `n` if the number is `2 ^ n` -/
+def exponent (v : Word) : Option Nat :=
+  let n := v.toNat.log2
+  bif (2 ^ n).beq v.toNat then some n else none
+
+/--
+An operation and a number for its second place that always give the same as `op` with `v` there: a product with a power
+of two is a shift to the left, the quotient is a shift to the right, and the remainder is made of the lowest bits.
+-/
+def simpler (op : Op) (v : Word) : Option (Op × Word) :=
+  match op with
+  | .mul => (exponent v).map fun n => (.sll, .ofNat 32 n)
+  | .divu => (exponent v).map fun n => (.srl, .ofNat 32 n)
+  | .remu => (exponent v).map fun _ => (.and, v - 1#32)
+  | _ => none
+
+/-- The number that `simpler` gives, or any other if it gives none. -/
+def simplerNumber (op : Op) (v : Word) : Word := (simpler op v).elim 0#32 (·.2)
 
 /-- What an operation puts in new rows: the result, then numbers that help to describe it. -/
 def opRows (op : Op) (a b : Word) : List Word :=
@@ -34,21 +55,58 @@ def opRows (op : Op) (a b : Word) : List Word :=
     -- `a - b` is the number that gives `a` when `b` is added
     | .sub => [carries (a - b) b]
     | .slt | .sltu => [a - b, carries (a - b) b]
+    | .mul => [simplerNumber .mul b, simplerNumber .mul a]
+    | .divu | .remu => [simplerNumber op b]
     | _ => []
+
+theorem exponent_eq {v : Word} {n : Nat} (h : exponent v = some n) : n < 32 ∧ v.toNat = 2 ^ n := by
+  unfold exponent at h
+  cases same : (2 ^ v.toNat.log2).beq v.toNat <;> simp only [same] at h <;> cases h
+  have same := Nat.eq_of_beq_eq_true same
+  exact ⟨(Nat.pow_lt_pow_iff_right (a := 2) (by decide)).1 (by rw [same]; exact v.isLt), same.symm⟩
+
+theorem simpler_eq {op op' : Op} {v v' : Word} (h : simpler op v = some (op', v')) (a : Word) :
+    op.eval a v = op'.eval a v' := by
+  have amount {n : Nat} (hn : n < 32) : (BitVec.ofNat 32 n &&& 31#32).toNat = n := by
+    rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hn (by decide))]
+    exact (Nat.and_two_pow_sub_one_eq_mod n 5).trans (Nat.mod_eq_of_lt hn)
+  have full {n : Nat} (hv : v.toNat = 2 ^ n) : v ≠ 0#32 := fun e => by
+    have := Nat.pow_pos (n := n) (show 0 < 2 by decide)
+    rw [e] at hv
+    exact absurd hv (Nat.ne_of_lt this)
+  cases op <;> try cases h
+  all_goals
+    obtain ⟨n, hn, h⟩ := Option.map_eq_some_iff.1 h
+    cases h
+    obtain ⟨small, hv⟩ := exponent_eq hn
+  · show a * v = a <<< (BitVec.ofNat 32 n &&& 31#32).toNat
+    rw [amount small, BitVec.shiftLeft_eq_mul_twoPow]
+    exact congrArg (a * ·) (BitVec.eq_of_toNat_eq (by
+      rw [hv, BitVec.toNat_twoPow, Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) small)]))
+  · show (if v = 0#32 then _ else a.udiv v) = a >>> (BitVec.ofNat 32 n &&& 31#32).toNat
+    rw [amount small, ite_eq_right (full hv)]
+    exact BitVec.eq_of_toNat_eq (by
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ← hv]; exact BitVec.toNat_udiv)
+  · show (if v = 0#32 then _ else a.umod v) = a &&& (v - 1#32)
+    rw [ite_eq_right (full hv)]
+    have less : (v - 1#32).toNat = 2 ^ n - 1 := by
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.2 (hv ▸ Nat.pow_pos (by decide))), hv]; rfl
+    exact BitVec.eq_of_toNat_eq (by
+      rw [BitVec.toNat_and, less, Nat.and_two_pow_sub_one_eq_mod, ← hv]; exact BitVec.toNat_umod)
 
 /-- The number of rows, which does not depend on the values. -/
 def opSize : Op → Nat
   | .sll | .srl | .sra => 5
-  | .add | .sub => 2
-  | .slt | .sltu => 3
+  | .add | .sub | .divu | .remu => 2
+  | .slt | .sltu | .mul => 3
   | _ => 1
 
 theorem length_opRows (op : Op) (a b : Word) : (opRows op a b).length = opSize op := by
   cases op <;> rfl
 
 /--
-The clauses for `op` with its values in rows `x` and `y` and its new rows from `z` on. `none` means
-that the operation is not covered.
+The clauses for `op` with its values in rows `x` and `y` and its new rows from `z` on. There are none about products,
+quotients and remainders.
 -/
 def opFamilies (op : Op) (x y z : Nat) : Option (List Family × List Known) :=
   match op with
@@ -63,7 +121,7 @@ def opFamilies (op : Op) (x y z : Nat) : Option (List Family × List Known) :=
   | .xor => some (xorFamilies x y z, [])
   | .and => some (bothFamilies true x y z, [])
   | .or => some (bothFamilies false x y z, [])
-  | .mul | .mulh | .mulhsu | .mulhu | .div | .divu | .rem | .remu => none
+  | .mul | .mulh | .mulhsu | .mulhu | .div | .divu | .rem | .remu => some ([], [])
 
 theorem opFamilies_hold {op : Op} {x y z : Nat} {fs : List Family} {ks : List Known}
     {rows : Nat → Word} (h : opFamilies op x y z = some (fs, ks))
@@ -110,6 +168,7 @@ theorem opFamilies_hold {op : Op} {x y z : Nat} {fs : List Family} {ks : List Kn
   case xor => exact ⟨xorFamilies_hold (hz 0 (by decide)), by simp⟩
   case and => exact ⟨andFamilies_hold (hz 0 (by decide)), by simp⟩
   case or => exact ⟨orFamilies_hold (hz 0 (by decide)), by simp⟩
+  all_goals exact ⟨(fun _ hf => nomatch hf), fun _ hk => nomatch hk⟩
 
 /-- Only bits of `mask` can be one in `a & mask`. -/
 theorem within_mask {rows : Nat → Word} {z : Nat} {a mask : Word} (h : rows z = a &&& mask) :

@@ -52,13 +52,13 @@ def Result.Holds (rows : Nat → Word) : Result → Prop
 
 /-- Operations for which swapping the arguments preserves the answer. -/
 def commutative : Op → Bool
-  | .add | .xor | .and | .or => true
+  | .add | .xor | .and | .or | .mul | .mulh | .mulhu => true
   | _ => false
 
 theorem eval_swap {op : Op} (h : commutative op = true) (x y : Word) :
     op.eval x y = op.eval y x := by
   cases op <;> simp_all [commutative, Op.eval, BitVec.add_comm, BitVec.xor_comm,
-    BitVec.and_comm, BitVec.or_comm]
+    BitVec.and_comm, BitVec.or_comm, BitVec.mul_comm]
 
 /-- Whether `op'` on rows `x'` and `y'` is `op` on rows `x` and `y`. -/
 def Matches (op' : Op) (x' y' : Nat) (op : Op) (x y : Nat) : Prop :=
@@ -341,6 +341,29 @@ def State.calculate (s : State) (op : Op) (rd : Reg) (x y : Nat) (forms : Forms)
       s.fresh rd z next (learnSpan (learnMix (s.results.add (.operation op x y z) (x + y)) z forms.mix) z span) s.sums
         new
 
+/--
+Register `rd` gets the result of an operation on the number in row `x` and on `value`. This number is for row `fresh`,
+if it is in none yet, and the result is for the rows from `z` on. `next` is the number of rows from then on.
+-/
+def State.withNumber (s : State) (op : Op) (rd : Reg) (x : Nat) (value : Word) (fresh z next : Nat) : Option State :=
+  let a := Total.ofRow s.sums x
+  match s.short op x fresh a (some value.toNat) with
+  | .inl out => some (s.take rd z next out)
+  | .inr forms =>
+    let span := s.spanned op x a (some value) forms.total
+    match s.holding value with
+    | some y => s.calculate op rd x y forms span z next (immFamilies op x y z value)
+    | none => (s.knowing fresh value).calculate op rd x fresh forms span z next (immFamilies op x fresh z value)
+
+/-- The operation, the row of its first number and the second number that are simpler than `op`, and the row for it. -/
+def easier (op : Op) (x y z : Nat) (a b : Option Word) : Option (Op × Nat × Word × Nat) :=
+  match b with
+  | some b => (simpler op b).map fun (op', v) => (op', x, v, z + 1)
+  | none =>
+    match op with
+    | .mul => a.bind fun a => (simpler .mul a).map fun (op', v) => (op', y, v, z + 2)
+    | _ => none
+
 def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
     let x := s.row rs1.toNat
@@ -348,23 +371,16 @@ def step (s : State) : Instr → Option State
     let a := Total.ofRow s.sums x
     let b := Total.ofRow s.sums y
     let next := s.next + opSize op
-    match s.short op x y a b with
-    | .inl out => some (s.take rd s.next next out)
-    | .inr forms =>
-      s.calculate op rd x y forms (s.spanned op x a (b.bind Total.number) forms.total) s.next next
-        (regFamilies op x y s.next (a.bind Total.number) (b.bind Total.number))
+    match easier op x y s.next (a.bind Total.number) (b.bind Total.number) with
+    | some (op', x', value, fresh) => s.withNumber op' rd x' value fresh s.next next
+    | none =>
+      match s.short op x y a b with
+      | .inl out => some (s.take rd s.next next out)
+      | .inr forms =>
+        s.calculate op rd x y forms (s.spanned op x a (b.bind Total.number) forms.total) s.next next
+          (regFamilies op x y s.next (a.bind Total.number) (b.bind Total.number))
   | .imm op rd rs1 value =>
-    let x := s.row rs1.toNat
-    let z := s.next + 1
-    let next := s.next + (immSize op + 1)
-    let a := Total.ofRow s.sums x
-    match s.short op x s.next a (some value.toNat) with
-    | .inl out => some (s.take rd z next out)
-    | .inr forms =>
-      let span := s.spanned op x a (some value) forms.total
-      match s.holding value with
-      | some y => s.calculate op rd x y forms span z next (immFamilies op x y z value)
-      | none => (s.knowing s.next value).calculate op rd x s.next forms span z next (immFamilies op x s.next z value)
+    s.withNumber op rd (s.row rs1.toNat) value s.next (s.next + 1) (s.next + (immSize op + 1))
   | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
   | .branch .. | .jump .. | .load .. | .store .. | .ret => none
 
@@ -683,6 +699,65 @@ theorem State.Fits.calculate {s s' : State} {rows : Nat → Word} {r : Regs} (fi
         fun d hd => (Index.mem_add hd).elim (fun e => e ▸ hz) (fits.results d)
       exact fits.fresh h hz hold (learnSpan_holds (mix holds) small) fits.sums
 
+theorem State.Fits.withNumber {s s' : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
+    {rd : Reg} {x fresh z next : Nat} {value : Word} (h : s.withNumber op rd x value fresh z next = some s')
+    (hv : rows fresh = value) (new : ∀ j < immSize op, rows (z + j) = (immRows op (rows x) value).getD j 0#32) :
+    s'.Fits rows (write r rd (op.eval (rows x) value)) ∧ s'.next = next := by
+  have hz : rows z = op.eval (rows x) value := (new 0 (by cases op <;> decide)).trans (by cases op <;> rfl)
+  have ho := fits.short (op := op) (x := x) (y := fresh) (b := some value.toNat) (fun _ => Total.ofRow_holds fits.sums)
+    fun _ h => Option.some.inj h ▸ hv.trans (Total.value_toNat value).symm
+  rw [hv] at ho
+  simp only [State.withNumber] at h
+  split at h
+  · rename_i out he
+    cases h
+    rw [he] at ho
+    exact fits.take hz ho
+  rename_i forms he
+  rw [he] at ho
+  have small := fits.spanned (op := op) (x := x) (y := fresh) (b := some value) (total := forms.total)
+    (fun _ => Total.ofRow_holds fits.sums) (fun _ e => Option.some.inj e ▸ hv) (hv.symm ▸ ho.total)
+  rw [hv] at small
+  split at h
+  · rename_i y hy
+    have hy := fits.holding hy
+    have := fits.calculate h (hy.symm ▸ ho) (hy.symm ▸ small) (hy.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hy new
+    rwa [hy] at this
+  · have := (fits.knowing hv).calculate h (hv.symm ▸ ho) (hv.symm ▸ small) (hv.symm ▸ hz)
+      fun _ _ hf => immFamilies_hold hf hv new
+    rwa [hv] at this
+
+/-- The simpler operation gives the same, and its number is in the row that `easier` says. -/
+theorem easier_holds {op op' : Op} {x y z x' fresh : Nat} {a b : Option Word} {value : Word} {rows : Nat → Word}
+    (h : easier op x y z a b = some (op', x', value, fresh)) (ha : ∀ v, a = some v → rows x = v)
+    (hb : ∀ v, b = some v → rows y = v)
+    (new : ∀ j < opSize op, rows (z + j) = (opRows op (rows x) (rows y)).getD j 0#32) :
+    op.eval (rows x) (rows y) = op'.eval (rows x') value ∧ rows fresh = value ∧ immSize op' = 1 := by
+  have one {op : Op} {v : Word} (h : simpler op v = some (op', value)) : immSize op' = 1 := by
+    cases op <;> try cases h
+    all_goals
+      obtain ⟨_, _, h⟩ := Option.map_eq_some_iff.1 h
+      cases h
+      rfl
+  unfold easier at h
+  split at h
+  · rename_i v
+    obtain ⟨⟨o, w⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
+    cases h
+    have hv := hb v rfl
+    have there : simplerNumber op (rows y) = value := by rw [simplerNumber, hv, hs]; rfl
+    refine ⟨hv ▸ simpler_eq hs _, ?_, one hs⟩
+    cases op <;> try cases hs
+    all_goals exact (new 1 (by decide)).trans there
+  · split at h
+    · obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+      obtain ⟨⟨o, w⟩, hs, h⟩ := Option.map_eq_some_iff.1 h
+      cases h
+      have hv := ha v hv
+      have there : simplerNumber .mul (rows x) = value := by rw [simplerNumber, hv, hs]; rfl
+      exact ⟨(eval_swap rfl _ _).trans (hv ▸ simpler_eq hs _), (new 2 (by decide)).trans there, one hs⟩
+    · cases h
+
 theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     (h : step s i = some s') (fits : s.Fits rows r)
     (new : ∀ j < (newRows r i).length, rows (s.next + j) = (newRows r i).getD j 0#32) :
@@ -694,6 +769,16 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     simp only [exec, ← fits.row rs1, ← fits.row rs2] at new ⊢
     have ho := fits.short (op := op) (x := s.row rs1.toNat) (y := s.row rs2.toNat)
       (fun _ => Total.ofRow_holds fits.sums) fun _ => Total.ofRow_holds fits.sums
+    split at h
+    · rename_i op' x' value fresh he
+      obtain ⟨same, hv, one⟩ := easier_holds he (number_of_total fun _ => Total.ofRow_holds fits.sums)
+        (number_of_total fun _ => Total.ofRow_holds fits.sums) new
+      rw [same]
+      refine fits.withNumber h hv fun j hj => ?_
+      have first := (new 0 (by cases op <;> decide)).trans same
+      rw [one] at hj
+      cases Nat.lt_one_iff.1 hj
+      exact first.trans (by cases op' <;> rfl)
     split at h
     · rename_i out he
       cases h
@@ -710,35 +795,9 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     simp only [step] at h
     simp only [newRows, List.length_cons, length_immRows] at new ⊢
     simp only [exec, ← fits.row rs1] at new ⊢
-    have hv : rows s.next = value := new 0 (by omega)
-    have new : ∀ j < immSize op,
-        rows (s.next + 1 + j) = (immRows op (rows (s.row rs1.toNat)) value).getD j 0#32 := fun j hj => by
-      rw [Nat.add_assoc, Nat.add_comm 1 j]
-      exact new (j + 1) (by omega)
-    have hz : rows (s.next + 1) = op.eval (rows (s.row rs1.toNat)) value :=
-      (new 0 (by cases op <;> decide)).trans (by cases op <;> rfl)
-    have ho := fits.short (op := op) (x := s.row rs1.toNat) (y := s.next) (b := some value.toNat)
-      (fun _ => Total.ofRow_holds fits.sums)
-      fun _ h => Option.some.inj h ▸ hv.trans (Total.value_toNat value).symm
-    rw [hv] at ho
-    split at h
-    · rename_i out he
-      cases h
-      rw [he] at ho
-      exact fits.take hz ho
-    rename_i forms he
-    rw [he] at ho
-    have small := fits.spanned (op := op) (x := s.row rs1.toNat) (y := s.next) (b := some value) (total := forms.total)
-      (fun _ => Total.ofRow_holds fits.sums) (fun _ e => Option.some.inj e ▸ hv) (hv.symm ▸ ho.total)
-    rw [hv] at small
-    split at h
-    · rename_i y hy
-      have hy := fits.holding hy
-      have := fits.calculate h (hy.symm ▸ ho) (hy.symm ▸ small) (hy.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hy new
-      rwa [hy] at this
-    · have := (fits.knowing hv).calculate h (hv.symm ▸ ho) (hv.symm ▸ small) (hv.symm ▸ hz)
-        fun _ _ hf => immFamilies_hold hf hv new
-      rwa [hv] at this
+    refine fits.withNumber h (new 0 (by omega)) fun j hj => ?_
+    rw [Nat.add_assoc, Nat.add_comm 1 j]
+    exact new (j + 1) (by omega)
   | lui rd value =>
     cases h
     exact fits.take (new 0 (by simp [newRows])) rfl
@@ -785,23 +844,28 @@ theorem State.calculate_behind {s s' : State} {op : Op} {rd : Reg} {x y : Nat} {
       exact setRow_behind _ _ _ hk
     · exact State.fresh_behind h hk
 
+theorem State.withNumber_behind {s s' : State} {op : Op} {rd : Reg} {x fresh z next k : Nat} {value : Word}
+    (h : s.withNumber op rd x value fresh z next = some s') (hk : 32 ≤ k) : s'.row k = s.row k := by
+  simp only [State.withNumber] at h
+  split at h
+  · cases h
+    exact s.take_behind _ _ _ _ hk
+  split at h
+  · exact State.calculate_behind h hk
+  · exact State.calculate_behind (s := s.knowing fresh value) h hk
+
 theorem step_behind {s s' : State} {i : Instr} (h : step s i = some s') {k : Nat} (hk : 32 ≤ k) :
     s'.row k = s.row k := by
   cases i with
   | reg op rd rs1 rs2 =>
     simp only [step] at h
     split at h
-    · cases h
-      exact s.take_behind _ _ _ _ hk
-    · exact State.calculate_behind h hk
-  | imm op rd rs1 value =>
-    simp only [step] at h
+    · exact State.withNumber_behind h hk
     split at h
     · cases h
       exact s.take_behind _ _ _ _ hk
-    split at h
     · exact State.calculate_behind h hk
-    · exact State.calculate_behind (s := s.knowing s.next value) h hk
+  | imm op rd rs1 value => exact State.withNumber_behind h hk
   | lui rd value =>
     cases h
     exact s.take_behind _ _ _ _ hk

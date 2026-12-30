@@ -72,6 +72,10 @@ def result (op : Op) (a b : Option Nat) : Option Nat :=
   | .add => a.bind fun a => b.map fun b => more a 1 b
   | .sub => a.bind fun a => b.map fun b => more a 4294967295 b
   | .sll => (b.bind number).bind fun n => a.map fun a => more 0 (2 ^ (n.toNat % 32)) a
+  | .mul =>
+    match b.bind number with
+    | some n => a.map fun a => more 0 n.toNat a
+    | none => (a.bind number).bind fun n => b.map fun b => more 0 n.toNat b
   | _ => none
 
 /-- The `i` below `2 ^ bits` with `n = (2 ^ 64) ^ i`. If there is none, this is some other number. -/
@@ -307,6 +311,18 @@ theorem result_holds {op : Op} {v w : Word} {a b : Option Nat} {t : Nat} (h : re
       Nat.pow_lt_pow_right (n := 32) (by decide) (Nat.mod_lt _ (by decide))
     rw [value_more _ small, ← ha s hs, hb t ht, number_holds hn, value_zero, BitVec.zero_add]
     exact shift_eq_mul ..
+  · split at h
+    · rename_i n hn
+      obtain ⟨t, ht, hn⟩ := Option.bind_eq_some_iff.1 hn
+      obtain ⟨s, hs, rfl⟩ := Option.map_eq_some_iff.1 h
+      rw [value_more _ n.isLt, ← ha s hs, hb t ht, number_holds hn, value_zero, BitVec.zero_add, BitVec.ofNat_toNat,
+        BitVec.setWidth_eq]
+      exact BitVec.mul_comm ..
+    · simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
+      obtain ⟨n, ⟨t, ht, hn⟩, s, hs, rfl⟩ := h
+      rw [value_more _ n.isLt, ← hb s hs, ha t ht, number_holds hn, value_zero, BitVec.zero_add, BitVec.ofNat_toNat,
+        BitVec.setWidth_eq]
+      rfl
   · cases h
 
 theorem alone_holds {bits t x : Nat} (hx : alone bits t = some x) : value rows t = rows x + .ofNat 32 t := by
