@@ -142,9 +142,11 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
     return .none (NoInput.contradiction conditions).text
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
+  -- half of the time that is left, and enough for short runs if there is none
+  let toSimplify : IO Nat := return max 1000 ((← left) / 2)
   let workshop ← Workshop.setUpCalls dir claim
   let different (e : CallDifferent.Example) : IO Proposal := do
-    let e := CallDifferent.simplify claim e
+    let e ← CallDifferent.simplify claim e (← toSimplify)
     match ← CallDifferent.prove workshop claim e (max 10 ((← left) / 1000)) with
     | .ok exported => return .callsDifferent (e.lines claim) exported
     | .error messages => return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
@@ -164,7 +166,7 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
   | some (e, d) =>
     -- a run that does not end shows nothing, and the search for a proof knows the loop
     if d.place == .unfinished then return .none (tried ++ s!"no difference that counts showed up.\n{reason}")
-    let (e, d) := CallDifferent.simplifyPerhaps claim e d
+    let (e, d) ← CallDifferent.simplifyPerhaps claim e d (← toSimplify)
     return .none (tried ++ "no difference that counts showed up.\n" ++ CallDifferent.perhapsText claim e d)
   | none =>
     return .none (tried ++ s!"both sides did the same. There is no proof that they always do.\n{reason}")

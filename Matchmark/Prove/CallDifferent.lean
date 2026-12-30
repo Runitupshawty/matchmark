@@ -193,14 +193,21 @@ def Example.near (c : Calls.Claim) (e : Example) : List Example :=
 
 /-! ## Simpler examples -/
 
-/-- Leaves out the entries of a list, first all, then halves, then one by one, while `keeps` still holds. -/
-private def shorten {α : Type} (keeps : List α → Bool) (xs : List α) : List α := Id.run do
-  if keeps [] then return []
+/--
+Leaves out entries of a list as long as `keeps` holds: first all, then halves, quarters and so on, and at last single
+ones.
+-/
+private def shorten {m : Type → Type} [Monad m] {α : Type} (keeps : List α → m Bool) (xs : List α) :
+    m (List α) := do
+  if ← keeps [] then return []
   let mut kept := xs
-  let mut i := 0
-  while i < kept.length do
-    let without := kept.eraseIdx i
-    if keeps without then kept := without else i := i + 1
+  let mut size := xs.length / 2
+  while size > 0 do
+    let mut i := 0
+    while i < kept.length do
+      let without := kept.take i ++ kept.drop (i + size)
+      if ← keeps without then kept := without else i := i + size
+    size := size / 2
   return kept
 
 /-- Entries with the value zero say nothing: a missing entry is zero. -/
@@ -209,44 +216,64 @@ private def nonzero {α β : Type} [BEq β] (zero : β) (xs : List (α × β)) :
 
 /--
 The example with as few numbers as `holds` needs, for an example for which it is true. The stack stays as it is,
-because answers depend on it.
+because answers depend on it. If `holds` says no although it could say yes, more numbers stay.
 -/
-def simplifyWhile (holds : Example → Bool) (e : Example) : Example := Id.run do
+private def simplifyBy {m : Type → Type} [Monad m] (holds : Example → m Bool) (e : Example) : m Example := do
   let mut e := { e with
     registers := nonzero 0#32 e.registers, bytes := nonzero 0#8 e.bytes,
     replies := e.replies.map fun r => ({ registers := nonzero 0#32 r.registers, bytes := nonzero 0#8 r.bytes,
                                           parts := nonzero 0#8 r.parts } : Reply) }
+  -- often the difference comes from registers alone, and one run shows that
+  let registersOnly := { e with bytes := [], replies := [] }
+  if ← holds registersOnly then e := registersOnly
   -- calls after the last one that matters answer zeros
   let mut count := e.replies.length
   while count > 0 do
     let shorter := { e with replies := e.replies.take (count - 1) }
-    if holds shorter then count := count - 1 else break
+    if ← holds shorter then count := count - 1 else break
   e := { e with replies := e.replies.take count }
   -- the registers `ra` and `sp` stay, so the stack still fits
   let fixed := e.registers.filter fun (i, _) => i == 1#5 || i == 2#5
   let others := e.registers.filter fun (i, _) => i != 1#5 && i != 2#5
-  e := { e with registers := fixed ++ shorten (fun rs => holds { e with registers := fixed ++ rs }) others }
-  e := { e with bytes := shorten (fun bs => holds { e with bytes := bs }) e.bytes }
+  let first := e
+  e := { e with registers := fixed ++ (← shorten (fun rs => holds { first with registers := fixed ++ rs }) others) }
+  let second := e
+  e := { e with bytes := ← shorten (fun bs => holds { second with bytes := bs }) e.bytes }
   for k in [:e.replies.length] do
+    let before := e
     let reply := e.replies[k]!
-    let with' (r : Reply) : Example := { e with replies := e.replies.set k r }
-    let registers := shorten (fun rs => holds (with' { reply with registers := rs })) reply.registers
+    let with' (r : Reply) : Example := { before with replies := before.replies.set k r }
+    let registers ← shorten (fun rs => holds (with' { reply with registers := rs })) reply.registers
     let reply := { reply with registers }
-    let reply := { reply with bytes := shorten (fun bs => holds (with' { reply with bytes := bs })) reply.bytes }
-    let reply := { reply with parts := shorten (fun ps => holds (with' { reply with parts := ps })) reply.parts }
-    e := with' reply
+    let bytes ← shorten (fun bs => holds (with' { reply with bytes := bs })) reply.bytes
+    let reply := { reply with bytes }
+    let parts ← shorten (fun ps => holds (with' { reply with parts := ps })) reply.parts
+    e := with' { reply with parts }
   return e
 
-/-- The example with as few numbers as the check needs -/
-def simplify (c : Calls.Claim) (e : Example) : Example := simplifyWhile (·.holds c) e
+/-- The example with as few numbers as `holds` needs, however long that takes -/
+def simplifyWhile (holds : Example → Bool) (e : Example) : Example :=
+  Id.run <| simplifyBy (fun e => pure (holds e)) e
 
-/-- The example with as few numbers as a difference at the same place needs, which perhaps does not count -/
-def simplifyPerhaps (c : Calls.Claim) (e : Example) (d : Difference) : Example × Difference :=
+/--
+The same up to this time of `IO.monoMsNow`. If the runs are so long that it is not enough, the example has more numbers
+than it needs.
+-/
+private def simplifyUntil (deadline : Nat) (holds : Example → Bool) (e : Example) : IO Example :=
+  simplifyBy (fun e => do if (← IO.monoMsNow) ≥ deadline then return false else return holds e) e
+
+/-- The example with as few numbers as the check needs, or with more if the time in milliseconds is not enough -/
+def simplify (c : Calls.Claim) (e : Example) (milliseconds : Nat) : IO Example := do
+  simplifyUntil ((← IO.monoMsNow) + milliseconds) (·.holds c) e
+
+/-- The same for a difference that perhaps does not count: it stays at the same place. -/
+def simplifyPerhaps (c : Calls.Claim) (e : Example) (d : Difference) (milliseconds : Nat) :
+    IO (Example × Difference) := do
   let same (e : Example) := match compare c e.input e.answer with
     | some d' => d'.place == d.place && d'.call == d.call && e.ready c && !e.holds c
     | none => false
-  let e := simplifyWhile same e
-  (e, (compare c e.input e.answer).getD d)
+  let e ← simplifyUntil ((← IO.monoMsNow) + milliseconds) same e
+  return (e, (compare c e.input e.answer).getD d)
 
 /-! ## What an example shows -/
 
