@@ -150,6 +150,21 @@ A total is one large number, with 64 bits for the constant and 64 bits for each 
 proof checkers add two such numbers. That is one step for them, no matter how many rows there are. Only the
 first 4,095 rows have a place in a total. A sum with a row behind them is a number like any other.
 
+Some code is right only because a number on the way is small. Code that divides by three, for example, takes an
+estimate `q` of `x / 3`, made of shifts and sums. Then it corrects `q` by a third of `r = x - 3 * q`, which it calculates
+as `(r * 11) >> 5`. That is a third of `r` only if `r` is below 32. A SAT solver does not find out in a reasonable time how
+large `r` can be, so the search works it out:
+
+- A shift to the right by `k` divides by 2^k and loses less than one. So `x >> 2` is a quarter of `x`, up to an error
+  with known limits.
+- The same holds for sums and differences of such numbers. Their errors add up. The search keeps the errors as whole
+  numbers, for a multiple of the result, so nothing is rounded.
+- In `x - 3 * q` the multiples of `x` nearly cancel out, and mostly the errors are left. In the example they add up to
+  at most 15.
+
+Then the solver is told that the highest bits of `r` are zero, here all but the lowest four. This counts only if no sum
+on the way is too large for 32 bits and no difference is negative. The limits themselves show that too.
+
 There are no clauses for the eight instructions that multiply or divide. The search gets past one only
 if it can calculate the result right away from numbers that are the same in every run
 ([planned](../tasks/prove-products.md): proofs for the simple cases).
@@ -417,6 +432,7 @@ empty. The files in `Matchmark/Prove/Sat/` do this:
 | `Operations.lean` | Which rows and clauses each operation gets |
 | `Index.lean` | Many short lists in place of a long one, so that Lean's kernel finds an earlier result, an instruction or the row of a register quickly |
 | `Total.lean` | Sums: which rows they add up, how many times each of them, and a constant |
+| `Span.lean` | How large a number can be that shifts and sums make from another one |
 | `Mix.lean` | Exclusive ors: which bits of which rows they combine, and a constant |
 | `Step.lean` | What an instruction does to the rows of the registers, what it can calculate right away, and which earlier results it uses again |
 | `Memory.lean` | The cells of memory: what the claim allows for each, and that a store to one leaves the others alone |

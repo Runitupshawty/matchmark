@@ -41,17 +41,10 @@ steps](how-it-works.md#proofs-from-a-sat-solver), so nobody has to believe the s
 This works for sums, differences, shifts, comparisons, the bitwise instructions and `lui`, also in claims that limit an
 input. Long code with different calculations can take the solver too much time.
 
-[Compiler pairs](../benchmarks/arithmetic/results.md) measure it. Of 104 pairs without a branch, 100 get a verdict within
-two minutes each on GitHub's machines. For the other four the solver finds no answer in time:
-
-- `div3__compare-vs-div3__multiply`
-- `div3__compare-vs-div3__other_scale`
-- `div3__multiply-vs-div3__other_scale`
-- `rem3__compare-vs-rem3__multiply`
-
-They divide by three with an estimate, and then correct it in different ways. These ways agree only for small numbers,
-and what the estimate leaves over is always small, but the solver does not find that out. Telling the solver this is
-[planned](../tasks/bounded-results.md).
+[Compiler pairs](../benchmarks/arithmetic/results.md) measure it. All 104 pairs without a branch get a verdict within two
+minutes each on GitHub's machines. Some of them divide by three with an estimate and correct it in different ways, which
+agree only for small numbers. For these the search [works out how large a number can
+be](how-it-works.md#proofs-from-a-sat-solver).
 
 **Done when**
 
