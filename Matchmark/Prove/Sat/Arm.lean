@@ -13,7 +13,8 @@ the same calculations: one for its result, and some for the flags. So it is writ
 here, and needs no clauses of its own.
 
 The calculations work on 32 registers, of which the first is always zero. The Arm registers `r0` to `r14` are
-in 1 to 15, each flag is one bit of a register from 16 to 19, and those from 20 on hold numbers on the way.
+in 2 to 16, each flag is one bit of a register from 17 to 20, and those from 21 on hold numbers on the way.
+Register 1 is free: in RISC-V code it holds the address to return to.
 
 `calculations_run` says that this is right: the calculations end with what the Arm code returns with.
 -/
@@ -25,11 +26,11 @@ namespace Matchmark.Prove.Sat.Arm
 open Armv6M
 
 /-- Where an Arm register is. -/
-def place (i : Reg) : RV32.Reg := .ofNat 5 (i.val + 1)
+def place (i : Reg) : RV32.Reg := .ofNat 5 (i.val + 2)
 
 /-- The register that has this flag in one of its bits. -/
 def flagPlace : Flag → RV32.Reg
-  | .n => 16#5 | .z => 17#5 | .c => 18#5 | .v => 19#5
+  | .n => 17#5 | .z => 18#5 | .c => 19#5 | .v => 20#5
 
 /-- The bit that is the flag. For most flags it is the highest one, where the sign of a number is. -/
 def flagBit : Flag → Nat
@@ -41,19 +42,19 @@ def flagWord (f : Flag) (value : Bool) : Word := if value then 1#32 <<< flagBit 
 
 /-- The flags N and Z for the number in register `i`. -/
 def signAndZero (i : RV32.Reg) : List RV32.Instr :=
-  [.reg .or 16#5 i 0#5, .imm .sltu 17#5 i 1#32]
+  [.reg .or 17#5 i 0#5, .imm .sltu 18#5 i 1#32]
 
 /--
-The flags C and V, in their highest bits, for `a + b + carry`. The sum is in register 20, and it does not
+The flags C and V, in their highest bits, for `a + b + carry`. The sum is in register 21, and it does not
 matter what the carry into the lowest bit was. `a - b` is `a + ~b + 1`. These calculations do not change if
 `a` and `b` are swapped, so that such sums get the same rows.
 -/
 def carryAndOverflow (a b : RV32.Reg) : List RV32.Instr :=
   [ -- two of `a`, `b` and "the sum is zero here" are true
-    .reg .and 21#5 a b, .reg .or 22#5 a b, .imm .xor 23#5 20#5 0xffffffff#32, .reg .and 22#5 22#5 23#5,
-    .reg .or 18#5 21#5 22#5,
+    .reg .and 22#5 a b, .reg .or 23#5 a b, .imm .xor 24#5 21#5 0xffffffff#32, .reg .and 23#5 23#5 24#5,
+    .reg .or 19#5 22#5 23#5,
     -- the sum has another sign than both `a` and `b`
-    .reg .xor 21#5 a 20#5, .reg .xor 22#5 b 20#5, .reg .and 19#5 21#5 22#5 ]
+    .reg .xor 22#5 a 21#5, .reg .xor 23#5 b 21#5, .reg .and 20#5 22#5 23#5 ]
 
 /-- Whether an instruction takes the C flag in. -/
 def readsCarry : Instr → Bool
@@ -65,24 +66,24 @@ The calculations that extend or reverse the bytes of register `m` into register 
 way, so that `d` and `m` can be the same register.
 -/
 def byteCalculations : ByteOp → RV32.Reg → RV32.Reg → List RV32.Instr
-  | .sxth, d, m => [.imm .sll 20#5 m 16#32, .imm .sra d 20#5 16#32]
-  | .sxtb, d, m => [.imm .sll 20#5 m 24#32, .imm .sra d 20#5 24#32]
+  | .sxth, d, m => [.imm .sll 21#5 m 16#32, .imm .sra d 21#5 16#32]
+  | .sxtb, d, m => [.imm .sll 21#5 m 24#32, .imm .sra d 21#5 24#32]
   | .uxth, d, m => [.imm .and d m 0xffff#32]
   | .uxtb, d, m => [.imm .and d m 0xff#32]
   | .rev, d, m =>
-    [ .imm .sll 20#5 m 24#32,
-      .imm .and 21#5 m 0xff00#32, .imm .sll 21#5 21#5 8#32,
-      .imm .srl 22#5 m 8#32, .imm .and 22#5 22#5 0xff00#32,
-      .imm .srl 23#5 m 24#32,
-      .reg .or 20#5 20#5 21#5, .reg .or 20#5 20#5 22#5, .reg .or d 20#5 23#5 ]
+    [ .imm .sll 21#5 m 24#32,
+      .imm .and 22#5 m 0xff00#32, .imm .sll 22#5 22#5 8#32,
+      .imm .srl 23#5 m 8#32, .imm .and 23#5 23#5 0xff00#32,
+      .imm .srl 24#5 m 24#32,
+      .reg .or 21#5 21#5 22#5, .reg .or 21#5 21#5 23#5, .reg .or d 21#5 24#5 ]
   | .rev16, d, m =>
-    [ .imm .srl 20#5 m 8#32, .imm .and 20#5 20#5 0x00ff00ff#32,
-      .imm .sll 21#5 m 8#32, .imm .and 21#5 21#5 0xff00ff00#32,
-      .reg .or d 20#5 21#5 ]
+    [ .imm .srl 21#5 m 8#32, .imm .and 21#5 21#5 0x00ff00ff#32,
+      .imm .sll 22#5 m 8#32, .imm .and 22#5 22#5 0xff00ff00#32,
+      .reg .or d 21#5 22#5 ]
   | .revsh, d, m =>
-    [ .imm .sll 20#5 m 24#32, .imm .sra 20#5 20#5 16#32,
-      .imm .srl 21#5 m 8#32, .imm .and 21#5 21#5 0xff#32,
-      .reg .or d 20#5 21#5 ]
+    [ .imm .sll 21#5 m 24#32, .imm .sra 21#5 21#5 16#32,
+      .imm .srl 22#5 m 8#32, .imm .and 22#5 22#5 0xff#32,
+      .reg .or d 21#5 22#5 ]
 
 /-- A write to `sp` clears its lowest two bits. -/
 def alignSp (d : Reg) : List RV32.Instr :=
@@ -95,21 +96,21 @@ takes C in asks for them, and has no calculations without them.
 def translate (flags : Bool) : Instr → List RV32.Instr
   | .adds d n m =>
     let (d, n, m) := (place (low d), place (low n), place (low m))
-    [.reg .add 20#5 n m] ++ (if flags then carryAndOverflow n m ++ signAndZero 20#5 else []) ++
-      [.reg .or d 20#5 0#5]
+    [.reg .add 21#5 n m] ++ (if flags then carryAndOverflow n m ++ signAndZero 21#5 else []) ++
+      [.reg .or d 21#5 0#5]
   | .subs d n m =>
     let (d, n, m) := (place (low d), place (low n), place (low m))
-    [.reg .sub 20#5 n m] ++ (if flags then
-        .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow n 24#5 ++ signAndZero 20#5 else []) ++
-      [.reg .or d 20#5 0#5]
+    [.reg .sub 21#5 n m] ++ (if flags then
+        .imm .xor 25#5 m 0xffffffff#32 :: carryAndOverflow n 25#5 ++ signAndZero 21#5 else []) ++
+      [.reg .or d 21#5 0#5]
   | .adcs d m =>
     let (d, m) := (place (low d), place (low m))
-    if flags then [.imm .srl 27#5 18#5 31#32, .reg .add 20#5 d m, .reg .add 20#5 20#5 27#5] ++
-      carryAndOverflow d m ++ signAndZero 20#5 ++ [.reg .or d 20#5 0#5] else []
+    if flags then [.imm .srl 28#5 19#5 31#32, .reg .add 21#5 d m, .reg .add 21#5 21#5 28#5] ++
+      carryAndOverflow d m ++ signAndZero 21#5 ++ [.reg .or d 21#5 0#5] else []
   | .sbcs d m =>
     let (d, m) := (place (low d), place (low m))
-    if flags then [.imm .srl 27#5 18#5 31#32, .imm .xor 24#5 m 0xffffffff#32, .reg .add 20#5 d 24#5,
-      .reg .add 20#5 20#5 27#5] ++ carryAndOverflow d 24#5 ++ signAndZero 20#5 ++ [.reg .or d 20#5 0#5] else []
+    if flags then [.imm .srl 28#5 19#5 31#32, .imm .xor 25#5 m 0xffffffff#32, .reg .add 21#5 d 25#5,
+      .reg .add 21#5 21#5 28#5] ++ carryAndOverflow d 25#5 ++ signAndZero 21#5 ++ [.reg .or d 21#5 0#5] else []
   | .movs d value =>
     .lui (place (low d)) (value.setWidth 32) :: if flags then signAndZero (place (low d)) else []
   | .ands d m =>
@@ -122,95 +123,95 @@ def translate (flags : Bool) : Instr → List RV32.Instr
     .reg .or (place (low d)) (place (low d)) (place (low m)) ::
       if flags then signAndZero (place (low d)) else []
   | .bics d m =>
-    [.imm .xor 20#5 (place (low m)) 0xffffffff#32,
-     .reg .and (place (low d)) (place (low d)) 20#5] ++
+    [.imm .xor 21#5 (place (low m)) 0xffffffff#32,
+     .reg .and (place (low d)) (place (low d)) 21#5] ++
       if flags then signAndZero (place (low d)) else []
   | .mvns d m =>
     .imm .xor (place (low d)) (place (low m)) 0xffffffff#32 ::
       if flags then signAndZero (place (low d)) else []
   | .lsls d m =>
     let (d, m) := (place (low d), place (low m))
-    [ .imm .and 21#5 m 255#32,
-      .reg .sll 20#5 d m, .imm .sltu 22#5 21#5 32#32, .reg .sub 22#5 0#5 22#5, .reg .and 20#5 20#5 22#5 ] ++
+    [ .imm .and 22#5 m 255#32,
+      .reg .sll 21#5 d m, .imm .sltu 23#5 22#5 32#32, .reg .sub 23#5 0#5 23#5, .reg .and 21#5 21#5 23#5 ] ++
     (if flags then [
-      .imm .add 24#5 21#5 0xffffffff#32, .imm .add 25#5 21#5 0xffffffdf#32,
-      .reg .sll 23#5 d 24#5,
-      .reg .xor 25#5 24#5 25#5, .reg .and 25#5 25#5 23#5, .reg .and 24#5 24#5 18#5,
-      .reg .or 18#5 24#5 25#5 ] ++ signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+      .imm .add 25#5 22#5 0xffffffff#32, .imm .add 26#5 22#5 0xffffffdf#32,
+      .reg .sll 24#5 d 25#5,
+      .reg .xor 26#5 25#5 26#5, .reg .and 26#5 26#5 24#5, .reg .and 25#5 25#5 19#5,
+      .reg .or 19#5 25#5 26#5 ] ++ signAndZero 21#5 else []) ++ [.reg .or d 21#5 0#5]
   | .asrs d m =>
     let (d, m) := (place (low d), place (low m))
-    [ .imm .and 21#5 m 255#32,
-      .imm .sltu 22#5 21#5 32#32, .imm .add 22#5 22#5 0xffffffff#32,
-      .reg .or 23#5 22#5 m, .reg .sra 20#5 d 23#5 ] ++
+    [ .imm .and 22#5 m 255#32,
+      .imm .sltu 23#5 22#5 32#32, .imm .add 23#5 23#5 0xffffffff#32,
+      .reg .or 24#5 23#5 m, .reg .sra 21#5 d 24#5 ] ++
     (if flags then [
-      .imm .add 24#5 21#5 0xffffffff#32, .reg .or 25#5 24#5 22#5,
-      .reg .sra 25#5 d 25#5, .imm .sll 25#5 25#5 31#32,
-      .reg .and 23#5 24#5 18#5, .imm .xor 24#5 24#5 0xffffffff#32,
-      .reg .and 24#5 24#5 25#5, .reg .or 18#5 23#5 24#5 ] ++ signAndZero 20#5 else []) ++
-    [.reg .or d 20#5 0#5]
+      .imm .add 25#5 22#5 0xffffffff#32, .reg .or 26#5 25#5 23#5,
+      .reg .sra 26#5 d 26#5, .imm .sll 26#5 26#5 31#32,
+      .reg .and 24#5 25#5 19#5, .imm .xor 25#5 25#5 0xffffffff#32,
+      .reg .and 25#5 25#5 26#5, .reg .or 19#5 24#5 25#5 ] ++ signAndZero 21#5 else []) ++
+    [.reg .or d 21#5 0#5]
   | .rors d m =>
     let (d, m) := (place (low d), place (low m))
-    [ .reg .srl 20#5 d m, .reg .sub 23#5 0#5 m, .reg .sll 23#5 d 23#5, .reg .or 20#5 20#5 23#5 ] ++
+    [ .reg .srl 21#5 d m, .reg .sub 24#5 0#5 m, .reg .sll 24#5 d 24#5, .reg .or 21#5 21#5 24#5 ] ++
     (if flags then [
-      .imm .and 21#5 m 255#32, .imm .add 24#5 21#5 0xffffffff#32, .reg .and 23#5 24#5 18#5,
-      .imm .xor 24#5 24#5 0xffffffff#32, .reg .and 24#5 24#5 20#5, .reg .or 18#5 23#5 24#5 ] ++
-      signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+      .imm .and 22#5 m 255#32, .imm .add 25#5 22#5 0xffffffff#32, .reg .and 24#5 25#5 19#5,
+      .imm .xor 25#5 25#5 0xffffffff#32, .reg .and 25#5 25#5 21#5, .reg .or 19#5 24#5 25#5 ] ++
+      signAndZero 21#5 else []) ++ [.reg .or d 21#5 0#5]
   | .lsrs d m =>
     let (d, m) := (place (low d), place (low m))
-    [ .imm .and 21#5 m 255#32,
+    [ .imm .and 22#5 m 255#32,
       -- a shift by the lowest five bits, and only zeros if the amount is 32 or more
-      .reg .srl 20#5 d m, .imm .sltu 22#5 21#5 32#32, .reg .sub 22#5 0#5 22#5, .reg .and 20#5 20#5 22#5 ] ++
+      .reg .srl 21#5 d m, .imm .sltu 23#5 22#5 32#32, .reg .sub 23#5 0#5 23#5, .reg .and 21#5 21#5 23#5 ] ++
     (if flags then [
-      -- the highest bit of 23 is the last one that was shifted out, if the amount is from 1 to 32
-      .reg .sub 23#5 0#5 m, .reg .sll 23#5 d 23#5,
-      -- the highest bit of 24 says that the amount is 0, and that of 25 that it is 32 at most
-      .imm .add 24#5 21#5 0xffffffff#32, .imm .add 25#5 21#5 0xffffffdf#32,
-      .reg .xor 25#5 24#5 25#5, .reg .and 25#5 25#5 23#5, .reg .and 24#5 24#5 18#5,
-      .reg .or 18#5 24#5 25#5 ] ++ signAndZero 20#5 else []) ++
-    [.reg .or d 20#5 0#5]
+      -- the highest bit of 24 is the last one that was shifted out, if the amount is from 1 to 32
+      .reg .sub 24#5 0#5 m, .reg .sll 24#5 d 24#5,
+      -- the highest bit of 25 says that the amount is 0, and that of 26 that it is 32 at most
+      .imm .add 25#5 22#5 0xffffffff#32, .imm .add 26#5 22#5 0xffffffdf#32,
+      .reg .xor 26#5 25#5 26#5, .reg .and 26#5 26#5 24#5, .reg .and 25#5 25#5 19#5,
+      .reg .or 19#5 25#5 26#5 ] ++ signAndZero 21#5 else []) ++
+    [.reg .or d 21#5 0#5]
   | .bytes op d m => byteCalculations op (place (low d)) (place (low m))
   | .addsConst d n value =>
-    let (d, n, m) := (place (low d), place (low n), 26#5)
-    [.lui m (value.setWidth 32), .reg .add 20#5 n m] ++
-      (if flags then carryAndOverflow n m ++ signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+    let (d, n, m) := (place (low d), place (low n), 27#5)
+    [.lui m (value.setWidth 32), .reg .add 21#5 n m] ++
+      (if flags then carryAndOverflow n m ++ signAndZero 21#5 else []) ++ [.reg .or d 21#5 0#5]
   | .subsConst d n value =>
-    let (d, n, m) := (place (low d), place (low n), 26#5)
-    [.lui m (value.setWidth 32), .reg .sub 20#5 n m] ++ (if flags then
-      .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow n 24#5 ++ signAndZero 20#5 else []) ++
-      [.reg .or d 20#5 0#5]
+    let (d, n, m) := (place (low d), place (low n), 27#5)
+    [.lui m (value.setWidth 32), .reg .sub 21#5 n m] ++ (if flags then
+      .imm .xor 25#5 m 0xffffffff#32 :: carryAndOverflow n 25#5 ++ signAndZero 21#5 else []) ++
+      [.reg .or d 21#5 0#5]
   | .rsbs d n =>
     let (d, m) := (place (low d), place (low n))
-    [.reg .sub 20#5 0#5 m] ++ (if flags then
-      .imm .xor 24#5 m 0xffffffff#32 :: carryAndOverflow 0#5 24#5 ++ signAndZero 20#5 else []) ++
-      [.reg .or d 20#5 0#5]
+    [.reg .sub 21#5 0#5 m] ++ (if flags then
+      .imm .xor 25#5 m 0xffffffff#32 :: carryAndOverflow 0#5 25#5 ++ signAndZero 21#5 else []) ++
+      [.reg .or d 21#5 0#5]
   | .lslsConst d m n =>
     let (d, m) := (place (low d), place (low m))
-    [.imm .sll 20#5 m (.ofNat 32 n.toNat)] ++ (if flags then
-      (if n = 0#5 then [] else [.imm .sll 18#5 m (.ofNat 32 (n.toNat - 1))]) ++
-        signAndZero 20#5 else []) ++ [.reg .or d 20#5 0#5]
+    [.imm .sll 21#5 m (.ofNat 32 n.toNat)] ++ (if flags then
+      (if n = 0#5 then [] else [.imm .sll 19#5 m (.ofNat 32 (n.toNat - 1))]) ++
+        signAndZero 21#5 else []) ++ [.reg .or d 21#5 0#5]
   | .lsrsConst d m amount =>
     let (d, m, n) := (place (low d), place (low m), rightAmount amount)
-    [if n = 32 then .lui 20#5 0#32 else .imm .srl 20#5 m (.ofNat 32 n)] ++
-      (if flags then .imm .sll 18#5 m (.ofNat 32 (32 - n)) :: signAndZero 20#5 else []) ++
-      [.reg .or d 20#5 0#5]
+    [if n = 32 then .lui 21#5 0#32 else .imm .srl 21#5 m (.ofNat 32 n)] ++
+      (if flags then .imm .sll 19#5 m (.ofNat 32 (32 - n)) :: signAndZero 21#5 else []) ++
+      [.reg .or d 21#5 0#5]
   | .asrsConst d m amount =>
     let (d, m, n) := (place (low d), place (low m), rightAmount amount)
-    [.imm .sra 20#5 m (.ofNat 32 (min n 31))] ++
-      (if flags then .imm .sll 18#5 m (.ofNat 32 (32 - n)) :: signAndZero 20#5 else []) ++
-      [.reg .or d 20#5 0#5]
+    [.imm .sra 21#5 m (.ofNat 32 (min n 31))] ++
+      (if flags then .imm .sll 19#5 m (.ofNat 32 (32 - n)) :: signAndZero 21#5 else []) ++
+      [.reg .or d 21#5 0#5]
   | .cmpConst n value =>
-    let (n, m) := (place (low n), 26#5)
-    if flags then [.lui m (value.setWidth 32), .reg .sub 20#5 n m,
-      .imm .xor 24#5 m 0xffffffff#32] ++ carryAndOverflow n 24#5 ++ signAndZero 20#5 else []
+    let (n, m) := (place (low n), 27#5)
+    if flags then [.lui m (value.setWidth 32), .reg .sub 21#5 n m,
+      .imm .xor 25#5 m 0xffffffff#32] ++ carryAndOverflow n 25#5 ++ signAndZero 21#5 else []
   | .cmp n m =>
     let (n, m) := (place n, place m)
-    if flags then [.reg .sub 20#5 n m, .imm .xor 24#5 m 0xffffffff#32] ++
-      carryAndOverflow n 24#5 ++ signAndZero 20#5 else []
+    if flags then [.reg .sub 21#5 n m, .imm .xor 25#5 m 0xffffffff#32] ++
+      carryAndOverflow n 25#5 ++ signAndZero 21#5 else []
   | .cmn n m =>
     let (n, m) := (place (low n), place (low m))
-    if flags then .reg .add 20#5 n m :: carryAndOverflow n m ++ signAndZero 20#5 else []
+    if flags then .reg .add 21#5 n m :: carryAndOverflow n m ++ signAndZero 21#5 else []
   | .tst n m =>
-    if flags then .reg .and 20#5 (place (low n)) (place (low m)) :: signAndZero 20#5 else []
+    if flags then .reg .and 21#5 (place (low n)) (place (low m)) :: signAndZero 21#5 else []
   | .mov d m => .reg .or (place d) (place m) 0#5 :: alignSp d
   | .add d m => .reg .add (place d) (place d) (place m) :: alignSp d
   | .nop | .ldrPc .. | .branch .. | .jump .. | .bx .. => []
@@ -256,14 +257,14 @@ theorem read_write (r : RV32.Regs) (i j : RV32.Reg) (v : Word) :
 theorem place_eq (i j : Reg) : (place i = place j) = (i = j) := by
   revert i j; decide +kernel
 
-theorem place_low (i : Reg) (k : RV32.Reg) (h : 16 ≤ k.toNat) : (place i = k) = False := by
+theorem place_low (i : Reg) (k : RV32.Reg) (h : 17 ≤ k.toNat) : (place i = k) = False := by
   refine eq_false fun e => ?_
   have := i.isLt
   subst e
   simp [place] at h
   omega
 
-theorem low_place (i : Reg) (k : RV32.Reg) (h : 16 ≤ k.toNat) : (k = place i) = False := by
+theorem low_place (i : Reg) (k : RV32.Reg) (h : 17 ≤ k.toNat) : (k = place i) = False := by
   rw [eq_comm (a := k), place_low i k h]
 
 theorem place_ne_zero (i : Reg) : (place i = 0#5) = False := by
@@ -704,12 +705,12 @@ theorem carry_in_bit (a b : Word) (c : Bool) : decide (2 ^ 32 ≤ a.toNat + b.to
   rw [out, word, BitVec.carry_succ 31, BitVec.getLsbD_add_add_bool (by decide)]
   cases a.getLsbD 31 <;> cases b.getLsbD 31 <;> cases BitVec.carry 31 a b c <;> rfl
 
-/-- A write as `mov` and `add` do it, with `sp` aligned afterwards. Registers from 16 on stay as they were. -/
+/-- A write as `mov` and `add` do it, with `sp` aligned afterwards. Registers from 17 on stay as they were. -/
 theorem put_like {r : RV32.Regs} {regs : Regs} (h : ∀ i, RV32.read r (place i) = regs i) (d : Reg) (v : Word) :
     (∀ j, RV32.read ((alignSp d).foldl RV32.exec (RV32.write r (place d) v)) (place j) = put regs d v j) ∧
-      ∀ k : RV32.Reg, 16 ≤ k.toNat →
+      ∀ k : RV32.Reg, 17 ≤ k.toNat →
         RV32.read ((alignSp d).foldl RV32.exec (RV32.write r (place d) v)) k = RV32.read r k := by
-  have low (k : RV32.Reg) (hk : 16 ≤ k.toNat) : (k = 0#5) = False := eq_false fun e => by subst e; simp at hk
+  have low (k : RV32.Reg) (hk : 17 ≤ k.toNat) : (k = 0#5) = False := eq_false fun e => by subst e; simp at hk
   unfold alignSp put write
   by_cases hd : d.val = 13
   · simp only [hd, ↓reduceIte, List.foldl_cons, List.foldl_nil, RV32.exec, read_write, place_eq, place_ne_zero,
@@ -741,7 +742,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       rw [(put_like regs d _).1 j]
     case false.adcs | false.sbcs => exact absurd (asked rfl) Bool.false_ne_true
     case true.adcs d m | true.sbcs d m =>
-      have carry : (RV32.read r 18#5).getLsbD 31 = s.flags.c := h.flag rfl .c
+      have carry : (RV32.read r 19#5).getLsbD 31 = s.flags.c := h.flag rfl .c
       simp only [BitVec.reduceAnd, top_bit, carry, addWithCarry]
     case false.lslsConst d m n =>
       have hn := n.isLt
@@ -764,7 +765,7 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
       simp only [const_signed _ _ (right_bound n)]
   · subst hf
     have flag := h.flag rfl
-    have carry : (RV32.read r 18#5).getLsbD 31 = s.flags.c := flag .c
+    have carry : (RV32.read r 19#5).getLsbD 31 = s.flags.c := flag .c
     cases i <;> cases f <;> simp only [flagPlace, flagBit] <;> calculate <;>
       simp only [regs, exec, arithmetic, addWithCarry, shift, registerAmount, nz, Flag.read, shift_result,
         left_result, signed_result, rotate_result, sltu_one, BitVec.reduceAnd, top_bit, carry,
@@ -864,12 +865,12 @@ theorem translate_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flag
     case lsls.c => exact left_carry _ _ _ _ carry
     case rors.c d m =>
       simp only [invert_word]
-      have hc := rotate_carry (s.regs (low d)) (s.regs (low m)) (RV32.read r 18#5) s.flags.c carry
+      have hc := rotate_carry (s.regs (low d)) (s.regs (low m)) (RV32.read r 19#5) s.flags.c carry
       rw [rotate_result] at hc
       exact hc
     case asrs.c d m =>
       simp only [invert_word]
-      exact signed_carry (s.regs (low d)) (s.regs (low m)) (RV32.read r 18#5) s.flags.c carry
+      exact signed_carry (s.regs (low d)) (s.regs (low m)) (RV32.read r 19#5) s.flags.c carry
     case lslsConst.n d m n | lslsConst.z d m n | lslsConst.c d m n | lslsConst.v d m n =>
       have hn := n.isLt
       have hzero : n.toNat = 0 ↔ n = 0#5 := by simp [← BitVec.toNat_inj]
@@ -951,8 +952,8 @@ theorem load_like {flags : Bool} {r : RV32.Regs} {s : State} (h : Like flags r s
     by_cases hj : j = low t <;> simp [hj, h.regs]
   · have := h.flag hf f
     cases f <;> simpa only [RV32.exec, read_write, flagPlace,
-      low_place _ _ (by decide : 16 ≤ (16#5 : RV32.Reg).toNat), low_place _ _ (by decide : 16 ≤ (17#5 : RV32.Reg).toNat),
-      low_place _ _ (by decide : 16 ≤ (18#5 : RV32.Reg).toNat), low_place _ _ (by decide : 16 ≤ (19#5 : RV32.Reg).toNat),
+      low_place _ _ (by decide : 17 ≤ (17#5 : RV32.Reg).toNat), low_place _ _ (by decide : 17 ≤ (18#5 : RV32.Reg).toNat),
+      low_place _ _ (by decide : 17 ≤ (19#5 : RV32.Reg).toNat), low_place _ _ (by decide : 17 ≤ (20#5 : RV32.Reg).toNat),
       BitVec.reduceEq, ↓reduceIte, Flag.read] using this
 
 /-- At the end the registers hold what the Arm registers hold, and each flag that counts is a whole number. -/
@@ -1043,16 +1044,16 @@ theorem calculations_run {flags aligned : Bool} {code rest : List (BitVec 16)} {
 
 /-- The 32 registers for a state at the start. -/
 def registers (s : State) : RV32.Regs := fun k =>
-  if h : k.toNat - 1 < 15 then s.regs ⟨k.toNat - 1, h⟩
+  if h : 2 ≤ k.toNat ∧ k.toNat - 2 < 15 then s.regs ⟨k.toNat - 2, h.2⟩
   else match k.toNat with
-    | 16 => flagWord .n s.flags.n
-    | 17 => flagWord .z s.flags.z
-    | 18 => flagWord .c s.flags.c
-    | 19 => flagWord .v s.flags.v
+    | 17 => flagWord .n s.flags.n
+    | 18 => flagWord .z s.flags.z
+    | 19 => flagWord .c s.flags.c
+    | 20 => flagWord .v s.flags.v
     | _ => 0#32
 
 theorem read_registers (s : State) (i : Reg) : RV32.read (registers s) (place i) = s.regs i := by
-  have : (place i).toNat - 1 = i.val := by
+  have : (place i).toNat = i.val + 2 := by
     have := i.isLt
     simp [place]
     omega
@@ -1061,7 +1062,7 @@ theorem read_registers (s : State) (i : Reg) : RV32.read (registers s) (place i)
 theorem registers_like (flags : Bool) (s : State) : Like flags (registers s) s := by
   refine ⟨read_registers s, fun _ f => ?_⟩
   cases f <;> simp only [flagPlace, flagBit, RV32.read, registers, Flag.read, BitVec.reduceEq,
-    BitVec.reduceToNat, Nat.reduceSub, Nat.reduceLT, ↓reduceIte, ↓reduceDIte]
+    BitVec.reduceToNat, Nat.reduceSub, Nat.reduceLT, and_false, ↓reduceIte, ↓reduceDIte]
   · cases s.flags.n <;> rfl
   · cases s.flags.z <;> rfl
   · cases s.flags.c <;> rfl
