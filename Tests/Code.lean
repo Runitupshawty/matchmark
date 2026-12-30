@@ -92,6 +92,9 @@ def jump (offset : Int) : Word :=
   0x6f#32 ||| offset >>> 20 <<< 31 ||| (offset >>> 1 &&& 0x3ff#32) <<< 21 ||| (offset >>> 11 &&& 1#32) <<< 20 |||
     (offset >>> 12 &&& 0xff#32) <<< 12
 
+/-- `jal ra` from the instruction with this number to this address. The code starts at `first`. -/
+def call (first number to : Nat) : Word := jump ((to : Int) - (first + 4 * number : Nat)) ||| 0x80#32
+
 /-- The words above are the instructions that their names say. -/
 def named : List (Word × Instr) := [
   (lw a1 (-4) a0, .load .word a1 a0 (-4)), (lw zero 2044 sp, .load .word zero sp 2044),

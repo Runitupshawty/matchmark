@@ -66,6 +66,8 @@ The search files divide the work this way:
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
 | `Prove/ArmImage.lean` | Turns Arm code into RISC-V code that does the same, and proves that it does |
 | `Prove/CallDifferent.lean` | Finds inputs and answers of called functions that show a difference in RISC-V code with calls |
+| `Prove/CallRuns.lean` | Runs both sides of code with calls, also when variables moved, and compares the runs |
+| `Prove/CallCheck.lean`, `Prove/VariableCheck.lean` | The checks that proofs of such differences make: for calls, and for variables that moved |
 | `Prove/CallEquivalent.lean` | Looks for a proof that two pieces of RISC-V code with calls do the same |
 | `Prove/CallLook.lean` | Decides which ways through code with calls a proof follows, and says why one fails |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |

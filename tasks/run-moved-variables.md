@@ -2,10 +2,10 @@
 title: Run code whose variables moved and find differences
 milestone: 5
 order: 76
-status: open
+status: done
 needs: variables-in-claim-files, run-calls, find-call-differences
 size: medium
-touches: Matchmark/Prove/CallRuns.lean, Matchmark/Prove/CallDifferent.lean, Tests/CallRuns.lean, Tests/CallDifferent.lean
+touches: Matchmark/Prove/VariableCheck.lean, Matchmark/Prove/CallRuns.lean, Matchmark/Prove/CallDifferent.lean, Tests/CallRuns.lean, Tests/VariableDifferent.lean
 check: tools/check.sh
 ---
 
@@ -21,9 +21,10 @@ same values: equal numbers, and addresses of the same byte.
   same byte into each register and word that holds an address.
 - The comparison names the first difference. A difference between two addresses that are near, such as one byte
   behind the end of a variable on each side, is told apart from one that counts.
-- `matchmark compare` answers `different` with a proof for each pair in
-  [the answers](../docs/design/moved-variables.md#answers) that is `different`, and finds no difference for the
-  others.
+- The search finds a difference for each pair in [the answers](../docs/design/moved-variables.md#answers) that is
+  `different`, and none that counts for the others. Lean accepts the proof that it writes.
+  [Another task](compare-moved-variables.md) brings it to `matchmark compare`, because the judge has to know such
+  claims first.
 - Trial runs give the same registers and bytes as the runs of `Side.follow` that the proofs use.
 
 ## Notes

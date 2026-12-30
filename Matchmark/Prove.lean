@@ -149,7 +149,7 @@ def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Pro
     let e ← CallDifferent.simplify claim e (← toSimplify)
     match ← CallDifferent.prove workshop claim e (max 10 ((← left) / 1000)) with
     | .ok exported => return .callsDifferent (e.lines claim) exported
-    | .error messages => return .none s!"{e.inputText} shows a difference, but the proof failed: {messages}"
+    | .error messages => return .none s!"{e.inputText claim} shows a difference, but the proof failed: {messages}"
   let first ← CallDifferent.find claim ((← left) / 4) (trials := 100)
   if let some e := first.shown then return ← different e
   let reason ← match ← CallEquivalent.prove workshop claim ((← left) * 2 / 3000) with

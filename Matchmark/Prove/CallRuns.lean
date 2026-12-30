@@ -2,8 +2,8 @@
 Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
-import Matchmark.Prove.CallCheck
 import Matchmark.Prove.Fast
+import Matchmark.Prove.VariableCheck
 
 /-!
 # Trial runs of code with calls
@@ -13,6 +13,10 @@ of a claim from a start to its end and takes the answers for the first, second, 
 without an end. Both sides get the same list. A made-up answer is one of those that `Function.Answers` in
 `Matchmark/Trusted/Calls.lean` allows, so a difference that counts is a hint for an input that shows `Different`.
 
+A claim can name variables that moved (`Matchmark/Trusted/Variables.lean`). An input and the answers then have the
+numbers of the left side, and the right side gets the same with what moved: the bytes of a variable at its address on
+the right, and the address on the right of the same byte in each register and word that holds an address.
+
 The runs do what `Side.follow` in `Matchmark/Prove/Calls.lean` does, with arrays and tables in place of functions.
 Nothing is proved about them: the search uses them as hints, and they are not trusted.
 -/
@@ -21,7 +25,14 @@ set_option autoImplicit false
 
 namespace Matchmark.Prove.CallRuns
 
-open RV32 Calls
+open RV32 Calls VariableCheck
+
+/-- A claim with calls, as a claim that says nothing about variables -/
+def plain (c : Calls.Claim) : Variables.Claim :=
+  { function := { toFunction := c.function }, left := c.left, right := c.right
+    calls := c.calls.map fun f => { toFunction := f }, variables := [] }
+
+instance : Coe Calls.Claim Variables.Claim := ⟨plain⟩
 
 /-! ## Answers
 
@@ -108,9 +119,9 @@ private def comeBack (side : Side) (ra : Word) (back : List Word) : Position :=
 
 /--
 Runs one side from the instruction at `entry`, for at most `limit` instructions and calls. `S` is its stack, and
-`answers` has the answer for each call by its number.
+`answers` has the answer of each called function by the number of the call.
 -/
-def run (side : Side) (S : Stack) (answers : Nat → Answer) (entry : Word) (input : Fast.Values)
+def run (side : Side) (S : Stack) (answers : Nat → Function → Answer) (entry : Word) (input : Fast.Values)
     (start : Fast.Memory) (limit : Nat := 10000) : Run := Id.run do
   let mut position : Position := .at entry []
   let mut values := input
@@ -123,7 +134,7 @@ def run (side : Side) (S : Stack) (answers : Nat → Answer) (entry : Word) (inp
     | .stuck => return ⟨calls.toList, .stuck, branches.toList⟩
     | .call f back =>
       let regs := regsOf values
-      let answer := answers calls.size
+      let answer := answers calls.size f
       calls := calls.push ⟨f, values, memory, decide (f.Ready S regs)⟩
       unless f.returns do return ⟨calls.toList, .noReturn, branches.toList⟩
       let ra := Fast.get values 1#5
@@ -168,7 +179,7 @@ def run (side : Side) (S : Stack) (answers : Nat → Answer) (entry : Word) (inp
 
 /-! ## Both sides of a claim -/
 
-/-- What both sides start with -/
+/-- What both sides start with, with the numbers of the left side for what moved -/
 structure Input where
   stack : Stack := ⟨0x7000, 0x8000⟩
   /-- registers that are not here hold zero -/
@@ -184,13 +195,46 @@ structure Runs where
   left : Run
   right : Run
 
-/-- Runs both sides of a claim on one stack, from the same registers and memory, with the same answers. -/
-def runs (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) : Runs :=
+/-- The byte at each address, for the word at each multiple of four -/
+private def bytesOf (memory : Word → Word) : Mem := fun a =>
+  (memory (a &&& 0xfffffffc#32) >>> (8 * (a.toNat % 4))).setWidth 8
+
+/-- The registers on the right at the start, for these on the left -/
+def acrossValues (c : Variables.Claim) (values : Fast.Values) : Fast.Values :=
+  let there := acrossState c ⟨regsOf values, fun _ => 0#8⟩
+  .ofFn (n := 32) fun i => there.regs (.ofNat 5 i.val)
+
+/-- The word at each multiple of four on the right at the start -/
+private def Input.memoryAcross (input : Input) (c : Variables.Claim) : Word → Word :=
+  if c.variables.isEmpty then input.memory
+  else fun place =>
+    let byte (k : Nat) := acrossMem c.variables (bytesOf input.memory) (place + .ofNat 32 k)
+    byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+
+/-- The answers on the left. A constant keeps its bytes. -/
+private def answersLeft (c : Variables.Claim) (input : Input) (answers : Nat → Answer) (call : Nat) (_ : Function) :
+    Answer :=
+  if c.variables.isEmpty then answers call else keepConstants c.variables (bytesOf input.memory) (answers call)
+
+/-- The answers on the right: the same, with what moved -/
+private def answersRight (c : Variables.Claim) (input : Input) (answers : Nat → Answer) (call : Nat) (f : Function) :
+    Answer :=
+  if c.variables.isEmpty then answers call
+  else acrossAnswer c.variables (c.describe f) (answersLeft c input answers call f)
+
+/--
+Runs both sides of a claim on one stack, from the same registers and memory, with the same answers. What moved is at
+its own address on each side.
+-/
+def runs (c : Variables.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) : Runs :=
   let values := input.values
-  let parts := c.function.regions (regsOf values)
-  let memory : Fast.Memory := { parts, first := input.memory }
-  ⟨run (c.leftSide (regsOf values)) input.stack answers c.function.left values memory limit,
-    run (c.rightSide (regsOf values)) input.stack answers c.function.right values memory limit⟩
+  let across := acrossValues c values
+  let left := c.leftSide (regsOf values)
+  let right := c.rightSide (regsOf across)
+  ⟨run left input.stack (answersLeft c input answers) c.function.left values
+      { parts := left.memory, first := input.memory } limit,
+    run right input.stack (answersRight c input answers) c.function.right across
+      { parts := right.memory, first := input.memoryAcross c } limit⟩
 
 /-! ## What counts at a call and at the end -/
 
@@ -227,6 +271,8 @@ inductive Place where
   | function (left right : Option String)
   | register (i : Reg)
   | byte (left right : Word)
+  /-- a word in a variable that holds an address, by the address of its first byte on each side -/
+  | word (left right : Word)
   /-- the address to which the function returns -/
   | target
   /-- the description of the called function covers the call on one side only -/
@@ -248,49 +294,105 @@ structure Difference where
 
 /-- The two stacks of a comparison, and the registers at the start on each side -/
 private structure Context where
-  claim : Calls.Claim
+  claim : Variables.Claim
   S : Stack
   T : Stack
   s₀ : Fast.Values
   t₀ : Fast.Values
 
-private def Context.outside (x : Context) (a : Word) : Bool := ¬ x.S.Has a && ¬ x.T.Has a
+private def Context.outside (x : Context) (a : Word) : Bool :=
+  ¬ x.S.Has a && ¬ x.T.Has a && decide (Variables.Elsewhere x.claim.variables a)
 
-/-- The first register that differs. A protected register that each side left as it was does not. -/
-private def Context.register (x : Context) (l r : Fast.Values) (registers : List Reg) : Option Place :=
-  (registers.find? fun i => Fast.get l i != Fast.get r i &&
+/--
+Whether two values differ. With `sure` this asks for a difference that counts: two addresses that are near may be the
+same. Without it all differ that are not the same.
+-/
+private def Context.differ (x : Context) (sure address : Bool) (v w : Word) : Bool :=
+  if sure then decide (Variables.OtherValue x.claim.variables address v w)
+  else !decide (Variables.SameValue x.claim.variables address v w)
+
+/--
+The first register that differs. A protected register that each side left as it was does not. `address` says which
+registers hold an address.
+-/
+private def Context.register (x : Context) (sure : Bool) (address : Reg → Bool) (l r : Fast.Values)
+    (registers : List Reg) : Option Place :=
+  (registers.find? fun i => x.differ sure (address i) (Fast.get l i) (Fast.get r i) &&
       !(i ∈ kept && i ∉ x.claim.function.results && Fast.get l i == Fast.get x.s₀ i &&
         Fast.get r i == Fast.get x.t₀ i)).map .register
 
-/-- The first byte that differs, of those at these pairs of addresses -/
-private def byte (l r : Fast.Memory) (pairs : List (Word × Word)) : Option Place :=
-  (pairs.find? fun (a, b) => byteAt l a != byteAt r b).map fun (a, b) => .byte a b
+/-- `gp`, if it has not the value of the claim for each side, or not the same one if the claim gives none -/
+private def Context.gp (x : Context) (l r : Fast.Values) : Option Place :=
+  let same := match x.claim.gp with
+    | some (left, right) => Fast.get l 3#5 == left && Fast.get r 3#5 == right
+    | none => Fast.get l 3#5 == Fast.get r 3#5
+  if same then none else some (.register 3#5)
+
+/--
+The first byte that differs, of those at these pairs of addresses. A byte of a word that holds an address does not
+count by itself. With `sure` a byte outside of the variables does not count if it may be in the address of one.
+-/
+private def Context.byte (x : Context) (sure : Bool) (l r : Fast.Memory) (pairs : List (Word × Word)) : Option Place :=
+  let V := x.claim.variables
+  (pairs.find? fun (a, b) => byteAt l a != byteAt r b && (V.isEmpty || !decide (Variables.InWord V a) &&
+    (!sure || decide (Variables.InVariable V a) ||
+      !decide (Variables.UnmarkedAddress V (byteAt l) (byteAt r) a b)))).map fun (a, b) => .byte a b
 
 /-- The first byte outside of both stacks that differs. Only what was stored since the last call can. -/
-private def Context.outsideByte (x : Context) (l r : Fast.Memory) (skip : Word → Bool) : Option Place :=
-  byte l r <| (((stored l ++ stored r).eraseDups.mergeSort fun a b => a.toNat ≤ b.toNat).filter fun a =>
+private def Context.outsideByte (x : Context) (sure : Bool) (l r : Fast.Memory) (skip : Word → Bool) : Option Place :=
+  x.byte sure l r <| (((stored l ++ stored r).eraseDups.mergeSort fun a b => a.toNat ≤ b.toNat).filter fun a =>
     x.outside a && !skip a).map fun a => (a, a)
 
 private def pairs (parts : List Calls.Memory) (l r : Fast.Values) : List (Word × Word) :=
   (partBytes parts (regsOf l)).zip (partBytes parts (regsOf r))
 
-/-- The first two bytes that are one byte on one side and two on the other (`Function.Alike.shape`) -/
+/-- Whether the code stored to the word around this address since the run began or since the last call -/
+private def touched (memory : Fast.Memory) (a : Word) : Bool := memory.changed.contains (a &&& 0xfffffffc#32)
+
+/--
+The first byte or word of a variable that differs, of those for which `counts` holds. Only what was stored since the
+last call can.
+-/
+private def Context.variable (x : Context) (sure : Bool) (l r : Fast.Memory) (counts : Word → Bool := fun _ => true) :
+    Option Place :=
+  let V := x.claim.variables
+  let word := V.findSome? fun y => y.words.findSome? fun o =>
+    let a := y.left + .ofNat 32 o
+    let b := y.right + .ofNat 32 o
+    let bytes := (List.range 4).map (BitVec.ofNat 32)
+    if (bytes.any fun k => touched l (a + k) || touched r (b + k)) && (bytes.all fun k => counts (a + k)) &&
+        x.differ sure true (readMem (byteAt l) a 4) (readMem (byteAt r) b 4) then some (.word a b) else none
+  (x.byte sure l r <| (variablePairs V).filter fun (a, b) => (touched l a || touched r b) && counts a).orElse
+    fun _ => word
+
+/-- The first two bytes that are one byte on one side and two on the other (`Claim.Alike.shape`) -/
 private def Context.shape (x : Context) (all : List (Word × Word)) : Option Place :=
   let outside := all.find? fun (a, b) => a != b && (x.outside a || x.outside b)
   let shared := all.findSome? fun (a, b) => all.find? fun (a', b') => (a == a') != (b == b')
-  (outside <|> shared).map fun (a, b) => .overlap a b
+  -- the place in a variable, by the number of the variable
+  let inside (base : Variables.Variable → Word) (a : Word) : Option (Nat × Word) :=
+    (x.claim.variables.zipIdx.find? fun (y, _) => y.kind != .code && (a - base y).toNat < y.size).map fun (y, k) =>
+      (k, a - base y)
+  let moved := all.find? fun (a, b) => inside (·.left) a != inside (·.right) b
+  (outside <|> shared <|> moved).map fun (a, b) => .overlap a b
 
 /-- Compares two calls of one function. `clean` is false if an earlier call already broke a condition. -/
 private def Context.call (x : Context) (number : Nat) (clean : Bool) (l r : Event) : Option Difference :=
-  let f := l.function
-  let certain := (x.register l.values r.values f.args).orElse fun _ =>
-    byte l.memory r.memory (pairs (f.memory.filter (·.use != .fill)) l.values r.values)
+  let f := x.claim.describe l.function
+  let read := pairs (f.memory.filter (·.use != .fill)) l.values r.values
+  let certain := (x.register true f.addressAtCall l.values r.values f.args).orElse fun _ =>
+    x.byte true l.memory r.memory read
   match certain with
   | some place => some ⟨clean && l.ready && r.ready, some number, place⟩
   | none =>
     let perhaps := (if l.ready != r.ready then some Place.conditions else none)
-      |>.orElse (fun _ => x.register l.values r.values (f.mayRead ++ [3#5, 4#5]))
-      |>.orElse (fun _ => x.outsideByte l.memory r.memory fun _ => false)
+      |>.orElse (fun _ => x.register false f.addressAtCall l.values r.values f.args)
+      |>.orElse (fun _ => x.byte false l.memory r.memory read)
+      |>.orElse (fun _ => x.register false f.addressAtCall l.values r.values f.mayRead)
+      |>.orElse (fun _ => x.gp l.values r.values)
+      |>.orElse (fun _ => x.register false (fun _ => false) l.values r.values [4#5])
+      |>.orElse (fun _ => x.outsideByte false l.memory r.memory fun _ => false)
+      |>.orElse (fun _ => x.variable false l.memory r.memory)
       |>.orElse (fun _ => x.shape (pairs f.memory l.values r.values))
     perhaps.map (⟨false, some number, ·⟩)
 
@@ -300,12 +402,17 @@ private def Context.stop (x : Context) (clean : Bool) : Stop → Stop → Option
     let f := x.claim.function
     let aligned := a &&& 3#32 == 0#32 && b &&& 3#32 == 0#32
     let inPart (address : Word) := f.memory.any fun p => decide ((p.region (regsOf x.s₀)).Has address 1)
-    let parts := f.memory.filter (·.use != .scratch)
-    let place := (if a != b then some Place.target else none)
-      |>.orElse (fun _ => x.register l r (kept ++ f.results))
-      |>.orElse (fun _ => x.outsideByte lm rm inPart)
-      |>.orElse (fun _ => byte lm rm (pairs parts x.s₀ x.t₀))
-    place.map (⟨clean && aligned, none, ·⟩)
+    let parts := pairs (f.memory.filter (·.use != .scratch)) x.s₀ x.t₀
+    let counts (address : Word) := decide (Variables.Counts f.memory (regsOf x.s₀) address)
+    let registers := (kept ++ f.results).filter fun i => i != 3#5 || x.claim.gp.isNone
+    let first (sure : Bool) := (x.register sure f.addressAtReturn l r registers)
+      |>.orElse (fun _ => x.outsideByte sure lm rm inPart)
+      |>.orElse (fun _ => x.byte sure lm rm parts)
+      |>.orElse (fun _ => x.variable sure lm rm counts)
+    match (if a != b then some Place.target else none).orElse fun _ => first true with
+    | some place => some ⟨clean && aligned, none, place⟩
+    | none => ((first false).orElse fun _ =>
+        x.register false f.addressAtReturn l r [3#5]).map (⟨false, none, ·⟩)
   | .noReturn, .noReturn | .stuck, .stuck | .late, .late => none
   | _, _ => some ⟨false, none, .unfinished⟩
 
@@ -334,8 +441,15 @@ private def Context.calls (x : Context) (leftStop rightStop : Stop) :
 private def Context.compare (x : Context) (l r : Run) : Option Difference :=
   x.calls l.stop r.stop 1 true l.calls r.calls
 
-/-- How far apart the two stacks of the second trial are -/
-private def apart : Nat := 0x40000000
+/-- How far apart the two stacks of the second trial are, the first choice first -/
+private def apart : List Nat := [0x40000000, 0x20000000, 0x10000000]
+
+/-- Another place for the stack that has no byte of a variable, and how far it is from `S` -/
+private def elsewhere (c : Variables.Claim) (S : Stack) : Option (Stack × Word) :=
+  apart.findSome? fun d =>
+    let up := if S.high + d ≤ 2 ^ 32 then [((⟨S.low + d, S.high + d⟩ : Stack), BitVec.ofNat 32 d)] else []
+    let down := if d ≤ S.low then [((⟨S.low - d, S.high - d⟩ : Stack), 0#32 - BitVec.ofNat 32 d)] else []
+    (up ++ down).find? fun (T, _) => decide (ApartCheck c.variables T)
 
 /-- A difference, and the two runs that show it -/
 structure Shown where
@@ -348,31 +462,31 @@ structure Shown where
 /--
 The first place where trial runs of the two sides differ, with the runs, or `none` if they show no difference.
 
-The runs begin as in `Claim.Different`: on one stack, with the same registers and memory. A difference there can
-count. If there is none, the right side runs again on a stack at another place, with its stack pointer and what
-its stack holds moved there, as `Claim.Equivalent` allows. What differs only then comes from an address in a
-stack, and perhaps does not count.
+The runs begin as in `Claim.Different`: on one stack, with the same registers and memory, except for what moved. A
+difference there can count. If there is none, the right side runs again on a stack at another place, with its stack
+pointer and what its stack holds moved there, as `Claim.Equivalent` allows. What differs only then comes from an
+address in a stack, and perhaps does not count.
 -/
-def trial (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) : Option Shown :=
+def trial (c : Variables.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) : Option Shown :=
   let S := input.stack
   let values := input.values
+  let across := acrossValues c values
   let both := runs c input answers limit
-  match Context.compare ⟨c, S, S, values, values⟩ both.left both.right with
+  match Context.compare ⟨c, S, S, values, across⟩ both.left both.right with
   | some difference => some ⟨difference, both.left, both.right, none⟩
-  | none =>
-    let up := S.high + apart ≤ 2 ^ 32
-    let T : Stack := if up then ⟨S.low + apart, S.high + apart⟩ else ⟨S.low - apart, S.high - apart⟩
-    let shift : Word := if up then .ofNat 32 apart else 0#32 - .ofNat 32 apart
-    let moved := values.set! 2 (Fast.get values 2#5 + shift)
+  | none => do
+    let (T, shift) ← elsewhere c S
+    let moved := across.set! 2 (Fast.get across 2#5 + shift)
+    let side := c.rightSide (regsOf moved)
+    let first := input.memoryAcross c
     let memory : Fast.Memory :=
-      { parts := c.function.regions (regsOf moved)
-        first := fun place => input.memory (if T.Has place then place - shift else place) }
-    let right := run (c.rightSide (regsOf moved)) T answers c.function.right moved memory limit
+      { parts := side.memory, first := fun place => first (if T.Has place then place - shift else place) }
+    let right := run side T (answersRight c input answers) c.function.right moved memory limit
     (Context.compare ⟨c, S, T, values, moved⟩ both.left right).map fun d =>
       ⟨{ d with counts := false }, both.left, right, some T⟩
 
 /-- The first place where trial runs of the two sides differ, or `none` if they show no difference (`trial`) -/
-def compare (c : Calls.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) :
+def compare (c : Variables.Claim) (input : Input) (answers : Nat → Answer) (limit : Nat := 10000) :
     Option Difference :=
   (trial c input answers limit).map (·.difference)
 

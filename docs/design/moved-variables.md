@@ -3,9 +3,10 @@
 What the answers mean when two builds of a program have a global variable, a constant or a function at another
 address in each. The definitions are in [`Matchmark/Trusted/Variables.lean`](../../Matchmark/Trusted/Variables.lean),
 next to those for [calls](calls.md), which they extend. A [claim file](../claim-file.md#variables-that-moved) can
-say what moved, and `matchmark show` prints it. The search and the judge do not know these definitions, so `matchmark`
-gives no verdict with them: `matchmark compare` answers `unknown`. The definitions say what such a verdict has to
-mean, and hand proofs in [`Tests/Variables.lean`](../../Tests/Variables.lean) show them on small examples.
+say what moved, and `matchmark show` prints it. The judge does not know these definitions, so `matchmark` gives no
+verdict with them: `matchmark compare` answers `unknown`. The definitions say what such a verdict has to mean. Hand
+proofs in [`Tests/Variables.lean`](../../Tests/Variables.lean) show them on small examples, and
+[a search](#the-search-for-differences) finds differences.
 
 The two versions of the code are called the left and the right side.
 
@@ -154,7 +155,7 @@ definitions in the same way.
 | Two addresses subtracted | [`different`](../../Tests/Variables.lean) when the distance changed: the result is a number |
 | An address one byte behind the end | [Not `equivalent`](../../Tests/Variables.lean), and not `different`: `unknown`. A read through it is [`different`](../../Tests/Variables.lean) when the byte behind is another one on each side |
 | An address through a shift | `different`: the result is a number |
-| A pointer that was in memory at the start | `equivalent` if the word of `p` is in `addresses`: at the start it points to the same byte on both sides |
+| A pointer `p` that was in memory at the start | `equivalent` if the word of `p` is in `addresses`: at the start it points to the same byte on both sides |
 | A variable of another size on one side | `unknown`: a variable has one size, so the claim cannot name it, and code may only use memory that the claim names |
 | A variable on one side only | `unknown`, for the same reason |
 | Two variables that changed places | [`equivalent`](../../Tests/Variables.lean). The same machine code on both sides is [`different`](../../Tests/Variables.lean) |
@@ -196,6 +197,24 @@ clears the two words of an array of 8 bytes, and the proof follows both of its r
 | `return NULL;`, `a0` an address | `equivalent` | `null_returned` |
 | `return frame;` with `frame` in the function's own stack, `a0` an address | Not `equivalent` | `frame_not_equivalent` |
 | `*q = &x;` with `q` a buffer of the caller | The byte does not count for `different` | `stored_in_buffer` |
+
+## The search for differences
+
+[`Matchmark/Prove/CallDifferent.lean`](../../Matchmark/Prove/CallDifferent.lean) looks for a difference with trial
+runs, as for [calls](calls.md). An example has the numbers of the left side only. The right side follows from it:
+each variable has the same bytes at its own address, and a register or word that holds an address gets the address of
+the same byte. The search tries zero and addresses at the start and at the end of each variable for these.
+
+A run can show a difference that does not count: two addresses just behind the end of a variable, the bytes of an
+address in a buffer of the caller, or an address in the stack. The search keeps such a difference apart and says why
+it does not count.
+
+[`Matchmark/Prove/VariableCheck.lean`](../../Matchmark/Prove/VariableCheck.lean) has the check for an example. If it
+holds, the claim is `different` (`different_of_check`). The proof that the search writes has Lean evaluate the check.
+Lean looks at every byte of every variable at the start, at each call and after it, so the time of the proof grows with
+the size of the variables: a table of 4 KB takes seconds, one of 64 KB a minute or more.
+[`Tests/VariableDifferent.lean`](../../Tests/VariableDifferent.lean) has the pairs of the table of answers with what the
+search finds for each.
 
 ## Not covered
 

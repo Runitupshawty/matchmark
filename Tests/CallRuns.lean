@@ -96,10 +96,6 @@ private def input : CallRuns.Input := { registers := [(ra, 0x100#32), (sp, 0x7f0
 
 private def ret : Word := 0x00008067#32
 
-/-- `jal ra` from the instruction with this number to this address. The code starts at `first`. -/
-private def call (first : Nat) (number : Nat) (to : Nat) : Word :=
-  jump ((to : Int) - (first + 4 * number : Nat)) ||| 0x80#32
-
 /-- A stack frame, these instructions, a call of the function at `to`, those instructions and the return -/
 private def around (first to : Nat) (before : List Word) (after : List Word := []) : List Word :=
   [addi sp sp (-16), sw ra 12 sp] ++ before ++ [call first (2 + before.length) to] ++ after ++
@@ -278,7 +274,7 @@ private def kept' : List Result :=
 /-! ## Runs beside `Side.follow` -/
 
 /-- All addresses that the made-up code can get to, and some around them -/
-private def places : List Word := addresses 0x7e80 0x100 ++ addresses 0x9000 32
+private def places : List Word := addresses 0x7e80 0x100 ++ addresses 0x9000 32 ++ addresses 0xa000 32
 
 /-- The state with its registers and the bytes at `places` worked out, so that the next step does not do it again -/
 private def settle (s : State) : State :=
@@ -292,7 +288,7 @@ private def settlePoint : Point → Point
   | p => p
 
 /-- The states at the calls and at the end of a run that `Side.follow` does, one step at a time -/
-private def followed (side : Side) (S : Stack) (answers : Nat → Answer) :
+private def followed (side : Side) (S : Stack) (answers : Nat → Function → Answer) :
     Nat → Nat → Point → List State × Option (Word × State)
   | 0, _, _ => ([], none)
   | _, _, .exit e => ([], some (e.target, ⟨e.regs, e.mem⟩))
@@ -300,7 +296,7 @@ private def followed (side : Side) (S : Stack) (answers : Nat → Answer) :
   | n + 1, calls, .at pc back s =>
     followed side S answers n calls (settlePoint (side.follow 1 (.at pc back s)))
   | n + 1, calls, .call f back s =>
-    let answer := answers calls
+    let answer := answers calls f
     let after : State := settle ⟨answer.registerAfter f s.regs,
       fun a => answer.byteAfter f S s.regs a (s.mem a)⟩
     let (states, last) := followed side S answers n (calls + 1) (side.comeBack (read s.regs 1#5) back after)
@@ -311,11 +307,9 @@ private def sameState (values : Fast.Values) (memory : Fast.Memory) (s : State) 
     places.all fun a => byteAt memory a == s.mem a
 
 /-- One side of a run is what `Side.follow` does. -/
-private def sameRun (side : Side) (entry : Word) (input : CallRuns.Input) (answers : Nat → Answer)
+private def sameRun (side : Side) (entry : Word) (S : Stack) (start : State) (answers : Nat → Function → Answer)
     (run : CallRuns.Run) : Bool :=
-  let values := input.values
-  let start : State := settle ⟨CallRuns.regsOf values, fun a => byteAt { first := input.memory } a⟩
-  let (states, last) := followed side input.stack answers 200 0 (.at entry [] start)
+  let (states, last) := followed side S answers 200 0 (.at entry [] start)
   states.length == run.calls.length &&
     (run.calls.zip states).all (fun (event, s) => sameState event.values event.memory s) &&
     match run.stop, last with
@@ -343,8 +337,11 @@ private def pick {α : Type} [Inhabited α] (list : List α) : StateM StdGen α 
 
 instance : Inhabited Made := ⟨.callG⟩
 
-/-- `s1` holds the pointer that `f` gets, and the stack has four words that the code may use as it likes. -/
-private def instruction : StateM StdGen Made := do
+/--
+`s1` holds the pointer that `f` gets, and the stack has four words that the code may use as it likes. The code stores
+at these places from `s1`.
+-/
+private def instruction (stores : List Int) : StateM StdGen Made := do
   let reg := pick [a0, a1, a2, a3, t0, s0]
   match ← pick (List.range 12) with
   | 0 => return .plain (addi (← reg) (← reg) (← pick [-1, 1, 0x7f]))
@@ -352,14 +349,14 @@ private def instruction : StateM StdGen Made := do
   | 2 => return .plain (slli (← reg) (← reg) (← pick [1, 8, 24]))
   | 3 => return .plain (sw (← reg) (← pick [0, 4, 8, 12]) sp)
   | 4 => return .plain ((← pick [lw, lh, lbu]) (← reg) (← pick [0, 4, 8, 12]) sp)
-  | 5 => return .plain ((← pick [sw, sh, sb]) (← reg) (← pick [0, 4, 8, 12]) s1)
+  | 5 => return .plain ((← pick [sw, sh, sb]) (← reg) (← pick stores) s1)
   | 6 => return .plain ((← pick [lw, lhu, lb]) (← reg) (← pick [0, 4, 8, 12]) s1)
   | 7 => return .plain (branch (← pick [0, 1, 5]) (← reg) (← reg) 8)
   | 8 | 9 => return .callG
   | _ => return .callH
 
-private def body : StateM StdGen (List Made) := do
-  let middle ← (List.range 14).mapM fun _ => instruction
+private def body (stores : List Int) : StateM StdGen (List Made) := do
+  let middle ← (List.range 14).mapM fun _ => instruction stores
   let start := [addi sp sp (-32), sw ra 28 sp, sw s0 24 sp, sw s1 20 sp, addi s1 a0 0].map Made.plain
   let finish := [addi zero zero 0, lw ra 28 sp, lw s0 24 sp, lw s1 20 sp, addi sp sp 32, ret].map Made.plain
   return start ++ middle ++ finish
@@ -370,6 +367,20 @@ private def madeUpClaim (code : List Made) : Calls.Claim :=
     [{ g with args := [a0], results := [a0], memory := [⟨sp, 0#32, 4, .write⟩, ⟨sp, 4#32, 4, .scratch⟩] },
       { h with mayRead := [a1], results := [a0, a1], memory := [⟨sp, 8#32, 4, .fill⟩, ⟨sp, 12#32, 4, .read⟩] }]⟩
 
+/--
+The same, where `a0` holds the address of a variable, and its third word an address. The fourth word is a constant. `g`
+returns an address.
+-/
+private def movedClaim (code : List Made) : Variables.Claim :=
+  { function := { f with args := [a0, a1], results := [a0], addressArgs := [a0], addressResults := [a0] }
+    left := [⟨0x1000#32, assemble 0x1000 0x3000 0x3100 code⟩]
+    right := [⟨0x2000#32, assemble 0x2000 0x4000 0x4100 code⟩]
+    calls := [{ g with args := [a0], results := [a0], addressArgs := [a0], addressResults := [a0],
+                       memory := [⟨sp, 0#32, 4, .write⟩, ⟨sp, 4#32, 4, .scratch⟩] },
+      { h with mayRead := [a1], results := [a0, a1], memory := [⟨sp, 8#32, 4, .fill⟩, ⟨sp, 12#32, 4, .read⟩] }]
+    variables := [{ name := "x", left := 0x9000#32, right := 0xa004#32, size := 12, addresses := [8] },
+      { name := "k", left := 0x900c#32, right := 0xa010#32, size := 4, kind := .constant }] }
+
 private def madeUpInput : StateM StdGen CallRuns.Input := do
   let value := pick [0#32, 1#32, 2#32, 0x80#32, 0xffff#32, 0x12345678#32, 0xffffffff#32]
   let salt ← value
@@ -378,25 +389,36 @@ private def madeUpInput : StateM StdGen CallRuns.Input := do
       (a2, ← value), (a3, ← value), (t0, ← value), (s0, ← value)]
     memory := fun place => (place ^^^ salt) * 0x9e3779b1#32 }
 
-private def madeUpRuns (seed : Nat) : StateM StdGen (List Result × Nat) := do
-  let c := madeUpClaim (← body)
+/-- Runs of the same code on both sides, with and without variables that moved, and how many calls the left side did -/
+private def madeUpRuns (moved : Bool) (seed : Nat) : StateM StdGen (List Result × Nat) := do
+  let code ← body (if moved then [0, 4, 8] else [0, 4, 8, 12])
+  let c : Variables.Claim := if moved then movedClaim code else madeUpClaim code
   let input ← madeUpInput
   let answers := madeUp seed
   let both := CallRuns.runs c input answers 200
-  let regs := CallRuns.regsOf input.values
+  -- what `Side.follow` gets are the states and answers of the check that proofs use
+  let s : State := settle ⟨CallRuns.regsOf input.values, fun a => byteAt { first := input.memory } a⟩
+  let t : State := if moved then settle (VariableCheck.acrossState c s) else s
+  let left (k : Nat) (_ : Function) := VariableCheck.keepConstants c.variables s.mem (answers k)
+  let right (k : Nat) (g : Function) :=
+    if moved then VariableCheck.acrossAnswer c.variables (c.describe g) (left k g) else answers k
+  let name := s!"made-up code {seed}{if moved then " with variables that moved" else ""}"
   return ([
-    check s!"made-up code {seed}: the left run is what `Side.follow` does"
-      (sameRun (c.leftSide regs) 0x1000#32 input answers both.left),
-    check s!"made-up code {seed}: the right run is what `Side.follow` does"
-      (sameRun (c.rightSide regs) 0x2000#32 input answers both.right),
-    check s!"made-up code {seed}: the same code shows no difference"
-      (CallRuns.compare c input answers 200 == none)], both.left.calls.length)
+    check s!"{name}: the left run is what `Side.follow` does"
+      (sameRun (c.leftSide s.regs) 0x1000#32 input.stack s left both.left),
+    check s!"{name}: the right run is what `Side.follow` does"
+      (sameRun (c.rightSide t.regs) 0x2000#32 input.stack t right both.right),
+    -- the code uses addresses as numbers, so with variables that moved it can differ
+    check s!"{name}: the same code shows no difference"
+      (moved || CallRuns.compare c input answers 200 == none)], both.left.calls.length)
 
 private def madeUpCode : List Result :=
-  let (cases, _) := (List.range 60).mapM madeUpRuns |>.run (mkStdGen 1)
-  let calls := (cases.map (·.2)).sum
-  check s!"the made-up code has several calls: {calls} in {cases.length} runs" (calls > 3 * cases.length) ::
-    cases.flatMap (·.1)
+  let (cases, _) := (List.range 60).mapM (madeUpRuns false) |>.run (mkStdGen 1)
+  let (moved, _) := (List.range 60).mapM (madeUpRuns true) |>.run (mkStdGen 2)
+  let calls := ((cases ++ moved).map (·.2)).sum
+  check s!"the made-up code has several calls: {calls} in {cases.length + moved.length} runs"
+      (calls > 3 * (cases.length + moved.length)) ::
+    (cases ++ moved).flatMap (·.1)
 
 def suite : Suite where
   name := "runs with calls"

@@ -49,6 +49,7 @@ import Tests.Show
 import Tests.Step
 import Tests.Tables
 import Tests.Turns
+import Tests.VariableDifferent
 import Tests.Variables
 
 namespace Tests
@@ -65,7 +66,7 @@ def parts : List (List Suite) := [
     Input.suite, Judge.suite, JudgeCalls.suite, Kept.suite, Known.suite, Load.suite, Loops.suite,
     InStep.suite, Memory.suite, MemoryDifferent.suite, Mixes.suite, NoVerdict.suite, Paths.suite,
     Place.suite, Plan.suite, Project.suite, Runner.suite, Show.suite, Tables.suite, Turns.suite,
-    Apart.suite]]
+    Apart.suite, VariableDifferent.suite]]
 
 /-- Every group of checks that `lake test` runs. They run at the same time. -/
 def suites : List Suite := parts.flatten

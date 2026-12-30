@@ -3,7 +3,7 @@ title: Prove that code whose variables moved does the same
 milestone: 5
 order: 77
 status: open
-needs: judge-moved-variables, run-moved-variables, prove-calls
+needs: compare-moved-variables, prove-calls
 size: medium
 touches: Matchmark/Prove/CallEquivalent.lean, Matchmark/Prove/Variables.lean, Tests/CallEquivalent.lean, examples
 check: tools/check.sh
