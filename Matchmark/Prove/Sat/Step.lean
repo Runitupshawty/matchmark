@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.Sat.Mix
 import Matchmark.Prove.Sat.Total
 import Matchmark.Prove.Sat.Operations
+import Matchmark.Prove.Sat.Span
 
 /-!
 # One instruction on unknown inputs
@@ -12,7 +13,8 @@ import Matchmark.Prove.Sat.Operations
 `step` does an instruction that calculates: the numbers it puts in new rows get clauses, and the
 register it writes is then in another row. What was calculated before is not calculated again. Numbers
 that are the same in every run are calculated right away, without clauses. So are sums that a row holds
-already, in whichever order they are added up, and sums where only a constant is left.
+already, in whichever order they are added up, and sums where only a constant is left. A difference that cannot be large
+gets the bits that are always zero.
 
 `step_fits` says that this is right: with the numbers of a real run in the new rows, all clauses are
 true, and the rows hold what the registers hold after the instruction.
@@ -39,11 +41,14 @@ inductive Result where
   | mix (z t : Nat)
   /-- the number in row `z` is below 256 -/
   | byte (z : Nat)
+  /-- the number in row `z` is within these limits -/
+  | span (z : Nat) (f : Span)
 
 def Result.Holds (rows : Nat → Word) : Result → Prop
   | .operation op x y z => rows z = op.eval (rows x) (rows y)
   | .mix z t => Mix.Of rows t (rows z)
   | .byte z => rows z &&& 255#32 = rows z
+  | .span z f => f.Holds rows (rows z).toNat
 
 /-- Operations for which swapping the arguments preserves the answer. -/
 def commutative : Op → Bool
@@ -164,7 +169,7 @@ structure State where
   known : List Known
   /--
   what was calculated: operations that are no sums, by the sum of the two rows that they were calculated from, and
-  mixes, each by its row and by the mix, and which rows hold a single byte
+  mixes, each by its row and by the mix, which rows hold a single byte, and how large the results of shifts can be
   -/
   results : Index Result
   /-- the totals of the numbers that are sums or the same in every run, each by its row and by the total -/
@@ -191,7 +196,7 @@ def State.mixOf (s : State) (x : Nat) (a : Option Nat) : Option Nat :=
     match (s.results.get x).findSome? fun
       | .mix z t => bif z.beq x then some t else none
       | .byte z => bif z.beq x && x.blt Mix.limit then some (Mix.lowByte x) else none
-      | .operation .. => none with
+      | .operation .. | .span .. => none with
     | some t => some t
     | none => bif x.blt Mix.limit then some (Mix.single x) else none
 
@@ -246,6 +251,39 @@ def State.short (s : State) (op : Op) (x y : Nat) (a b : Option Nat) : Short ⊕
     | some out => .inl out
     | none => s.byMix op x y a b none
 
+/-- How large the number in row `x` can be, as far as it is known without its total. -/
+def State.spanAt (s : State) (x : Nat) : Span :=
+  match (s.results.get x).findSome? fun
+    | .span z f => bif z.beq x then some f else none
+    | .byte z => bif z.beq x then some (.ofRow x 255) else none
+    | _ => none with
+  | some f => f
+  | none => .ofRow x 4294967295
+
+/-- How large the number in row `x` can be. `a` is its total. -/
+def State.spanOf (s : State) (x : Nat) (a : Option Nat) : Span :=
+  match a.bind (Span.ofTotal s.spanAt) with
+  | some f => f
+  | none => s.spanAt x
+
+/--
+How large a difference or the result of a shift to the right can be. Row `x` has the first number, `a` is its total, `b`
+is the second number, where it is known, and `total` is the total of the result.
+-/
+def State.spanned (s : State) (op : Op) (x : Nat) (a : Option Nat) (b : Option Word) (total : Option Nat) :
+    Option Span :=
+  match op with
+  | .sub => total.bind (Span.ofTotal s.spanAt)
+  | .srl => b.bind fun b => ((s.spanOf x a).shift (b.toNat % 32)).ready fun f =>
+    bif f.parts.ble 18446744073709551616 then some f else none
+  | _ => none
+
+/-- The bits that are zero in a number of at most 31 bits with these limits. It goes into row `z`. -/
+def highBits (z : Nat) : Option Span → List Known
+  | some f => ready f.top fun top =>
+    bif top.blt 2147483648 then [.within z (.ofNat 32 (2 ^ (top.log2 + 1) - 1))] else []
+  | none => []
+
 /-- Row `row` holds this number in every run. -/
 def State.knowing (s : State) (row : Nat) (value : Word) : State :=
   { s with known := .value row value :: s.known, sums := Total.learn s.sums row value.toNat }
@@ -280,18 +318,28 @@ def learnMix (results : Index Result) (z : Nat) : Option Nat → Index Result
   | some t => (results.add (.mix z t) z).add (.mix z t) (Mix.key t)
   | none => results
 
+/-- The table, where the number in row `z` is within these limits, if there are any. -/
+def learnSpan (results : Index Result) (z : Nat) : Option Span → Index Result
+  | some f => results.add (.span z f) z
+  | none => results
+
 /--
 Register `rd` gets the result of an operation on the numbers in rows `x` and `y`: the row where it is, if it was
-calculated before, and otherwise row `z`. `forms` has its total, if it is a sum that is in no row, and its mix.
+calculated before, and otherwise row `z`. `forms` has its total, if it is a sum that is in no row, and its mix. `span` says
+how large it can be.
 -/
-def State.calculate (s : State) (op : Op) (rd : Reg) (x y : Nat) (forms : Forms) (z next : Nat)
-    (new : Option (List Family × List Known)) : Option State :=
+def State.calculate (s : State) (op : Op) (rd : Reg) (x y : Nat) (forms : Forms) (span : Option Span)
+    (z next : Nat) (new : Option (List Family × List Known)) : Option State :=
   match forms.total with
-  | some t => s.fresh rd z next (learnMix s.results z forms.mix) (Total.learn s.sums z t) new
+  | some t =>
+    s.fresh rd z next (learnMix s.results z forms.mix) (Total.learn s.sums z t)
+      (new.map fun (fs, ks) => (fs, highBits z span ++ ks))
   | none =>
     match s.calculated op x y with
     | some z => some { s with row := setRow s.row rd z, next }
-    | none => s.fresh rd z next (learnMix (s.results.add (.operation op x y z) (x + y)) z forms.mix) s.sums new
+    | none =>
+      s.fresh rd z next (learnSpan (learnMix (s.results.add (.operation op x y z) (x + y)) z forms.mix) z span) s.sums
+        new
 
 def step (s : State) : Instr → Option State
   | .reg op rd rs1 rs2 =>
@@ -303,18 +351,20 @@ def step (s : State) : Instr → Option State
     match s.short op x y a b with
     | .inl out => some (s.take rd s.next next out)
     | .inr forms =>
-      s.calculate op rd x y forms s.next next
+      s.calculate op rd x y forms (s.spanned op x a (b.bind Total.number) forms.total) s.next next
         (regFamilies op x y s.next (a.bind Total.number) (b.bind Total.number))
   | .imm op rd rs1 value =>
     let x := s.row rs1.toNat
     let z := s.next + 1
     let next := s.next + (immSize op + 1)
-    match s.short op x s.next (Total.ofRow s.sums x) (some value.toNat) with
+    let a := Total.ofRow s.sums x
+    match s.short op x s.next a (some value.toNat) with
     | .inl out => some (s.take rd z next out)
     | .inr forms =>
+      let span := s.spanned op x a (some value) forms.total
       match s.holding value with
-      | some y => s.calculate op rd x y forms z next (immFamilies op x y z value)
-      | none => (s.knowing s.next value).calculate op rd x s.next forms z next (immFamilies op x s.next z value)
+      | some y => s.calculate op rd x y forms span z next (immFamilies op x y z value)
+      | none => (s.knowing s.next value).calculate op rd x s.next forms span z next (immFamilies op x s.next z value)
   | .lui rd value => some (s.take rd s.next (s.next + 1) (.number value))
   | .branch .. | .jump .. | .load .. | .store .. | .ret => none
 
@@ -353,7 +403,7 @@ theorem State.Fits.calculated {s : State} {rows : Nat → Word} {r : Regs} (fits
   obtain ⟨d, hd, h⟩ := List.exists_of_findSome?_eq_some h
   have holds := fits.results d (Index.mem_of_mem_get hd)
   cases d with
-  | mix | byte => cases h
+  | mix | byte | span => cases h
   | operation op' x' y' z' =>
     cases same : decide (Matches op' x' y' op x y) <;> simp only [same] at h <;> cases h
     exact holds.trans ((of_decide_eq_true same).holds rows)
@@ -379,7 +429,7 @@ theorem State.Fits.mixOf {s : State} {rows : Nat → Word} {r : Regs} (fits : s.
       obtain ⟨d, hd, h⟩ := List.exists_of_findSome?_eq_some hu
       have holds := fits.results d (Index.mem_of_mem_get hd)
       cases d with
-      | operation => cases h
+      | operation | span => cases h
       | mix z u =>
         cases same : z.beq x <;> simp only [same] at h <;> cases h
         exact Nat.eq_of_beq_eq_true same ▸ holds
@@ -400,7 +450,7 @@ theorem State.Fits.mixed {s : State} {rows : Nat → Word} {r : Regs} (fits : s.
     obtain ⟨d, hd, h⟩ := List.exists_of_findSome?_eq_some hz
     have holds := fits.results d (Index.mem_of_mem_get hd)
     cases d with
-    | operation | byte => cases h
+    | operation | byte | span => cases h
     | mix z u =>
       cases same : u.beq t <;> simp only [same] at h <;> cases h
       cases Nat.eq_of_beq_eq_true same
@@ -414,7 +464,7 @@ theorem State.Fits.mixed {s : State} {rows : Nat → Word} {r : Regs} (fits : s.
       obtain ⟨d, hd, h⟩ := List.exists_of_findSome?_eq_some h
       have holds := fits.results d (Index.mem_of_mem_get hd)
       cases d with
-      | operation | mix => cases h
+      | operation | mix | span => cases h
       | byte y =>
         cases same : x.blt Mix.limit && t.beq (Mix.lowByte x) && y.beq x <;> simp only [same] at h <;> cases h
         simp only [Bool.and_eq_true, Nat.blt_eq] at same
@@ -471,6 +521,81 @@ theorem State.Fits.short {s : State} {rows : Nat → Word} {r : Regs} (fits : s.
       exact short_holds ho (number_of_total ha) (number_of_total hb)
     · exact fits.byMix ha hb nofun
 
+theorem State.Fits.spanAt {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) (x : Nat) :
+    (s.spanAt x).Holds rows (rows x).toNat := by
+  unfold State.spanAt
+  split
+  · rename_i f hf
+    obtain ⟨d, hd, h⟩ := List.exists_of_findSome?_eq_some hf
+    have holds := fits.results d (Index.mem_of_mem_get hd)
+    cases d with
+    | operation | mix => cases h
+    | span z g =>
+      cases same : z.beq x <;> simp only [same] at h <;> cases h
+      exact Nat.eq_of_beq_eq_true same ▸ holds
+    | byte z =>
+      cases same : z.beq x <;> simp only [same] at h <;> cases h
+      cases Nat.eq_of_beq_eq_true same
+      refine Span.ofRow_holds ?_
+      rw [← show rows x &&& 255#32 = rows x from holds, BitVec.toNat_and]
+      exact Nat.and_le_right
+  · exact Span.ofRow_holds (by have := (rows x).isLt; omega)
+
+theorem State.Fits.spanOf {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {x : Nat}
+    {a : Option Nat} (ha : ∀ t, a = some t → rows x = Total.value rows t) :
+    (s.spanOf x a).Holds rows (rows x).toNat := by
+  unfold State.spanOf
+  split
+  · rename_i f hf
+    obtain ⟨t, ht, hf⟩ := Option.bind_eq_some_iff.1 hf
+    exact ha t ht ▸ Span.ofTotal_holds fits.spanAt hf
+  · exact fits.spanAt x
+
+theorem State.Fits.spanned {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op} {x y : Nat}
+    {a total : Option Nat} {b : Option Word} (ha : ∀ t, a = some t → rows x = Total.value rows t)
+    (hb : ∀ v, b = some v → rows y = v)
+    (sum : ∀ t, total = some t → op.eval (rows x) (rows y) = Total.value rows t) :
+    ∀ f, s.spanned op x a b total = some f → f.Holds rows (op.eval (rows x) (rows y)).toNat := by
+  intro f h
+  unfold State.spanned at h
+  split at h
+  · obtain ⟨t, ht, h⟩ := Option.bind_eq_some_iff.1 h
+    exact sum t ht ▸ Span.ofTotal_holds fits.spanAt h
+  · obtain ⟨v, hv, h⟩ := Option.bind_eq_some_iff.1 h
+    rw [Span.ready_eq] at h
+    generalize hg : (s.spanOf x a).shift (v.toNat % 32) = g at h
+    cases few : g.parts.ble 18446744073709551616 <;> rw [few] at h <;> cases h
+    subst hg
+    rw [hb v hv]
+    have amount : (v &&& 31#32).toNat = v.toNat % 32 := by
+      rw [BitVec.toNat_and]
+      exact Nat.and_two_pow_sub_one_eq_mod v.toNat 5
+    have same : (Op.eval .srl (rows x) v).toNat = (rows x).toNat / 2 ^ (v.toNat % 32) := by
+      show ((rows x) >>> (v &&& 31#32).toNat).toNat = _
+      rw [amount, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+    exact same ▸ (fits.spanOf ha).shift _
+  · cases h
+
+theorem highBits_hold {rows : Nat → Word} {z : Nat} {span : Option Span}
+    (h : ∀ f, span = some f → f.Holds rows (rows z).toNat) : ∀ k ∈ highBits z span, k.Holds rows := by
+  cases span with
+  | none => exact fun _ hk => nomatch hk
+  | some f =>
+    have le := (h f rfl).le_top
+    simp only [highBits, ready_eq]
+    generalize f.top = top at le
+    cases top.blt 2147483648 with
+    | false => exact fun _ hk => nomatch hk
+    | true =>
+      intro k hk
+      cases List.mem_singleton.1 hk
+      refine Known.within_holds fun i hi => ?_
+      have less : (rows z).toNat < 2 ^ (top.log2 + 1) := Nat.lt_of_le_of_lt le Nat.lt_log2_self
+      rw [BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one, decide_eq_true (BitVec.lt_of_getLsbD hi)]
+      refine decide_eq_true (Decidable.byContradiction fun high => ?_)
+      have zero := Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le less (Nat.pow_le_pow_right (by decide) (Nat.not_lt.1 high)))
+      exact Bool.false_ne_true (zero.symm.trans hi)
+
 theorem State.Fits.knowing {s : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {row : Nat}
     {value : Word} (h : rows row = value) : (s.knowing row value).Fits rows r where
   row := fits.row
@@ -524,22 +649,39 @@ theorem learnMix_holds {results : Index Result} {rows : Nat → Word} (h : ∀ d
       · exact new t rfl
       · exact h d hd
 
+theorem learnSpan_holds {results : Index Result} {rows : Nat → Word} (h : ∀ d ∈ results, d.Holds rows) {z : Nat}
+    {span : Option Span} (new : ∀ f, span = some f → f.Holds rows (rows z).toNat) :
+    ∀ d ∈ learnSpan results z span, d.Holds rows := by
+  cases span with
+  | none => exact h
+  | some f => exact fun d hd => (Index.mem_add hd).elim (fun e => e ▸ new f rfl) (h d)
+
 theorem State.Fits.calculate {s s' : State} {rows : Nat → Word} {r : Regs} (fits : s.Fits rows r) {op : Op}
-    {rd : Reg} {x y z next : Nat} {forms : Forms} {new : Option (List Family × List Known)}
-    (h : s.calculate op rd x y forms z next new = some s') (remember : forms.Holds rows (op.eval (rows x) (rows y)))
+    {rd : Reg} {x y z next : Nat} {forms : Forms} {span : Option Span}
+    {new : Option (List Family × List Known)} (h : s.calculate op rd x y forms span z next new = some s')
+    (remember : forms.Holds rows (op.eval (rows x) (rows y)))
+    (small : ∀ f, span = some f → f.Holds rows (op.eval (rows x) (rows y)).toNat)
     (hz : rows z = op.eval (rows x) (rows y)) (hold : Hold rows new) :
     s'.Fits rows (write r rd (op.eval (rows x) (rows y))) ∧ s'.next = next := by
   have mix {results : Index Result} (hr : ∀ d ∈ results, d.Holds rows) :
       ∀ d ∈ learnMix results z forms.mix, d.Holds rows := learnMix_holds hr fun t ht => hz ▸ remember.mix t ht
+  have small f (hf : span = some f) : f.Holds rows (rows z).toNat := hz ▸ small f hf
   unfold State.calculate at h
   split at h
   · rename_i t ht
-    exact fits.fresh h hz hold (mix fits.results) (Total.learn_holds fits.sums (hz.trans (remember.total t ht)))
+    refine fits.fresh h hz ?_ (mix fits.results) (Total.learn_holds fits.sums (hz.trans (remember.total t ht)))
+    intro fs ks both
+    obtain ⟨⟨fs', ks'⟩, h, both⟩ := Option.map_eq_some_iff.1 both
+    cases both
+    have ⟨h1, h2⟩ := hold _ _ h
+    exact ⟨h1, fun k hk => (List.mem_append.1 hk).elim (highBits_hold small k) (h2 k)⟩
   · split at h
     · rename_i z hz
       cases h
       exact ⟨⟨setRow_fits fits.row (fits.calculated hz), fits.families, fits.known, fits.results, fits.sums⟩, rfl⟩
-    · exact fits.fresh h hz hold (mix fun d hd => (Index.mem_add hd).elim (fun e => e ▸ hz) (fits.results d)) fits.sums
+    · have holds : ∀ d ∈ s.results.add (.operation op x y z) (x + y), d.Holds rows :=
+        fun d hd => (Index.mem_add hd).elim (fun e => e ▸ hz) (fits.results d)
+      exact fits.fresh h hz hold (learnSpan_holds (mix holds) small) fits.sums
 
 theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
     (h : step s i = some s') (fits : s.Fits rows r)
@@ -559,7 +701,9 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       exact fits.take (new 0 (by cases op <;> decide)) ho
     · rename_i forms he
       rw [he] at ho
-      exact fits.calculate h ho (new 0 (by cases op <;> decide)) fun _ _ hf =>
+      have small := fits.spanned (op := op) (x := s.row rs1.toNat) (y := s.row rs2.toNat) (total := forms.total)
+        (fun _ => Total.ofRow_holds fits.sums) (number_of_total fun _ => Total.ofRow_holds fits.sums) ho.total
+      exact fits.calculate h ho small (new 0 (by cases op <;> decide)) fun _ _ hf =>
         regFamilies_hold hf (number_of_total fun _ => Total.ofRow_holds fits.sums)
           (number_of_total fun _ => Total.ofRow_holds fits.sums) new
   | imm op rd rs1 value =>
@@ -584,12 +728,16 @@ theorem step_fits {s s' : State} {i : Instr} {rows : Nat → Word} {r : Regs}
       exact fits.take hz ho
     rename_i forms he
     rw [he] at ho
+    have small := fits.spanned (op := op) (x := s.row rs1.toNat) (y := s.next) (b := some value) (total := forms.total)
+      (fun _ => Total.ofRow_holds fits.sums) (fun _ e => Option.some.inj e ▸ hv) (hv.symm ▸ ho.total)
+    rw [hv] at small
     split at h
     · rename_i y hy
       have hy := fits.holding hy
-      have := fits.calculate h (hy.symm ▸ ho) (hy.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hy new
+      have := fits.calculate h (hy.symm ▸ ho) (hy.symm ▸ small) (hy.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hy new
       rwa [hy] at this
-    · have := (fits.knowing hv).calculate h (hv.symm ▸ ho) (hv.symm ▸ hz) fun _ _ hf => immFamilies_hold hf hv new
+    · have := (fits.knowing hv).calculate h (hv.symm ▸ ho) (hv.symm ▸ small) (hv.symm ▸ hz)
+        fun _ _ hf => immFamilies_hold hf hv new
       rwa [hv] at this
   | lui rd value =>
     cases h
@@ -625,7 +773,8 @@ theorem State.fresh_behind {s s' : State} {rd : Reg} {z next : Nat} {results : I
   exact setRow_behind _ _ _ hk
 
 theorem State.calculate_behind {s s' : State} {op : Op} {rd : Reg} {x y : Nat} {forms : Forms}
-    {z next k : Nat} {new : Option (List Family × List Known)} (h : s.calculate op rd x y forms z next new = some s')
+    {span : Option Span} {z next k : Nat} {new : Option (List Family × List Known)}
+    (h : s.calculate op rd x y forms span z next new = some s')
     (hk : 32 ≤ k) :
     s'.row k = s.row k := by
   unfold State.calculate at h

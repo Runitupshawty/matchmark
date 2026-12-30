@@ -2,7 +2,7 @@
 title: Track how large a number can be, to settle divisions by a constant
 milestone: 5
 order: 74
-status: open
+status: done
 needs: remove-tactic-search
 size: medium
 touches: Matchmark/Prove/Sat/Step.lean, Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Library.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/roadmap.md, benchmarks/arithmetic

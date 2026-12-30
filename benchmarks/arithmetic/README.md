@@ -47,7 +47,6 @@ timeout or the opposite verdict fails the run in any case. A run that misses a r
 a few pairs, leaves `results.md` as it is and writes `results-new.md`. If the change is wanted, for example because
 a pair was removed, replace `results.md` with the new table.
 
-The recorded run uses GitHub's machines, with four comparisons at a time. It settles 100 of 104
-branch-free pairs and all 16 pairs with branches, each within 120 seconds. The other four, `div3` and
-`rem3`, are correct divisions by three, but the SAT solver does not find a proof in time.
+The recorded run uses GitHub's machines, with four comparisons at a time. It settles all 104
+branch-free pairs and all 16 pairs with branches, each within 120 seconds.
 [The roadmap](../../docs/roadmap.md#2-settle-arithmetic) has the details.

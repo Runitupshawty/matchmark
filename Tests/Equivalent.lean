@@ -460,18 +460,39 @@ def tooLong : List (String × Claim × List String) := [
     ["a0 = 0x", "the left code does not return within 4096 steps"])]
 
 /--
-A third of `a0` in two ways. Both take the same estimate and divide what is left of `a0` by three:
-`(r * 11) >> 5` against `(r * 43) >> 7`. That is the same as long as `r` is below 18, and a SAT solver
-does not find out that it always is.
+A third of `a0` in two ways. Both take the same estimate, and `r` is what it leaves over. They divide `r + more` by
+three, as `((r + more) * 11) >> 5` and as `((r + more) * 43) >> 7`. That is the same as long as `r + more` is below 32,
+and `r` is at most 15. A SAT solver does not find that limit.
 -/
-def thirds : Claim :=
+def thirds (more : List RV32.Word) : Claim :=
   let common : List RV32.Word := [
     0x00455713#32, 0x00255793#32, 0x00e787b3#32, 0x0047d713#32, 0x00f70733#32, 0x00875793#32,
-    0x00e787b3#32, 0x0107d693#32, 0x00f686b3#32, 0x00169793#32, 0x00d787b3#32, 0x40f50733#32,
-    0x00171793#32, 0x00e787b3#32, 0x00279793#32, 0x40e787b3#32]
+    0x00e787b3#32, 0x0107d693#32, 0x00f686b3#32, 0x00169793#32, 0x00d787b3#32, 0x40f50733#32] ++ more ++
+    [0x00171793#32, 0x00e787b3#32, 0x00279793#32, 0x40e787b3#32]
   claim (common ++ [0x0057d793#32, 0x00d78533#32])
     (common ++ [0x00279793#32, 0x40e787b3#32, 0x0077d793#32, 0x00d78533#32])
     (mayDiffer := [13#5, 14#5, 15#5])
+
+/-- `addi a4, a4, 16`: what is left over is then at most 31. -/
+def below32 : List RV32.Word := [0x01070713#32]
+
+/-- `addi a4, a4, 17`: what is left over is then at most 32. -/
+def upTo32 : List RV32.Word := [0x01170713#32]
+
+/-- Claims that hold because what is left over is small. -/
+def divisions : List (String × Claim) :=
+  [("a third of a number", thirds []), ("a third with at most 31 left over", thirds below32)]
+
+/--
+The product of `a0` and `a1` from 32 shifts and sums, against the product of `a1` and `a0`. Both are the same, but that
+is far too hard for a SAT solver.
+-/
+def products : Claim :=
+  let code (round : List RV32.Word) : List RV32.Word :=
+    0x00000293#32 :: (List.replicate 32 round).flatten ++ [0x00028513#32]
+  claim (code [0x0015f313#32, 0x40600333#32, 0x00a37333#32, 0x006282b3#32, 0x00151513#32, 0x0015d593#32])
+    (code [0x00157313#32, 0x40600333#32, 0x00b37333#32, 0x006282b3#32, 0x00159593#32, 0x00155513#32])
+    (mayDiffer := [5#5, 6#5, 11#5])
 
 /--
 Gives up the left side after each number of steps up to 40. The claim holds, but the solver must not say so if
@@ -517,9 +538,10 @@ def suite : Suite where
         let unix := problem.input cnf 32 s!"v {i + 1}\n"
         let windows := problem.input cnf 32 s!"v {i + 1}\r\n"
         return check "solver input reads Windows line endings" (unix == windows && unix != problem.input cnf 32 "")] ++
-      group (nothingNew ++ proved ++ rangeEnds true ++ constants ++ withBranches ++ withLoops ++ mixed)
+      group (nothingNew ++ proved ++ divisions ++ rangeEnds true ++ constants ++ withBranches ++ withLoops ++ mixed)
         (fun _ outcome => outcome matches .proved _) ++
-      group (refuted ++ rangeEnds false ++ mixedRefuted) (fun c outcome => match outcome with
+      group (refuted ++ [("a third with at most 32 left over", thirds upTo32)] ++ rangeEnds false ++ mixedRefuted)
+          (fun c outcome => match outcome with
         | .different input => shows c input.state searchStepLimit none
         | _ => false) ++
       -- the input shows no difference, and no input takes more steps, so asking again would not help
@@ -551,7 +573,7 @@ def suite : Suite where
       -- seven rounds of four steps, and the branch that leaves the loop
       [everyLimit "a loop against a sum" allAtOnce 29] ++
       [do
-        let outcome ← search thirds 3
+        let outcome ← search products 3
         return check s!"too hard for the solver: {describe outcome}" (match outcome with
           | .failed reason => reason.startsWith "The SAT solver found no answer in "
           | _ => false)] ++
