@@ -434,9 +434,12 @@ can write the value that was there before. A claim with calls gets neither line.
 ## Mistakes are errors
 
 Matchmark never guesses what was meant. An unknown key, a key given twice, a number that does not
-fit or a range that runs backwards is an error, and so is a file that is missing. If no input meets
-the conditions, the answer is `unknown`: nothing can be said about code that is never run. The answer is also
-`unknown` if the search finds no input that meets them. The reason says which of the two it is.
+fit or a range that runs backwards is an error, and so is a file that is missing.
+
+If no input meets the conditions, the answer is `unknown`: nothing can be said about code that is never run. The reason
+names the conditions that contradict each other and leaves out all others, for example
+`no input meets the conditions a0 = 0x00000010 and a0 below 0x00000008 (unsigned)`. The answer is also `unknown` if the
+search finds no input that meets the conditions, but there may be one. The reason then says that.
 
 ## From compiled functions
 
@@ -623,11 +626,11 @@ reads a word behind `a1` too:
 | `memory` | [Parts of memory](#memory) that take the place of those of the default claim, which are the stack frame |
 | `addMemory` | Parts of memory in addition to those of `memory`, or to the stack frame if there is no `memory` |
 
-A part of the rules cannot say which numbers it `holds` under `addMemory`. A key of a function replaces the whole
-key of `all`, so `[]` removes it. A key that the function does not have comes from `all`. A key that neither has is
-as `matchmark claim` writes it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of
-the [stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
-condition on `sp` unless the rules give `assume` too.
+A part of the rules cannot say which numbers it [`holds`](#given-numbers). Add them to the written claim. A key of a
+function replaces the whole key of `all`, so `[]` removes it. A key that the function does not have comes from `all`.
+A key that neither has is as `matchmark claim` writes it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and
+the memory are those of the [stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the
+frame away, and keeps its condition on `sp` unless the rules give `assume` too.
 
 If `addMemory` has parts and there is no `memory`, the claim of a function with a stack frame has
 

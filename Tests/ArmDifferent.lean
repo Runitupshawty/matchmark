@@ -212,11 +212,21 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
   (⟨[], [], [], [], false, false⟩, some "the left code does not end with `bx lr`"),
   (claim [0x2000] [0x2001] (assume := [.eq 14 3]), none),
   (claim [0x2000] [0x2001] (assume := [.eq 14 4]), some "no input with an odd `lr` meets the conditions"),
-  (claim [0x2000] [0x2001] (assume := [.flag .c true, .flag .c false]),
-    some "no input with an odd `lr` meets the conditions"),
+  (claim [0x2000] [0x2001] (assume := [.below 14 1]), some "no input with an odd `lr` meets the conditions"),
+  (claim [0x2000] [0x2001] (assume := [.eq 0 5, .flag .c true, .flag .n true, .flag .c false]),
+    some "no input meets the conditions flag C = 1 and flag C = 0"),
+  (claim [0x2000] [0x2001] (assume := [.bit 0 3 true, .below 1 8, .bit 0 1 true, .below 0 8]),
+    some "no input meets the conditions bit 3 of r0 = 1 and r0 below 0x00000008 (unsigned)"),
+  (claim [0x2000] [0x2001] (assume := [.bit 14 0 true, .eq 14 4]),
+    some "no input meets the conditions bit 0 of lr = 1 and lr = 0x00000004"),
+  (claim [0x2000] [0x2001] (assume := [.below 14 0]),
+    some "no input meets the condition lr below 0x00000000 (unsigned)"),
   -- `mov lr, r0` gives an odd `lr` to code that starts with an even one
   (claim [0x4686] [0x4686] (assume := [.eq 14 4]), none),
-  (claim [0x4686] [0x4686] (assume := [.eq 0 1, .eq 0 2]), some "no input meets the conditions"),
+  (claim [0x4686] [0x4686] (assume := [.below 14 1]), none),
+  (claim [0x4686] [0x4686] (assume := [.bit 14 0 false]), none),
+  (claim [0x4686] [0x4686] (assume := [.eq 0 1, .eq 0 2]),
+    some "no input meets the conditions r0 = 0x00000001 and r0 = 0x00000002"),
   -- the words behind `bx lr` are numbers, and need not be instructions
   (⟨loading (words := [0xffff, 0xf000]), loading, [], [], false, true⟩, none),
   (⟨loading, loading, [], [], false, false⟩, some <| "instruction 1 of the left code, 4800, loads a word behind " ++
@@ -241,6 +251,55 @@ private def obstacles : List (Armv6M.Claim × Option String) := [
   -- a branch to the last halfword of the list, and one from there to the first
   (⟨[0xe000, 0x2000, 0x4770], [0xe001, 0x4770, 0x2000, 0xe7fb], [], [], false, false⟩, some <| "the right code " ++
     "does not get to a `bx`. Its instruction 1, e001, is `b .+6` (to instruction 4).")]
+
+/--
+Made-up conditions on the four lowest bits of `r0` and `r1` and on the flags `C` and `V`. If some input meets them,
+then also one with numbers below 16.
+-/
+private def madeUpConditions (seed : Nat) : List Armv6M.Cond := Id.run do
+  let mut g := mkStdGen seed
+  let mut conditions := []
+  for _ in List.range (1 + seed % 6) do
+    let (reg, g₁) := randNat g 0 1
+    let (kind, g₂) := randNat g₁ 0 4
+    let (n, g₃) := randNat g₂ 0 15
+    g := g₃
+    let reg : Reg := if reg = 0 then 0 else 1
+    conditions := conditions ++ [match kind with
+      | 0 => .eq reg (.ofNat 32 n)
+      | 1 => .below reg (.ofNat 32 n)
+      | 2 | 3 => .bit reg (.ofNat 32 (n / 4)) (n % 2 == 1)
+      | _ => .flag (if n < 8 then .c else .v) (n % 2 == 1)]
+  return conditions
+
+/-- Whether some input meets these made-up conditions, by trying all numbers below 16 and both flags. -/
+private def someMeets (conditions : List Armv6M.Cond) : Bool :=
+  (List.range 16).any fun a => (List.range 16).any fun b => (List.range 4).any fun f =>
+    let v := (((initial.set! 0 (.ofNat 32 a)).set! 1 (.ofNat 32 b)).set! 17 (.ofNat 32 (f % 2))).set! 18
+      (.ofNat 32 (f / 2))
+    conditions.all fun c => decide (c.Holds (ArmDifferent.state v))
+
+/-- What is wrong with the answer for these conditions, if something is. -/
+private def wrongObstacle (conditions : List Armv6M.Cond) : Option String :=
+  let c := claim [0x2000] [0x2001] (assume := conditions)
+  match ArmDifferent.startOf c, ArmDifferent.obstacle c with
+  | some v, none =>
+    if conditions.all fun c => decide (c.Holds (ArmDifferent.state v)) then none
+    else some "the input does not meet the conditions"
+  | none, some reason =>
+    if someMeets conditions then some "some input meets the conditions"
+    else
+      -- the text has to come from a shortest list of conditions that contradict each other
+      let parts := conditions.foldr (init := [[]]) fun c parts => parts ++ parts.map (c :: ·)
+      let shortest := parts.filter fun named =>
+        !someMeets named && (List.range named.length).all fun i => someMeets (named.eraseIdx i)
+      if shortest.any fun named => reason == contradictionText (named.map ArmDifferent.conditionText) then none
+      else some s!"the reason does not fit: {reason}"
+  | _, _ => some "an input and an obstacle, or neither"
+
+/-- One condition of each kind. -/
+private def eachKind : List Armv6M.Cond :=
+  [.eq 0 0x1f, .below 13 0x80000000, .bit 14 0 true, .bit 7 31 false, .flag .n true, .flag .v false]
 
 def suite : Suite where
   name := "Arm difference search"
@@ -268,8 +327,15 @@ def suite : Suite where
         ArmDifferent.showsFast c v == expected && armShows c (ArmDifferent.state v) 2 == expected
     let obstacles := obstacles.map fun (c, reason) =>
       check s!"obstacle: {repr (ArmDifferent.obstacle c)}" (ArmDifferent.obstacle c == reason)
+    let conditions := (List.range 500).map fun seed =>
+      let wrong := wrongObstacle (madeUpConditions seed)
+      check s!"made-up conditions {seed}: {wrong.getD ""}" wrong.isNone
+    let words := " and ".intercalate (eachKind.map ArmDifferent.conditionText)
+    let shown := Show.armScope (claim [0x2000] [0x2001] (assume := eachKind))
     let even := initial.set! 14 0
     return .all (madeUp 500 :: madeUpLoads :: madeUpBranches 500 ::
       check "even lr does not return" (!ArmDifferent.showsFast (claim [0x2000] [0x2001]) even) ::
-      shifts ++ highBitShifts ++ found ++ absent ++ obstacles)
+      check s!"conditions in the words of `matchmark show`: {shown}"
+        (shown.startsWith s!"Inputs: every input with {words}\n") ::
+      shifts ++ highBitShifts ++ found ++ absent ++ obstacles ++ conditions)
 end Tests.ArmDifferent

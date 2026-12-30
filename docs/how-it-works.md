@@ -56,6 +56,7 @@ The search files divide the work this way:
 
 | File | What it does |
 |---|---|
+| `Prove/Obstacle.lean` | Says why there is no verdict for a claim that no search can settle |
 | `Prove/Search.lean` | Tries and simplifies inputs for either processor |
 | `Prove/Different.lean` | Runs and proves RISC-V differences |
 | `Prove/MemoryDifferent.lean` | Finds inputs that show a difference in RISC-V code with memory |
@@ -63,6 +64,7 @@ The search files divide the work this way:
 | `Prove/ArmDifferent.lean` | Runs and proves Arm differences |
 | `Prove/Equivalent.lean` | Looks for a proof that two pieces of RISC-V code do the same |
 | `Prove/ArmEquivalent.lean` | Looks for a proof that two pieces of Arm code do the same |
+| `Prove/ArmImage.lean` | Turns Arm code into RISC-V code that does the same, and proves that it does |
 | `Prove/CallDifferent.lean` | Finds inputs and answers of called functions that show a difference in RISC-V code with calls |
 | `Prove/CallEquivalent.lean` | Looks for a proof that two pieces of RISC-V code with calls do the same |
 | `Prove/CallLook.lean` | Decides which ways through code with calls a proof follows, and says why one fails |
@@ -383,8 +385,8 @@ one in the word that one side leaves out, and the input for
 Arm code has no clauses of its own. Each Arm instruction is written down as a few of the calculations that
 RISC-V has, one for its result and some for the flags, and from then on everything is the same: the rows,
 the clauses, the reuse of earlier results and the comparison at the end. A theorem says that these
-calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero,
-`r0` to `lr`, one for each flag, and some for numbers on the way.
+calculations end with exactly what the Arm model returns with. They need 32 registers, as on RISC-V: a zero, one
+that stays free for the address to return to, `r0` to `lr`, one for each flag, and some for numbers on the way.
 
 Comparisons calculate flags without writing an Arm register. Register shifts and rotations use the low eight
 bits of the amount and calculate the carry flag from the last bit shifted out. Sums and differences with a

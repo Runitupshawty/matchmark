@@ -8,6 +8,7 @@ import Matchmark.Prove.CallDifferent
 import Matchmark.Prove.CallEquivalent
 import Matchmark.Prove.ArmEquivalent
 import Matchmark.Prove.Equivalent
+import Matchmark.Prove.Obstacle
 import Matchmark.Prove.Rounds
 import Matchmark.Prove.Little
 
@@ -136,6 +137,8 @@ The same for code with calls. A few trial runs come first, because they find mos
 search for a proof that both sides do the same, and the time that is left goes to more trial runs.
 -/
 def proposeCalls (claim : Calls.Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := do
+  if let .error (.contradiction conditions) := Input.meeting claim.function.assume then
+    return .none (NoInput.contradiction conditions).text
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return deadline - (← IO.monoMsNow)
   let workshop ← Workshop.setUpCalls dir claim

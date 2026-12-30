@@ -5,10 +5,10 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Matchmark.Prove.Memory
 
 /-!
-# Inputs, and claims that no search can settle
+# Inputs
 
-Both searches need an input that counts. Some claims can be ruled out before any search starts:
-the model does not cover the code, or there is no input that meets the conditions.
+Both searches need an input that counts, so one that meets the conditions of the claim. If there is none, this
+finds out which conditions contradict each other.
 -/
 
 set_option autoImplicit false
@@ -141,86 +141,52 @@ def Input.moved (input : Input) (conditions : List Cond) : Option Input :=
   else (settle conditions waiting.length waiting input).run' 20000
 
 /--
-An input that meets all the conditions, or what is known if there is none. A register gets the value it has
-to equal, or else zero, which is a multiple of every number and below everything that anything is below. Only
-two parts at different registers, which have to be `apart`, can need other values.
+These conditions without some that are not needed to contradict each other. They have to contradict each other, and
+so do all lists with more conditions than one that does. Without any one of those that are left, the others do not.
 -/
-def Input.meeting (conditions : List Cond) : Except String Input :=
-  let input : Input := { registers := conditions.filterMap fun
-    | .eq reg value => some (reg, value)
-    | .below .. | .multipleOf .. | .signed .. | .apart .. => none }
-  -- whether this condition says the same about every input in which each register has the value it has to equal
+def needed {Condition : Type} (contradicts : List Condition → Bool) (conditions : List Condition) : List Condition :=
+  go [] conditions
+where
+  /-- `kept` are needed together with all of these. -/
+  go (kept : List Condition) : List Condition → List Condition
+    | [] => kept
+    | condition :: others =>
+      if contradicts (kept ++ others) then go kept others else go (kept ++ [condition]) others
+
+/-- Why there is no input that meets the conditions. -/
+inductive NoInput
+  /-- these contradict each other, and none of them can be left out -/
+  | contradiction (conditions : List Cond)
+  /-- the search found none, and there may be one -/
+  | notFound
+  deriving DecidableEq, Repr
+
+/-- The input in which each register has the value that it has to equal, or else zero. -/
+private def equalOrZero (conditions : List Cond) : Input :=
+  { registers := conditions.filterMap fun
+      | .eq reg value => some (reg, value)
+      | .below .. | .multipleOf .. | .signed .. | .apart .. => none }
+
+/--
+Whether these conditions contradict each other for certain. Zero is a multiple of every number, in every signed
+range and below everything that anything is below, so a condition on one register that `equalOrZero` does not meet is
+one that no input meets together with the others. That is also so for two parts that have to be `apart`, if they are at
+the same register or at registers that have to equal numbers.
+-/
+private def contradictory (conditions : List Cond) : Bool :=
   let settled : Cond → Bool
     | .apart a b => a.reg = b.reg || (a.reg ∈ fixed conditions && b.reg ∈ fixed conditions)
     | .eq .. | .below .. | .multipleOf .. | .signed .. => true
-  if conditions.any fun c => settled c && !decide (c.Holds input.regs) then .error "no input meets the conditions"
-  else match input.moved conditions with
-    | some input => .ok input
-    | none => .error "the search found no input that meets the conditions"
-
-/-- Why the code cannot go on at this instruction, whatever registers and memory hold. -/
-def memoryObstacle (c : Claim) : Instr → Option String
-  | .load .. | .store .. => if c.memory.isEmpty then some "uses memory, and the claim names none" else none
-  | _ => none
-
-/-- Why no reachable path returns. Both outcomes of a branch are considered. -/
-def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option String := Id.run do
-  let words := code.toArray
-  let mut pending : List Nat := [0]
-  let mut seen : List Nat := []
-  let mut unsupported : List Nat := []
-  let mut hasBranch := false
-  while !pending.isEmpty do
-    let index := pending.head!
-    pending := pending.tail!
-    if index ∉ seen then
-      seen := index :: seen
-      match words[index]? with
-      | none => pure ()
-      | some word =>
-        match word.decode with
-        | none => unsupported := index :: unsupported
-        | some .ret => return none
-        | some (.branch _ _ _ offset) =>
-          hasBranch := true
-          pending := (index + 1) :: ((RV32.target code index offset).toList ++ pending)
-        | some (.jump offset) =>
-          hasBranch := true
-          pending := (RV32.target code index offset).toList ++ pending
-        | some i =>
-          if (memoryObstacle c i).isSome then unsupported := index :: unsupported
-          else pending := (index + 1) :: pending
-  match unsupported.mergeSort (· ≤ ·) with
-  | index :: _ =>
-    let some word := words[index]? | return none
-    let instruction := s!"instruction {index + 1} of the {side} code, {word.toHex}"
-    match word.decode.bind (memoryObstacle c) with
-    | none => return some s!"the model does not cover {instruction}"
-    | some reason => return some s!"{instruction}, {reason}"
-  | [] =>
-    if hasBranch then return some s!"the {side} code does not get to a `ret`"
-    else return some s!"the {side} code does not end with `ret`"
+  conditions.any fun c => settled c && !decide (c.Holds (equalOrZero conditions).regs)
 
 /--
-Why no input counts, if two parts whose places do not depend on the input hold different numbers in a byte that they
-share. That is so if they are at the same register, or at registers that have to equal numbers.
+An input that meets all the conditions, or what is known if there is none. A register gets the value it has
+to equal, or else zero. Only two parts at different registers, which have to be `apart`, can need other values.
 -/
-def knownObstacle (c : Claim) (input : Input) : Option String :=
-  let settled (k : Known) := k.reg = 0#5 || c.assume.any fun | .eq reg _ => reg = k.reg | _ => false
-  let pairs := c.known.zipIdx.flatMap fun (k, i) => (c.known.drop (i + 1)).map (k, ·)
-  pairs.findSome? fun (a, b) =>
-    if a.reg != b.reg && !(settled a && settled b) then none
-    else
-      let first := knownBytes { c with known := [a] } input.regs
-      let second := knownBytes { c with known := [b] } input.regs
-      (first.find? fun (address, byte) => (second.lookup address).any (· ≠ byte)).map fun _ =>
-        "no input counts: two parts of memory share a byte, and the claim gives it two different numbers"
-
-/-- Why neither verdict can be proved for this claim, if that is clear without a search. -/
-def obstacle (c : Claim) : Option String :=
-  codeObstacle c "left" c.left <|> codeObstacle c "right" c.right <|>
-    match Input.meeting c.assume with
-    | .ok input => knownObstacle c input
-    | .error reason => some reason
+def Input.meeting (conditions : List Cond) : Except NoInput Input :=
+  if contradictory conditions then .error (.contradiction (needed contradictory conditions))
+  else match (equalOrZero conditions).moved conditions with
+    | some input => .ok input
+    | none => .error .notFound
 
 end Matchmark.Prove

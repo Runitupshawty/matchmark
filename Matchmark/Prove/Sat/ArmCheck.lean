@@ -42,7 +42,7 @@ def knownBits (row : Nat → Nat) (assume : List Armv6M.Cond) : List Known :=
     | .flag f value => some (knownBit (row (flagPlace f).toNat) (flagBit f) value)
     | .eq .. | .below .. => none
 
-/-- The start: register `i` is in row `i`, with the flags in the rows from 16 on. -/
+/-- The start: register `i` is in row `i`, with the flags in the rows from 17 on. -/
 def start (assume : List Armv6M.Cond) : State :=
   let s := Sat.start 32 (limits assume)
   { s with known := knownBits s.row assume ++ s.known }
@@ -61,8 +61,8 @@ def calculate : List RV32.Instr → State → Option State
 /-- The registers that count: `lr`, which gives the return address, those that may not differ and, if the claim
 compares them, the flags. -/
 def counts (c : Armv6M.Claim) (i : Nat) : Bool :=
-  (1 ≤ i && i ≤ 15 && (i == 15 || !c.mayDiffer.any fun reg => reg.val + 1 == i)) ||
-    (c.compareFlags && 16 ≤ i && i ≤ 19)
+  (2 ≤ i && i ≤ 16 && (i == 16 || !c.mayDiffer.any fun reg => reg.val + 2 == i)) ||
+    (c.compareFlags && 17 ≤ i && i ≤ 20)
 
 /-- Whether the calculations follow the flags: the claim compares them, or an instruction takes C in. -/
 def follows (c : Armv6M.Claim) : Bool :=
@@ -225,7 +225,7 @@ theorem equivalent_of_derived (c : Armv6M.Claim) (input : Armv6M.State) (allowed
   · rw [← enda.regs, ← endb.regs]
     refine same _ ?_
     have := i.isLt
-    have number : (place i).toNat = i.val + 1 := by simp [place]; omega
+    have number : (place i).toNat = i.val + 2 := by simp [place]; omega
     simp only [counts, number, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true',
       List.any_eq_false, beq_iff_eq]
     refine .inl ⟨by omega, .inr fun reg hreg he => hi ?_⟩
