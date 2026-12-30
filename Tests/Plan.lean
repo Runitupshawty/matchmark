@@ -40,6 +40,12 @@ def manyWays : List Word :=
   [0x32000293#32, 0x00157313#32, 0x04030a63#32] ++ .replicate 20 0x00158593#32 ++
     [0x00c50533#32, 0xfff28293#32, 0xfa0290e3#32]
 
+/-- `1: beqz a1, 2f; sw zero, 0(a0); addi a0, a0, 4; addi a1, a1, -1; j 1b; 2:`, a word more in each round -/
+def fills : Claim :=
+  { claim [0x00058a63#32, 0x00052023#32, 0x00450513#32, 0xfff58593#32, 0xff1ff06f#32] [] with
+    memory := [⟨10#5, 0#32, 4096, .write⟩]
+    assume := [.multipleOf 10#5 4] }
+
 /-- `bltu a0, a1, 1f; ecall; 1:`. The model does not cover `ecall`. -/
 def unknown : List Word := [0x00b56463#32, 0x00000073#32]
 
@@ -83,6 +89,8 @@ def refused : List (String × Claim × List Input × List String) := [
     ["all registers 0", "the left code does not return within 4096 steps"]),
   ("too many ways", claim manyWays [], [{}],
     ["The left code can take so many ways that Matchmark does not follow all of them."]),
+  ("too many places in memory", fills, [rounds 800],
+    ["The left code changes so much on its way that Matchmark does not follow all of it", "places in memory"]),
   ("a run to an unknown instruction", claim unknown [], [rounds 1, {}],
     ["all registers 0", "the left code gets to instruction 2, 00000073, which the model does not cover"]),
   -- `lw a0, 0(a0)`

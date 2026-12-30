@@ -95,6 +95,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [largest-byte](largest-byte/) | RV32I | equivalent | equivalent | The largest of five bytes: GCC's `-O1` code goes back to the start of the loop from two places, and its `-O2` code from one. |
 | [last-round](last-round/) | RV32I | different | different | Count set bits with 32 rounds against 31 rounds. |
 | [leading-zeros](leading-zeros/) | RV32I | equivalent | equivalent | Count leading zeros in a loop that ends early against five steps of a binary search. |
+| [loops-behind-a-check](loops-behind-a-check/) | RV32I | equivalent | equivalent | A sum of any number of words from C, at `-O1` and `-O2`, where no words skip the loop. |
 | [loops-in-step](loops-in-step/) | RV32I | equivalent | equivalent | Sum words with a counter against a moving pointer, for any number of words. |
 | [loops-in-step-sub](loops-in-step-sub/) | RV32I | different | different | Sum words against subtracting them, with loops that can run for any number of words. |
 | [loops-two-to-one](loops-two-to-one/) | RV32I | equivalent | equivalent | Sum words one in a round against two in a round, for any even number of words. |
@@ -105,6 +106,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [missing-ret](missing-ret/) | RV32I | unknown | unknown | Neither instruction sequence returns in the model. |
 | [multiple-of-four](multiple-of-four/) | RV32I | equivalent | equivalent | The lowest two bits of a multiple of 4. |
 | [negate](negate/) | RV32I | equivalent | equivalent | Two ways to negate a word. |
+| [negatives-to-zero](negatives-to-zero/) | RV32I | equivalent | equivalent | A C loop that writes 0 over negative words, at `-O1` and `-O2`, with a branch and a store in each loop. |
 | [nonzero](nonzero/) | RV32I | equivalent | equivalent | Test whether a word is nonzero. |
 | [off-by-one](off-by-one/) | RV32I | different | different | One added versus two. |
 | [or-commutes](or-commutes/) | RV32I | equivalent | equivalent | OR with swapped operands. |

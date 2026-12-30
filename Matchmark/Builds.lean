@@ -27,6 +27,8 @@ inductive State
   | changed
   | duplicate
   | unreadable (reason : String)
+  /-- Rarely used code that the compiler split off from this function. It counts as code of the function. -/
+  | part (function : String)
   deriving BEq, Repr
 
 /-- Where two functions lead outside of them. -/
@@ -104,7 +106,13 @@ private def leadTo (old new : Elf.Places) (isListed : String → Bool) (inside :
         a.address ≤ x && x < a.address + a.size && x - a.address + b.address == y then .same else .nowhere
   | _, _ => .nowhere
 
-/-- Compares each function name from two files. -/
+/-- What the list says about a function, given what the comparison of one of its parts says. -/
+private def State.withPart (state : State) (name : String) : State → State
+  | .changed | .onlyOld | .onlyNew => if state matches .same | .uncovered _ then .changed else state
+  | .uncovered reason => if state == .same then .uncovered s!"{name}: {reason}" else state
+  | _ => state
+
+/-- Compares each function name from two files. A part that the compiler split off counts for its function. -/
 def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
   let oldPlaces ← Elf.Places.of old
   let newPlaces ← Elf.Places.of new
@@ -131,7 +139,21 @@ def functions (old new : Elf.File) : Elf.Parse (List (String × State)) := do
   let same := first.filterMap fun (name, state) => do
     guard (state == .same)
     return (← (lm[name]?.getD #[])[0]?, ← (rm[name]?.getD #[])[0]?)
-  return first.map fun (name, state) => (name, if state == .same then state else compare same name)
+  let states : List (String × State) := first.map fun (name, state) => (name, if state == .same then state else compare same name)
+  let ownersL ← oldPlaces.partOf
+  let ownersR ← newPlaces.partOf
+  -- the function has to be the same one in each file that has the part
+  let owner (name : String) : Option String := match lm.contains name, rm.contains name with
+    | true, true => if ownersL[name]? == ownersR[name]? then ownersL[name]? else none
+    | true, false => ownersL[name]?
+    | _, _ => ownersR[name]?
+  let parts := states.filterMap fun (name, state) => do
+    guard (state != .duplicate)
+    return (← owner name, name, state)
+  return states.map fun (name, state) => (name,
+    match parts.find? (·.2.1 == name) with
+    | some (function, _) => .part function
+    | none => (parts.filter (·.1 == name)).foldl (fun state (_, part, its) => state.withPart part its) state)
 
 /-- A loaded section, including its location, permissions and file contents. -/
 private structure DataSection where
@@ -256,7 +278,7 @@ def compare (old new : ByteArray) : Elf.Parse Comparison := do
 
 /-- Returns zero only for identical covered functions, identical data and no difference outside them. -/
 def Comparison.code (c : Comparison) : UInt32 :=
-  if c.functions.all (fun (_, state) => state == .same) &&
+  if c.functions.all (fun (_, state) => state matches .same | .part _) &&
       (match c.data with | .ok [] => true | _ => false) && c.outside.isEmpty then 0 else 2
 
 /-- The category of a function, in the words of every format. -/
@@ -268,10 +290,12 @@ def State.label : State → String
   | .changed => "changed"
   | .duplicate => "duplicate"
   | .unreadable _ => "unreadable"
+  | .part _ => "part of a function"
 
 /-- Why a function is in its category, if there is more to say. -/
 def State.reason : State → Option String
   | .uncovered reason | .unreadable reason => some reason
+  | .part function => some s!"belongs to {function}"
   | _ => none
 
 /-- What was found out about the functions with one name. -/
@@ -390,7 +414,7 @@ inductive Answer
 def exitCode (c : Comparison) (answers : List (String × Answer)) : UInt32 :=
   if answers.any (fun (_, a) => a == .different) then 1
   else if answers.any (fun (_, a) => a == .error) then 3
-  else if c.functions.all (fun (name, state) => state == .same ||
+  else if c.functions.all (fun (name, state) => (state matches .same | .part _) ||
       (state == .changed && answers.any (fun (n, a) => n == name && a == .equivalent))) &&
       (match c.data with | .ok [] => true | _ => false) && c.outside.isEmpty then 0 else 2
 
@@ -431,27 +455,26 @@ private def Fields.over (own all : Fields) : Fields :=
   ⟨own.mayDiffer <|> all.mayDiffer, own.assume <|> all.assume, own.memory <|> all.memory,
     own.addMemory <|> all.addMemory⟩
 
-/-- The parts of `addMemory` as they are written, with their names. A part of the rules cannot hold numbers. -/
-private def Fields.added (f : Fields) : Except String (List (String × Json)) := do
-  let some j := f.addMemory | return []
+/-- The parts of memory of a field as they are written, with their names. A part of the rules cannot hold numbers. -/
+private def named (key : String) (value : Option Json) : Except String (List (String × Json)) := do
+  let some j := value | return []
   let read (item : Json) : Except String (String × Json) := do
     let (name, _, holds) ← ClaimFile.memoryPart item
     if holds.isSome then throw "rules do not take `holds`"
     return (name, item)
-  ClaimFile.within "addMemory" (ClaimFile.list read j)
+  ClaimFile.within key (ClaimFile.list read j)
+
+private def Fields.added (f : Fields) : Except String (List (String × Json)) := named "addMemory" f.addMemory
 
 /--
 Reads the fields as the parser of claim files does, with the parts of `addMemory` after those of `memory`.
 The stack frame is not among them: `apart` conditions name parts of the rules only.
 -/
 private def Fields.parts (f : Fields) : Except String ClaimFile.Parts := do
+  let replaced ← named "memory" f.memory
   let added ← f.added
   let mut memory := f.memory
   unless added.isEmpty do
-    let replaced ← match f.memory with
-      | none => pure []
-      | some j => ClaimFile.within "memory" <|
-          ClaimFile.list (fun item => return ((← ClaimFile.memoryPart item).1, item)) j
     for ((name, _), i) in added.zipIdx do
       if (replaced ++ added.take i).any (·.1 == name) then
         throw s!"addMemory: entry {i + 1}: part name '{name}' is used twice"

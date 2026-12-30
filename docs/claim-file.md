@@ -188,7 +188,7 @@ if the claim does not say that they are separate.
 
 `multipleOf` also counts for code that uses no memory: `andi a0, a0, 3` and `li a0, 0` are
 [`equivalent`](../examples/multiple-of-four/) if `a0` is a multiple of 4. A proof uses `apart` only for
-loads and stores. If code compares two addresses, and the results are the same just because the parts there
+loads and stores, and for the conditions of [called functions](#claims-with-calls). If code compares two addresses, and the results are the same just because the parts there
 are apart, the answer is `unknown`, and the reason names the condition.
 
 ### Given numbers
@@ -571,7 +571,8 @@ data differs: .rodata, variables
 the same function, also over another distance: a function with a line of its own in the list, or the same place inside
 of a function that is `same code` itself. `changed` means the instructions differ, or two calls lead to different
 functions. `only in old` and `only in new` identify missing names. `duplicate` means a name
-is defined more than once. `unreadable` gives the reason a function cannot be read. `same words but
+is defined more than once. `part of a function` is [rarely used code](#parts-that-the-compiler-split-off) that the
+compiler split off from another function. `unreadable` gives the reason a function cannot be read. `same words but
 not covered` identifies equal instructions whose meaning may depend on their location or is not covered.
 
 With `--claims DIR`, the command creates a claim for each changed function in a new or empty folder,
@@ -596,6 +597,23 @@ data is the same
 and `t0` to `t6` to differ, and name the [stack frame](#the-stack-frame) and the [functions that are
 called](#functions-with-calls). A load or store of other memory gives `unknown` until the user adds the
 memory it uses to its claim. Inspect and edit each saved claim before using it for another comparison.
+
+### Parts that the compiler split off
+
+GCC moves rarely used code of a function `parse` to a part of its own, `parse.cold`. It uses the stack frame of `parse`
+and jumps back into it, so an answer about the part alone would say nothing. It counts as code of `parse`:
+
+```text
+changed                     parse
+part of a function          parse.cold: belongs to parse
+```
+
+If only the part changed, `parse` is `changed`, and the claim about `parse` has the code of both. The line of the part
+does not count in the exit code, there is no claim about it, and rules for it change nothing.
+
+A name with `.cold` is not enough. In each program that has the part, `parse` is a function that gets to it by jumps and
+branches, and nothing else in the code of a function leads there. If this is not so, the part is listed as other
+functions are.
 
 ### Rules for the claims
 
@@ -626,11 +644,11 @@ reads a word behind `a1` too:
 | `memory` | [Parts of memory](#memory) that take the place of those of the default claim, which are the stack frame |
 | `addMemory` | Parts of memory in addition to those of `memory`, or to the stack frame if there is no `memory` |
 
-A part of the rules cannot say which numbers it `holds` under `addMemory`. A key of a function replaces the whole
-key of `all`, so `[]` removes it. A key that the function does not have comes from `all`. A key that neither has is
-as `matchmark claim` writes it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and the memory are those of
-the [stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the frame away, and keeps its
-condition on `sp` unless the rules give `assume` too.
+A part of the rules cannot say which numbers it [`holds`](#given-numbers). Add them to the written claim. A key of a
+function replaces the whole key of `all`, so `[]` removes it. A key that the function does not have comes from `all`.
+A key that neither has is as `matchmark claim` writes it: `mayDiffer` is `a1-a7` and `t0-t6`, and the conditions and
+the memory are those of the [stack frame](#the-stack-frame), if it has one. So `memory` with other parts takes the
+frame away, and keeps its condition on `sp` unless the rules give `assume` too.
 
 If `addMemory` has parts and there is no `memory`, the claim of a function with a stack frame has
 
@@ -689,8 +707,8 @@ what the text says, and the exit code is the same. The two cannot be used togeth
 | `exitCode` | The exit code of the command |
 | `functions` | One object for each function name |
 | `name` | The name as the file gives it |
-| `category` | `only in old`, `only in new`, `same code`, `same words but not covered`, `changed`, `duplicate` or `unreadable` |
-| `reason` | Why the function is `unreadable` or `same words but not covered` |
+| `category` | `only in old`, `only in new`, `same code`, `same words but not covered`, `changed`, `duplicate`, `unreadable` or `part of a function` |
+| `reason` | Why the function is `unreadable` or `same words but not covered`, or the function that a part belongs to |
 | `answer` | With `--claims`, for a changed function: `equivalent`, `different`, `unknown`, `error` or `no claim` |
 | `claim` | The path of the claim file, if one was written |
 | `details` | The lines that the text shows under an answer other than `equivalent`, or why there is no claim |

@@ -10,8 +10,10 @@ import Matchmark.Prove.Sat.Solve
 # Two loops in step, by the SAT solver
 
 The same proof as in `InStep`, for two loops that go round together with a connecting statement, but each of its
-three lemmas comes from the SAT solver: one for the start, one for a round and one for the finish. Each is a problem
-in `Matchmark/Prove/Sat/Round.lean`, and `equivalent_of_rounds` turns the three contradictions into a proof.
+lemmas comes from the SAT solver: one for the start, one for a round and one for the finish. Each is a problem
+in `Matchmark/Prove/Sat/Round.lean`, and `equivalent_of_rounds` turns the three contradictions into a proof. A loop
+behind a check for no rounds needs a fourth lemma, for the inputs that do not get to it, and
+`equivalent_of_rounds_behind_check`.
 
 The solver goes through every way of a round at once, so a branch inside the loop is no obstacle. The statement
 still comes from test runs, by `Statement.find`. If the solver names a state that breaks it, `refine` drops what is
@@ -48,27 +50,77 @@ def statementSource (st : Statement) : String :=
 /-- How many steps each side may take on one leg: enough for every way through the code. -/
 def limitFor (c : Claim) : Nat := 8 * (c.left.length + c.right.length) + 16
 
-/-- The three problems: the start, one round and the finish, with the file for the steps of each. -/
-def problems (c : Claim) (st : Statement) (leftHead rightHead : Nat) : List (String × Option Sat.Problem) :=
-  let limit := limitFor c
-  [("start", Sat.startProblem c st leftHead rightHead limit),
-    ("round", Sat.roundProblem c st leftHead rightHead limit),
-    ("finish", Sat.finishProblem c st leftHead rightHead limit)]
+/-- What the proof needs to know about loops that a side may not get to, because there is no step to do. -/
+structure Behind where
+  /-- how many more times each side comes to where they meet, after the first time, until one step is done -/
+  more : Nat × Nat
+  /-- an instruction on every way round the loop, for each side -/
+  leftBack : Nat
+  rightBack : Nat
 
-/-- The proof from the steps in `start.txt`, `round.txt` and `finish.txt`, for problems with these families. -/
-def draft (c : Claim) (st : Statement) (leftHead rightHead : Nat) (start : Input) (families : List Nat) : Draft :=
+/-- The instructions at which the two sides meet. -/
+structure Meeting where
+  left : Nat
+  right : Nat
+  /-- if they first meet with one step done -/
+  behind : Option Behind := none
+
+/-- Where the loops of both sides meet, with this many rounds in a step. -/
+def Meeting.of (st : Statement) (left right : Loop) : Meeting where
+  left := left.head
+  right := right.head
+  behind := do return ⟨← st.ahead left right, ← left.back, ← right.back⟩
+
+/-- One of the lemmas that the solver proves. -/
+structure Part where
+  /-- the name of the lemma, and of the file for its steps -/
+  name : String
+  /-- the problem as Lean source -/
+  source : String
+  problem : Option Sat.Problem
+  /-- the rows that say what a refuting input is, if a smaller statement can help -/
+  legs : Unit → Option Sat.Legs := fun _ => none
+
+/-- The lemmas for a proof from this statement, in the order in which the theorem takes them. -/
+def parts (c : Claim) (st : Statement) (at' : Meeting) : List Part :=
+  let ⟨left, right, behind⟩ := at'
+  let limit := limitFor c
+  let source (problem more : String) :=
+    s!"Matchmark.Prove.Sat.{problem} claim {statementSource st} {more}{left} {right} {limit}"
+  let first : List Part := match behind with
+    | none =>
+      [{ name := "start", source := source "startProblem" "", problem := Sat.startProblem c st left right limit
+         legs := fun _ => Sat.startLegs c left right limit }]
+    | some b =>
+      [{ name := "idle", source := s!"Matchmark.Prove.Sat.noneProblem claim {statementSource st} {b.leftBack} " ++
+           s!"{b.rightBack} {limit}"
+         problem := Sat.noneProblem c st b.leftBack b.rightBack limit },
+       { name := "start", source := source "enterProblem" s!"{b.more} "
+         problem := Sat.enterProblem c st b.more left right limit
+         legs := fun _ => Sat.enterLegs c st b.more left right limit }]
+  first ++
+    [{ name := "round", source := source "roundProblem" "", problem := Sat.roundProblem c st left right limit
+       legs := fun _ => Sat.roundLegs c st left right limit },
+     { name := "finish", source := source "finishProblem" "", problem := Sat.finishProblem c st left right limit }]
+
+/-- The proof from the steps in one file for each lemma. `families` says how many families each problem has. -/
+def draft (c : Claim) (st : Statement) (at' : Meeting) (start : Input) (families : List Nat) : Draft :=
   let rooms := families.map Sat.depthFor
-  let args := s!"claim {statementSource st} {leftHead} {rightHead} {limitFor c}"
-  let load (name problem : String) (room : Nat) :=
-    s!"load_steps {name} (Matchmark.Prove.Sat.{problem} {args}) {room} \"{name}.txt\"\n"
+  let parts := parts c st at'
+  let places := s!"{at'.left} {at'.right}"
+  let statement := statementSource st
+  let theorem' := match at'.behind with
+    | none => s!"equivalent_of_rounds claim {statement} {places}"
+    | some b =>
+      s!"equivalent_of_rounds_behind_check claim {statement} {b.more} {places} {b.leftBack} {b.rightBack}"
   { verdict := .equivalent
     imports := ["Matchmark.Prove.Sat.Round"]
-    lemmas := load "start" "startProblem" (rooms.getD 0 0) ++ load "round" "roundProblem" (rooms.getD 1 0) ++
-      load "finish" "finishProblem" (rooms.getD 2 0)
+    lemmas := String.join <| (parts.zip rooms).map fun (part, room) =>
+      s!"load_steps {part.name} ({part.source}) {room} \"{part.name}.txt\"\n"
     proof :=
-s!"  exact Matchmark.Prove.Sat.equivalent_of_rounds {args} ({start.source}) (by decide +kernel)
-    {rooms.getD 0 0} {rooms.getD 1 0} {rooms.getD 2 0} start (by decide +kernel) round (by decide +kernel)
-    finish (by decide +kernel) (by decide +kernel)" }
+s!"  exact Matchmark.Prove.Sat.{theorem'} {limitFor c} ({start.source}) (by decide +kernel)
+    {" ".intercalate (rooms.map toString)}
+    {" ".intercalate (parts.map fun part => s!"{part.name} (by decide +kernel)")} (by decide +kernel)" }
 
 /-- What came of asking the solver about a statement. -/
 inductive Attempt
@@ -76,12 +128,6 @@ inductive Attempt
   /-- the first problem without a contradiction, and the input that the solver names -/
   | refuted (name : String) (trial : Option Trial)
   | failed (reason : String)
-
-/-- The rows that say what a refuting input is: none for the finish, where no smaller statement can help. -/
-def legsOf (c : Claim) (st : Statement) (leftHead rightHead : Nat) : String → Option Sat.Legs
-  | "start" => Sat.startLegs c leftHead rightHead (limitFor c)
-  | "round" => Sat.roundLegs c st leftHead rightHead (limitFor c)
-  | _ => none
 
 /-- How many rows the solver has to tell for these legs. -/
 def rowsFor (legs : Sat.Legs) : Nat :=
@@ -100,32 +146,37 @@ def trialOf (c : Claim) (inside : Bool) (legs : Sat.Legs) (rows : List Word) : T
   { start := (⟨[], loaded ++ knownBytes c start⟩ : Input).mem |> (⟨start, ·⟩)
     inside := if inside then some (row ∘ legs.now, regs legs.left, regs legs.right) else none }
 
-/-- Asks the solver about the start, a round and the finish, and tries the proof from its answers. -/
-def attempt (w : Workshop) (st : Statement) (leftHead rightHead : Nat) (start : Input) (seconds : Nat) :
+/-- What the lemma with this name is about. -/
+def about (name : String) : String := if name = "idle" then "run without a step" else name
+
+/-- Asks the solver about each lemma, and tries the proof from its answers. -/
+def attempt (w : Workshop) (st : Statement) (at' : Meeting) (start : Input) (seconds : Nat) :
     IO Attempt := do
   let deadline := (← IO.monoMsNow) + 1000 * seconds
   let left : IO Nat := return max 1 ((deadline - (← IO.monoMsNow)) / 1000)
   let mut families := []
-  for (name, problem) in problems w.claim st leftHead rightHead do
-    let some problem := problem | return .failed s!"the {name} has no clauses: a side does not get there"
-    let legs := legsOf w.claim st leftHead rightHead name
+  for { name, problem, legs, .. } in parts w.claim st at' do
+    let some problem := problem | return .failed s!"the {about name} has no clauses: a side does not get there"
+    let legs := legs ()
     match ← Sat.solve w.dir (w.programs / "cadical") problem (← left) ((legs.map rowsFor).getD 32) with
     | .contradiction steps =>
       IO.FS.writeFile (w.dir / s!"{name}.txt") steps
       families := families ++ [problem.families.length]
     | .input rows => return .refuted name (legs.map (trialOf w.claim (name == "round") · rows))
     | .failed reason => return .failed reason
-  match ← w.try (draft w.claim st leftHead rightHead start families) (← left) with
+  match ← w.try (draft w.claim st at' start families) (← left) with
   | .ok exported => return .proved exported
   | .error reason => return .failed ("Lean did not get through the steps: " ++ (reason.takeWhile (· ≠ '\n')).toString)
 
 /-- Why there is no proof if the solver refutes a statement. -/
-def refuted (name : String) : String := s!"the SAT solver found that the statement may not hold for the {name}"
+def refuted (name : String) : String :=
+  if name = "idle" then "the SAT solver found that the sides may not agree if there is no step to do"
+  else s!"the SAT solver found that the statement may not hold for the {name}"
 
 /-- The proof from this statement, or the first thing that stops it. -/
-def proveWith (w : Workshop) (st : Statement) (leftHead rightHead : Nat) (start : Input) (seconds : Nat) :
+def proveWith (w : Workshop) (st : Statement) (at' : Meeting) (start : Input) (seconds : Nat) :
     IO (Except String FilePath) := do
-  match ← attempt w st leftHead rightHead start seconds with
+  match ← attempt w st at' start seconds with
   | .proved exported => return .ok exported
   | .refuted name _ => return .error (refuted name)
   | .failed reason => return .error reason
@@ -144,7 +195,7 @@ def refine (w : Workshop) (st : Statement) (left right : Loop) (start : Input) (
   let mut trials : List Trial := []
   -- each time round, the statement loses at least one part
   for _ in [:st.facts.length + 1] do
-    match ← attempt w st left.head right.head start (max 1 ((deadline - (← IO.monoMsNow)) / 1000)) with
+    match ← attempt w st (.of st left right) start (max 1 ((deadline - (← IO.monoMsNow)) / 1000)) with
     | .proved exported => return (.ok exported, tried)
     | .failed reason => return (.error reason, tried)
     | .refuted name none => return (.error (refuted name), tried)
@@ -159,7 +210,7 @@ def refine (w : Workshop) (st : Statement) (left right : Loop) (start : Input) (
     if deadline ≤ (← IO.monoMsNow) then break
   return (.error "the time was up while parts of the statement were dropped", tried)
 
-/-- Finds the loops and the connecting statement, and looks for a proof from the three problems. -/
+/-- Finds the loops and the connecting statement, and looks for a proof with the solver. -/
 def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
   let (left, right) ← match loops w.claim with
     | .ok s => pure s
@@ -174,8 +225,8 @@ def prove (w : Workshop) (seconds : Nat) : IO Outcome := do
 
 /--
 Looks for a proof of two loops in step in both ways. The proof with `simp` and `bv_omega` goes first, with half the
-time: where both work, the search and the judge are done sooner with it. The solver covers branches in the loop and
-around it, which the other does not, and the other covers stores.
+time: where both work, the search and the judge are done sooner with it. The solver also covers branches in the loop
+and around it.
 -/
 def search (w : Workshop) (seconds : Nat) : IO Outcome := do
   let began ← IO.monoMsNow

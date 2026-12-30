@@ -4,6 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.Statement
 import Matchmark.Prove.Loops
+import Matchmark.Prove.Sat.Stores
 import Matchmark.Prove.Sat.Load
 
 /-!
@@ -26,13 +27,24 @@ end the clauses compare what the statement says with what the rows hold:
   with `k + 1`;
 - for the finish, `k` is the number of rounds, both sides return, and they agree as the claim says.
 
+A side whose loop is behind a check does not get to it if there is no round to do. Two problems take the place of the
+one for the start then:
+
+- for no round, the clauses say that there is none to do, both sides return without their loops, and they agree;
+- for the first round, the clauses say that there is one, both sides go from the first instruction to where that round
+  is done, and the statement holds there with `k = 1`.
+
 If the statement names sums of words, each has a row of its own in a round, with nothing known about it, and the round
 adds one word to it. Those words are like the ones that the code loads: the same address gives the same word.
 
 Each problem also says that no run is anywhere else at the end, such as out of the loop in the middle of a round.
 
-`equivalent_of_rounds` is the theorem behind such a proof. A statement that is wrong only leaves clauses without a
-contradiction.
+Both sides start each problem with the same memory. A side keeps a list of its stores, and a load behind them gets what
+they left there (`Sat/Stores.lean`). At the end the clauses also compare one byte of memory at an address that can be
+any, so memory is the same on both sides again. If no code stores, it is still as at the start of the code.
+
+`equivalent_of_rounds` and `equivalent_of_rounds_behind_check` are the theorems behind such a proof. A statement that is
+wrong only leaves clauses without a contradiction.
 -/
 
 set_option autoImplicit false
@@ -41,274 +53,6 @@ namespace Matchmark.Prove.Sat
 
 open RV32
 open InStep (Statement Linear Count Now)
-
-/-! ## Values that the rows calculate -/
-
-/-- A value from the registers at the start, `k`, the steps done, and the sums of the first and the last `k` words. -/
-inductive Expr
-  | reg (r : Reg)
-  | count (c : Count)
-  | const (w : Word)
-  | op (o : Op) (a b : Expr)
-  /-- `o` on `a` and a number in the instruction -/
-  | imm (o : Op) (a : Expr) (w : Word)
-
-def Expr.eval (s : Regs) (now : Now) : Expr → Word
-  | .reg r => read s r
-  | .count c => now c
-  | .const w => w
-  | .op o a b => o.eval (a.eval s now) (b.eval s now)
-  | .imm o a w => o.eval (a.eval s now) w
-
-/-- The power of two that a number is, below 32. -/
-def powerOf (w : Word) : Option Nat := (List.range 32).find? fun j => BitVec.ofNat 32 (2 ^ j) == w
-
-theorem powerOf_eq {w : Word} {j : Nat} (h : powerOf w = some j) : BitVec.ofNat 32 (2 ^ j) = w ∧ j < 32 := by
-  unfold powerOf at h
-  have found := List.find?_some h
-  have mem := List.mem_of_find?_eq_some h
-  simp only [beq_iff_eq, List.mem_range] at found mem
-  exact ⟨found, mem⟩
-
-/-- `e` times a number that is zero, a power of two, or a power of two below zero. -/
-def times (f : Word) (e : Expr) : Option Expr :=
-  if f = 0#32 then some (.const 0#32) else
-  match powerOf f with
-  | some j => some (.imm .sll e (.ofNat 32 j))
-  | none =>
-    match powerOf (0#32 - f) with
-    | some j => some (.op .sub (.const 0#32) (.imm .sll e (.ofNat 32 j)))
-    | none => none
-
-/-- An amount below 32 is the same after the mask that shifts take. -/
-theorem amount_eq {j : Nat} (hj : j < 32) : (BitVec.ofNat 32 j &&& 31#32) = BitVec.ofNat 32 j := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
-  have : j % 4294967296 = j := Nat.mod_eq_of_lt (by omega)
-  rw [this]
-  exact Nat.and_two_pow_sub_one_of_lt_two_pow (n := 5) (by omega)
-
-theorem shift_eval (x : Word) {j : Nat} (hj : j < 32) : Op.eval .sll x (.ofNat 32 j) = BitVec.ofNat 32 (2 ^ j) * x := by
-  simp only [Op.eval, amount_eq hj]
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_mul, Nat.mod_eq_of_lt (show j < 4294967296 by omega)]
-  rw [Nat.mul_comm]
-
-theorem times_eval {f : Word} {e e' : Expr} (h : times f e = some e') (s : Regs) (now : Now) :
-    e'.eval s now = f * e.eval s now := by
-  unfold times at h
-  split at h
-  · rename_i zero
-    cases h
-    simp [Expr.eval, zero]
-  split at h
-  · rename_i j hj
-    cases h
-    obtain ⟨rfl, lt⟩ := powerOf_eq hj
-    exact shift_eval _ lt
-  · split at h
-    · rename_i j hj
-      cases h
-      obtain ⟨eq, lt⟩ := powerOf_eq hj
-      have := shift_eval (e.eval s now) lt
-      simp only [Expr.eval, Op.eval] at this ⊢
-      rw [this, eq]
-      simp [BitVec.sub_eq_add_neg, BitVec.neg_mul]
-    · cases h
-
-/-- `sum` and `e` times a number, if the number is as for `times`. Zero adds nothing. -/
-def plus (sum : Expr) (f : Word) (e : Expr) : Option Expr :=
-  if f = 0#32 then some sum else (times f e).map (.op .add sum)
-
-theorem plus_eval {sum : Expr} {f : Word} {e e' : Expr} (h : plus sum f e = some e') (s : Regs) (now : Now) :
-    e'.eval s now = sum.eval s now + f * e.eval s now := by
-  unfold plus at h
-  split at h
-  · rename_i zero
-    cases h
-    simp [zero]
-  · obtain ⟨term, ht, rfl⟩ := Option.map_eq_some_iff.1 h
-    simp [Expr.eval, Op.eval, times_eval ht]
-
-/-- A value of `InStep` as such an expression, if each factor is zero, a power of two, or a power of two below zero. -/
-def ofLinear (v : Linear) : Option Expr := do
-  let sum ← v.terms.foldlM (fun sum (factor, reg) => (times factor (.reg reg)).map (.op .add sum)) (.const 0#32)
-  let sum ← plus (.op .add sum (.const v.constant)) v.perRound (.count .done)
-  let sum ← plus sum v.forward (.count .forward)
-  plus sum v.backward (.count .backward)
-
-theorem ofLinear_eval {v : Linear} {e : Expr} (h : ofLinear v = some e) (s : Regs) (now : Now) :
-    e.eval s now = v.eval s now := by
-  have terms (ts : List (Word × Reg)) (start : Expr) (sum : Expr)
-      (h : ts.foldlM (fun sum (factor, reg) => (times factor (.reg reg)).map (.op .add sum)) start = some sum) :
-      sum.eval s now = ts.foldl (fun sum (factor, reg) => sum + factor * read s reg) (start.eval s now) := by
-    induction ts generalizing start with
-    | nil =>
-      cases h
-      rfl
-    | cons t rest ih =>
-      simp only [List.foldlM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.map_eq_some_iff] at h
-      obtain ⟨_, ⟨term, ht, rfl⟩, h⟩ := h
-      rw [ih _ h, List.foldl_cons]
-      simp [Expr.eval, Op.eval, times_eval ht]
-  simp only [ofLinear, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-  obtain ⟨sum, hs, one, h1, two, h2, h⟩ := h
-  simp only [plus_eval h, plus_eval h2, plus_eval h1, Expr.eval, Op.eval, terms _ _ _ hs, Linear.eval]
-
-/-! ## Rows for values -/
-
-/-- Registers 1 and 2 in rows `x` and `y`, the others as in `base`. -/
-def twoRows (base : Rows) (x y : Nat) : Rows := setRow (setRow base 1#5 x) 2#5 y
-
-/-- A row with the result of `o` on the numbers in rows `x` and `y`. `base` has the registers at the start. -/
-def Paths.calc (s : Paths) (base : Rows) (o : Op) (x y : Nat) : Option (Nat × Paths) :=
-  (Sat.step (s.state (twoRows base x y)) (.reg o 3#5 1#5 2#5)).map fun t => (t.row 3, s.having t)
-
-/-- A row with the result of `o` on the number in row `x` and `w`. `base` has the registers at the start. -/
-def Paths.calcImm (s : Paths) (base : Rows) (o : Op) (x : Nat) (w : Word) : Option (Nat × Paths) :=
-  (Sat.step (s.state (setRow base 1#5 x)) (.imm o 3#5 1#5 w)).map fun t => (t.row 3, s.having t)
-
-/-- A row with this number. -/
-def Paths.numberRow (s : Paths) (base : Rows) (w : Word) : Option (Nat × Paths) :=
-  (Sat.step (s.state base) (.lui 3#5 w)).map fun t => (t.row 3, s.having t)
-
-/-- A row with the value of `e`, with each number of `Now` in the row that `k` gives. -/
-def Paths.expr (s : Paths) (base : Rows) (k : Count → Nat) : Expr → Option (Nat × Paths)
-  | .reg r => some (base r.toNat, s)
-  | .count c => some (k c, s)
-  | .const w => s.numberRow base w
-  | .op o a b =>
-    match s.expr base k a with
-    | none => none
-    | some (x, s) =>
-      match s.expr base k b with
-      | none => none
-      | some (y, s) => s.calc base o x y
-  | .imm o a w =>
-    match s.expr base k a with
-    | none => none
-    | some (x, s) => s.calcImm base o x w
-
-/-- A new row, about which there are no clauses. -/
-def Paths.fresh (s : Paths) : Nat × Paths := (s.next, { s with next := s.next + 1 })
-
-/-- Row `z` holds `w`. -/
-def Paths.knowing (s : Paths) (z : Nat) (w : Word) : Paths := { s with known := .value z w :: s.known }
-
-/-- Row `z` holds a multiple of `n`. -/
-def Paths.multiple (s : Paths) (z n : Nat) : Paths := { s with known := .multiple z n :: s.known }
-
-section Values
-
-variable {s s' : Paths} {vs : List Word} {course : Course}
-
-theorem Paths.calc_holds {base : Rows} {r : Regs} {o : Op} {x y z : Nat} {a b : Word} (sound : s.Sound vs course)
-    (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (hx : Puts vs x a) (hy : Puts vs y b)
-    (h : s.calc base o x y = some (z, s')) :
-    ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' z (o.eval a b) := by
-  unfold Paths.calc at h
-  obtain ⟨t, ht, eq⟩ := Option.map_eq_some_iff.1 h
-  cases eq
-  have two (i : Reg) : Puts vs (twoRows base x y i.toNat) (read (write (write r 1#5 a) 2#5 b) i) :=
-    fun rows hr => setRow_fits (fun i => setRow_fits (fun i => regs i rows hr) (hx rows hr) i) (hy rows hr) i
-  have ⟨sound', fits⟩ := Paths.having_holds sound two ht
-  refine ⟨_, List.prefix_append .., sound', rfl, fun rows hr => ?_⟩
-  have := (fits rows hr).row 3#5
-  simpa [exec, read_write] using this
-
-theorem Paths.calcImm_holds {base : Rows} {r : Regs} {o : Op} {x z : Nat} {a w : Word} (sound : s.Sound vs course)
-    (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (hx : Puts vs x a)
-    (h : s.calcImm base o x w = some (z, s')) :
-    ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' z (o.eval a w) := by
-  unfold Paths.calcImm at h
-  obtain ⟨t, ht, eq⟩ := Option.map_eq_some_iff.1 h
-  cases eq
-  have one (i : Reg) : Puts vs (setRow base 1#5 x i.toNat) (read (write r 1#5 a) i) :=
-    fun rows hr => setRow_fits (fun i => regs i rows hr) (hx rows hr) i
-  have ⟨sound', fits⟩ := Paths.having_holds sound one ht
-  refine ⟨_, List.prefix_append .., sound', rfl, fun rows hr => ?_⟩
-  have := (fits rows hr).row 3#5
-  simpa [exec, read_write] using this
-
-theorem Paths.numberRow_holds {base : Rows} {r : Regs} {w : Word} {z : Nat} (sound : s.Sound vs course)
-    (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (h : s.numberRow base w = some (z, s')) :
-    ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' z w := by
-  unfold Paths.numberRow at h
-  obtain ⟨t, ht, eq⟩ := Option.map_eq_some_iff.1 h
-  cases eq
-  have ⟨sound', fits⟩ := Paths.having_holds sound regs ht
-  refine ⟨_, List.prefix_append .., sound', rfl, fun rows hr => ?_⟩
-  have := (fits rows hr).row 3#5
-  simpa [exec, read_write] using this
-
-theorem Paths.expr_holds {base : Rows} {r : Regs} {k : Count → Nat} {z : Nat} {now : Now} (e : Expr)
-    (sound : s.Sound vs course) (regs : ∀ i : Reg, Puts vs (base i.toNat) (read r i)) (hk : ∀ c, Puts vs (k c) (now c))
-    (h : s.expr base k e = some (z, s')) :
-    ∃ vs', vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Puts vs' z (e.eval r now) := by
-  induction e generalizing s vs z s' with
-  | reg i =>
-    cases h
-    exact ⟨vs, List.prefix_rfl, sound, rfl, regs i⟩
-  | count c =>
-    cases h
-    exact ⟨vs, List.prefix_rfl, sound, rfl, hk c⟩
-  | const w => exact numberRow_holds sound regs h
-  | op o a b iha ihb =>
-    simp only [Paths.expr] at h
-    split at h
-    · cases h
-    · rename_i x s1 ha
-      split at h
-      · cases h
-      · rename_i y s2 hb
-        obtain ⟨vs1, le1, sound1, places1, hx⟩ := iha sound regs hk ha
-        obtain ⟨vs2, le2, sound2, places2, hy⟩ :=
-          ihb sound1 (fun i => (regs i).mono le1) (fun c => (hk c).mono le1) hb
-        obtain ⟨vs3, le3, sound3, places3, hz⟩ :=
-          calc_holds sound2 (fun i => (regs i).mono (le1.trans le2)) (hx.mono le2) hy h
-        exact ⟨vs3, le1.trans (le2.trans le3), sound3, places3.trans (places2.trans places1), hz⟩
-  | imm o a w iha =>
-    simp only [Paths.expr] at h
-    split at h
-    · cases h
-    · rename_i x s1 ha
-      obtain ⟨vs1, le1, sound1, places1, hx⟩ := iha sound regs hk ha
-      obtain ⟨vs2, le2, sound2, places2, hz⟩ := calcImm_holds sound1 (fun i => (regs i).mono le1) hx h
-      exact ⟨vs2, le1.trans le2, sound2, places2.trans places1, hz⟩
-
-theorem Paths.multiple_holds {z n : Nat} {w : Word} (sound : s.Sound vs course) (hz : Puts vs z w)
-    (h : w.toNat % n = 0) : (s.multiple z n).Sound vs course := by
-  have := sound.more (more := []) (fs := []) (ks := [.multiple z n]) (sums := s.sums) (facts := s.facts) (by simp)
-    (fun rows hr k hk => by
-      cases List.mem_singleton.1 hk
-      exact Known.multiple_holds (by rwa [hz rows (by simpa using hr)]))
-    (fun rows hr => sound.sums rows (by simpa using hr)) (fun d hd => .inr hd)
-  simpa [Paths.multiple] using this
-
-/-- `2 ^ j * k` shifted to the right by `j` is `k`. -/
-theorem srl_scaled {j : Nat} {k v : Word} (hj : j < 32) (h : 2 ^ j * k.toNat = v.toNat) :
-    Op.eval .srl v (.ofNat 32 j) = k := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [Op.eval, amount_eq hj, BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (show j < 2 ^ 32 by omega), Nat.shiftRight_eq_div_pow, ← h]
-  exact Nat.mul_div_cancel_left _ (Nat.two_pow_pos j)
-
-theorem Paths.fresh_holds (sound : s.Sound vs course) (v : Word) :
-    s.fresh.2.Sound (vs ++ [v]) course ∧ s.fresh.2.places = s.places ∧ Puts (vs ++ [v]) s.fresh.1 v := by
-  refine ⟨sound.add (more := [v]) (fs := []) (by simp) fun d hd => .inr hd, rfl, fun rows hr => ?_⟩
-  rw [Paths.fresh, sound.next]
-  exact hr.behind (j := 0) (by simp)
-
-theorem Paths.knowing_holds {z : Nat} {w : Word} (sound : s.Sound vs course) (hz : Puts vs z w) :
-    (s.knowing z w).Sound vs course := by
-  have := sound.more (more := []) (fs := []) (ks := [.value z w]) (sums := s.sums) (facts := s.facts) (by simp)
-    (fun rows hr k hk => by
-      cases List.mem_singleton.1 hk
-      exact Known.value_holds (hz rows (by simpa using hr)))
-    (fun rows hr => sound.sums rows (by simpa using hr)) (fun d hd => .inr hd)
-  simpa [Paths.knowing] using this
-
-end Values
 
 /-! ## The registers of a side -/
 
@@ -520,6 +264,29 @@ def Paths.inParts (s : Paths) (row : Rows) (rs1 : Reg) (offset : Word) (n : Nat)
       let (b, s) := s.both l.flip m.flip
       (b.flip, s)
 
+/-- What the code did with memory: its loads, with what was in memory at the start, and its stores since then. -/
+structure Seen where
+  reads : List Read := []
+  /-- the newest first -/
+  writes : List Write := []
+
+/-- Memory was `first` at the start, and is `m` now. -/
+def Seen.Holds (vs : List Word) (first m : Mem) (x : Seen) : Prop :=
+  (∀ y ∈ x.reads, y.Holds vs first) ∧ Stored vs first x.writes m
+
+theorem Seen.Holds.mono {vs vs' : List Word} {first m : Mem} {x : Seen} (h : x.Holds vs first m) (le : vs <+: vs') :
+    x.Holds vs' first m := ⟨fun y hy => (h.1 y hy).mono le, h.2.mono le⟩
+
+/-- With no step done. -/
+theorem Seen.Holds.start {vs : List Word} {m : Mem} {reads : List Read} (h : ∀ y ∈ reads, y.Holds vs m) :
+    Seen.Holds vs m m { reads } := ⟨h, rfl⟩
+
+/-- What the other side starts with, from the same memory: the loads, and no stores. -/
+def Seen.again (x : Seen) : Seen := { reads := x.reads }
+
+theorem Seen.Holds.again {vs : List Word} {first m : Mem} {x : Seen} (h : x.Holds vs first m) :
+    x.again.Holds vs first first := ⟨h.1, rfl⟩
+
 /-- If the addresses of the two loads are the same, so are their numbers. `base` has rows for the registers. -/
 def Paths.sameRead (s : Paths) (base : Rows) (x y : Read) : Option Paths :=
   (s.numberRow base 1#32).bind fun (one, s) =>
@@ -537,17 +304,29 @@ def Paths.sameReads (s : Paths) (base : Rows) (x : Read) : List Read → Option 
 
 /--
 A load of `op` from `rs1 + offset` into `rd`, with the registers in the rows `row`: a literal that is true only if
-the claim allows it, the rows after it, and the new load. Its number is a new row.
+the claim allows it, the rows after it, and the new load. What was there at the start is a new row, and what the load
+gets comes from it and the stores since then.
 -/
 def Paths.reading (s : Paths) (memory : List Part) (row : Rows) (op : Load) (rd rs1 : Reg) (offset : Word)
-    (reads : List Read) : Option (Lit × Rows × Read × Paths) :=
+    (seen : Seen) : Option (Lit × Rows × Read × Paths) :=
   (s.addressRow row rs1 offset).bind fun (a, s) =>
   (s.inParts row rs1 offset op.size memory).bind fun (inside, s) =>
     let (hit, s) := s.zeros a inside op.size.log2
     let (w, s) := s.fresh
     let x : Read := ⟨a, w, op.size⟩
-    (s.sameReads row x reads).bind fun s =>
-    (s.loaded row op rd w).map fun (row, s) => (hit, row, x, s)
+    (s.sameReads row x seen.reads).bind fun s =>
+    (s.behindAll row a op.size w seen.writes).bind fun (z, s) =>
+    (s.loaded row op rd z).map fun (row, s) => (hit, row, x, s)
+
+/--
+A store of `op` to `rs1 + offset`: a literal that is true only if the claim allows it, and the row of the address.
+-/
+def Paths.storing (s : Paths) (memory : List Part) (row : Rows) (op : Store) (rs1 : Reg) (offset : Word) :
+    Option (Lit × Nat × Paths) :=
+  (s.addressRow row rs1 offset).bind fun (a, s) =>
+  (s.inParts row rs1 offset op.size (memory.filter (·.access != .read))).map fun (inside, s) =>
+    let (hit, s) := s.zeros a inside op.size.log2
+    (hit, a, s)
 
 section Reads
 
@@ -706,63 +485,97 @@ theorem Load.size_pow (op : Load) : 2 ^ op.size.log2 = op.size := by
   cases op <;> rfl
 
 theorem Paths.reading_holds {memory : List Part} {row' : Rows} {op : Load} {rd rs1 : Reg} {offset : Word}
-    {reads : List Read} {hit : Lit} {x : Read} {m : Mem} (sound : s.Sound vs course)
+    {seen : Seen} {hit : Lit} {x : Read} {first m : Mem} (sound : s.Sound vs course)
     (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i)) (regs : ∀ i : Reg, Puts vs (row i.toNat) (read r i))
-    (earlier : ∀ y ∈ reads, y.Holds vs m) (h : s.reading memory row op rd rs1 offset reads = some (hit, row', x, s')) :
+    (earlier : seen.Holds vs first m) (h : s.reading memory row op rd rs1 offset seen = some (hit, row', x, s')) :
     ∃ vs' value, vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Settles vs' hit value ∧
       (∀ i : Reg, Puts vs' (row' i.toNat)
         (read (write r rd (op.extend (readMem m (read r rs1 + offset) op.size))) i)) ∧
       (∀ k, 32 ≤ k → row' k = row k) ∧
       (value = true → allowed (memory.map (·.region start.regs)) (read r rs1 + offset) op.size false = true) ∧
-      ∀ y ∈ x :: reads, y.Holds vs' m := by
+      ∀ y ∈ x :: seen.reads, y.Holds vs' first := by
   simp only [Paths.reading] at h
   obtain ⟨⟨a, s1⟩, h1, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨⟨inside, s2⟩, h2, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨s4, h4, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨⟨row5, s5⟩, h5, eq⟩ := Option.map_eq_some_iff.1 h
+  obtain ⟨⟨z, s5⟩, h5, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨row6, s6⟩, h6, eq⟩ := Option.map_eq_some_iff.1 h
   cases eq
   obtain ⟨vs1, le1, sound1, same1, ha⟩ := Paths.addressRow_holds sound regs h1
-  obtain ⟨vs2, v2, le2, sound2, same2, hin, inside2⟩ := Paths.inParts_holds (start := start) sound1 (fun i => (began i).mono le1)
-    (fun i => (regs i).mono le1) h2
+  obtain ⟨vs2, v2, le2, sound2, same2, hin, inside2⟩ := Paths.inParts_holds (start := start) sound1
+    (fun i => (began i).mono le1) (fun i => (regs i).mono le1) h2
   have le12 := le1.trans le2
   obtain ⟨vs3, le3, sound3, same3, hzero⟩ := Paths.zeros_holds sound2 hin (ha.mono le2)
     (show op.size.log2 ≤ 32 by cases op <;> decide)
   have le13 := le12.trans le3
-  let v := readMem m (read r rs1 + offset) op.size
+  let v := readMem first (read r rs1 + offset) op.size
   obtain ⟨sound4, same4, hw⟩ := Paths.fresh_holds sound3 v
   have le4 : vs3 <+: vs3 ++ [v] := List.prefix_append ..
   have le14 := le13.trans le4
-  have hx : Read.Holds (vs3 ++ [v]) m ⟨a, (s2.zeros a inside op.size.log2).2.fresh.1, op.size⟩ :=
+  have hx : Read.Holds (vs3 ++ [v]) first ⟨a, (s2.zeros a inside op.size.log2).2.fresh.1, op.size⟩ :=
     ⟨_, (ha.mono (le2.trans (le3.trans le4))), hw⟩
   obtain ⟨vs5, le5, sound5, same5⟩ := Paths.sameReads_holds (row := row) (r := r) sound4
-    (fun i => (regs i).mono le14) hx (fun y hy => (earlier y hy).mono le14) h4
-  obtain ⟨vs6, le6, sound6, same6, rows6, behind⟩ := Paths.loaded_holds sound5
-    (fun i => (regs i).mono (le14.trans le5)) (hw.mono le5) h5
-  refine ⟨vs6, _, le14.trans (le5.trans le6), sound6,
-    same6.trans (same5.trans (same4.trans (same3.trans (same2.trans same1)))), hzero.mono (le4.trans (le5.trans le6)),
-    rows6, behind, fun hv => ?_, fun y hy => ?_⟩
+    (fun i => (regs i).mono le14) hx (fun y hy => (earlier.1 y hy).mono le14) h4
+  have le15 := le14.trans le5
+  obtain ⟨vs6, le6, sound6, same6, hz⟩ := Paths.behindAll_holds sound5 (fun i => (regs i).mono le15)
+    (show op.size = 1 ∨ op.size = 2 ∨ op.size = 4 by cases op <;> simp [Load.size])
+    (ha.mono (le2.trans (le3.trans (le4.trans le5)))) (hw.mono le5) (earlier.2.mono le15) h5
+  have le16 := le15.trans le6
+  obtain ⟨vs7, le7, sound7, same7, rows7, behind⟩ := Paths.loaded_holds sound6 (fun i => (regs i).mono le16) hz h6
+  have rest := le5.trans (le6.trans le7)
+  refine ⟨vs7, _, le14.trans rest, sound7, ?_, hzero.mono (le4.trans rest), rows7, behind, fun hv => ?_,
+    fun y hy => ?_⟩
+  · rw [same7, same6, same5, same4, same3, same2, same1]
   · obtain ⟨on, al⟩ := Bool.and_eq_true_iff.1 hv
     obtain ⟨q, hq, has⟩ := inside2 on
     rw [Load.size_pow] at al
     simp only [allowed, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, List.mem_map]
     refine ⟨of_decide_eq_true al, _, ⟨q, hq, rfl⟩, by simpa using has⟩
   · rcases List.mem_cons.1 hy with rfl | hy
-    · exact hx.mono (le5.trans le6)
-    · exact (earlier y hy).mono (le14.trans (le5.trans le6))
+    · exact hx.mono rest
+    · exact (earlier.1 y hy).mono (le14.trans rest)
+
+theorem Store.size_pow (op : Store) : 2 ^ op.size.log2 = op.size := by
+  cases op <;> rfl
+
+theorem Paths.storing_holds {memory : List Part} {op : Store} {rs1 : Reg} {offset : Word} {hit : Lit} {a : Nat}
+    (sound : s.Sound vs course) (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i))
+    (regs : ∀ i : Reg, Puts vs (row i.toNat) (read r i))
+    (h : s.storing memory row op rs1 offset = some (hit, a, s')) :
+    ∃ vs' value, vs <+: vs' ∧ s'.Sound vs' course ∧ s'.places = s.places ∧ Settles vs' hit value ∧
+      Puts vs' a (read r rs1 + offset) ∧
+      (value = true → allowed (memory.map (·.region start.regs)) (read r rs1 + offset) op.size true = true) := by
+  simp only [Paths.storing] at h
+  obtain ⟨⟨a', s1⟩, h1, h⟩ := Option.bind_eq_some_iff.1 h
+  obtain ⟨⟨inside, s2⟩, h2, eq⟩ := Option.map_eq_some_iff.1 h
+  cases eq
+  obtain ⟨vs1, le1, sound1, same1, ha⟩ := Paths.addressRow_holds sound regs h1
+  obtain ⟨vs2, v2, le2, sound2, same2, hin, inside2⟩ := Paths.inParts_holds (start := start) sound1
+    (fun i => (began i).mono le1) (fun i => (regs i).mono le1) h2
+  obtain ⟨vs3, le3, sound3, same3, hzero⟩ := Paths.zeros_holds sound2 hin (ha.mono le2)
+    (show op.size.log2 ≤ 32 by cases op <;> decide)
+  refine ⟨vs3, _, le1.trans (le2.trans le3), sound3, same3.trans (same2.trans same1), hzero, ha.mono (le2.trans le3),
+    fun hv => ?_⟩
+  obtain ⟨on, al⟩ := Bool.and_eq_true_iff.1 hv
+  obtain ⟨q, hq, has⟩ := inside2 on
+  obtain ⟨hq, writable⟩ := List.mem_filter.1 hq
+  rw [Store.size_pow] at al
+  simp only [allowed, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true, List.mem_map]
+  exact ⟨of_decide_eq_true al, _, ⟨q, hq, rfl⟩, has, writable⟩
 
 end Reads
 
 /--
 What the rows are about on the way of one side from instruction `from'` in state `l`: a state that the code gets to
-from there, with the same memory. Behind the last instruction it has returned.
+from there, with memory `m`. Behind the last instruction it has returned.
 -/
-def Course.leg (code : List Encoded) (parts : List Region) (from' : Nat) (l : RV32.State) : Course :=
-  ⟨[], fun index now => now.mem = l.mem ∧
+def Course.leg (code : List Encoded) (parts : List Region) (from' : Nat) (l : RV32.State) (m : Mem) : Course :=
+  ⟨[], fun index now => now.mem = m ∧
     (index = code.length → Returns code parts ⟨read now.regs 1#5 &&& 0xfffffffe#32, now.regs, now.mem⟩ from' l) ∧
     (index < code.length → Reaches code parts from' l index now)⟩
 
-theorem Course.leg_follows (code : List Encoded) (parts : List Region) (from' : Nat) (l : RV32.State) :
-    (Course.leg code parts from' l).Follows code parts where
+theorem Course.leg_follows (code : List Encoded) (parts : List Region) (from' : Nat) (l : RV32.State) (m : Mem) :
+    (Course.leg code parts from' l m).Follows code parts where
   step := fun ⟨mem, _, reaches⟩ hi hi' hs rest =>
     ⟨(funext fun address => rest address (by simp [Course.leg])).trans mem, fun h => absurd h (by omega),
       fun _ => reaches_snoc (reaches hi) hs⟩
@@ -777,57 +590,118 @@ def legOrder (code : List Encoded) (head : Nat) : Order :=
 /-- No cells of memory: a load or store that is no lookup in a table ends the problem. -/
 def emptyLayout : Layout := { width := 32, slots := .empty }
 
+/-- The places, each only if the literal is false. -/
+def Paths.unless (l : Lit) : List Place → Paths → List Place × Paths
+  | [], s => ([], s)
+  | q :: qs, s =>
+    let (g, s) := s.both q.guard l.flip
+    let (qs, s) := s.unless l qs
+    ({ q with guard := g } :: qs, s)
+
 /--
 One step at the first of the open places. A load gets a row of its own for its number, and a literal that is true
-only if the claim allows it; if that is false, the place goes to `nowhere`. Other instructions are done by
-`Paths.step`, without cells of memory. `reads` are the loads before.
+only if the claim allows it; if that is false, the place goes to `nowhere`. A store gets such a literal too, and goes
+on the list of stores with a literal that is true if the run is there and does it. All other places are for runs that
+do not. Other instructions are done by `Paths.step`, without cells of memory.
 -/
 def Paths.legStep (code : List Encoded) (at' : Index (Encoded × Nat)) (memory : List Part) (order : Option Order)
-    (reads : List Read) (s : Paths) : Option (Paths × List Read) :=
+    (seen : Seen) (s : Paths) : Option (Paths × Seen) :=
   match s.places with
   | [] => none
   | p :: rest =>
     match (at'.find p.index).bind Encoded.decode with
     | some (.load op rd rs1 offset) =>
       bif Nat.blt (p.index + 1) code.length then
-        match ({ s with places := rest } : Paths).reading memory p.row op rd rs1 offset reads with
+        match ({ s with places := rest } : Paths).reading memory p.row op rd rs1 offset seen with
         | none => none
         | some (hit, row, x, s) =>
           let (there, s) := s.both p.guard hit
           let (miss, s) := s.both p.guard hit.flip
           some ((s.leave code order { p with guard := miss }).arrive order emptyLayout.width
-            { p with index := p.index + 1, guard := there, row }, x :: reads)
+            { p with index := p.index + 1, guard := there, row }, { seen with reads := x :: seen.reads })
       else none
-    | _ => (s.step code at' emptyLayout order).map (·, reads)
+    | some (.store op rs1 rs2 offset) =>
+      bif Nat.blt (p.index + 1) code.length then
+        match ({ s with places := [] } : Paths).storing memory p.row op rs1 offset with
+        | none => none
+        | some (hit, a, s) =>
+          let (there, s) := s.both p.guard hit
+          let (miss, s) := s.both p.guard hit.flip
+          let (others, s) := s.unless there rest
+          some ((({ s with places := others } : Paths).leave code order { p with guard := miss }).arrive order
+            emptyLayout.width { p with index := p.index + 1, guard := there },
+            { seen with writes := ⟨there, a, p.row rs2.toNat, op⟩ :: seen.writes })
+      else none
+    | _ => (s.step code at' emptyLayout order).map (·, seen)
 
 /-- Goes on until the first open place has its turn behind the last instruction, for at most `limit` steps. -/
 def Paths.legFollow (code : List Encoded) (at' : Index (Encoded × Nat)) (memory : List Part) (order : Option Order) :
-    Nat → List Read → Paths → Option (Paths × List Read)
-  | 0, reads, s => some (s, reads)
-  | limit + 1, reads, s =>
+    Nat → Seen → Paths → Option (Paths × Seen)
+  | 0, seen, s => some (s, seen)
+  | limit + 1, seen, s =>
     match s.places with
     | [] => none
     | p :: _ =>
-      if code.length ≤ p.turn then some (s, reads)
+      if code.length ≤ p.turn then some (s, seen)
       else
-        match s.legStep code at' memory order reads with
+        match s.legStep code at' memory order seen with
         | none => none
-        | some (s, reads) => s.ready (legFollow code at' memory order limit reads)
+        | some (s, seen) => s.ready (legFollow code at' memory order limit seen)
 
 section Legs
 
 variable {code : List Encoded} {memory : List Part} {start l : RV32.State} {from' : Nat} {s s' : Paths}
-  {vs : List Word} {reads reads' : List Read} {course : Course}
+  {vs : List Word} {seen seen' : Seen} {course : Course} {first m : Mem}
+
+/--
+If memory is another one only when the literal is true, then the other places have it right in both cases: none of them
+is open with the new memory.
+-/
+theorem Paths.unless_holds {parts : List Region} {m' : Mem} {l' : Lit} {there : Bool}
+    (hm : there = false → m' = m) : ∀ {qs : List Place} {s : Paths} {vs : List Word}, s.Sound vs course →
+      Settles vs l' there → (∀ q ∈ qs, ∃ here now, q.Holds vs (Course.leg code parts from' l m) here now) →
+      ∃ vs', vs <+: vs' ∧ (s.unless l' qs).2.Sound vs' course ∧
+        (∀ q ∈ (s.unless l' qs).1, ∃ here now, q.Holds vs' (Course.leg code parts from' l m') here now) ∧
+        (there = false → (∃ q ∈ qs, ∃ now, q.Holds vs (Course.leg code parts from' l m) true now) →
+          ∃ q ∈ (s.unless l' qs).1, ∃ now, q.Holds vs' (Course.leg code parts from' l m') true now) := by
+  intro qs
+  induction qs with
+  | nil =>
+    intro s vs sound _ _
+    exact ⟨vs, List.prefix_rfl, sound, fun _ h => absurd h List.not_mem_nil,
+      fun _ ⟨_, h, _⟩ => absurd h List.not_mem_nil⟩
+  | cons q qs ih =>
+    intro s vs sound hl holds
+    obtain ⟨here, now, hq⟩ := holds q (.head _)
+    obtain ⟨vs1, le1, sound1, -, hboth⟩ := Paths.both_holds sound hq.guard hl.flip
+    obtain ⟨vs2, le2, sound2, holds2, open2⟩ := ih sound1 (hl.mono le1) fun q hq =>
+      let ⟨here, now, h⟩ := holds q (.tail _ hq)
+      ⟨here, now, h.mono le1⟩
+    have moved : Place.Holds { q with guard := (s.both q.guard l'.flip).1 } vs2 (Course.leg code parts from' l m')
+        (here && !there) now := by
+      refine ⟨fun h => ?_, hboth.mono le2, fun i hi => (hq.row i hi).mono (le1.trans le2)⟩
+      obtain ⟨h, no⟩ := Bool.and_eq_true_iff.1 h
+      rw [hm (by simpa using no)]
+      exact hq.run h
+    refine ⟨vs2, le1.trans le2, sound2, fun x hx => ?_, fun no ⟨x, hx, now', h⟩ => ?_⟩
+    · rcases List.mem_cons.1 hx with rfl | hx
+      · exact ⟨_, _, moved⟩
+      · exact holds2 x hx
+    · rcases List.mem_cons.1 hx with rfl | hx
+      · refine ⟨_, .head _, now, ?_⟩
+        rw [hq.guard.unique h.guard, no] at moved
+        exact moved
+      · obtain ⟨y, hy, h⟩ := open2 no ⟨x, hx, now', h.mono le1⟩
+        exact ⟨y, .tail _ hy, h⟩
 
 theorem Paths.legStep_holds {order : Option Order}
-    (sound : s.Sound vs (Course.leg code (memory.map (·.region start.regs)) from' l))
-    (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i)) (earlier : ∀ y ∈ reads, y.Holds vs l.mem)
-    (h : s.legStep code (lines code) memory order reads = some (s', reads')) :
-    ∃ vs', vs <+: vs' ∧ s'.Sound vs' (Course.leg code (memory.map (·.region start.regs)) from' l) ∧
-      (s.Open vs (Course.leg code (memory.map (·.region start.regs)) from' l) →
-        s'.Open vs' (Course.leg code (memory.map (·.region start.regs)) from' l)) ∧
-      ∀ y ∈ reads', y.Holds vs' l.mem := by
-  have follows := Course.leg_follows code (memory.map (·.region start.regs)) from' l
+    (sound : s.Sound vs (Course.leg code (memory.map (·.region start.regs)) from' l m))
+    (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i)) (earlier : seen.Holds vs first m)
+    (h : s.legStep code (lines code) memory order seen = some (s', seen')) :
+    ∃ vs' m', vs <+: vs' ∧ s'.Sound vs' (Course.leg code (memory.map (·.region start.regs)) from' l m') ∧
+      (s.Open vs (Course.leg code (memory.map (·.region start.regs)) from' l m) →
+        s'.Open vs' (Course.leg code (memory.map (·.region start.regs)) from' l m')) ∧ seen'.Holds vs' first m' := by
+  have follows (m : Mem) := Course.leg_follows code (memory.map (·.region start.regs)) from' l m
   have empty : Layout.Holds emptyLayout (memory.map (·.region start.regs)) start.regs [] :=
     ⟨rfl, fun slot hs => absurd hs Index.not_mem_empty⟩
   unfold Paths.legStep at h
@@ -850,11 +724,11 @@ theorem Paths.legStep_holds {order : Option Order}
         cases h
         obtain ⟨here, now, hp⟩ := sound.places p (hs ▸ .head _)
         let s0 : Paths := { s with places := rest }
-        have sound0 : s0.Sound vs (Course.leg code (memory.map (·.region start.regs)) from' l) :=
+        have sound0 : s0.Sound vs (Course.leg code (memory.map (·.region start.regs)) from' l m) :=
           ⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
             fun q hq => sound.places q (hs ▸ .tail _ hq)⟩
-        have others : s.Open vs (Course.leg code (memory.map (·.region start.regs)) from' l) →
-            here = true ∨ s0.Open vs (Course.leg code (memory.map (·.region start.regs)) from' l) := by
+        have others : s.Open vs (Course.leg code (memory.map (·.region start.regs)) from' l m) →
+            here = true ∨ s0.Open vs (Course.leg code (memory.map (·.region start.regs)) from' l m) := by
           rintro ⟨q, hq, _, there⟩
           rw [hs] at hq
           rcases List.mem_cons.1 hq with rfl | hq
@@ -863,19 +737,19 @@ theorem Paths.legStep_holds {order : Option Order}
         have regs (i : Reg) : Puts vs (p.row i.toNat) (read now.regs i) :=
           held_reg [] now i ▸ hp.row i.toNat (by simp [Course.leg, i.isLt])
         obtain ⟨vs1, value, le1, sound1, same1, hhit, rows, -, ok, reads1⟩ :=
-          Paths.reading_holds (m := l.mem) sound0 began regs earlier hq
+          Paths.reading_holds sound0 began regs earlier hq
         obtain ⟨vs2, le2, sound2, same2, hthere⟩ := both_holds sound1 (hp.guard.mono le1) hhit
         have le := le1.trans le2
         obtain ⟨vs3, le3, sound3, same3, hmiss⟩ := both_holds sound2 (hp.guard.mono le) (hhit.mono le2).flip
         have le := le.trans le3
         have missed : Place.Holds { p with guard := ((s1.both p.guard hit).2.both p.guard hit.flip).1 } vs3
-            (Course.leg code (memory.map (·.region start.regs)) from' l) (here && !value) now :=
+            (Course.leg code (memory.map (·.region start.regs)) from' l m) (here && !value) now :=
           ⟨fun h => hp.run (Bool.and_eq_true_iff.1 h).1, hmiss, (hp.mono le).row⟩
-        have ⟨sound4, open4⟩ := leave_holds (order := order) follows sound3 missed
+        have ⟨sound4, open4⟩ := leave_holds (order := order) (follows m) sound3 missed
         let now' : RV32.State :=
-          ⟨write now.regs rd (op.extend (readMem l.mem (read now.regs rs1 + offset) op.size)), l.mem⟩
+          ⟨write now.regs rd (op.extend (readMem m (read now.regs rs1 + offset) op.size)), m⟩
         have there : Place.Holds { p with index := p.index + 1, guard := (s1.both p.guard hit).1, row } vs3
-            (Course.leg code (memory.map (·.region start.regs)) from' l) (here && value) now' := by
+            (Course.leg code (memory.map (·.region start.regs)) from' l m) (here && value) now' := by
           refine ⟨fun h => ?_, hthere.mono le3,
             holds_rows (fun i => (rows i).mono (le2.trans le3)) (fun _ _ _ h => by simp [Course.leg] at h)⟩
           have ⟨h, on⟩ := Bool.and_eq_true_iff.1 h
@@ -884,46 +758,116 @@ theorem Paths.legStep_holds {order : Option Order}
               some (.at (p.index + 1) now') := by
             simp only [RV32.step, hd]
             rw [ite_eq_left_of_eq_true _ _ (eq_true (ok on)), at'.1]
-          exact follows.step at' (by omega) hnext step fun _ _ => (congrFun at'.1 _).symm
+          exact (follows m).step at' (by omega) hnext step fun _ _ => (congrFun at'.1 _).symm
         obtain ⟨vs4, le4, sound5, open5⟩ := arrive_holds (order := order) sound4 rfl there
-        refine ⟨vs4, le.trans le4, sound5, fun h => open5 ?_,
-          fun y hy => ?_⟩
-        · rcases others h with rfl | h
-          · cases value with
-            | true => exact .inl rfl
-            | false => exact .inr (open4 (.inl rfl))
-          · exact .inr (open4 (.inr (h.mono le (same3.trans (same2.trans same1)))))
-        · exact (reads1 y hy).mono (le2.trans (le3.trans le4))
+        refine ⟨vs4, m, le.trans le4, sound5, fun h => open5 ?_,
+          fun y hy => (reads1 y hy).mono (le2.trans (le3.trans le4)), earlier.2.mono (le.trans le4)⟩
+        rcases others h with rfl | h
+        · cases value with
+          | true => exact .inl rfl
+          | false => exact .inr (open4 (.inl rfl))
+        · exact .inr (open4 (.inr (h.mono le (same3.trans (same2.trans same1)))))
+    · rename_i op rs1 rs2 offset hd
+      simp only [lines, Index.find_ofList] at hd
+      cases hn : Nat.blt (p.index + 1) code.length with
+      | false =>
+        rw [hn, Bool.cond_false] at h
+        cases h
+      | true =>
+      rw [hn, Bool.cond_true] at h
+      have hnext : p.index + 1 < code.length := by simpa using hn
+      split at h
+      · cases h
+      · rename_i hit a s1 hq
+        cases h
+        obtain ⟨here, now, hp⟩ := sound.places p (hs ▸ .head _)
+        have regs (i : Reg) : Puts vs (p.row i.toNat) (read now.regs i) :=
+          held_reg [] now i ▸ hp.row i.toNat (by simp [Course.leg, i.isLt])
+        -- the clauses so far say nothing about places, so they hold for any memory
+        have sound0 : Paths.Sound { s with places := [] } vs ⟨[], fun _ _ => True⟩ :=
+          ⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
+            fun _ hq => absurd hq List.not_mem_nil⟩
+        obtain ⟨vs1, value, le1, sound1, -, hhit, ha, ok⟩ := Paths.storing_holds sound0 began regs hq
+        obtain ⟨vs2, le2, sound2, -, hthere⟩ := both_holds sound1 (hp.guard.mono le1) hhit
+        have le := le1.trans le2
+        obtain ⟨vs3, le3, sound3, -, hmiss⟩ := both_holds sound2 (hp.guard.mono le) (hhit.mono le2).flip
+        have le := le.trans le3
+        let m' := if (here && value) = true then
+          writeMem m (read now.regs rs1 + offset) (read now.regs rs2) op.size else m
+        have kept (h : (here && value) = false) : m' = m := by simp only [m', h, Bool.false_eq_true, ite_false]
+        obtain ⟨vs4, le4, sound4, holds4, open4⟩ := Paths.unless_holds (code := code) (from' := from') (l := l)
+          (parts := memory.map (·.region start.regs)) (qs := rest) kept sound3 (hthere.mono le3) fun q hq =>
+            let ⟨here, now, h⟩ := sound.places q (hs ▸ .tail _ hq)
+            ⟨here, now, h.mono le⟩
+        have le := le.trans le4
+        have sound4 : Paths.Sound { (((s1.both p.guard hit).2.both p.guard hit.flip).2.unless
+            (s1.both p.guard hit).1 rest).2 with places := (((s1.both p.guard hit).2.both p.guard hit.flip).2.unless
+            (s1.both p.guard hit).1 rest).1 } vs4 (Course.leg code (memory.map (·.region start.regs)) from' l m') :=
+          ⟨sound4.next, sound4.families, sound4.known, sound4.results, sound4.sums, sound4.facts, holds4⟩
+        have missed : Place.Holds { p with guard := ((s1.both p.guard hit).2.both p.guard hit.flip).1 } vs4
+            (Course.leg code (memory.map (·.region start.regs)) from' l m') (here && !value) now := by
+          refine ⟨fun h => ?_, hmiss.mono le4, (hp.mono le).row⟩
+          obtain ⟨h, no⟩ := Bool.and_eq_true_iff.1 h
+          rw [kept (by simpa [h] using no)]
+          exact hp.run h
+        have ⟨sound5, open5⟩ := leave_holds (order := order) (follows m') sound4 missed
+        have there : Place.Holds { p with index := p.index + 1, guard := (s1.both p.guard hit).1 } vs4
+            (Course.leg code (memory.map (·.region start.regs)) from' l m') (here && value) ⟨now.regs, m'⟩ := by
+          refine ⟨fun h => ⟨rfl, fun e => absurd e (by simp only; omega), fun _ => ?_⟩, hthere.mono (le3.trans le4),
+            holds_rows (fun i => (regs i).mono le) (fun _ _ _ h => by simp [Course.leg] at h)⟩
+          have ⟨h', on⟩ := Bool.and_eq_true_iff.1 h
+          have at' := hp.run h'
+          have step : RV32.step code (memory.map (·.region start.regs)) p.index now =
+              some (.at (p.index + 1) ⟨now.regs, m'⟩) := by
+            simp only [RV32.step, hd]
+            rw [ite_eq_left_of_eq_true _ _ (eq_true (ok on)), at'.1]
+            simp only [m', h, ite_true]
+          exact reaches_snoc (at'.2.2 (by omega)) step
+        obtain ⟨vs5, le5, sound6, open6⟩ := arrive_holds (order := order) sound5 rfl there
+        refine ⟨vs5, m', le.trans le5, sound6, fun h => open6 ?_,
+          fun y hy => (earlier.1 y hy).mono (le.trans le5), m, _, _, _, earlier.2.mono (le.trans le5),
+          ha.mono (le2.trans (le3.trans (le4.trans le5))), (regs rs2).mono (le.trans le5),
+          hthere.mono (le3.trans (le4.trans le5)), rfl⟩
+        cases both : here && value with
+        | true => exact .inl rfl
+        | false =>
+          refine .inr (open5 ?_)
+          obtain ⟨q, hq, now', isOpen⟩ := h
+          rw [hs] at hq
+          rcases List.mem_cons.1 hq with rfl | hq
+          · cases hp.guard.unique isOpen.guard
+            exact .inl (by simpa using both)
+          · exact .inr (open4 both ⟨q, hq, now', isOpen.mono (le1.trans (le2.trans le3))⟩)
     · obtain ⟨s1, hs1, eq⟩ := Option.map_eq_some_iff.1 h
       cases eq
-      obtain ⟨vs1, le1, sound1, open1⟩ := Paths.step_holds follows sound ⟨began, empty⟩ hs1
-      exact ⟨vs1, le1, sound1, open1, fun y hy => (earlier y hy).mono le1⟩
+      obtain ⟨vs1, le1, sound1, open1⟩ := Paths.step_holds (follows m) sound ⟨began, empty⟩ hs1
+      exact ⟨vs1, m, le1, sound1, open1, earlier.mono le1⟩
 
 theorem Paths.legFollow_fits {order : Option Order} {limit : Nat}
-    (fits : s.Fits vs (Course.leg code (memory.map (·.region start.regs)) from' l))
-    (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i)) (earlier : ∀ y ∈ reads, y.Holds vs l.mem)
-    (h : Paths.legFollow code (lines code) memory order limit reads s = some (s', reads')) :
-    ∃ vs', vs <+: vs' ∧ s'.Fits vs' (Course.leg code (memory.map (·.region start.regs)) from' l) ∧
-      ∀ y ∈ reads', y.Holds vs' l.mem := by
-  induction limit generalizing s vs reads with
+    (fits : s.Fits vs (Course.leg code (memory.map (·.region start.regs)) from' l m))
+    (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i)) (earlier : seen.Holds vs first m)
+    (h : Paths.legFollow code (lines code) memory order limit seen s = some (s', seen')) :
+    ∃ vs' m', vs <+: vs' ∧ s'.Fits vs' (Course.leg code (memory.map (·.region start.regs)) from' l m') ∧
+      seen'.Holds vs' first m' := by
+  induction limit generalizing s vs seen m with
   | zero =>
     cases h
-    exact ⟨vs, List.prefix_rfl, fits, earlier⟩
+    exact ⟨vs, m, List.prefix_rfl, fits, earlier⟩
   | succ limit ih =>
     unfold Paths.legFollow at h
     split at h
     · cases h
     · split at h
       · cases h
-        exact ⟨vs, List.prefix_rfl, fits, earlier⟩
+        exact ⟨vs, m, List.prefix_rfl, fits, earlier⟩
       · split at h
         · cases h
-        · rename_i s1 reads1 hs
+        · rename_i s1 seen1 hs
           rw [Paths.ready_eq] at h
-          obtain ⟨vs1, le1, sound, one, earlier1⟩ := Paths.legStep_holds fits.sound began earlier hs
-          obtain ⟨vs2, le2, fits', earlier2⟩ :=
+          obtain ⟨vs1, m1, le1, sound, one, earlier1⟩ := Paths.legStep_holds fits.sound began earlier hs
+          obtain ⟨vs2, m2, le2, fits', earlier2⟩ :=
             ih ⟨sound, one fits.one⟩ (fun i => (began i).mono le1) earlier1 h
-          exact ⟨vs2, le1.trans le2, fits', earlier2⟩
+          exact ⟨vs2, m2, le1.trans le2, fits', earlier2⟩
 
 /-- The one place at this instruction, and all others. -/
 def Paths.landed (s : Paths) (index : Nat) : Option (Place × List Place) :=
@@ -956,103 +900,101 @@ end Legs
 /--
 Follows one side from instruction `from'`, with its registers in the rows `row`, until all open places have their
 turns behind the last instruction. The first place goes on at `turn`. The result is the place at `stop`, the
-others, and the loads so far.
+others, and the loads and stores so far.
 -/
 def Paths.leg (code : List Encoded) (memory : List Part) (head from' stop turn limit : Nat) (row : Rows)
-    (reads : List Read) (s : Paths) : Option (Place × List Place × List Read × Paths) :=
+    (seen : Seen) (s : Paths) : Option (Place × List Place × Seen × Paths) :=
   if from' < code.length then
     match ({ s with places := [{ index := from', turn, guard := ⟨row 0, 0, false⟩, row }] } : Paths).legFollow code
-        (lines code) memory (some (legOrder code head)) limit reads with
+        (lines code) memory (some (legOrder code head)) limit seen with
     | none => none
-    | some (s, reads) => (s.landed stop).map fun (p, others) => (p, others, reads, s)
+    | some (s, seen) => (s.landed stop).map fun (p, others) => (p, others, seen, s)
   else none
 
 theorem Paths.leg_holds {code : List Encoded} {memory : List Part} {head from' stop turn limit : Nat} {row : Rows}
     {s s' : Paths} {vs : List Word} {course' : Course} {start l : RV32.State} {p : Place} {others : List Place}
-    {reads reads' : List Read}
+    {seen seen' : Seen} {first : Mem}
     (sound : s.Sound vs course') (began : ∀ i : Reg, Puts vs i.toNat (read start.regs i))
-    (regs : ∀ i : Reg, Puts vs (row i.toNat) (read l.regs i)) (earlier : ∀ y ∈ reads, y.Holds vs l.mem)
-    (h : s.leg code memory head from' stop turn limit row reads = some (p, others, reads', s')) :
-    ∃ vs' now, from' < code.length ∧ vs <+: vs' ∧
-      s'.Sound vs' (Course.leg code (memory.map (·.region start.regs)) from' l) ∧
+    (regs : ∀ i : Reg, Puts vs (row i.toNat) (read l.regs i)) (earlier : seen.Holds vs first l.mem)
+    (h : s.leg code memory head from' stop turn limit row seen = some (p, others, seen', s')) :
+    ∃ vs' now m, from' < code.length ∧ vs <+: vs' ∧
+      s'.Sound vs' (Course.leg code (memory.map (·.region start.regs)) from' l m) ∧
       (∀ i : Reg, Puts vs' (p.row i.toNat) (read now.regs i)) ∧
-      ((Course.leg code (memory.map (·.region start.regs)) from' l).Here stop now ∨
-        ∃ q ∈ others, Settles vs' q.guard true) ∧
-      ∀ y ∈ reads', y.Holds vs' l.mem := by
+      ((Course.leg code (memory.map (·.region start.regs)) from' l m).Here stop now ∨
+        ∃ q ∈ others, Settles vs' q.guard true) ∧ seen'.Holds vs' first m := by
   unfold Paths.leg at h
   split at h
   · rename_i inside
     split at h
     · cases h
-    · rename_i s1 reads1 hs
+    · rename_i s1 seen1 hs
       obtain ⟨⟨p', others'⟩, hl, eq⟩ := Option.map_eq_some_iff.1 h
       cases eq
       have here : Place.Holds { index := from', turn, guard := ⟨row 0, 0, false⟩, row } vs
-          (Course.leg code (memory.map (·.region start.regs)) from' l) true l := by
+          (Course.leg code (memory.map (·.region start.regs)) from' l l.mem) true l := by
         refine ⟨fun _ => ⟨rfl, fun h => absurd inside (by simp only at h; omega), fun _ => .refl⟩,
           ⟨Nat.zero_lt_succ _, fun rows hr => ?_⟩, holds_rows regs (fun _ _ _ h => by simp [Course.leg] at h)⟩
         have z : rows (row 0) = 0#32 := by simpa [read_zero] using regs 0#5 rows hr
         simp [Lit.eval, z]
       have fits : Paths.Fits { s with places := [{ index := from', turn, guard := ⟨row 0, 0, false⟩, row }] } vs
-          (Course.leg code (memory.map (·.region start.regs)) from' l) :=
+          (Course.leg code (memory.map (·.region start.regs)) from' l l.mem) :=
         ⟨⟨sound.next, sound.families, sound.known, sound.results, sound.sums, sound.facts,
           fun q hq => by cases List.mem_singleton.1 hq; exact ⟨true, l, here⟩⟩, ⟨_, .head _, l, here⟩⟩
-      obtain ⟨vs1, le1, fits1, earlier1⟩ := Paths.legFollow_fits fits began earlier hs
+      obtain ⟨vs1, m, le1, fits1, earlier1⟩ := Paths.legFollow_fits fits began earlier hs
       obtain ⟨now, prow, there⟩ := Paths.landed_fits hl fits1
-      refine ⟨vs1, now, inside, le1, fits1.sound, fun i => ?_, there, earlier1⟩
+      refine ⟨vs1, now, m, inside, le1, fits1.sound, fun i => ?_, there, earlier1⟩
       exact held_reg [] now i ▸ prow i.toNat (by simp [Course.leg, i.isLt])
   · cases h
 
 /--
 Goes `rounds` times round the loop from its start, with the registers in the rows `row`. The result is the rows at
-the start of the loop after that, the places where a run would be that did not come back each time, and the loads.
+the start of the loop after that, the places where a run would be that did not come back each time, and the loads and
+stores.
 -/
 def Paths.legs (code : List Encoded) (memory : List Part) (head limit : Nat) :
-    Nat → Rows → List Read → Paths → Option (Rows × List Place × List Read × Paths)
-  | 0, row, reads, s => some (row, [], reads, s)
-  | rounds + 1, row, reads, s =>
-    match s.leg code memory head head head 0 limit row reads with
+    Nat → Rows → Seen → Paths → Option (Rows × List Place × Seen × Paths)
+  | 0, row, seen, s => some (row, [], seen, s)
+  | rounds + 1, row, seen, s =>
+    match s.leg code memory head head head 0 limit row seen with
     | none => none
-    | some (p, others, reads, s) =>
-      match Paths.legs code memory head limit rounds p.row reads s with
+    | some (p, others, seen, s) =>
+      match Paths.legs code memory head limit rounds p.row seen s with
       | none => none
-      | some (row, more, reads, s) => some (row, others ++ more, reads, s)
+      | some (row, more, seen, s) => some (row, others ++ more, seen, s)
 
 theorem Paths.legs_holds {code : List Encoded} {memory : List Part} {head limit rounds : Nat} {start : RV32.State}
-    {m : Mem} :
+    {first : Mem} :
     ∀ {row row' : Rows} {s s' : Paths} {vs : List Word} {course : Course} {l : RV32.State} {others : List Place}
-      {reads reads' : List Read}, s.Sound vs course → (∀ i : Reg, Puts vs i.toNat (read start.regs i)) →
-      (∀ i : Reg, Puts vs (row i.toNat) (read l.regs i)) → l.mem = m → (∀ y ∈ reads, y.Holds vs m) →
-      Paths.legs code memory head limit rounds row reads s = some (row', others, reads', s') →
-      ∃ vs' now course', vs <+: vs' ∧ s'.Sound vs' course' ∧ (∀ i : Reg, Puts vs' (row' i.toNat) (read now.regs i)) ∧
+      {seen seen' : Seen}, s.Sound vs course → (∀ i : Reg, Puts vs i.toNat (read start.regs i)) →
+      (∀ i : Reg, Puts vs (row i.toNat) (read l.regs i)) → seen.Holds vs first l.mem →
+      Paths.legs code memory head limit rounds row seen s = some (row', others, seen', s') →
+      ∃ vs' now course' m, vs <+: vs' ∧ s'.Sound vs' course' ∧ (∀ i : Reg, Puts vs' (row' i.toNat) (read now.regs i)) ∧
         ((now.mem = m ∧ Reaches code (memory.map (·.region start.regs)) head l head now) ∨
-          ∃ q ∈ others, Settles vs' q.guard true) ∧
-        ∀ y ∈ reads', y.Holds vs' m := by
+          ∃ q ∈ others, Settles vs' q.guard true) ∧ seen'.Holds vs' first m := by
   induction rounds with
   | zero =>
-    intro row row' s s' vs course l others reads reads' sound _ regs mem earlier h
+    intro row row' s s' vs course l others seen seen' sound _ regs earlier h
     cases h
-    exact ⟨vs, l, course, List.prefix_rfl, sound, regs, .inl ⟨mem, .refl⟩, earlier⟩
+    exact ⟨vs, l, course, l.mem, List.prefix_rfl, sound, regs, .inl ⟨rfl, .refl⟩, earlier⟩
   | succ rounds ih =>
-    intro row row' s s' vs course l others reads reads' sound began regs mem earlier h
-    subst mem
+    intro row row' s s' vs course l others seen seen' sound began regs earlier h
     simp only [Paths.legs] at h
     split at h
     · cases h
-    rename_i p first reads1 s1 hleg
+    rename_i p first' seen1 s1 hleg
     split at h
     · cases h
     rename_i more _ _ hlegs
     cases h
-    obtain ⟨vs1, now1, inside, le1, sound1, prow, there1, earlier1⟩ :=
+    obtain ⟨vs1, now1, m1, inside, le1, sound1, prow, there1, earlier1⟩ :=
       Paths.leg_holds sound began regs earlier hleg
-    -- a run that did not come back goes on from the same registers here, with the memory of the start
-    obtain ⟨vs2, now2, course2, le2, sound2, rows, there2, earlier2⟩ := ih (l := ⟨now1.regs, l.mem⟩) sound1
-      (fun i => (began i).mono le1) prow rfl earlier1 hlegs
-    refine ⟨vs2, now2, course2, le1.trans le2, sound2, rows, ?_, earlier2⟩
+    -- a run that did not come back goes on from the same registers here, with the memory that the stores give
+    obtain ⟨vs2, now2, course2, m2, le2, sound2, rows, there2, earlier2⟩ := ih (l := ⟨now1.regs, m1⟩) sound1
+      (fun i => (began i).mono le1) prow earlier1 hlegs
+    refine ⟨vs2, now2, course2, m2, le1.trans le2, sound2, rows, ?_, earlier2⟩
     rcases there1 with here | ⟨q, hq, settles⟩
     · rcases there2 with ⟨mem, reaches⟩ | ⟨q, hq, settles⟩
-      · have same : (⟨now1.regs, l.mem⟩ : RV32.State) = now1 := by rw [← here.1]
+      · have same : (⟨now1.regs, m1⟩ : RV32.State) = now1 := by rw [← here.1]
         rw [same] at reaches
         exact .inl ⟨mem, (here.2.2 inside).trans reaches⟩
       · exact .inr ⟨q, List.mem_append_right _ hq, settles⟩
@@ -1278,6 +1220,34 @@ theorem Paths.ofState_sound {t : State} {vs : List Word} {r : Regs} {course : Co
     fun rows hr => (fits rows hr).results, fun rows hr => (fits rows hr).sums, by simp [Paths.ofState],
     by simp [Paths.ofState]⟩
 
+/--
+Paths with no place yet, and all that the conditions say about the registers at the start and the parts of memory. If
+there are no rows for what they say about the parts, that is left out.
+-/
+def Paths.opening (assume : List Cond) : Paths :=
+  let t := Sat.start 32 assume
+  let s := Paths.ofState t
+  (s.allApart t.row assume).getD s
+
+/-- The rows at the start of the code, for an input that meets the conditions. -/
+theorem start_regs {assume : List Cond} {s : RV32.State} (hr : ∀ cond ∈ assume, cond.Holds s.regs) :
+    ∃ first, (Paths.opening assume).Sound first ⟨[], fun _ _ => True⟩ ∧
+      (∀ i : Reg, Puts first ((start 32 assume).row i.toNat) (read s.regs i)) ∧
+      ∀ i : Reg, Puts first i.toNat (read s.regs i) := by
+  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := []) (given := [])
+    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp) (by simp)
+  have own (i : Reg) : Puts first i.toNat (read s.regs i) := by simpa using places i.toNat i.isLt
+  have regs (i : Reg) : Puts first ((start 32 assume).row i.toNat) (read s.regs i) := by
+    rw [start_row i.isLt]
+    exact own i
+  have sound := Paths.ofState_sound (course := ⟨[], fun _ _ => True⟩) next began
+  simp only [Paths.opening]
+  cases h : (Paths.ofState (start 32 assume)).allApart (start 32 assume).row assume with
+  | none => exact ⟨first, sound, regs, own⟩
+  | some s' =>
+    obtain ⟨vs, le, sound'⟩ := Paths.allApart_holds sound regs hr h
+    exact ⟨vs, sound', fun i => (regs i).mono le, fun i => (own i).mono le⟩
+
 /-- The row with what fact `j` says a register holds after the round, if it says that. -/
 def Paths.factRow (st : Statement) (base : Rows) (k : Count → Nat) (s : Paths) (j : Nat) : Option (Nat × Paths) :=
   match st.facts[j]? with
@@ -1315,11 +1285,12 @@ def factValue (st : Statement) (start : Regs) (now : Now) (j : Nat) : Word :=
   | _ => 0#32
 
 /--
-What contradicts itself if the pairs of rows of `checks` hold the same, and none of the literals `others` is true.
+What contradicts itself if the pairs of rows of `checks` hold the same, those of memory too, and none of the literals
+`others` is true.
 -/
-def checkProblem (st : Statement) (base a b : Nat → Nat) (zs : List Nat) (others : List Lit) (next : Nat)
-    (families : List Family) (known : List Known) : Problem :=
-  let pairs := checks st base a b zs
+def checkProblem (st : Statement) (base a b : Nat → Nat) (zs : List Nat) (memory : Nat × Nat) (others : List Lit)
+    (next : Nat) (families : List Family) (known : List Known) : Problem :=
+  let pairs := memory :: checks st base a b zs
   compare pairs.length (fun _ => true) others (fun i => (pairs.getD i (0, 0)).1) (fun i => (pairs.getD i (0, 0)).2)
     next families known
 
@@ -1396,23 +1367,28 @@ theorem Paths.factRows_holds {st : Statement} {base : Rows} {k : Count → Nat} 
   have := rows j (by simpa using hj)
   simpa [List.getD_eq_getElem?_getD, List.getElem?_range hj] using this
 
-/-- What a contradiction means for the pairs of `checks`: the facts hold, and so do the frames. -/
+/-- What a contradiction means for the pairs of `checks`: the facts hold, and so do the frames. The pair of memory holds
+the same. -/
 theorem checks_hold {st : Statement} {base a b : Nat → Nat} {zs : List Nat} {others : List Lit} {next : Nat}
     {families : List Family} {known : List Known} {vs : List Word} {start l r : Regs} {now : Now}
+    {memory : Nat × Nat} {v w : Word}
     (contradiction : ∀ rows,
-      (∀ f ∈ (checkProblem st base a b zs others next families known).families, f.Holds rows) →
-      (∀ k ∈ (checkProblem st base a b zs others next families known).known, k.Holds rows) → False)
+      (∀ f ∈ (checkProblem st base a b zs memory others next families known).families, f.Holds rows) →
+      (∀ k ∈ (checkProblem st base a b zs memory others next families known).known, k.Holds rows) → False)
     (hnext : next = vs.length) (hfamilies : ∀ rows, Starts vs rows → ∀ f ∈ families, f.Holds rows)
     (hknown : ∀ rows, Starts vs rows → ∀ k ∈ known, k.Holds rows)
     (rowA : ∀ i < 32, Puts vs (a i) (read l (.ofNat 5 i))) (rowB : ∀ i < 32, Puts vs (b i) (read r (.ofNat 5 i)))
     (rowBase : ∀ i < 32, Puts vs (base i) (read start (.ofNat 5 i)))
-    (rowZ : ∀ j < st.facts.length, Puts vs (zs.getD j 0) (factValue st start now j)) :
-    (∀ g ∈ others, ¬ Settles vs g true) ∧ (∀ f ∈ st.facts, f.Holds start now l r = true) ∧
+    (rowZ : ∀ j < st.facts.length, Puts vs (zs.getD j 0) (factValue st start now j))
+    (rowV : Puts vs memory.1 v) (rowW : Puts vs memory.2 w) :
+    (∀ g ∈ others, ¬ Settles vs g true) ∧ v = w ∧ (∀ f ∈ st.facts, f.Holds start now l r = true) ∧
       (∀ x, x ∉ st.leftWritten → read l x = read start x) ∧
       (∀ x, x ∉ st.rightWritten → read r x = read start x) := by
   have zero : ∃ v, Puts vs (base 0) v := ⟨_, rowBase 0 (by decide)⟩
-  obtain ⟨none, same⟩ := pairs_same (pairs := checks st base a b zs) contradiction hnext hfamilies hknown
+  obtain ⟨none, same⟩ := pairs_same (pairs := memory :: checks st base a b zs) contradiction hnext hfamilies hknown
     (fun x hx => by
+      rcases List.mem_cons.1 hx with rfl | hx
+      · exact ⟨⟨_, rowV⟩, ⟨_, rowW⟩⟩
       simp only [checks, List.mem_append, List.mem_map, List.mem_range] at hx
       rcases hx with (⟨j, hj, rfl⟩ | ⟨i, hi, rfl⟩) | ⟨i, hi, rfl⟩
       · unfold checkFact
@@ -1433,7 +1409,9 @@ theorem checks_hold {st : Statement} {base a b : Nat → Nat} {zs : List Nat} {o
         split
         · exact ⟨zero, zero⟩
         · exact ⟨⟨_, rowB i hi⟩, ⟨_, rowBase i hi⟩⟩)
-  refine ⟨none, fun f hf => ?_, fun x hx => ?_, fun x hx => ?_⟩
+  have memorySame := same _ (.head _) _ _ rowV rowW
+  have same := fun x hx => same x (.tail _ hx)
+  refine ⟨none, memorySame, fun f hf => ?_, fun x hx => ?_, fun x hx => ?_⟩
   · obtain ⟨j, found⟩ := List.mem_iff_getElem?.1 hf
     have hj : j < st.facts.length := (List.getElem?_eq_some_iff.1 found).1
     have mem : checkFact st base a b zs j ∈ checks st base a b zs :=
@@ -1466,7 +1444,7 @@ theorem checks_hold {st : Statement} {base a b : Nat → Nat} {zs : List Nat} {o
 /-! ## One step -/
 
 /-- One step of both loops: rows at its start and at its end, the places where a run would be that did not come back,
-and the loads. -/
+and the stores. -/
 structure Legs where
   /-- the rows of `k` and the sums, at the start and at the end -/
   now : Count → Nat
@@ -1478,19 +1456,81 @@ structure Legs where
   leftAfter : Rows
   rightAfter : Rows
   others : List Place
+  /-- the loads of both sides, with what was in memory at the start -/
   reads : List Read
+  /-- the stores of each side, the newest first -/
+  leftWrites : List Write
+  rightWrites : List Write
   s : Paths
+
+/--
+What contradicts itself if the statement holds at the end of the legs, with the numbers `k`, and no run is anywhere
+else. Memory has to be the same on both sides, and as at the start of the code unless the statement says otherwise.
+-/
+def Legs.problem (st : Statement) (base : Rows) (k : Count → Nat) (legs : Legs) : Option Problem :=
+  bif st.sameMemory || (legs.leftWrites.isEmpty && legs.rightWrites.isEmpty) then
+    match legs.s.rowsBy (Paths.factRow st base k) (List.range st.facts.length) with
+    | none => none
+    | some (zs, s) =>
+      (s.memories base legs.leftWrites legs.rightWrites).map fun (x, y, s) =>
+        checkProblem st base legs.leftAfter legs.rightAfter zs (x, y) (legs.others.map (·.guard)) s.next s.families
+          s.known
+  else none
+
+/-- What a contradiction means for the end of the legs. -/
+theorem Legs.problem_holds {st : Statement} {base : Rows} {k : Count → Nat} {legs : Legs} {p : Problem}
+    {vs : List Word} {course : Course} {start l r : Regs} {now : Now} {first m m' : Mem}
+    (hp : legs.problem st base k = some p)
+    (contradiction : ∀ rows, (∀ f ∈ p.families, f.Holds rows) → (∀ x ∈ p.known, x.Holds rows) → False)
+    (sound : legs.s.Sound vs course) (regs : ∀ i : Reg, Puts vs (base i.toNat) (read start i))
+    (hk : ∀ c, Puts vs (k c) (now c)) (left : ∀ i : Reg, Puts vs (legs.leftAfter i.toNat) (read l i))
+    (right : ∀ i : Reg, Puts vs (legs.rightAfter i.toNat) (read r i))
+    (leftStored : Stored vs first legs.leftWrites m) (rightStored : Stored vs first legs.rightWrites m') :
+    (∀ q ∈ legs.others, ¬ Settles vs q.guard true) ∧ m = m' ∧ (st.sameMemory = false → m = first) ∧
+      (∀ f ∈ st.facts, f.Holds start now l r = true) ∧ (∀ x, x ∉ st.leftWritten → read l x = read start x) ∧
+      ∀ x, x ∉ st.rightWritten → read r x = read start x := by
+  unfold Legs.problem at hp
+  cases covered : st.sameMemory || (legs.leftWrites.isEmpty && legs.rightWrites.isEmpty) with
+  | false =>
+    rw [covered] at hp
+    cases hp
+  | true =>
+  rw [covered, Bool.cond_true] at hp
+  split at hp
+  · cases hp
+  rename_i zs s1 hrows
+  obtain ⟨vs1, le1, sound1, zrows⟩ := Paths.factRows_holds sound regs hk hrows
+  obtain ⟨⟨x, y, s2⟩, h2, eq⟩ := Option.map_eq_some_iff.1 hp
+  cases eq
+  -- the contradiction is about one byte of memory, and that can be any
+  have at' (b : Word) : (∀ q ∈ legs.others, ¬ Settles vs q.guard true) ∧ m b = m' b ∧
+      (∀ f ∈ st.facts, f.Holds start now l r = true) ∧ (∀ x, x ∉ st.leftWritten → read l x = read start x) ∧
+      ∀ x, x ∉ st.rightWritten → read r x = read start x := by
+    obtain ⟨vs2, v, w, le2, sound2, -, hv, hw, byte⟩ := Paths.memories_holds sound1 (fun i => (regs i).mono le1)
+      (leftStored.mono le1) (rightStored.mono le1) h2 b
+    have le := le1.trans le2
+    obtain ⟨none, same, rest⟩ := checks_hold (l := l) (r := r) contradiction sound2.next sound2.families sound2.known
+      (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (left (.ofNat 5 i)).mono le)
+      (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (right (.ofNat 5 i)).mono le)
+      (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (regs (.ofNat 5 i)).mono le)
+      (fun j hj => (zrows j hj).mono le2) hv hw
+    exact ⟨fun q hq settles => none _ (List.mem_map_of_mem hq) (settles.mono le), byte same, rest⟩
+  refine ⟨(at' 0#32).1, funext fun b => (at' b).2.1, fun no => ?_, (at' 0#32).2.2⟩
+  rw [no, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff, List.isEmpty_iff] at covered
+  rw [covered.1] at leftStored
+  exact leftStored
 
 /--
 Follows both sides for one step from where the statement holds. The rows start with the registers at the start of the
 code, and a row for `k * 2 ^ shift`, which is below the number in the register `rounds`, and has zeros below bit
 `shift`. The registers of both sides at the start of the step are in rows that the statement gives. Then each side
-goes as many rounds as the statement says, each in at most `limit` steps.
+goes as many rounds as the statement says, each in at most `limit` steps. What the words of the sums are at the start
+of the code says nothing about memory now if a step may change it.
 -/
 def roundLegs (c : Claim) (st : Statement) (leftHead rightHead limit : Nat) : Option Legs :=
   let t := start 32 c.assume
   let base := t.row
-  let s := Paths.ofState t
+  let s := Paths.opening c.assume
   let scaled := s.fresh.1
   match s.fresh.2.calc base .sltu scaled (base st.rounds.toNat) with
   | none => none
@@ -1507,25 +1547,22 @@ def roundLegs (c : Claim) (st : Statement) (leftHead rightHead limit : Nat) : Op
           match s.side st true base counts.now (Rows.of lzs) with
           | none => none
           | some (rzs, s) =>
-            match Paths.legs c.left c.memory leftHead limit st.leftRounds (Rows.of lzs) counts.reads s with
+            match Paths.legs c.left c.memory leftHead limit st.leftRounds (Rows.of lzs)
+              { reads := bif st.sameMemory then [] else counts.reads } s with
             | none => none
-            | some (left, lefts, reads, s) =>
-              match Paths.legs c.right c.memory rightHead limit st.rightRounds (Rows.of rzs) reads s with
+            | some (left, lefts, seenL, s) =>
+              match Paths.legs c.right c.memory rightHead limit st.rightRounds (Rows.of rzs) seenL.again s with
               | none => none
-              | some (right, rights, reads, s) =>
-                some ⟨counts.now, counts.after, .of lzs, .of rzs, left, right, lefts ++ rights, reads, s⟩
+              | some (right, rights, seenR, s) =>
+                some ⟨counts.now, counts.after, .of lzs, .of rzs, left, right, lefts ++ rights, seenR.reads,
+                  seenL.writes, seenR.writes, s⟩
 
 /-- What contradicts itself if the statement holds again after one step from the start of both loops. -/
 def roundProblem (c : Claim) (st : Statement) (leftHead rightHead limit : Nat) : Option Problem :=
   let base := (start 32 c.assume).row
   match roundLegs c st leftHead rightHead limit with
   | none => none
-  | some legs =>
-    match legs.s.rowsBy (Paths.factRow st base legs.after) (List.range st.facts.length) with
-    | none => none
-    | some (zs, s) =>
-      some (checkProblem st base legs.leftAfter legs.rightAfter zs (legs.others.map (·.guard)) s.next s.families
-        s.known)
+  | some legs => legs.problem st base legs.after
 
 /--
 If the empty clause follows from the clauses for a step, then the statement comes back after one step of both
@@ -1538,17 +1575,9 @@ theorem round_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit 
     (hr : ∀ cond ∈ c.assume, cond.Holds s.regs) (n : Nat) (l r : RV32.State) (holds : st.Holds s (n + 1) l r) :
     ∃ l' r', Reaches c.left (c.parts s.regs) leftHead l leftHead l' ∧
       Reaches c.right (c.parts s.regs) rightHead r rightHead r' ∧ st.Holds s n l' r' := by
-  obtain ⟨k, hk, lmem, rmem, facts, lframe, rframe⟩ := holds
+  obtain ⟨k, hk, equal, lmem, facts, lframe, rframe⟩ := holds
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
-  -- the rows at the start: the registers, and what the conditions need
-  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := []) (given := [])
-    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp) (by simp)
-  have regs (i : Reg) : Puts first ((start 32 c.assume).row i.toNat) (read s.regs i) := by
-    rw [start_row i.isLt]
-    simpa using places i.toNat i.isLt
-  have own (i : Reg) : Puts first i.toNat (read s.regs i) := by simpa using places i.toNat i.isLt
-  let course : Course := ⟨[], fun _ _ => True⟩
-  have sound0 : (Paths.ofState (start 32 c.assume)).Sound first course := Paths.ofState_sound next began
+  obtain ⟨first, sound0, regs, own⟩ := start_regs hr
   have pos : 0 < 2 ^ st.shift := Nat.two_pow_pos _
   have most := (read s.regs st.rounds).isLt
   have less : 2 ^ st.shift * k.toNat < (read s.regs st.rounds).toNat := by
@@ -1574,7 +1603,7 @@ theorem round_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit 
   have lt : (BitVec.ofNat 32 (2 ^ st.shift * k.toNat)).ult (read s.regs st.rounds) = true := by
     simp only [BitVec.ult, decide_eq_true_eq]
     rwa [scaled]
-  have sound3 := Paths.multiple_holds (z := (Paths.ofState (start 32 c.assume)).fresh.1) (n := 2 ^ st.shift)
+  have sound3 := Paths.multiple_holds (z := (Paths.opening c.assume).fresh.1) (n := 2 ^ st.shift)
     (Paths.knowing_holds sound2 (w := 1#32) (by simpa [Op.eval, lt] using hbelow)) (hscaled.mono le2)
     (by rw [scaled]; exact Nat.mul_mod_right ..)
   have up1 := le1.trans le2
@@ -1608,42 +1637,42 @@ theorem round_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit 
   have up3 := up2.trans le5
   split at hlegs
   · cases hlegs
-  rename_i leftAfter lefts reads s6 hlleg
-  obtain ⟨vs6, nowL, _, le6, sound6, prow, thereL, readsL⟩ := Paths.legs_holds (memory := c.memory) (start := s)
-    sound5 (fun i => (own i).mono up3) (fun i => (lrows i).mono le5) lmem
-    (fun x hx => (words x hx).mono (le4.trans le5)) hlleg
+  rename_i leftAfter lefts seenL s6 hlleg
+  have words : Seen.Holds vs5 l.mem l.mem { reads := bif st.sameMemory then [] else counts.reads } := by
+    refine ⟨fun x hx => ?_, rfl⟩
+    cases same : st.sameMemory with
+    | true =>
+      rw [same] at hx
+      exact absurd hx List.not_mem_nil
+    | false =>
+      rw [same] at hx
+      rw [lmem same]
+      exact (words x hx).mono (le4.trans le5)
+  obtain ⟨vs6, nowL, _, m1, le6, sound6, prow, thereL, seen1⟩ := Paths.legs_holds (memory := c.memory) (start := s)
+    sound5 (fun i => (own i).mono up3) (fun i => (lrows i).mono le5) words hlleg
   have up4 := up3.trans le6
   split at hlegs
   · cases hlegs
   rename_i rightAfter rights _ s7 hrleg
-  obtain ⟨vs7, nowR, _, le7, sound7, qrow, thereR, -⟩ := Paths.legs_holds (memory := c.memory) (start := s)
-    sound6 (fun i => (own i).mono up4) (fun i => (rrows i).mono le6) rmem readsL hrleg
+  obtain ⟨vs7, nowR, _, m2, le7, sound7, qrow, thereR, seen2⟩ := Paths.legs_holds (memory := c.memory) (start := s)
+    (l := r) (first := l.mem) sound6 (fun i => (own i).mono up4) (fun i => (rrows i).mono le6)
+    (by rw [← equal]; exact seen1.again) hrleg
   have up5 := up4.trans le7
   cases hlegs
-  simp only at hp
-  split at hp
-  · cases hp
-  rename_i zs s9 hrows
-  obtain ⟨vs9, le9, sound9, zrows⟩ := Paths.factRows_holds sound7 (fun i => (regs i).mono up5)
-    (fun c => (after c).mono (le4.trans (le5.trans (le6.trans le7)))) hrows
-  have up7 := up5.trans le9
-  cases hp
   -- what the contradiction says
-  obtain ⟨none, facts', lframe', rframe'⟩ := checks_hold (l := nowL.regs) (r := nowR.regs) contradiction
-    sound9.next sound9.families sound9.known
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (prow (.ofNat 5 i)).mono (le7.trans le9))
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (qrow (.ofNat 5 i)).mono le9)
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (regs (.ofNat 5 i)).mono up7) zrows
-  have backL : nowL.mem = s.mem ∧ Reaches c.left (c.parts s.regs) leftHead l leftHead nowL := by
+  obtain ⟨none, equal', same, facts', lframe', rframe'⟩ := Legs.problem_holds (l := nowL.regs) (r := nowR.regs) hp
+    contradiction sound7 (fun i => (regs i).mono up5) (fun c => (after c).mono (le4.trans (le5.trans (le6.trans le7))))
+    (fun i => (prow i).mono le7) qrow (seen1.2.mono le7) seen2.2
+  have backL : nowL.mem = m1 ∧ Reaches c.left (c.parts s.regs) leftHead l leftHead nowL := by
     rcases thereL with back | ⟨g, hg, settles⟩
     · exact back
-    · exact absurd (settles.mono (le7.trans le9))
-        (none _ (List.mem_map_of_mem (List.mem_append_left _ hg)))
-  have backR : nowR.mem = s.mem ∧ Reaches c.right (c.parts s.regs) rightHead r rightHead nowR := by
+    · exact absurd (settles.mono le7) (none _ (List.mem_append_left _ hg))
+  have backR : nowR.mem = m2 ∧ Reaches c.right (c.parts s.regs) rightHead r rightHead nowR := by
     rcases thereR with back | ⟨g, hg, settles⟩
     · exact back
-    · exact absurd (settles.mono le9) (none _ (List.mem_map_of_mem (List.mem_append_right _ hg)))
-  refine ⟨nowL, nowR, backL.2, backR.2, k + 1#32, ?_, backL.1, backR.1, facts', lframe', rframe'⟩
+    · exact absurd settles (none _ (List.mem_append_right _ hg))
+  refine ⟨nowL, nowR, backL.2, backR.2, k + 1#32, ?_, by rw [backL.1, backR.1, equal'],
+    fun no => by rw [backL.1, same no, lmem no], facts', lframe', rframe'⟩
   have : k.toNat ≤ 2 ^ st.shift * k.toNat := Nat.le_mul_of_pos_left _ pos
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega), ← hk]
   congr 1
@@ -1659,15 +1688,16 @@ loop starts with the first instruction is there at once. The row of `k` is that 
 def startLegs (c : Claim) (leftHead rightHead limit : Nat) : Option Legs :=
   let t := start 32 c.assume
   let base := t.row
-  let s := Paths.ofState t
-  match s.leg c.left c.memory leftHead 0 leftHead (if leftHead = 0 then c.left.length + 2 else 0) limit base [] with
+  let s := Paths.opening c.assume
+  match s.leg c.left c.memory leftHead 0 leftHead (if leftHead = 0 then c.left.length + 2 else 0) limit base {} with
   | none => none
-  | some (p, lefts, reads, s) =>
+  | some (p, lefts, seenL, s) =>
     match s.leg c.right c.memory rightHead 0 rightHead (if rightHead = 0 then c.right.length + 2 else 0) limit
-      base reads with
+      base seenL.again with
     | none => none
-    | some (q, rights, reads, s) =>
-      some ⟨fun _ => base 0, fun _ => base 0, base, base, p.row, q.row, lefts ++ rights, reads, s⟩
+    | some (q, rights, seenR, s) =>
+      some ⟨fun _ => base 0, fun _ => base 0, base, base, p.row, q.row, lefts ++ rights, seenR.reads, seenL.writes,
+        seenR.writes, s⟩
 
 /--
 What contradicts itself if the statement holds when both sides first get to the start of their loops, with no
@@ -1678,24 +1708,8 @@ def startProblem (c : Claim) (st : Statement) (leftHead rightHead limit : Nat) :
   if leftHead < c.left.length ∧ rightHead < c.right.length then
     match startLegs c leftHead rightHead limit with
     | none => none
-    | some legs =>
-      match legs.s.rowsBy (Paths.factRow st base legs.now) (List.range st.facts.length) with
-      | none => none
-      | some (zs, s) =>
-        some (checkProblem st base legs.leftAfter legs.rightAfter zs (legs.others.map (·.guard)) s.next s.families
-          s.known)
+    | some legs => legs.problem st base legs.now
   else none
-
-/-- The rows at the start of the code, for an input that meets the conditions. -/
-theorem start_regs {assume : List Cond} {s : RV32.State} (hr : ∀ cond ∈ assume, cond.Holds s.regs) :
-    ∃ first, (Paths.ofState (start 32 assume)).Sound first ⟨[], fun _ _ => True⟩ ∧
-      (∀ i : Reg, Puts first ((start 32 assume).row i.toNat) (read s.regs i)) ∧
-      ∀ i : Reg, Puts first i.toNat (read s.regs i) := by
-  obtain ⟨first, next, places, began⟩ := start_rows (width := 32) (bytes := []) (given := [])
-    (holds := fun i => read s.regs (.ofNat 5 i)) hr (Nat.le_refl _) (fun i => by simp) (by simp) (by simp)
-  refine ⟨first, Paths.ofState_sound next began, fun i => ?_, fun i => by simpa using places i.toNat i.isLt⟩
-  rw [start_row i.isLt]
-  simpa using places i.toNat i.isLt
 
 theorem whole_holds {assume : List Cond} {st : Statement} (h : st.whole assume = true) {regs : Regs}
     (hr : ∀ cond ∈ assume, cond.Holds regs) :
@@ -1738,41 +1752,101 @@ theorem start_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit 
   simp only at hlegs
   split at hlegs
   · cases hlegs
-  rename_i p lefts reads s1 hlleg
-  obtain ⟨vs1, nowL, insideL, le1, sound1, prow, thereL, readsL⟩ := Paths.leg_holds (memory := c.memory) (start := s)
-    sound0 own regs (fun _ h => absurd h List.not_mem_nil) hlleg
+  rename_i p lefts seenL s1 hlleg
+  obtain ⟨vs1, nowL, m1, insideL, le1, sound1, prow, thereL, seen1⟩ := Paths.leg_holds (memory := c.memory)
+    (start := s) (first := s.mem) sound0 own regs (.start fun _ h => absurd h List.not_mem_nil) hlleg
   split at hlegs
   · cases hlegs
   rename_i q rights _ s2 hrleg
   cases hlegs
   simp only at hp
-  obtain ⟨vs2, nowR, insideR, le2, sound2, qrow, thereR, -⟩ := Paths.leg_holds (memory := c.memory) (start := s)
-    sound1 (fun i => (own i).mono le1) (fun i => (regs i).mono le1) readsL hrleg
+  obtain ⟨vs2, nowR, m2, insideR, le2, sound2, qrow, thereR, seen2⟩ := Paths.leg_holds (memory := c.memory)
+    (start := s) sound1 (fun i => (own i).mono le1) (fun i => (regs i).mono le1) seen1.again hrleg
   have up2 := le1.trans le2
-  split at hp
-  · cases hp
-  rename_i zs s3 hrows
-  obtain ⟨vs3, le3, sound3, zrows⟩ := Paths.factRows_holds (now := st.now s 0#32 _) sound2 (fun i => (regs i).mono up2)
-    (fun c => by simpa [read_zero, st.now_zero s _ c] using (regs 0#5).mono up2) hrows
-  have up3 := up2.trans le3
-  cases hp
-  obtain ⟨none, facts, lframe, rframe⟩ := checks_hold (l := nowL.regs) (r := nowR.regs) contradiction
-    sound3.next sound3.families sound3.known
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (prow (.ofNat 5 i)).mono (le2.trans le3))
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (qrow (.ofNat 5 i)).mono le3)
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (regs (.ofNat 5 i)).mono up3) zrows
-  have hereL : (Course.leg c.left (c.parts s.regs) 0 s).Here leftHead nowL := by
+  obtain ⟨none, equal, same, facts, lframe, rframe⟩ := Legs.problem_holds (l := nowL.regs) (r := nowR.regs)
+    (now := st.now s 0#32 _) hp contradiction sound2 (fun i => (regs i).mono up2)
+    (fun c => by simpa [read_zero, st.now_zero s _ c] using (regs 0#5).mono up2) (fun i => (prow i).mono le2) qrow
+    (seen1.2.mono le2) seen2.2
+  have hereL : (Course.leg c.left (c.parts s.regs) 0 s m1).Here leftHead nowL := by
     rcases thereL with here | ⟨g, hg, settles⟩
     · exact here
-    · exact absurd (settles.mono (le2.trans le3)) (none _ (List.mem_map_of_mem (List.mem_append_left _ hg)))
-  have hereR : (Course.leg c.right (c.parts s.regs) 0 s).Here rightHead nowR := by
+    · exact absurd (settles.mono le2) (none _ (List.mem_append_left _ hg))
+  have hereR : (Course.leg c.right (c.parts s.regs) 0 s m2).Here rightHead nowR := by
     rcases thereR with here | ⟨g, hg, settles⟩
     · exact here
-    · exact absurd (settles.mono le3) (none _ (List.mem_map_of_mem (List.mem_append_right _ hg)))
-  exact ⟨nowL, nowR, hereL.2.2 heads.1, hereR.2.2 heads.2, 0#32, by simpa using (whole_holds steps hr).2, hereL.1,
-    hereR.1, facts, lframe, rframe⟩
+    · exact absurd settles (none _ (List.mem_append_right _ hg))
+  exact ⟨nowL, nowR, hereL.2.2 heads.1, hereR.2.2 heads.2, 0#32, by simpa using (whole_holds steps hr).2,
+    by rw [hereL.1, hereR.1, equal], fun no => by rw [hereL.1, same no], facts, lframe, rframe⟩
 
 /-! ## After the loops -/
+
+/--
+What contradicts itself if both sides return with the same: the registers that count, in the rows `p` and `q`, and
+memory behind the stores of each side.
+-/
+def agreeProblem (c : Claim) (base p q : Rows) (others : List Place) (left right : List Write) (s : Paths) :
+    Option Problem :=
+  (s.memories base left right).map fun (x, y, s) =>
+    compare 33 (counts c []) (others.map (·.guard)) (fun i => bif Nat.blt i 32 then p i else x)
+      (fun i => bif Nat.blt i 32 then q i else y) s.next s.families s.known
+
+/--
+What a contradiction means for two runs that come to the end of the code, if no run is anywhere else: both return, and
+with the same.
+-/
+theorem agree_of_derived {c : Claim} {s l r nowL nowR : RV32.State} {fromL fromR : Nat} {base p q : Rows}
+    {others : List Place} {left right : List Write} {after : Paths} {vs : List Word} {course : Course} {prob : Problem}
+    {first m m' : Mem} (hp : agreeProblem c base p q others left right after = some prob)
+    (contradiction : ∀ rows, (∀ f ∈ prob.families, f.Holds rows) → (∀ k ∈ prob.known, k.Holds rows) → False)
+    (sound : after.Sound vs course) (regs : ∀ i : Reg, Puts vs (base i.toNat) (read s.regs i))
+    (prow : ∀ i : Reg, Puts vs (p i.toNat) (read nowL.regs i))
+    (qrow : ∀ i : Reg, Puts vs (q i.toNat) (read nowR.regs i))
+    (thereL : (Course.leg c.left (c.parts s.regs) fromL l m).Here c.left.length nowL ∨
+      ∃ x ∈ others, Settles vs x.guard true)
+    (thereR : (Course.leg c.right (c.parts s.regs) fromR r m').Here c.right.length nowR ∨
+      ∃ x ∈ others, Settles vs x.guard true) (leftStored : Stored vs first left m)
+    (rightStored : Stored vs first right m') :
+    ∃ a b, Returns c.left (c.parts s.regs) a fromL l ∧ Returns c.right (c.parts s.regs) b fromR r ∧
+      c.Agree s.regs a b := by
+  obtain ⟨⟨x, y, s1⟩, h1, eq⟩ := Option.map_eq_some_iff.1 hp
+  cases eq
+  -- the contradiction is about one byte of memory, and that can be any
+  have at' (b : Word) : (∀ q ∈ others, ¬ Settles vs q.guard true) ∧ m b = m' b ∧
+      ∀ i < 32, counts c [] i = true → read nowL.regs (.ofNat 5 i) = read nowR.regs (.ofNat 5 i) := by
+    obtain ⟨vs1, v, w, le, sound1, -, hv, hw, byte⟩ :=
+      Paths.memories_holds sound regs leftStored rightStored h1 b
+    have row {rows : Rows} {now : Regs} {x : Nat} {v : Word} (hrows : ∀ i : Reg, Puts vs (rows i.toNat) (read now i))
+        (hx : Puts vs1 x v) (i : Nat) (_ : i < 33) :
+        Puts vs1 (bif Nat.blt i 32 then rows i else x) (if i < 32 then read now (.ofNat 5 i) else v) := by
+      by_cases hi : i < 32
+      · rw [show Nat.blt i 32 = true by simpa using hi, Bool.cond_true, ite_eq_left hi]
+        simpa [Nat.mod_eq_of_lt hi] using (hrows (.ofNat 5 i)).mono le
+      · rw [show Nat.blt i 32 = false by rw [← Bool.not_eq_true]; simpa using hi, Bool.cond_false, ite_eq_right hi]
+        exact hx
+    obtain ⟨returned, same⟩ := compare_same contradiction sound1.next sound1.families sound1.known (row prow hv)
+      (row qrow hw)
+    refine ⟨fun q hq settles => returned _ (List.mem_map_of_mem hq) (settles.mono le),
+      byte (by simpa using same 32 (by decide) rfl), fun i hi h => ?_⟩
+    simpa [hi] using same i (by omega) h
+  have away {P : Prop} (h : ∃ x ∈ others, Settles vs x.guard true) : P :=
+    let ⟨_, hx, settles⟩ := h
+    absurd settles ((at' 0#32).1 _ hx)
+  have hereL := thereL.elim id away
+  have hereR := thereR.elim id away
+  have equal (i : Reg) (hi : i = 1#5 ∨ i ∉ c.mayDiffer) : read nowL.regs i = read nowR.regs i := by
+    have := (at' 0#32).2.2 i.toNat i.isLt (by
+      simp only [counts, i.isLt, ite_true]
+      rcases hi with rfl | hi
+      · rfl
+      · simp only [Bool.or_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
+        exact .inr fun reg hreg he => hi (BitVec.eq_of_toNat_eq he ▸ hreg))
+    simpa using this
+  refine ⟨_, _, hereL.2.1 rfl, hereR.2.1 rfl, ?_, fun i hi => equal i (.inr hi), fun address _ => ?_⟩
+  · simp only
+    rw [equal 1#5 (.inl rfl)]
+  · simp only
+    rw [hereL.1, hereR.1]
+    exact (at' address).2.1
 
 /--
 What contradicts itself if both sides return with the same from the start of their loops, with all steps done
@@ -1781,7 +1855,7 @@ and the statement holding there.
 def finishProblem (c : Claim) (st : Statement) (leftHead rightHead limit : Nat) : Option Problem :=
   let t := start 32 c.assume
   let base := t.row
-  let s := Paths.ofState t
+  let s := Paths.opening c.assume
   match s.calcImm base .srl (base st.rounds.toNat) (.ofNat 32 st.shift) with
   | none => none
   | some (kRow, s) =>
@@ -1792,13 +1866,14 @@ def finishProblem (c : Claim) (st : Statement) (leftHead rightHead limit : Nat) 
       match s.side st true base now (Rows.of lzs) with
       | none => none
       | some (rzs, s) =>
-        match s.leg c.left c.memory leftHead leftHead c.left.length 0 limit (Rows.of lzs) [] with
+        match s.leg c.left c.memory leftHead leftHead c.left.length 0 limit (Rows.of lzs) {} with
         | none => none
-        | some (p, lefts, reads, s) =>
-          match s.leg c.right c.memory rightHead rightHead c.right.length 0 limit (Rows.of rzs) reads with
+        | some (p, lefts, seenL, s) =>
+          match s.leg c.right c.memory rightHead rightHead c.right.length 0 limit (Rows.of rzs) seenL.again
+            with
           | none => none
-          | some (q, rights, _, s) =>
-            some (compare 32 (counts c []) ((lefts ++ rights).map (·.guard)) p.row q.row s.next s.families s.known)
+          | some (q, rights, seenR, s) =>
+            agreeProblem c base p.row q.row (lefts ++ rights) seenL.writes seenR.writes s
 
 /--
 If the empty clause follows from the clauses for the finish, then both sides return from the start of their loops
@@ -1811,7 +1886,7 @@ theorem finish_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit
     (hr : ∀ cond ∈ c.assume, cond.Holds s.regs) (l r : RV32.State) (holds : st.Holds s 0 l r) :
     ∃ a b, Returns c.left (c.parts s.regs) a leftHead l ∧ Returns c.right (c.parts s.regs) b rightHead r ∧
       c.Agree s.regs a b := by
-  obtain ⟨k, hk, lmem, rmem, facts, lframe, rframe⟩ := holds
+  obtain ⟨k, hk, equal, -, facts, lframe, rframe⟩ := holds
   obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
   obtain ⟨first, sound0, regs, own⟩ := start_regs hr
   unfold finishProblem at hp
@@ -1840,41 +1915,207 @@ theorem finish_of_derived (c : Claim) (st : Statement) (leftHead rightHead limit
   have up2 := le1.trans le2
   split at hp
   · cases hp
-  rename_i p lefts reads s3 hlleg
-  obtain ⟨vs3, nowL, -, le3, sound3, prow, thereL, readsL⟩ := Paths.leg_holds (memory := c.memory) (start := s)
-    sound2 (fun i => (own i).mono up2) (fun i => (lrows i).mono le2) (fun _ h => absurd h List.not_mem_nil) hlleg
+  rename_i p lefts seenL s3 hlleg
+  obtain ⟨vs3, nowL, m1, -, le3, sound3, prow, thereL, seen1⟩ := Paths.leg_holds (memory := c.memory) (start := s)
+    (first := l.mem) sound2 (fun i => (own i).mono up2) (fun i => (lrows i).mono le2)
+    (.start fun _ h => absurd h List.not_mem_nil) hlleg
   split at hp
   · cases hp
   rename_i q rights _ s4 hrleg
-  obtain ⟨vs4, nowR, -, le4, sound4, qrow, thereR, -⟩ := Paths.leg_holds (memory := c.memory) (start := s)
-    sound3 (fun i => (own i).mono (up2.trans le3)) (fun i => (rrows i).mono le3) (by rw [rmem, ← lmem]; exact readsL)
-    hrleg
-  cases hp
-  obtain ⟨returned, same⟩ := compare_same contradiction sound4.next sound4.families sound4.known
-    (va := fun i => read nowL.regs (.ofNat 5 i)) (vb := fun i => read nowR.regs (.ofNat 5 i))
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using (prow (.ofNat 5 i)).mono le4)
-    (fun i hi => by simpa [Nat.mod_eq_of_lt hi] using qrow (.ofNat 5 i))
-  have hereL : (Course.leg c.left (c.parts s.regs) leftHead l).Here c.left.length nowL := by
-    rcases thereL with here | ⟨g, hg, settles⟩
-    · exact here
-    · exact absurd (settles.mono le4) (returned _ (List.mem_map_of_mem (List.mem_append_left _ hg)))
-  have hereR : (Course.leg c.right (c.parts s.regs) rightHead r).Here c.right.length nowR := by
-    rcases thereR with here | ⟨g, hg, settles⟩
-    · exact here
-    · exact absurd settles (returned _ (List.mem_map_of_mem (List.mem_append_right _ hg)))
-  have equal (i : Reg) (hi : i = 1#5 ∨ i ∉ c.mayDiffer) : read nowL.regs i = read nowR.regs i := by
-    have := same i.toNat i.isLt (by
-      simp only [counts, i.isLt, ite_true]
-      rcases hi with rfl | hi
-      · rfl
-      · simp only [Bool.or_eq_true, Bool.not_eq_true', List.any_eq_false, beq_iff_eq]
-        exact .inr fun reg hreg he => hi (BitVec.eq_of_toNat_eq he ▸ hreg))
-    simpa using this
-  refine ⟨_, _, hereL.2.1 rfl, hereR.2.1 rfl, ?_, fun i hi => equal i (.inr hi), fun address _ => ?_⟩
-  · simp only
-    rw [equal 1#5 (.inl rfl)]
-  · simp only
-    rw [hereL.1, hereR.1, lmem, rmem]
+  obtain ⟨vs4, nowR, m2, -, le4, sound4, qrow, thereR, seen2⟩ := Paths.leg_holds (memory := c.memory) (start := s)
+    (l := r) (first := l.mem) sound3 (fun i => (own i).mono (up2.trans le3)) (fun i => (rrows i).mono le3)
+    (by rw [← equal]; exact seen1.again) hrleg
+  exact agree_of_derived hp contradiction sound4 (fun i => (regs i).mono (up2.trans (le3.trans le4)))
+    (fun i => (prow i).mono le4) qrow
+    (thereL.imp id fun ⟨q, hq, settles⟩ => ⟨q, List.mem_append_left _ hq, settles.mono le4⟩)
+    (thereR.imp id fun ⟨q, hq, settles⟩ => ⟨q, List.mem_append_right _ hq, settles⟩) (seen1.2.mono le4) seen2.2
+
+/-! ## Behind a check for no steps -/
+
+/-
+A compiler puts the test at the end of the loop, and a check in front that returns if there is nothing to do. Such a
+side has no place that every run comes to with no step done. So the sides meet for the first time when one step is
+done, and an input that asks for no step has a problem of its own, in which no side gets to its loop.
+-/
+
+/--
+Follows both sides from the first instruction until one step is done, each in at most `limit` steps for a leg. `more`
+says how many more times each side comes to `leftHead` and `rightHead` after the first time until then.
+-/
+def enterLegs (c : Claim) (st : Statement) (more : Nat × Nat) (leftHead rightHead limit : Nat) : Option Legs :=
+  let t := start 32 c.assume
+  let base := t.row
+  let s := Paths.opening c.assume
+  match s.calc base .sltu (base 0) (base st.rounds.toNat) with
+  | none => none
+  | some (some', s) =>
+    match (s.knowing some' 1#32).counts st base (base 0) with
+    | none => none
+    | some (counts, s) =>
+      let s := (s.knowing (counts.now .forward) 0#32).knowing (counts.now .backward) 0#32
+      match s.leg c.left c.memory leftHead 0 leftHead (if leftHead = 0 then c.left.length + 2 else 0) limit base
+        { reads := counts.reads } with
+      | none => none
+      | some (p, lefts, seenL, s) =>
+        match Paths.legs c.left c.memory leftHead limit more.1 p.row seenL s with
+        | none => none
+        | some (left, lefts', seenL, s) =>
+          match s.leg c.right c.memory rightHead 0 rightHead (if rightHead = 0 then c.right.length + 2 else 0) limit
+            base seenL.again with
+          | none => none
+          | some (q, rights, seenR, s) =>
+            match Paths.legs c.right c.memory rightHead limit more.2 q.row seenR s with
+            | none => none
+            | some (right, rights', seenR, s) =>
+              some ⟨counts.now, counts.after, base, base, left, right, (lefts ++ lefts') ++ (rights ++ rights'),
+                seenR.reads, seenL.writes, seenR.writes, s⟩
+
+/-- What contradicts itself if the statement holds when both sides have done one step, for inputs that ask for one. -/
+def enterProblem (c : Claim) (st : Statement) (more : Nat × Nat) (leftHead rightHead limit : Nat) : Option Problem :=
+  let base := (start 32 c.assume).row
+  if leftHead < c.left.length ∧ rightHead < c.right.length then
+    match enterLegs c st more leftHead rightHead limit with
+    | none => none
+    | some legs => legs.problem st base legs.after
+  else none
+
+/--
+If the empty clause follows from the clauses for the first step, then both sides do it, and the statement holds after
+it, for every input that asks for a step.
+-/
+theorem enter_of_derived (c : Claim) (st : Statement) (more : Nat × Nat) (leftHead rightHead limit room : Nat)
+    (last : Derived (clauses (enterProblem c st more leftHead rightHead limit) room)
+      (knownFalse (enterProblem c st more leftHead rightHead limit)))
+    (h : Nat.beq last.clause 0 = true) (small : st.shift < 32) (s : RV32.State)
+    (hr : ∀ cond ∈ c.assume, cond.Holds s.regs) (n : Nat)
+    (total : 2 ^ st.shift * (n + 1) = (read s.regs st.rounds).toNat) :
+    ∃ l r, Reaches c.left (c.parts s.regs) 0 s leftHead l ∧ Reaches c.right (c.parts s.regs) 0 s rightHead r ∧
+      st.Holds s n l r := by
+  obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
+  obtain ⟨first, sound0, regs, own⟩ := start_regs hr
+  have x0 : Puts first ((start 32 c.assume).row 0) 0#32 := by simpa [read_zero] using regs 0#5
+  unfold enterProblem at hp
+  simp only at hp
+  split at hp
+  case isFalse => cases hp
+  rename_i heads
+  split at hp
+  · cases hp
+  rename_i legs hlegs
+  unfold enterLegs at hlegs
+  simp only at hlegs
+  split at hlegs
+  · cases hlegs
+  rename_i below s1 hcalc
+  obtain ⟨vs1, le1, sound1, -, hbelow⟩ := Paths.calc_holds sound0 regs x0 (regs st.rounds) hcalc
+  have lt : (0#32).ult (read s.regs st.rounds) = true := by
+    have : 0 < 2 ^ st.shift * (n + 1) := Nat.mul_pos (Nat.two_pow_pos _) (Nat.succ_pos n)
+    simp only [BitVec.ult, decide_eq_true_eq]
+    simpa [← total] using this
+  have sound1 := Paths.knowing_holds sound1 (w := 1#32) (by simpa [Op.eval, lt] using hbelow)
+  split at hlegs
+  · cases hlegs
+  rename_i counts sc hcounts
+  obtain ⟨vsc, lec, soundc, -, now, after, words⟩ := Paths.counts_holds sound1 (fun i => (regs i).mono le1)
+    (x0.mono le1) small (n := n) (by simpa using total) hcounts
+  have up1 := le1.trans lec
+  have soundc := Paths.knowing_holds (Paths.knowing_holds soundc (w := 0#32)
+    (st.now_zero s (n + 1) .forward ▸ now .forward)) (w := 0#32) (st.now_zero s (n + 1) .backward ▸ now .backward)
+  split at hlegs
+  · cases hlegs
+  rename_i p lefts seenL s2 hlleg
+  obtain ⟨vs2, nowL, m1, insideL, le2, sound2, prow, thereL, seen1⟩ := Paths.leg_holds (memory := c.memory)
+    (start := s) (first := s.mem) soundc (fun i => (own i).mono up1) (fun i => (regs i).mono up1) (.start words) hlleg
+  split at hlegs
+  · cases hlegs
+  rename_i left lefts' seenL' s3 hllegs
+  -- a run that is not there goes on from the same registers here, with the memory that the stores give
+  obtain ⟨vs3, endL, _, m2, le3, sound3, lrow, thereL', seen2⟩ := Paths.legs_holds (memory := c.memory) (start := s)
+    (l := ⟨nowL.regs, m1⟩) sound2 (fun i => (own i).mono (up1.trans le2)) prow seen1 hllegs
+  have up3 := up1.trans (le2.trans le3)
+  split at hlegs
+  · cases hlegs
+  rename_i q rights _ s4 hrleg
+  obtain ⟨vs4, nowR, m3, insideR, le4, sound4, qrow, thereR, seen3⟩ := Paths.leg_holds (memory := c.memory)
+    (start := s) sound3 (fun i => (own i).mono up3) (fun i => (regs i).mono up3) seen2.again hrleg
+  split at hlegs
+  · cases hlegs
+  rename_i right rights' _ s5 hrlegs
+  obtain ⟨vs5, endR, _, m4, le5, sound5, rrow, thereR', seen4⟩ := Paths.legs_holds (memory := c.memory) (start := s)
+    (l := ⟨nowR.regs, m3⟩) sound4 (fun i => (own i).mono (up3.trans le4)) qrow seen3 hrlegs
+  have up5 := up3.trans (le4.trans le5)
+  cases hlegs
+  obtain ⟨none, equal, same, facts, lframe, rframe⟩ := Legs.problem_holds (l := endL.regs) (r := endR.regs) hp
+    contradiction sound5 (fun i => (regs i).mono up5) (fun c => (after c).mono (le2.trans (le3.trans (le4.trans le5))))
+    (fun i => (lrow i).mono (le4.trans le5)) rrow (seen2.2.mono (le4.trans le5)) seen4.2
+  have away {q : Place} {vs : List Word} (settles : Settles vs q.guard true) (le : vs <+: vs5)
+      (mem : q ∈ (lefts ++ lefts') ++ (rights ++ rights')) : False :=
+    none _ mem (settles.mono le)
+  have toL : endL.mem = m2 ∧ Reaches c.left (c.parts s.regs) 0 s leftHead endL := by
+    rcases thereL with here | ⟨q, hq, settles⟩
+    · rcases thereL' with ⟨mem, reaches⟩ | ⟨q, hq, settles⟩
+      · have same : (⟨nowL.regs, m1⟩ : RV32.State) = nowL := by rw [← here.1]
+        exact ⟨mem, (here.2.2 heads.1).trans (same ▸ reaches)⟩
+      · exact (away settles (le4.trans le5) (by simp [hq])).elim
+    · exact (away settles (le3.trans (le4.trans le5)) (by simp [hq])).elim
+  have toR : endR.mem = m4 ∧ Reaches c.right (c.parts s.regs) 0 s rightHead endR := by
+    rcases thereR with here | ⟨q, hq, settles⟩
+    · rcases thereR' with ⟨mem, reaches⟩ | ⟨q, hq, settles⟩
+      · have same : (⟨nowR.regs, m3⟩ : RV32.State) = nowR := by rw [← here.1]
+        exact ⟨mem, (here.2.2 heads.2).trans (same ▸ reaches)⟩
+      · exact (away settles List.prefix_rfl (by simp [hq])).elim
+    · exact (away settles le5 (by simp [hq])).elim
+  refine ⟨endL, endR, toL.2, toR.2, 0#32 + 1#32, ?_, by rw [toL.1, toR.1, equal], fun no => by rw [toL.1, same no],
+    facts, lframe, rframe⟩
+  rw [← total]
+  congr 1
+  simp
+  omega
+
+/--
+What contradicts itself if both sides return with the same for an input that asks for no step. `leftBack` and
+`rightBack` are instructions that no such run comes to, each on every way round the loop of its side.
+-/
+def noneProblem (c : Claim) (st : Statement) (leftBack rightBack limit : Nat) : Option Problem :=
+  let t := start 32 c.assume
+  let base := t.row
+  let s := (Paths.opening c.assume).knowing (base st.rounds.toNat) 0#32
+  match s.leg c.left c.memory leftBack 0 c.left.length (if leftBack = 0 then c.left.length + 2 else 0) limit base {}
+    with
+  | none => none
+  | some (p, lefts, seenL, s) =>
+    match s.leg c.right c.memory rightBack 0 c.right.length (if rightBack = 0 then c.right.length + 2 else 0) limit base
+      seenL.again with
+    | none => none
+    | some (q, rights, seenR, s) =>
+      agreeProblem c base p.row q.row (lefts ++ rights) seenL.writes seenR.writes s
+
+/-- If the empty clause follows from the clauses for no step, then both sides return with the same for such an input. -/
+theorem none_of_derived (c : Claim) (st : Statement) (leftBack rightBack limit room : Nat)
+    (last : Derived (clauses (noneProblem c st leftBack rightBack limit) room)
+      (knownFalse (noneProblem c st leftBack rightBack limit)))
+    (h : Nat.beq last.clause 0 = true) (s : RV32.State) (hr : ∀ cond ∈ c.assume, cond.Holds s.regs)
+    (zero : (read s.regs st.rounds).toNat = 0) :
+    ∃ a b, Returns c.left (c.parts s.regs) a 0 s ∧ Returns c.right (c.parts s.regs) b 0 s ∧ c.Agree s.regs a b := by
+  obtain ⟨_, hp, contradiction⟩ := contradiction_of_derived last h
+  obtain ⟨first, sound0, regs, own⟩ := start_regs hr
+  have sound0 := Paths.knowing_holds sound0 (w := 0#32)
+    (BitVec.eq_of_toNat_eq (y := 0#32) (by simpa using zero) ▸ regs st.rounds)
+  unfold noneProblem at hp
+  simp only at hp
+  split at hp
+  · cases hp
+  rename_i p lefts seenL s1 hlleg
+  obtain ⟨vs1, nowL, m1, -, le1, sound1, prow, thereL, seen1⟩ := Paths.leg_holds (memory := c.memory) (start := s)
+    (first := s.mem) sound0 own regs (.start fun _ h => absurd h List.not_mem_nil) hlleg
+  split at hp
+  · cases hp
+  rename_i q rights _ s2 hrleg
+  obtain ⟨vs2, nowR, m2, -, le2, sound2, qrow, thereR, seen2⟩ := Paths.leg_holds (memory := c.memory) (start := s)
+    sound1 (fun i => (own i).mono le1) (fun i => (regs i).mono le1) seen1.again hrleg
+  exact agree_of_derived hp contradiction sound2 (fun i => (regs i).mono (le1.trans le2)) (fun i => (prow i).mono le2)
+    qrow (thereL.imp id fun ⟨q, hq, settles⟩ => ⟨q, List.mem_append_left _ hq, settles.mono le2⟩)
+    (thereR.imp id fun ⟨q, hq, settles⟩ => ⟨q, List.mem_append_right _ hq, settles⟩) (seen1.2.mono le2) seen2.2
 
 /-! ## The whole proof -/
 
@@ -1901,5 +2142,38 @@ theorem equivalent_of_rounds (c : Claim) (st : Statement) (leftHead rightHead li
     (agree := c.Agree s.regs) (round_of_derived c st leftHead rightHead limit roundRoom round hround small s hr)
     (finish_of_derived c st leftHead rightHead limit finishRoom last hlast small s hr) _ l r holds
   exact ⟨a, b, Returns.of_reaches toL ha, Returns.of_reaches toR hb, agree⟩
+
+/--
+The theorem behind a proof of two loops in step where a side has its loop behind a check for no steps. It takes four
+answers of the solver: for no step, for the first one, for a round, and for the finish.
+-/
+theorem equivalent_of_rounds_behind_check (c : Claim) (st : Statement) (more : Nat × Nat)
+    (leftHead rightHead leftBack rightBack limit : Nat) (input : RV32.State) (allowed : c.Allows input)
+    (noneRoom startRoom roundRoom finishRoom : Nat)
+    (none : Derived (clauses (noneProblem c st leftBack rightBack limit) noneRoom)
+      (knownFalse (noneProblem c st leftBack rightBack limit)))
+    (hnone : Nat.beq none.clause 0 = true)
+    (first : Derived (clauses (enterProblem c st more leftHead rightHead limit) startRoom)
+      (knownFalse (enterProblem c st more leftHead rightHead limit)))
+    (hfirst : Nat.beq first.clause 0 = true)
+    (round : Derived (clauses (roundProblem c st leftHead rightHead limit) roundRoom)
+      (knownFalse (roundProblem c st leftHead rightHead limit)))
+    (hround : Nat.beq round.clause 0 = true)
+    (last : Derived (clauses (finishProblem c st leftHead rightHead limit) finishRoom)
+      (knownFalse (finishProblem c st leftHead rightHead limit)))
+    (hlast : Nat.beq last.clause 0 = true) (steps : st.whole c.assume = true) : c.Equivalent := by
+  refine ⟨⟨input, allowed⟩, fun s allows => ?_⟩
+  have hr := allows.1
+  obtain ⟨small, total⟩ := whole_holds steps hr
+  cases count : (read s.regs st.rounds).toNat / 2 ^ st.shift with
+  | zero =>
+    exact none_of_derived c st leftBack rightBack limit noneRoom none hnone s hr (by rw [← total, count, Nat.mul_zero])
+  | succ n =>
+    obtain ⟨l, r, toL, toR, holds⟩ := enter_of_derived c st more leftHead rightHead limit startRoom first hfirst small s
+      hr n (by rw [← total, count])
+    obtain ⟨a, b, ha, hb, agree⟩ := Returns.together (holds := fun n l r => st.Holds s n l r)
+      (agree := c.Agree s.regs) (round_of_derived c st leftHead rightHead limit roundRoom round hround small s hr)
+      (finish_of_derived c st leftHead rightHead limit finishRoom last hlast small s hr) _ l r holds
+    exact ⟨a, b, Returns.of_reaches toL ha, Returns.of_reaches toR hb, agree⟩
 
 end Matchmark.Prove.Sat

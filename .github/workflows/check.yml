@@ -51,11 +51,31 @@ jobs:
       - uses: ./.github/actions/install-lean
       - run: python3 tools/plant_mistakes.py
 
+  # The action for other projects, as they use it, but with a release made from this change
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/install-lean
+      - run: lake build --wfail matchmark
+      - run: |
+          python3 tools/release.py pack .lake/build/bin/matchmark linux-x86_64 "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/release"
+          sha256sum matchmark-*.tar.gz > SHA256SUMS
+          echo "MATCHMARK_DOWNLOAD=file://$PWD" >> "$GITHUB_ENV"
+      - uses: ./
+        with:
+          claims: |
+            examples/average/claim.json
+            examples/digit-range/claim.json: different
+
   all-green:
     if: always()
-    needs: [check, planted-mistakes]
+    needs: [check, planted-mistakes, action]
     runs-on: ubuntu-latest
     steps:
       - run: |
           test '${{ needs.check.result }}' = success
+          test '${{ needs.action.result }}' = success
           test '${{ needs.planted-mistakes.result }}' = success || test '${{ needs.planted-mistakes.result }}' = skipped

@@ -70,6 +70,7 @@ The search files divide the work this way:
 | `Prove/CallLook.lean` | Decides which ways through code with calls a proof follows, and says why one fails |
 | `Prove/InStep.lean` | Writes a proof for two RISC-V loops that go round together, from a statement found in test runs |
 | `Prove/Rounds.lean`, `Prove/Sat/Round.lean` | The same with the SAT solver, for loops with branches inside |
+| `Prove/Sat/Values.lean`, `Prove/Sat/Stores.lean` | The values and the stores in such a round |
 | `Prove/Loops.lean` | The lemmas that proofs about loops use: runs between two places, and both loops round by round |
 | `Prove/Joined.lean`, `Prove/Run.lean`, `Prove/ArmRun.lean` | Connect a concrete run to the processor model |
 | `Prove/Workshop.lean` | Compiles and exports a proposed proof |
@@ -213,13 +214,14 @@ solver has to show that no input takes it. A branch that can lead out of the cod
 out is given up at once. If a test run or an input that the solver names leaves the code there, the answer is
 `unknown` and says so.
 
-There are two limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
+There are three limits. For every input, each side has to return within 4,096 steps, or there is no `equivalent`.
 If no input shows a difference either, the answer is `unknown` and names an input that needs more. All ways
-through one side together may take four times as many steps.
+through one side together may take four times as many steps. The third limit is on what they change on the way: a loop
+that writes one more word in each round may go some hundred rounds, because the clauses follow every word in each.
 
 ### Loops in step
 
-When a test run does not return within the limit and no input shows a difference, the search tries one more kind of
+When a test run gets to one of these limits and no input shows a difference, the search tries one more kind of
 proof, for two loops that go round together. A loop that counts up to a limit and one that moves a pointer to an end
 address are such a pair. So are a loop that adds up one word in a round and one that adds up two
 ([example](../examples/loops-two-to-one/README.md)): two rounds on one side go with one on the other. The proof counts
@@ -230,10 +232,7 @@ statement about both loops:
   loop, one loop with one way back to its start and one way out, and code without branches from there to `ret`.
 - *With the SAT solver*, in [`Rounds.lean`](../Matchmark/Prove/Rounds.lean). Each side has one loop, and there may be
   branches inside it and around it, as long as every way round goes through the same start. The loop may be entered
-  at a test at its end. A side with a store is not covered. Only this way covers sums of words (below).
-
-Both ways need every run to get to the start of both loops. So a loop behind a branch that skips it for zero rounds gets
-`unknown` ([planned](../tasks/loops-behind-a-check.md)).
+  at a test at its end. Only this way covers sums of words and loops behind a check (both below).
 
 The tactics go first, with half the time. Where both ways work, the tactic proof is found and judged two to four times
 as fast. Other code keeps the answer of the search above, and the answer says which side is not covered and why.
@@ -256,16 +255,24 @@ So one side can add up words from the first to the last, and the other from the 
 ([example](../examples/sum-forward-backward/README.md)). No sum on the way is the same, but both are the sum of all
 words when no steps are left. For the solver, the two sums are new rows, and each step adds one word to each of them.
 
-Then it starts both loops from states in which the statement holds, with any values in the registers that it does not
-fix, and drops each part that one step breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
+Compilers turn `while (i < n)` into a check that returns if there is nothing to do, and a loop behind it with the test
+at its end ([example](../examples/loops-behind-a-check/README.md)). A run without a step never gets to such a loop. So
+if a side can return without its loop, the sides first meet when one step is done. That side meets the other at the
+branch at the end of its rounds, and a side that always gets to its loop meets it at the start of the next round. The
+proof then has one more lemma, `idle`: if there is no step to do, both sides return and agree. The `start` lemma goes up
+to the end of the first step, and the other two are the same as without a check.
+
+The search then starts both loops from states in which the statement holds, with any values in the registers that it
+does not fix, and drops each part that one step breaks. The proof has a `start`, a `round` and a `finish` lemma, and the
 verdict joins them with `Returns.together`. The tactic proof follows the instructions with the step lemmas of
-[`Loops.lean`](../Matchmark/Prove/Loops.lean) and closes each goal with `simp` and `bv_omega`. If Lean refuses a part
-of the statement, the search drops it and tries again. The other proof asks the solver three questions, one for each
-lemma, and Lean checks the three answers. Test runs can agree on something that is false, such as that a register stays
-0 which only one rare word in memory changes. The solver then names a state that breaks it. The search goes one step
-from there, drops the parts that are false afterwards, and keeps the state: each later statement has to hold there
-before the solver is asked again. [The design](design/beyond-straight-line.md#loops-without-a-known-limit) says
-more.
+[`Loops.lean`](../Matchmark/Prove/Loops.lean) and closes each goal with `simp` and `bv_omega`. If Lean refuses a part of
+the statement, the search drops it and tries again. The other proof asks the solver one question for each lemma, and
+Lean checks the answers. Test runs can agree on something that is false, such as that a register stays 0 which only one
+rare word in memory changes. The solver then names a state that breaks it. The search goes one step from there, drops
+the parts that are false afterwards, and keeps the state: each later statement has to hold there before the solver is
+asked again. If this drops the same value from a register on each side, the search asks whether the two are equal: a
+count of the words that are 7 is 0 on both sides in every test run, and the same on both sides in any other run. The
+[design](design/beyond-straight-line.md#loops-without-a-known-limit) says more.
 
 ### Using decisions again
 
@@ -359,7 +366,8 @@ loads and stores of every size, at every address that the claim allows. It learn
 1. It puts the parts of memory that the claim names far from each other, runs both sides and notes each load and
    store. The bytes at these places are now values that it can change, like registers.
 2. It tries zeros, small numbers, the numbers in the code and what the code calculates in its first steps, in
-   registers and in these bytes, then random numbers.
+   registers and in these bytes, then random numbers. A register that has to hold a multiple of a number starts at
+   that number, not at zero, so a loop that goes round so many times comes to its loads and stores.
 3. It also moves a register so that a load or store through it falls on one through another register. This finds
    what is only wrong if two parts overlap. All inputs meet the conditions of the claim, so an `apart` condition
    rules these out.
