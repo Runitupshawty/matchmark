@@ -245,7 +245,10 @@ number is a row, and the solver has to find a contradiction in the clauses and i
 - **At a call.** Both sides call the same function, both stack pointers are known to be a multiple of 16 with enough
   room, and the pairs of rows that have to be the same are goals: `args`, `mayRead`, `gp` and `tp`. Each condition of
   the called function (`assume`) becomes a goal for each side: a calculation with the register gives a row that has to
-  be the row of a constant. Each part of the called function is in the frame on both sides, or at one place in the
+  be the row of a constant. A condition `apart` is no goal: on each side the two parts have to be in the frame or in
+  parts of the compared function, and their places have to show that they share no byte. They do if both are in the
+  frame or behind one register, and do not overlap there, if only one of the two is in the frame, or if a condition of
+  the compared function says it. Each part of the called function is in the frame on both sides, or at one place in the
   parts of the compared function. Two of its parts share the same bytes on both sides, or are known to share none. The
   bytes of each part that is not `fill` are goals, and so is each byte behind another register than `sp` that a side
   has stored to.
@@ -281,10 +284,11 @@ These get no proof:
 - a loop whose rounds nothing limits, because their number depends on the input or on what a called function answers.
   The reason names the branch in the loop,
 - a load or store at an address that comes from memory of the caller or from a called function,
+- a call of a function with a condition `apart` about two pointers of the caller, unless the compared function has a
+  condition that says so. The reason names the condition,
 - a call of a function whose description does not name all memory that the compared function gets, other than `scratch`
   parts and parts at `sp`. The definitions leave open whether this memory is in the stack of only one side, where a call
-  cannot change it. So `g(); return *p;` is not `equivalent` to itself unless the description of `g` names `*p`,
-- a call of a function with a condition `apart`.
+  cannot change it. So `g(); return *p;` is not `equivalent` to itself unless the description of `g` names `*p`.
 
 ## How a claim names a function
 

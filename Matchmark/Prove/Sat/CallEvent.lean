@@ -45,8 +45,8 @@ def Two.renew (results : List Reg) : List Reg → Two → Two
       renew results rest ⟨t.own.put i z, t.other.put i (z + 1), { t.rows with next := z + 2 }, t.ties⟩
 
 /-- The conditions of a called function on both sides, as goals. -/
-def Two.demand (assume : List Cond) (t : Two) : Option (List (Nat × Nat) × Two) :=
-  (t.own.demand t.rows assume).bind fun (left, s) => (t.other.demand s assume).map fun (right, s) =>
+def Two.demand (f : Function) (assume : List Cond) (t : Two) : Option (List (Nat × Nat) × Two) :=
+  (t.own.demand f t.rows assume).bind fun (left, s) => (t.other.demand f s assume).map fun (right, s) =>
     (left ++ right, { t with rows := s })
 
 /-- What has to be the same at a call. -/
@@ -265,28 +265,28 @@ theorem Two.call_holds {bytes : List (Nat × Nat)} (alike : f.Alike S T s₀ t�
         (between.savedRight a has free only)
 
 /-- The rows for the conditions fit, and the conditions hold if the goals are met. -/
-theorem Two.demand_holds {assume : List Cond} {goals : List (Nat × Nat)} (between : t.Between f S T s₀ t₀ vs now wait)
-    (run : t.demand assume = some (goals, t')) :
+theorem Two.demand_holds {assume : List Cond} {goals : List (Nat × Nat)} (alike : f.Alike S T s₀ t₀)
+    (between : t.Between f S T s₀ t₀ vs now wait) (run : t.demand f assume = some (goals, t')) :
     ∃ vs', vs <+: vs' ∧ t'.Between f S T s₀ t₀ vs' now wait ∧ (Met goals vs' →
       (∀ cond ∈ assume, cond.Holds now.regs) ∧ ∀ cond ∈ assume, cond.Holds wait.regs) := by
   obtain ⟨⟨left, s1⟩, run1, run⟩ := Option.bind_eq_some_iff.1 run
   obtain ⟨⟨right, s2⟩, run2, same⟩ := Option.map_eq_some_iff.1 run
   cases same
-  obtain ⟨vs1, le1, sound1, all1⟩ := Half.demand_holds between.holds.own.holds between.holds.rows run1
-  obtain ⟨vs2, le2, sound2, all2⟩ := Half.demand_holds (between.holds.other.holds.mono le1) sound1 run2
+  obtain ⟨vs1, le1, sound1, all1⟩ := Half.demand_holds alike.left between.holds.own between.holds.rows run1
+  obtain ⟨vs2, le2, sound2, all2⟩ := Half.demand_holds alike.right (between.holds.other.mono le1) sound1 run2
   refine ⟨vs2, le1.trans le2, ⟨⟨sound2, between.holds.own.mono (le1.trans le2),
     between.holds.other.mono (le1.trans le2), between.holds.same, between.holds.tied⟩, between.savedLeft, between.savedRight⟩,
     fun met => ⟨all1 fun g hg v v' hv hv' => ?_, all2 fun g hg => met g (List.mem_append_right _ hg)⟩⟩
   exact met g (List.mem_append_left _ hg) v v' (hv.mono le2) (hv'.mono le2)
 
 theorem Two.demand_filled {assume : List Cond} {goals : List (Nat × Nat)} (filled : t.Filled vs)
-    (run : t.demand assume = some (goals, t')) : ∃ vs', vs <+: vs' ∧ t'.Filled vs' := by
+    (run : t.demand f assume = some (goals, t')) : ∃ vs', vs <+: vs' ∧ t'.Filled vs' := by
   obtain ⟨sound, ⟨r, val, own⟩, ⟨q, val', other⟩⟩ := filled
   obtain ⟨⟨left, s1⟩, run1, run⟩ := Option.bind_eq_some_iff.1 run
   obtain ⟨⟨right, s2⟩, run2, same⟩ := Option.map_eq_some_iff.1 run
   cases same
-  obtain ⟨vs1, le1, sound1, _⟩ := Half.demand_holds own sound run1
-  obtain ⟨vs2, le2, sound2, _⟩ := Half.demand_holds (other.mono le1) sound1 run2
+  obtain ⟨vs1, le1, sound1⟩ := Half.demand_filled own sound run1
+  obtain ⟨vs2, le2, sound2⟩ := Half.demand_filled (other.mono le1) sound1 run2
   exact ⟨vs2, le1.trans le2, sound2, ⟨r, val, own.mono (le1.trans le2)⟩, ⟨q, val', other.mono (le1.trans le2)⟩⟩
 
 /-- The rows of a call can always be filled. -/

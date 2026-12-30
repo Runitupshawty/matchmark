@@ -44,7 +44,7 @@ def Two.event (c : Calls.Claim) (t : Two) (way : Way) (goals : List (Nat × Nat)
     (t.rows.under way.guard (bytes ++ t.returned c.function z z') goals).map fun (goals, s) => ⟨goals, s, plan⟩
   | .call g back, .call g' back' =>
     if g = g' then
-      (t.demand g.assume).bind fun (conditions, t) =>
+      (t.demand c.function g.assume).bind fun (conditions, t) =>
       (t.call c.function g).bind fun (bytes, after) =>
       (after.rows.under way.guard (bytes ++ (conditions ++ t.asked g)) goals).bind fun (goals, s) =>
         bif g.returns then
@@ -283,7 +283,7 @@ theorem Two.event_shows {c : Calls.Claim} {p q : Where} {P Q : Point} {go : Wher
     · rename_i same
       cases same
       obtain ⟨⟨asked, t3⟩, run3, run⟩ := Option.bind_eq_some_iff.1 run
-      obtain ⟨vs1, le1, both, conditions⟩ := Two.demand_holds between run3
+      obtain ⟨vs1, le1, both, conditions⟩ := Two.demand_holds alike between run3
       obtain ⟨⟨bytes, after⟩, called, run⟩ := Option.bind_eq_some_iff.1 run
       obtain ⟨⟨all, s⟩, guarded, run⟩ := Option.bind_eq_some_iff.1 run
       have goesOn (h : g.returns = true) : ∃ p3 q3,
