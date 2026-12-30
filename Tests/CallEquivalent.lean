@@ -54,6 +54,18 @@ def seven (cond : Cond) : Calls.Claim := claim { f with args := [10#5], results 
      0x00008067#32]
   [{ gNumber with assume := [cond] }]
 
+/-- `return g(x * y * z);` and `return g(x * (y * z));` -/
+def threeFactors : Calls.Claim := claim { f with args := [10#5, 11#5, 12#5], results := [10#5] }
+  [0xff010113#32, 0x00112623#32, 0x02b50533#32, 0x02c50533#32, 0x7f1010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [0xff010113#32, 0x00112623#32, 0x02c585b3#32, 0x02b50533#32, 0x7f1010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+  [gNumber]
+
+/-- `return g(x * y);` where the right side multiplies with this instruction in place of `mul a0, a0, a1` -/
+def timesOther (product : RV32.Word) (left : RV32.Word := 0x02b50533#32) : Calls.Claim :=
+  claim { f with args := [10#5, 11#5], results := [10#5] }
+    [0xff010113#32, 0x00112623#32, left, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
+    [0xff010113#32, 0x00112623#32, product, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32] [gNumber]
+
 /-- `return g(x & 15);` with an `and` and with two shifts, where `g` has a condition -/
 def lowBits (cond : Cond) : Calls.Claim := claim { f with args := [10#5], results := [10#5] }
   [0xff010113#32, 0x00112623#32, 0x00f57513#32, 0x7f5010ef#32, 0x00c12083#32, 0x01010113#32, 0x00008067#32]
@@ -168,6 +180,12 @@ def table : List (String × Calls.Claim × Expected) := [
   ("g adds 1 and g adds 2", withCode, .difference),
   ("a0 = 7 for g(7)", seven (.eq 10#5 7#32), .proof),
   ("a0 = 8 for g(7)", seven (.eq 10#5 8#32), .reason "the condition a0 = 0x00000008 of g on the left side"),
+  ("g(x * y) and g(y * x)", timesOther 0x02a58533#32, .proof),
+  ("g(x * y) and g(x + y)", timesOther 0x00b50533#32, .difference),
+  ("g(x / y) and g(y / x)", timesOther 0x02a5c533#32 (left := 0x02b54533#32), .reason "The code multiplies or divides"),
+  ("g(x * y) and g(y * x), where g is only for numbers below 16", { timesOther 0x02a58533#32 with
+    calls := [{ gNumber with assume := [.below 10#5 16#32] }] }, .reason "of g on the left side"),
+  ("g(x * y * z) and g(x * (y * z))", threeFactors, .reason "The code multiplies or divides"),
   ("a0 below 16 for g(x & 15)", lowBits (.below 10#5 16#32), .proof),
   ("a0 below 15 for g(x & 15)", lowBits (.below 10#5 15#32), .reason "a0 below 0x0000000f (unsigned) of g"),
   ("a0 a multiple of 8 for g(8 * x)", timesEight (.multipleOf 10#5 8), .proof),

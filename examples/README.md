@@ -105,6 +105,7 @@ Some examples use instructions that the model does not cover. Their truth is wha
 | [min-signed](min-signed/) | RV32I | equivalent | equivalent | Signed minimum using masks. |
 | [missing-ret](missing-ret/) | RV32I | unknown | unknown | Neither instruction sequence returns in the model. |
 | [multiple-of-four](multiple-of-four/) | RV32I | equivalent | equivalent | The lowest two bits of a multiple of 4. |
+| [multiply-optimization-levels](multiply-optimization-levels/) | RV32IM | equivalent | equivalent | A product, and ten times a number: with shifts and sums, and with a second multiplication. |
 | [negate](negate/) | RV32I | equivalent | equivalent | Two ways to negate a word. |
 | [negatives-to-zero](negatives-to-zero/) | RV32I | equivalent | equivalent | A C loop that writes 0 over negative words, at `-O1` and `-O2`, with a branch and a store in each loop. |
 | [nonzero](nonzero/) | RV32I | equivalent | equivalent | Test whether a word is nonzero. |

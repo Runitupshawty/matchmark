@@ -32,6 +32,23 @@ def memoryObstacle (c : Claim) : Instr → Option String
   | .load .. | .store .. => if c.memory.isEmpty then some "uses memory, and the claim names none" else none
   | _ => none
 
+/-- Whether an instruction multiplies or divides -/
+def Op.multiplies : Op → Bool
+  | .mul | .mulh | .mulhsu | .mulhu | .div | .divu | .rem | .remu => true
+  | _ => false
+
+/--
+What to add if a SAT solver names an input that shows no difference: for code that multiplies or divides, the clauses
+do not say what the result is. Empty for other code.
+-/
+def productNote (code : List Encoded) : String :=
+  if code.any fun word => match word.decode with
+    | some (.reg op ..) => Op.multiplies op
+    | _ => false
+  then " The code multiplies or divides, and the SAT solver knows little about the result: mainly that the same two " ++
+    "numbers give the same."
+  else ""
+
 /-- Why no reachable path returns. Both outcomes of a branch are considered. -/
 def codeObstacle (c : Claim) (side : String) (code : List Encoded) : Option String := Id.run do
   let words := code.toArray

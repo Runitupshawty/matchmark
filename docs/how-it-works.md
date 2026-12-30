@@ -41,8 +41,8 @@ The *judge* is the part that has a proposed proof checked. If the same claim got
 
    If there is no proof, the answer is `unknown` and says what was in the way. The solver may have found no
    answer in the time allowed, or it found one and Lean did not get through its steps in time. Or the code
-   gets to an instruction that the model does not cover, or to one that multiplies or divides. It is then
-   named with an input that leads there.
+   gets to an instruction that the model does not cover. It is then named with an input that leads there. For code
+   that multiplies or divides, the solver may name an input that shows no difference.
 3. The proof is exported to a file (`Prove/Workshop.lean`). From here on it is only data.
 4. **The statement is written down** once more from the claim (`Trusted/Challenge.lean`), in a fresh
    folder with only the trusted files (`Trusted/Project.lean`). Nothing of the search gets there but
@@ -166,10 +166,6 @@ large `r` can be, so the search works it out:
 Then the solver is told that the highest bits of `r` are zero, here all but the lowest four. This counts only if no sum
 on the way is too large for 32 bits and no difference is negative. The limits themselves show that too.
 
-There are no clauses for the eight instructions that multiply or divide. The search gets past one only
-if it can calculate the result right away from numbers that are the same in every run
-([planned](../tasks/prove-products.md): proofs for the simple cases).
-
 Code with branches is followed along all its ways. Each way has a *guard*, a bit that is one if the run
 goes there. A branch makes two ways out of one. Where two ways meet, they become one again: a register
 that is in different rows on them gets a new row, which holds the number of the way that the run took. The
@@ -177,6 +173,30 @@ search goes on at the first instruction in the code that a way has got to, so bo
 before the code behind it is looked at. In the end they have all met behind the last instruction.
 A way that has not is part of the clause about the results: they differ somewhere, or the run is still on
 this way.
+
+### Products and quotients
+
+A product of two unknown numbers is too hard for a SAT solver. So for the eight instructions that multiply or divide,
+there are no clauses that say how the result comes about. This is what the search knows about it:
+
+- The same instruction with the same two rows gives the same row. It does not matter what the code does with the result.
+  For `mul`, `mulh` and `mulhu`, the two rows may be swapped.
+- `mul` with a constant has a total, like a sum: ten times `x` is ten times the row of `x`, whether it comes from `mul`
+  or from shifts and sums.
+- `mul` with a power of two is a shift to the left, `divu` a shift to the right, and `remu` keeps the lowest bits.
+- If both numbers are the same in every run, so is the result.
+
+For any other result, the solver may choose what it likes. That can only make a proof fail: if there is a contradiction
+for every number, there is one for the right number too. But the solver may name an input for which only its own choice
+makes a difference. A run with this input shows that, and the answer is `unknown`. This happens if
+
+- the two numbers are the same, but in different rows, as in `(a + b) * c` with another way to add `a` and `b` that only
+  the solver sees through,
+- the products are grouped differently, as in `a * b * c` and `a * (b * c)`, or in `(a + b) * c` and `a * c + b * c`,
+- the result depends on some bits of a product, as with the lowest bit of `a * b`
+  ([planned](../tasks/bits-of-products.md) for products with a constant), or
+- a division became a multiplication, which compilers do if the divisor is a constant
+  ([planned](../tasks/divisions-by-constants.md)).
 
 ### Loops
 
@@ -208,9 +228,9 @@ rounds, the solver names it. It becomes a test run too, and the search starts ag
 which parts of memory are apart. So if the named input breaks such a condition, the search moves the parts to
 other addresses first and leaves the other registers alone.
 
-The same goes for a way that leads to an instruction that the model does not cover, to one that multiplies or
-divides, or to a load or store that the search does not follow. If no test run takes it, it is given up, and the
-solver has to show that no input takes it. A branch that can lead out of the code is followed both ways, and the way
+The same goes for a way that leads to an instruction that the model does not cover, or to a load or store that the
+search does not follow. If no test run takes it, it is given up, and the solver has to show that no input takes it.
+A branch that can lead out of the code is followed both ways, and the way
 out is given up at once. If a test run or an input that the solver names leaves the code there, the answer is
 `unknown` and says so.
 

@@ -387,6 +387,81 @@ def constants : List (String × Claim) :=
     let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
     (s!"{w.toHex} of -20 and -6", claim [0xfec00513#32, 0xffa00593#32, w] [result, 0xffa00593#32])
 
+/-- `mul a0, a0, a1` and the seven other instructions, against themselves -/
+def sameProducts : List (String × Claim) := (List.range 8).map fun funct3 =>
+  let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
+  (s!"{w.toHex} against itself", claim [w] [w])
+
+/-- Products, quotients and remainders of numbers that the solver knows nothing about, and of constants -/
+def withProducts : List (String × Claim) := [
+  -- `mul a0, a0, a1; add a0, a0, a2` against `mul a0, a1, a0; add a0, a2, a0`
+  ("a product in the other order, and a sum", claim [0x02b50533#32, 0x00c50533#32] [0x02a58533#32, 0x00a60533#32]),
+  ("`mulh` in the other order", claim [0x02b51533#32] [0x02a59533#32]),
+  ("`mulhu` in the other order", claim [0x02b53533#32] [0x02a5b533#32]),
+  -- `mul a2, a0, a1; sub a0, a0, a1` against the same in the other order, with another register between
+  ("other code around a product", claim [0x02b50633#32, 0x40b50533#32]
+    [0x40b506b3#32, 0x02a58633#32, 0x00068513#32] (mayDiffer := [13#5])),
+  -- `beqz a0, 1f; mul a0, a0, a1; 1:`
+  ("a product on one of two ways", claim [0x00050463#32, 0x02b50533#32] [0x00050463#32, 0x02a58533#32]),
+  -- `li a1, 10; mul a0, a0, a1` against `slli a1, a0, 3; slli a0, a0, 1; add a0, a0, a1`
+  ("ten times a number", claim [0x00a00593#32, 0x02b50533#32] [0x00351593#32, 0x00151513#32, 0x00b50533#32]
+    (mayDiffer := [11#5])),
+  ("a number times ten", claim [0x00a00593#32, 0x02a58533#32] [0x00351593#32, 0x00151513#32, 0x00b50533#32]
+    (mayDiffer := [11#5])),
+  -- `li a1, -1; mul a0, a0, a1` against `neg a0, a0`
+  ("a product with -1", claim [0xfff00593#32, 0x02b50533#32] [0xfff00593#32, 0x40a00533#32]),
+  -- `li a1, 8`, and an instruction for `a0` and `a1` against `slli a0, a0, 3`, `srli a0, a0, 3` or `andi a0, a0, 7`
+  ("a product with 8", claim [0x00800593#32, 0x02b50533#32] [0x00800593#32, 0x00351513#32]),
+  ("8 times a number", claim [0x00800593#32, 0x02a58533#32] [0x00800593#32, 0x00351513#32]),
+  ("an eighth", claim [0x00800593#32, 0x02b55533#32] [0x00800593#32, 0x00355513#32]),
+  ("what a division by 8 leaves over", claim [0x00800593#32, 0x02b57533#32] [0x00800593#32, 0x00757513#32]),
+  -- `li a1, 1`
+  ("a division by 1", claim [0x00100593#32, 0x02b55533#32] [0x00100593#32]),
+  ("what a division by 1 leaves over", claim [0x00100593#32, 0x02b57533#32] [0x00100593#32, 0x00000513#32]),
+  -- `li a1, 0`
+  ("a product with 0", claim [0x00000593#32, 0x02b50533#32] [0x00000593#32, 0x00000513#32]),
+  -- `lui a1, 0x80000`, and `slli a0, a0, 31`, `srli a0, a0, 31` or `slli a0, a0, 1; srli a0, a0, 1`
+  ("a product with 2 ^ 31", claim [0x800005b7#32, 0x02b50533#32] [0x800005b7#32, 0x01f51513#32]),
+  ("a division by 2 ^ 31", claim [0x800005b7#32, 0x02b55533#32] [0x800005b7#32, 0x01f55513#32]),
+  ("what a division by 2 ^ 31 leaves over", claim [0x800005b7#32, 0x02b57533#32]
+    [0x800005b7#32, 0x00151513#32, 0x00155513#32])]
+
+/-- Products, quotients and remainders that are not the same -/
+def otherProducts : List (String × Claim) := [
+  ("`mulhsu` in the other order", claim [0x02b52533#32] [0x02a5a533#32]),
+  ("`div` in the other order", claim [0x02b54533#32] [0x02a5c533#32]),
+  ("`rem` in the other order", claim [0x02b56533#32] [0x02a5e533#32]),
+  ("`div` against `divu`", claim [0x02b54533#32] [0x02b55533#32]),
+  ("`rem` against `remu`", claim [0x02b56533#32] [0x02b57533#32]),
+  ("`mulh` against `mulhu`", claim [0x02b51533#32] [0x02b53533#32]),
+  ("`mul` against `mulhu`", claim [0x02b50533#32] [0x02b53533#32]),
+  -- `mul a0, a0, a2`
+  ("two different products", claim [0x02b50533#32] [0x02c50533#32]),
+  -- `li a1, 8; div a0, a0, a1` against `srli a0, a0, 3`
+  ("a signed division by 8 and a shift", claim [0x00800593#32, 0x02b54533#32] [0x00800593#32, 0x00355513#32]),
+  -- `srli a0, a0, 2`, `slli a0, a0, 2` and `andi a0, a0, 3`
+  ("an eighth and a quarter", claim [0x00800593#32, 0x02b55533#32] [0x00800593#32, 0x00255513#32]),
+  ("8 times a number and 4 times", claim [0x00800593#32, 0x02b50533#32] [0x00800593#32, 0x00251513#32]),
+  ("what a division by 8 leaves over, and one by 4", claim [0x00800593#32, 0x02b57533#32]
+    [0x00800593#32, 0x00357513#32]),
+  -- `li a1, 12; mul a0, a0, a1` against the code for 10
+  ("12 times a number and 10 times", claim [0x00c00593#32, 0x02b50533#32]
+    [0x00351593#32, 0x00151513#32, 0x00b50533#32] (mayDiffer := [11#5])),
+  -- `li a1, 0; divu a0, a0, a1` against `li a0, 0`, and `remu` against the same
+  ("a division by 0 and 0", claim [0x00000593#32, 0x02b55533#32] [0x00000593#32, 0x00000513#32]),
+  ("what a division by 0 leaves over, and 0", claim [0x00000593#32, 0x02b57533#32] [0x00000593#32, 0x00000513#32])]
+
+/-- Products that are the same, but not for the solver -/
+def unclearProducts : List (String × Claim) := [
+  -- `add a0, a0, a1; mul a0, a0, a2` against `mul a0, a0, a2; mul a3, a1, a2; add a0, a0, a3`
+  ("a product of a sum and a sum of products", claim [0x00b50533#32, 0x02c50533#32]
+    [0x02c50533#32, 0x02c586b3#32, 0x00d50533#32] (mayDiffer := [13#5])),
+  -- `mul a0, a0, a1; mul a0, a0, a2` against `mul a3, a1, a2; mul a0, a0, a3`
+  ("a product of three numbers", claim [0x02b50533#32, 0x02c50533#32] [0x02c586b3#32, 0x02d50533#32]
+    (mayDiffer := [13#5])),
+  -- `mul a0, a0, a1; andi a0, a0, 1` against `and a0, a0, a1; andi a0, a0, 1`
+  ("the lowest bit of a product", claim [0x02b50533#32, 0x00157513#32] [0x00b57533#32, 0x00157513#32])]
+
 /-- Claims that do not hold. The solver has to name an input that shows it. -/
 def refuted : List (String × Claim) := [
   ("a byte extension for a halfword", claim aboveNine (extended true) [.signed 10#5 16]),
@@ -564,11 +639,15 @@ def suite : Suite where
       tooLong.flatMap (fun (label, c, words) => group [(label, c)] fun _ outcome => match outcome with
         | .failed reason => words.all (reason.contains ·)
         | _ => false) ++
-      -- the instructions that multiply or divide have no clauses, so not even the same code is settled
-      group ((List.range 8).map fun funct3 =>
-          let w : RV32.Word := .ofNat 32 (0x02b50533 + funct3 * 4096)
-          (s!"{w.toHex} against itself", claim [w] [w])) (fun _ outcome => match outcome with
-        | .failed reason => reason.contains "which multiplies or divides"
+      group (sameProducts ++ withProducts) (fun _ outcome => outcome matches .proved _) ++
+      -- the solver may name an input without a difference, because it knows little about a product
+      group otherProducts (fun _ outcome => outcome matches .different _ | .refuted ..) ++
+      otherProducts.map (fun (label, c) => do
+        let found := (← Different.find c 10000).input
+        return check s!"{label}, with trial runs: {repr found}" (found.any fun input =>
+          shows c input.state searchStepLimit none)) ++
+      group unclearProducts (fun c outcome => match outcome with
+        | .refuted input _ => (Different.simplify c input).isNone
         | _ => false) ++
       -- seven rounds of four steps, and the branch that leaves the loop
       [everyLimit "a loop against a sum" allAtOnce 29] ++

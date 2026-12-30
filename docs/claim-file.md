@@ -95,10 +95,14 @@ processor has. With `"processor": "rv32im"` or `"rv32imc"` the code may use them
 `"rv32ic"` the answer is `unknown` as soon as one of them is anywhere in the code, even where no input gets
 to it.
 
-Matchmark finds and proves differences in code with these instructions. It does not prove that a
-multiplication or division gives the same on both sides, not even for identical code
-([planned](../tasks/prove-products.md)). So when it finds no difference, the answer is `unknown`, unless no
-input gets to such an instruction or both of its numbers are the same in every run.
+Matchmark finds and proves differences in code with these instructions. It proves that two sides do the same if
+
+- both multiply or divide the same two numbers. The two factors of `mul`, `mulh` and `mulhu` may be swapped.
+- one side multiplies by a constant with `mul`, and the other one shifts and adds.
+- one side divides by a power of two with `divu` or `remu`, and the other one has a shift or an `andi`.
+
+The code around it may differ. [How it works](how-it-works.md#products-and-quotients) says why other pairs are
+`unknown`, for example `a * b * c` against `a * (b * c)`, or a division by ten against a multiplication.
 
 ## Code with branches and loops
 

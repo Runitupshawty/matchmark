@@ -219,9 +219,8 @@ private def Run.stuck (c : Claim) (side : String) (code : List Encoded) (w : Wal
       else if leaves i then "which leads out of the code"
       else if let some (base, plus, size, store) := w.access (lines code) then
         if base < 32 then "which " ++ w.noCell c base plus size store else noTable size store
-      -- all other calculations go on, and so do these if both numbers are the same in every run
-      else "which multiplies or divides numbers that depend on the input. " ++
-        "Matchmark cannot prove that such code does the same"
+      -- no run should end here, because all calculations go on
+      else "after which the search does not go on"
   s!"With {Show.input c run.input}, the {side} code gets to instruction {run.index + 1}, {word.toHex}, {why}."
 where
   /-- why no table has the address, which depends on the input -/

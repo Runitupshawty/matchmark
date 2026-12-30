@@ -872,6 +872,8 @@ def suite : Suite where
       -- `c.j` into the middle of a 32-bit instruction whose upper half is `c.jr ra`, against `c.jr ra`
       ("middle.json", ⟨[0xa011#16, 0x80828513#32], [0x8082#16], [], [], [], []⟩),
       ("misaligned.json", misaligned), ("product.json", product), ("quotients.json", quotients),
+      -- `mul a0, a0, a1; andi a0, a0, 1` against `and a0, a0, a1; andi a0, a0, 1`
+      ("lowestBit.json", claim [0x02b50533#32, 0x00157513#32] [0x00b57533#32, 0x00157513#32]),
       -- `sub a0, a0, a1; snez a0, a0` against `li a0, 1`
       ("apart.json",
         { claim [0x40b50533#32, 0x00a03533#32] [0x00100513#32] [.apart memA memB] with memory := [memA, memB] }),
@@ -1056,10 +1058,10 @@ def suite : Suite where
         "With a0 = 0x00000001, all other registers 0, the left code does not return within 4096 steps",
       real "stuck.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, " ++
         "the right code gets to instruction 2, 00000073, which the model does not cover.",
-      real "sometimes.json" "unknown" 2 <| "With a0 = 0x00000001, all other registers 0, " ++
-        "the left code gets to instruction 2, 02b50533, which multiplies or divides numbers that depend on the " ++
-        "input. Matchmark cannot prove that such code does the same.",
-      real "product.json" "unknown" 2 "the left code gets to instruction 1, 02b50533, which multiplies or divides",
+      real "sometimes.json" "equivalent" 0 "",
+      real "product.json" "equivalent" 0 "",
+      real "lowestBit.json" "unknown" 2 <| ". A run with it shows no difference. The code multiplies or divides, and " ++
+        "the SAT solver knows little about the result: mainly that the same two numbers give the same.",
       named "named.json" "equivalent" 0, named "named-differs.json" "different" 1,
       real "loads.json" "unknown" 2 <| "With sp = 0x00002020, a0 = 0x00000001, all other registers 0, all memory 0, " ++
         "the left code gets to instruction 2, 00052503, which loads from the four bytes at a0, and no condition " ++

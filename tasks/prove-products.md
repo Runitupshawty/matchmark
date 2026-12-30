@@ -2,7 +2,7 @@
 title: Prove claims with multiplications and divisions
 milestone: 5
 order: 75
-status: open
+status: done
 needs: multiply-and-divide, reuse-equal-results
 size: medium
 touches: Matchmark/Prove/Sat/Check.lean, Matchmark/Prove/Sat/Solve.lean, Tests/Equivalent.lean, docs/how-it-works.md, docs/roadmap.md, examples

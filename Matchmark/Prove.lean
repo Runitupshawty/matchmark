@@ -59,7 +59,7 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
         s!"other numbers: " ++
         s!"{Show.input { claim with known := [] } input}. With " ++
         "the given numbers, a run shows no difference."
-    else if cells.isEmpty then
+    else if cells.isEmpty && note.isEmpty then
       s!"With {Show.input claim input}, the results differ, but that does not count, because a return " ++
         "address is not a multiple of four."
     else
@@ -70,8 +70,10 @@ private def refutedText (claim : Claim) (input : Input) (cells : List Sat.Cell) 
           let (bytes, have', they) :=
             if cell.word then ("four bytes", "have", "they are") else ("byte", "has", "it is")
           s!" The {bytes} at {cell.text} {have'} to be the same at the end, because no condition says that " ++
-            s!"{they} apart from the {Show.part part}."
-        | none => ""
+            s!"{they} apart from the {Show.part part}." ++ note
+        | none => note
+where
+  note := productNote (claim.left ++ claim.right)
 
 /--
 Looks for a proof of either verdict for about `seconds` at most, using the empty folder `dir` for

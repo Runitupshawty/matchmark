@@ -3,6 +3,7 @@ Copyright 2026 The Matchmark Authors.
 Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import Matchmark.Prove.CallLook
+import Matchmark.Prove.Obstacle
 import Matchmark.Prove.Sat.Solve
 
 /-!
@@ -167,13 +168,15 @@ def ask (w : Workshop) (c : Calls.Claim) (seconds : Nat) : IO (Except Outcome (Q
       | .input rows =>
         match refuted c q rows with
         | .different e => return .error (.different e)
-        | .failed reason => return .error (.failed reason)
+        | .failed reason => return .error (.failed (reason ++ note))
         | .further e =>
           if plan == some q.look.plan then
-            return .error (.failed "The search did not find a run for each way through the code.")
+            return .error (.failed ("The search did not find a run for each way through the code." ++ note))
           plan := some q.look.plan
           trails := trails ++ more c e
   return .error (.failed "The search for proofs did not end.")
+where
+  note := productNote ((c.left ++ c.right).flatMap (·.code))
 
 /-- Looks for a proof for about this long at most. -/
 def prove (w : Workshop) (c : Calls.Claim) (seconds : Nat) : IO Outcome := do

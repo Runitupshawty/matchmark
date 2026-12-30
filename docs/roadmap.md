@@ -117,7 +117,10 @@ At the end of this milestone, Matchmark takes two builds of a program and answer
 - [x] Cover the 16-bit instructions of RISC-V in claims and in compiled files
 - [ ] Take [Armv6-M functions](../tasks/arm-functions-from-elf.md) out of compiled programs
 - [x] Find differences in code that multiplies or divides
-- [ ] Prove that such code [does the same](../tasks/prove-products.md)
+- [x] Prove that such code does the same if both sides multiply or divide the same numbers, or multiply by a constant.
+  Other pairs with [products and quotients](how-it-works.md#products-and-quotients) are `unknown`, among them
+  - [ ] [single bits](../tasks/bits-of-products.md) of a product with a constant, and
+  - [ ] [divisions by a constant](../tasks/divisions-by-constants.md) that a compiler turned into multiplications
 - [ ] Functions that call others. [A call is an event](design/calls.md): in
   [claim files](../tasks/calls-in-claim-files.md), with [differences](../tasks/find-call-differences.md),
   [proofs](../tasks/prove-calls.md), [claims from compiled programs](../tasks/calls-from-elf.md), with

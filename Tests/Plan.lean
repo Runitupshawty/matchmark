@@ -75,7 +75,9 @@ def planned : List (String × Claim × List Input × List Nat × List Nat) := [
     [1, 1], [1]),
   -- `mul a0, a0, a1`
   ("a product of two numbers that the claim fixes", claim [0x02b50533#32] [] [.eq 10#5 2#32, .eq 11#5 3#32],
-    [{ registers := [(10#5, 2#32), (11#5, 3#32)] }], [2], [1])]
+    [{ registers := [(10#5, 2#32), (11#5, 3#32)] }], [2], [1]),
+  ("a product of a number that the claim fixes and another one", claim [] [0x02b50533#32] [.eq 10#5 2#32],
+    [{ registers := [(10#5, 2#32)] }], [1], [2])]
 
 /-- There is no plan, and the reason has these words in it. -/
 def refused : List (String × Claim × List Input × List String) := [
@@ -99,9 +101,6 @@ def refused : List (String × Claim × List Input × List String) := [
   ("a run to a load in memory that the claim names", withMemory (claim [] [0x00052503#32]), [{}],
     ["the right code gets to instruction 1, 00052503, which loads from the four bytes at a0, and no condition " ++
       "says that this is a multiple of 4"]),
-  -- `mul a0, a0, a1`, where the claim fixes one of the two numbers
-  ("a run to a product", claim [] [0x02b50533#32] [.eq 10#5 2#32], [{ registers := [(10#5, 2#32)] }],
-    ["the right code gets to instruction 1, 02b50533, which multiplies or divides numbers that depend on the input"]),
   -- `add a0, a0, a1`, and no `ret`
   ("a run past the end", { swapped with left := [0x00b50533#32] }, [{}],
     ["the left code gets to instruction 1, 00b50533, which leads out of the code"]),
