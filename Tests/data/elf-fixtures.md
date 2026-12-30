@@ -488,6 +488,111 @@ rare.cold:
 .size rare.cold,.-rare.cold
 ```
 
+`elf-never-old.elf` and `elf-never-new.elf` have functions that never return, and functions that call them. They are
+linked with `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,stop`, and `-Wa,--defsym,NEW=0` or
+`-Wa,--defsym,NEW=1` respectively, from:
+
+```asm
+.macro function name
+.globl \name
+.type \name,@function
+\name:
+.endm
+.macro finish name
+.size \name,.-\name
+.endm
+.text
+# never returns: a loop
+function stop
+.if NEW
+  nop
+.endif
+1: j 1b
+finish stop
+# never returns, and its last instruction is a call that shows it
+function halt
+  addi a0,a0,1
+  jal stop
+finish halt
+# each calls the other one, and neither returns
+function ping
+  addi a0,a0,1
+  jal pong
+finish ping
+function pong
+  jal ping
+finish pong
+# returns on one path only
+function maybe
+  beqz a0,1f
+  ret
+1: jal stop
+finish maybe
+# returns in the new file only
+function changes
+.if NEW
+  ret
+.else
+  j changes
+.endif
+finish changes
+# never returns: the model covers none of these instructions, but a run can only go on behind them
+function passes
+  .word 0x30047073 # csrci mstatus,8
+  .word 0x00c5a52f # amoadd.w a0,a2,(a1)
+  ecall
+  jalr a2
+1: .word 0x10500073 # wfi
+  j 1b
+finish passes
+# it is not known where the jump leads
+function away
+  beqz a0,1f
+  jr a1
+1: j 1b
+finish away
+# the last instruction is a call that can come back
+function ends_maybe
+  addi a0,a0,2
+  jal maybe
+finish ends_maybe
+function ends_changes
+  addi a0,a0,2
+  jal changes
+finish ends_changes
+# calls TARGET with another sp than at the place behind the call, and that place returns a0
+.macro caller name target
+function \name
+  beqz a0,1f
+.if NEW
+  addi a0,a1,1
+  addi sp,sp,-16
+.else
+  addi sp,sp,-16
+  addi a0,a1,1
+.endif
+  jal \target
+1: ret
+finish \name
+.endm
+caller calls_stop stop
+caller calls_halt halt
+caller calls_ping ping
+caller calls_maybe maybe
+caller calls_changes changes
+caller calls_passes passes
+caller calls_away away
+# only the old file has this function, so its code is in the claim
+.if NEW
+caller calls_inner stop
+.else
+function inner
+  jal stop
+finish inner
+caller calls_inner inner
+.endif
+```
+
 `elf-rules-old.elf` and `elf-rules-new.elf` are linked with
 `riscv64-elf-gcc -march=rv32i -mabi=ilp32 -mno-relax -nostdlib -Wl,-e,main` from these sources. `kept`, `wrong` and
 `swapped` keep two registers in a stack frame and store a byte through `a0`; `leaf` has no frame. In the new file

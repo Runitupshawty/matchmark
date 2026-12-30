@@ -515,6 +515,12 @@ def suite : Suite := ⟨"builds", fun _ => do
     state != .same && state != .part "rare"
   -- the last jump of `rare.cold` goes back to `rare`, here to the instruction behind the right one
   let otherPlace := (compare callsOld (callsOld.set! 0x100e 0x40)).toOption.bind (·.lookup "rare")
+  -- a call at the end of the code is the end of it only if the function never comes back in both files
+  let neverOld ← IO.FS.readBinFile "Tests/data/elf-never-old.elf"
+  let neverNew ← IO.FS.readBinFile "Tests/data/elf-never-new.elf"
+  let endsWithCall := ["halt", "ping", "pong", "maybe", "ends_maybe", "ends_changes"].map fun name =>
+    (name, (compare neverOld neverNew).toOption.bind (·.lookup name))
+  let runsOn := Builds.State.uncovered "the code runs on past its last instruction"
   let identical := match compare oldBytes oldBytes with
     | .ok xs => xs.all fun (_, state) => state != .changed && state != .onlyOld && state != .onlyNew
     | .error _ => false
@@ -667,6 +673,9 @@ def suite : Suite := ⟨"builds", fun _ => do
     check "function comparison" ((compare oldBytes newBytes).toOption == some expected),
     check "calls and jumps to the same functions"
       ((compare callsOld callsNew).toOption.map sorted == some (sorted callStates)),
+    check s!"calls at the end of the code: {repr endsWithCall}" (endsWithCall == [("halt", some .same),
+      ("ping", some .same), ("pong", some .same), ("maybe", some .same), ("ends_maybe", some runsOn),
+      ("ends_changes", some runsOn)]),
     check s!"calls to code without a line: {repr ownCalls}" (ownCalls == [
       ("no_code", .uncovered "instruction 4, 6ed030ef, leads out of the function"),
       ("outside_call", .uncovered "instruction 1, 6110306f, leads out of the function")]),

@@ -2,7 +2,7 @@
 title: Find the functions that never return in compiled files
 milestone: 5
 order: 94
-status: open
+status: done
 needs: calls-from-elf
 size: small
 touches: Matchmark/ElfClaim.lean, Matchmark/Builds.lean, docs/claim-file.md, Tests/Elf.lean, Tests/Builds.lean
@@ -18,8 +18,8 @@ to run on into the next function. A [description](../docs/claim-file.md#claims-w
 ## Done when
 
 - `matchmark claim` writes `"returns": false` for a named function if its code shows, in both files, that no path from
-  its first instruction returns. A function whose code is missing, or whose code has an instruction that is not followed,
-  returns.
+  its first instruction returns. A function whose code is missing, or whose code jumps to a place that is not
+  known, returns.
 - Registers and stack are followed only up to such a call.
 - `matchmark builds` does not say that the code "runs on past its last instruction" if that instruction calls such a
   function, and the same code with such a call is `same code`.

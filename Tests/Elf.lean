@@ -63,10 +63,31 @@ private def described (f : Lean.Json) : Except String String := do
   let memory ← parts.mapM fun (m : Lean.Json) => do
     return s!" {← m.getObjValAs? String "at"}+{← m.getObjValAs? Nat "offset"}:{← m.getObjValAs? Nat "bytes"} " ++
       (← m.getObjValAs? String "access")
+  let returns := if ← f.getObjValAs? Bool "returns" then "" else ", never returns"
   return s!"{← f.getObjValAs? String "name"}({← regs "arguments"}|{← regs "mayRead"}) -> {← regs "results"}, " ++
-    s!"stack {← f.getObjValAs? Nat "stack"}{String.join memory}"
+    s!"stack {← f.getObjValAs? Nat "stack"}{String.join memory}{returns}"
 
-/-- Claims about functions with calls: how many instructions each piece of code has, and what the functions say. -/
+/--
+Makes the claims about functions of two files. Each has its name, how many instructions each piece of code has on the
+left and on the right, and what the claim says about it and about those that are only named.
+-/
+private def claims (old new : System.FilePath) (cases : List (String × List Nat × List Nat × List String)) :
+    IO (List Result) :=
+  cases.mapM fun (name, left, right, want) => do
+    let text ← Elf.claim old new name
+    let read : Except String (List Nat × List Nat × List String) := do
+      let claim ← Lean.Json.parse text
+      let sizes (side : String) := do
+        (← claim.getObjValAs? (List Lean.Json) side).mapM fun piece =>
+          return (← piece.getObjValAs? (List String) "code").length
+      let functions := (← claim.getObjVal? "function") :: (← claim.getObjValAs? (List Lean.Json) "calls")
+      return (← sizes "left", ← sizes "right", ← functions.mapM described)
+    let loads ← IO.FS.withTempDir fun dir => do
+      IO.FS.writeFile (dir / "claim.json") text
+      return (← (ClaimFile.loadAny (dir / "claim.json")).toBaseIO).isOk
+    return check s!"claim about {name}: {repr read}" (loads && read.toOption == some (left, right, want))
+
+/-- Claims about functions with calls. -/
 def withCalls : IO Result := do
   let (old, new) := ("Tests/data/elf-calls-old.elf", "Tests/data/elf-calls-new.elf")
   let g := "g(a0|) -> a0, stack 16"
@@ -98,25 +119,49 @@ def withCalls : IO Result := do
     ("uneven", [6], [6], ["uneven(a0 a1|) -> a0, stack 32", "pair(a0|a1) -> a0, stack 0"]),
     -- the second piece is `rare.cold`
     ("rare", [7, 4], [7, 4], ["rare(a0 a1|) -> a0, stack 32", g])]
-  let results ← cases.mapM fun (name, left, right, want) => do
-    let text ← Elf.claim old new name
-    let read : Except String (List Nat × List Nat × List String) := do
-      let claim ← Lean.Json.parse text
-      let sizes (side : String) := do
-        (← claim.getObjValAs? (List Lean.Json) side).mapM fun piece =>
-          return (← piece.getObjValAs? (List String) "code").length
-      let functions := (← claim.getObjVal? "function") :: (← claim.getObjValAs? (List Lean.Json) "calls")
-      return (← sizes "left", ← sizes "right", ← functions.mapM described)
-    let loads ← IO.FS.withTempDir fun dir => do
-      IO.FS.writeFile (dir / "claim.json") text
-      return (← (ClaimFile.loadAny (dir / "claim.json")).toBaseIO).isOk
-    return check s!"claim about {name}: {repr read}" (loads && read.toOption == some (left, right, want))
+  let results ← claims old new cases
   let refused ← Cli.respond ["claim", old, new, "--function", "nowhere"]
   let withoutCalls ← Elf.claim old new "sum"
   return .all <| results ++ [
     check s!"a call to no function: {refused.1}" (refused.2 == 3 && refused.1.contains
       "elf-calls-old.elf: the call at 0x000011fc leads to 0x0000124c, where no function begins"),
     check "code without calls gets no format 3" (withoutCalls.contains "\"format\": 2")]
+
+/--
+Claims about code that calls functions that never return, or that do so only on one path or in one file. Each caller
+lowers `sp` in front of the call. Behind it is an instruction that a branch gets to without that, and which returns
+`a0`: so a claim that follows the way behind the call has a result, and cannot tell how much stack there is.
+-/
+def withoutReturn : IO (List Result) :=
+  claims "Tests/data/elf-never-old.elf" "Tests/data/elf-never-new.elf" [
+    ("calls_stop", [5], [5], ["calls_stop(a0 a1|) -> a0, stack 16", "stop(|) -> , stack 0, never returns"]),
+    ("calls_halt", [5], [5], ["calls_halt(a0 a1|) -> a0, stack 16", "halt(a0|) -> , stack 0, never returns"]),
+    -- `ping` and `pong` call each other
+    ("calls_ping", [5], [5], ["calls_ping(a0 a1|) -> a0, stack 4112", "ping(a0|) -> , stack 4096, never returns"]),
+    ("calls_maybe", [5], [5], ["calls_maybe(a0 a1|) -> a0, stack 4096", "maybe(a0|) -> a0, stack 0"]),
+    -- it returns in the new file only
+    ("calls_changes", [5], [5], ["calls_changes(a0 a1|) -> a0, stack 4096", "changes(|a0) -> a0, stack 0"]),
+    -- it ends in a loop, behind instructions outside of the model
+    ("calls_passes", [5], [5], ["calls_passes(a0 a1|a2 a3 a4 a5 a6 a7) -> a0, stack 4112",
+      "passes(|a0 a1 a2 a3 a4 a5 a6 a7) -> , stack 4096, never returns"]),
+    -- one path ends in a loop, and the other one in a jump through a register
+    ("calls_away", [5], [5], ["calls_away(a0 a1|a2 a3 a4 a5 a6 a7) -> a0, stack 4112",
+      "away(a0|a1 a2 a3 a4 a5 a6 a7) -> a0, stack 4096"]),
+    -- the old one calls `inner`, which only the old file has, and that calls `stop`
+    ("calls_inner", [5, 1], [5], ["calls_inner(a0 a1|) -> a0, stack 16", "stop(|) -> , stack 0, never returns"])]
+
+/-- Instructions outside of the model behind which a function goes on for certain, and others. -/
+def passed : List Result :=
+  let whichOf (codes : List RV32.Encoded) := (codes.filter Elf.isPassed).map (·.toHex)
+  -- jalr a2; csrci mstatus,8; csrr a0,mhartid; ecall; wfi; amoadd.w a0,a2,(a1); flw fa0,0(a0); fsw fa0,0(a0);
+  -- fmadd.s fa0,fa0,fa1,fa2; fadd.s fa0,fa0,fa1; c.jalr a2
+  let yes : List RV32.Encoded := [0x000600e7#32, 0x30047073#32, 0xf1402573#32, 0x00000073#32, 0x10500073#32,
+    0x00c5a52f#32, 0x00052507#32, 0x00a52027#32, 0x60b57543#32, 0x00b57553#32].map .word ++ [.half 0x9602#16]
+  -- jr a2; ret; jalr t0,a2; ebreak; mret; sret; c.jr a2; c.ebreak; c.add a2,a1
+  let no : List RV32.Encoded := [0x00060067#32, 0x00008067#32, 0x000602e7#32, 0x00100073#32, 0x30200073#32,
+    0x10200073#32].map .word ++ [.half 0x8602#16, .half 0x9002#16, .half 0x962e#16]
+  [check s!"a function goes on behind them: {whichOf yes}" (whichOf yes == yes.map (·.toHex)),
+    check s!"it perhaps does not go on behind them: {whichOf no}" (whichOf no == [])]
 
 def suite : Suite := ⟨"Elf", fun _ => do
   let fileM ← IO.FS.readBinFile "Tests/data/elf-m.o"
@@ -290,7 +335,8 @@ def suite : Suite := ⟨"Elf", fun _ => do
     | .error e => e.contains "no function"
     | .ok _ => false
   let calls ← withCalls
-  return .all <| frames ++ [
+  let withoutReturn ← withoutReturn
+  return .all <| frames ++ passed ++ withoutReturn ++ [
     calls,
     check "header error precedes damaged attributes" headerBeforeAttributes,
     check "attributes m" ((Elf.attributesMultiply handM).toOption == some true),
