@@ -11,12 +11,13 @@ import Matchmark.Elf
 Code that calls other functions gets one of format 3: a function that both files have is only named, and the code of
 the others becomes a part of the claim.
 
-What a function reads, returns and needs of the stack is found by following its instructions, in three steps:
+What a function reads, returns and needs of the stack is found by following its instructions, in four steps:
 
-1. `Program.body` finds the instructions of a function and where each leads.
-2. `Body.offsets` follows the addresses in the stack from the first instruction on, and `Body.live` follows the
+1. `Places.body` finds the instructions of a function and where each leads.
+2. `neverReturn` finds the functions that never come back. Nothing behind a call of one of them is followed.
+3. `Body.offsets` follows the addresses in the stack from the first instruction on, and `Body.live` follows the
    registers that are read back to it.
-3. `Program.known` does so for all functions that can be reached, until nothing changes.
+4. `Known.of` does so for all functions that can be reached, until nothing changes.
 
 No verdict rests on this file: an answer is about the claim file, and `matchmark show` prints what it says.
 `docs/claim-file.md` describes the result.
@@ -92,8 +93,8 @@ inductive Way
   /-- in the function that begins at this address, and then at this line. A jump to a function has no such line. -/
   | call (address : Nat) (back : Option Nat)
   | ret
-  /-- somewhere that is not followed -/
-  | lost
+  /-- somewhere that is not followed. With a line, the function can only go on there. -/
+  | lost (back : Option Nat)
   deriving Repr
 
 /-- An instruction of a function. -/
@@ -132,6 +133,19 @@ def effect (code : Encoded) (decoded : Option RV32.Instr) : RegSet × RegSet × 
     | .half _ => (0, 0, false)
 
 /--
+If the function can only go on right behind an instruction outside of the model, whatever else that does: the call of a
+function whose address is in a register, `ecall`, `wfi`, and those for control registers, atomic memory access and
+floating point.
+-/
+def isPassed : Encoded → Bool
+  | .half h => h &&& 0xf07f#16 == 0x9002#16 && h != 0x9002#16
+  | .word w =>
+    let opcode := w &&& 0x7f#32
+    w &&& 0x7fff#32 == 0x00e7#32 || w == 0x00000073#32 || w == 0x10500073#32 ||
+      (opcode == 0x73#32 && w &&& 0x3000#32 != 0) ||
+      [0x07#32, 0x27#32, 0x2f#32, 0x43#32, 0x47#32, 0x4b#32, 0x4f#32, 0x53#32].contains opcode
+
+/--
 Makes the lines of a function from its pieces of code. `isFunction` says if a function begins at an address.
 -/
 def Body.of (pieces : List Calls.Piece) (isFunction : Nat → Bool) : Body := Id.run do
@@ -152,8 +166,8 @@ def Body.of (pieces : List Calls.Piece) (isFunction : Nat → Bool) : Body := Id
     let next := index[address + code.size]?
     let jump (target : Nat) : Way := match index[target]? with
       | some line => .to line
-      | none => if isFunction target then .call target none else .lost
-    let behind : Way := next.elim .lost .to
+      | none => if isFunction target then .call target none else .lost none
+    let behind : Way := next.elim (.lost none) .to
     let mut ways := if goesOn then [behind] else []
     match decoded, Calls.callOffset code with
     | some (.branch _ _ _ offset), _ => ways := [behind, jump (away address offset)]
@@ -164,9 +178,9 @@ def Body.of (pieces : List Calls.Piece) (isFunction : Nat → Bool) : Body := Id
       let target := away address offset
       if isFunction target || starts.contains target then ways := [.call target next]
       else
-        ways := [.lost]
+        ways := [.lost none]
         astray := (address, target) :: astray
-    | none, none => unless goesOn do ways := [.lost]
+    | none, none => unless goesOn do ways := [.lost (if isPassed code then next else none)]
     lines := lines.push { address, code, decoded, reads, writes, ways }
   return { pieces, lines, astray := astray.reverse }
 
@@ -321,7 +335,7 @@ def Body.live (body : Body) (offsets : Array (Option Offsets)) (summary : Nat �
         after := after.or <| match way with
           | .to next => live[next]?.getD {}
           | .ret => { returned := resultRegs }
-          | .lost => lost
+          | .lost _ => lost
           | .call address back =>
             let called := (summary address).live
             let later := afterCall live back
@@ -367,12 +381,44 @@ def unknownStack : Nat := 4096
 def Line.calls (line : Line) : List (Nat × Option Nat) :=
   line.ways.filterMap fun | .call address back => some (address, back) | _ => none
 
+/--
+If a path from the first instruction returns. `returns` says it for the functions that are called, and a path that gets
+to a place that is not known counts as one that does.
+-/
+def Body.returns (body : Body) (returns : Nat → Bool) : Bool := Id.run do
+  let mut seen := Array.replicate body.lines.size false
+  let mut todo := [0]
+  -- a line is followed once, and adds at most two places
+  for _ in [0:2 * body.lines.size + 1] do
+    let index :: rest := todo | break
+    todo := rest
+    if seen[index]? == some true then continue
+    let some line := body.lines[index]? | return true
+    seen := seen.set! index true
+    for way in line.ways do
+      match way with
+      | .to next | .lost (some next) => todo := next :: todo
+      | .ret | .lost none => return true
+      | .call address back => if returns address then
+          let some next := back | return true
+          todo := next :: todo
+  return false
+
+/-- The body without the ways that go on after a call of a function that never returns: such a call is like a jump. -/
+def Body.upTo (body : Body) (never : Std.HashSet Nat) : Body :=
+  { body with lines := body.lines.map fun line => { line with ways := line.ways.map fun
+      | .call address back => .call address (if never.contains address then none else back)
+      | way => way } }
+
 /-- A body, with what is known about its registers. -/
 structure Followed where
   body : Body
   offsets : Array (Option Offsets)
 
-def Body.follow (body : Body) : Followed := ⟨body, body.offsets⟩
+/-- Follows a body up to the calls of functions that never return. -/
+def Body.follow (body : Body) (never : Std.HashSet Nat) : Followed :=
+  let body := body.upTo never
+  ⟨body, body.offsets⟩
 
 /-- The words of the stack of its caller that a function uses, itself or through the functions that it calls. -/
 def Followed.words (f : Followed) (summary : Nat → Summary) : List Nat := Id.run do
@@ -396,7 +442,7 @@ def Followed.words (f : Followed) (summary : Nat → Summary) : List Nat := Id.r
 
 /-- The least stack that a function needs, if each function that it calls needs what `need` says. -/
 def Followed.stack (f : Followed) (need : Nat → Nat) (strict : Bool) : Nat := Id.run do
-  let isLost := strict && f.body.lines.any (·.ways.any fun | .lost => true | _ => false)
+  let isLost := strict && f.body.lines.any (·.ways.any fun | .lost _ => true | _ => false)
   let own := (lowest f.offsets).elim unknownStack fun low => if isLost then max low unknownStack else low
   let mut most := own
   for (line, known) in f.body.lines.zip f.offsets do
@@ -429,45 +475,68 @@ def stacks (functions : List (Nat × Followed)) (outside : Nat → Nat) (strict 
     known := known.insert address (f.stack need strict)
   return known
 
-/-- A program, with the code of each function, which is read when it is needed. -/
+/-- The code of each function of a file, which is read when it is needed. The key is a section and an address. -/
+abbrev Bodies := Std.HashMap (Nat × Nat) (Thunk (Parse Body))
+
+def Places.bodies (p : Places) : Bodies :=
+  p.at_.fold (init := {}) fun all (space, address) _ =>
+    all.insert (space, address) (Thunk.mk fun _ => p.body space address)
+
+def Bodies.read (bodies : Bodies) (space address : Nat) : Parse Body :=
+  match bodies[(space, address)]? with
+  | some body => body.get
+  | none => throw "no function begins there"
+
+/-- The functions at these addresses and all those that they can call, if their code can be read. -/
+def Bodies.reached (bodies : Bodies) (space : Nat) (roots : List Nat) : List (Nat × Body) := Id.run do
+  let mut seen : Std.HashSet Nat := {}
+  let mut todo := roots
+  let mut found := []
+  for _ in [0:roots.length + bodies.size + 1] do
+    if todo.isEmpty then break
+    let mut next := []
+    for address in todo do
+      if seen.contains address then continue
+      seen := seen.insert address
+      if let .ok body := bodies.read space address then
+        found := (address, body) :: found
+        next := body.lines.foldl (fun next line => line.calls.map (·.1) ++ next) next
+    todo := next
+  return found
+
+/--
+Those of the functions that never return: no path from their first instruction does. A function whose code cannot be
+read returns, and so do those at the addresses `back`, whatever their code shows.
+-/
+def neverReturn (functions : List (Nat × Body)) (back : List Nat := []) : Std.HashSet Nat := Id.run do
+  -- at first none of them returns, and each round but the last finds one that does
+  let mut never := Std.HashSet.ofList ((functions.map (·.1)).filter (!back.contains ·))
+  for _ in [0:functions.length + 1] do
+    let now := never
+    for (address, body) in functions do
+      if never.contains address && body.returns (!now.contains ·) then never := never.erase address
+    if never.size == now.size then break
+  return never
+
+/-- A program, with the code of each function. -/
 structure Program where
   places : Places
   /-- It says that it multiplies or divides. -/
   multiply : Bool
-  bodies : Std.HashMap (Nat × Nat) (Thunk (Parse Followed))
+  bodies : Bodies
 
 def Program.of (f : File) : Parse Program := do
   let places ← Places.of f
-  let multiply ← attributesMultiply f.bytes
-  let bodies := places.at_.fold (init := {}) fun all (space, address) _ =>
-    all.insert (space, address) (Thunk.mk fun _ => (places.body space address).map Body.follow)
-  return { places, multiply, bodies }
-
-def Program.body (p : Program) (space address : Nat) : Parse Followed :=
-  match p.bodies[(space, address)]? with
-  | some body => body.get
-  | none => throw "no function begins there"
+  return { places, multiply := ← attributesMultiply f.bytes, bodies := places.bodies }
 
 /-- What is known about functions, and how much stack each needs. -/
 structure Known where
   summary : Nat → Summary
   stack : Nat → Nat
 
-/-- Describes the functions at these addresses and all those that they can call. -/
-def Program.known (p : Program) (space : Nat) (roots : List Nat) : Known := Id.run do
-  let mut seen : Std.HashSet Nat := {}
-  let mut todo := roots
-  let mut found : List (Nat × Followed) := []
-  for _ in [0:roots.length + p.bodies.size + 1] do
-    if todo.isEmpty then break
-    let mut next := []
-    for address in todo do
-      if seen.contains address then continue
-      seen := seen.insert address
-      if let .ok f := p.body space address then
-        found := (address, f) :: found
-        next := f.body.lines.foldl (fun next line => line.calls.map (·.1) ++ next) next
-    todo := next
+/-- Describes functions, each followed up to the calls of those that never return. -/
+def Known.of (functions : List (Nat × Body)) (never : Std.HashSet Nat) : Known := Id.run do
+  let found := functions.map fun (address, body) => (address, body.follow never)
   -- a function whose code is known starts with nothing, and each round adds what it finds
   let mut all : Std.HashMap Nat Summary := Std.HashMap.ofList (found.map fun (a, _) => (a, {}))
   for _ in [0:200 * found.length + 1] do
@@ -490,7 +559,7 @@ def Program.known (p : Program) (space : Nat) (roots : List Nat) : Known := Id.r
 /-- One side of a claim with calls. -/
 structure Side where
   /-- the compared function and those whose code is part of the claim, by address -/
-  code : List (Nat × Followed)
+  code : List (Nat × Body)
   /-- the functions that are only named, by address -/
   named : List (Nat × String)
 
@@ -504,7 +573,7 @@ private def hex (address : Nat) : String := "0x" ++ (BitVec.ofNat 32 address).to
 
 /-- Collects the code and the names for one side. -/
 def Program.side (p : Program) (other : Places) (space otherSpace address : Nat) : Parse Side := do
-  let mut code : List (Nat × Followed) := []
+  let mut code : List (Nat × Body) := []
   let mut named : List (Nat × String) := []
   let mut todo : List (Nat × Option Nat) := [(address, none)]
   for _ in [0:p.bodies.size + 1] do
@@ -515,28 +584,28 @@ def Program.side (p : Program) (other : Places) (space otherSpace address : Nat)
       if let some name := shared then
         named := named ++ [(target, name)]
         continue
-      let f ← (p.body space target).mapError fun e => match caller with
+      let body ← (p.bodies.read space target).mapError fun e => match caller with
         | some caller => s!"the call at {hex caller} leads to a function without a name of its own in both files, " ++
             s!"at {hex target}, and its code cannot be used: {e}"
         | none => e
-      if let some (from_, to) := f.body.astray.head? then
+      if let some (from_, to) := body.astray.head? then
         throw s!"the call at {hex from_} leads to {hex to}, where no function begins"
-      code := code ++ [(target, f)]
-      for line in f.body.lines do
+      code := code ++ [(target, body)]
+      for line in body.lines do
         for (called, _) in line.calls do next := next ++ [(called, some line.address)]
     todo := next
     if todo.isEmpty then break
   return { code, named }
 
 /--
-The results that count for each function that one side calls: those of `a0` and `a1` that are read afterwards, or that
-the compared function returns. `returned` are its results.
+The results that count for each function that the code of one side calls: those of `a0` and `a1` that are read
+afterwards, or that the compared function returns. `returned` are its results.
 -/
-def Side.results (side : Side) (known : Known) (returned : RegSet) : Std.HashMap Nat RegSet := Id.run do
-  let lives := side.code.map fun (address, f) => (address, f.body, f.body.live f.offsets known.summary {})
+def results (code : List (Nat × Followed)) (known : Known) (returned : RegSet) : Std.HashMap Nat RegSet := Id.run do
+  let lives := code.map fun (address, f) => (address, f.body, f.body.live f.offsets known.summary {})
   let mut wanted : Std.HashMap Nat RegSet := {}
-  if let some (address, _) := side.code.head? then wanted := wanted.insert address returned
-  for _ in [0:2 * side.code.length + 1] do
+  if let some (address, _) := code.head? then wanted := wanted.insert address returned
+  for _ in [0:2 * code.length + 1] do
     let before := wanted
     for (address, body, live) in lives do
       for line in body.lines do
@@ -548,9 +617,9 @@ def Side.results (side : Side) (known : Known) (returned : RegSet) : Std.HashMap
   return wanted
 
 /-- The arguments of a named function that are addresses in the stack of its caller at one of the calls. -/
-def Side.stackAddresses (side : Side) (address : Nat) : RegSet := Id.run do
+def stackAddresses (code : List (Nat × Followed)) (address : Nat) : RegSet := Id.run do
   let mut found : RegSet := 0
-  for (_, f) in side.code do
+  for (_, f) in code do
     for (line, known) in f.body.lines.zip f.offsets do
       if line.calls.any (·.1 == address) then
         for r in List.range' 10 8 do
@@ -568,14 +637,27 @@ def claimWithCalls (name : String) (a b : Program) (l r : Symbol) (left right : 
   let names := ((left.named ++ right.named).map (·.2)).eraseDups
   let named : List (String × Nat × Nat) := names.filterMap fun name => do
     return (name, ← a.places.address spaceA name, ← b.places.address spaceB name)
-  let knownA := a.known spaceA (left.code.map (·.1) ++ named.map (·.2.1))
-  let knownB := b.known spaceB (right.code.map (·.1) ++ named.map (·.2.2))
-  let resultsA := left.results knownA returned
-  let resultsB := right.results knownB returned
+  let functionsA := a.bodies.reached spaceA (left.code.map (·.1) ++ named.map (·.2.1))
+  let functionsB := b.bodies.reached spaceB (right.code.map (·.1) ++ named.map (·.2.2))
+  let mut (neverA, neverB) := (neverReturn functionsA, neverReturn functionsB)
+  -- a named function that returns in one of the files does so in the claim, so in the other file it counts as one too
+  let mut back : List (Nat × Nat) := []
+  for _ in named do
+    let more := (named.map (·.2)).filter fun (x, y) => neverA.contains x != neverB.contains y
+    if more.isEmpty then break
+    back := back ++ more
+    neverA := neverReturn functionsA (back.map (·.1))
+    neverB := neverReturn functionsB (back.map (·.2))
+  let never (x : Nat) := neverA.contains x
+  let (knownA, knownB) := (Known.of functionsA neverA, Known.of functionsB neverB)
+  let codeA := left.code.map fun (address, body) => (address, body.follow neverA)
+  let codeB := right.code.map fun (address, body) => (address, body.follow neverB)
+  let resultsA := results codeA knownA returned
+  let resultsB := results codeB knownB returned
   let calls : List Calls.Function := named.map fun (name, x, y) =>
     let (one, two) := (knownA.summary x, knownB.summary y)
-    let wanted := resultsA[x]?.getD 0 ||| resultsB[y]?.getD 0
-    let anywhere := left.stackAddresses x ||| right.stackAddresses y
+    let wanted := if never x then 0 else resultsA[x]?.getD 0 ||| resultsB[y]?.getD 0
+    let anywhere := stackAddresses codeA x ||| stackAddresses codeB y
     let args := RegSet.without (one.live.read &&& two.live.read &&& argumentRegs) anywhere
     let may := (one.live.read ||| two.live.read ||| one.live.mayRead ||| two.live.mayRead |||
       ((one.live.returned ||| two.live.returned) &&& wanted)) &&& argumentRegs
@@ -584,17 +666,18 @@ def claimWithCalls (name : String) (a b : Program) (l r : Symbol) (left right : 
       mayRead := RegSet.regs (RegSet.without may args)
       results := RegSet.regs wanted
       memory := stackParts (one.words ++ two.words)
-      stack := max (knownA.stack x) (knownB.stack y) }
+      stack := max (knownA.stack x) (knownB.stack y)
+      returns := !never x }
   let need (pick : Nat × Nat → Nat) (address : Nat) : Nat :=
     ((named.zip calls).find? fun ((_, place), _) => pick place == address).elim unknownStack (·.2.stack)
-  let start (side : Side) (known : Known) (pick : Nat × Nat → Nat) : Live × List Nat × Nat :=
-    match side.code with
+  let start (code : List (Nat × Followed)) (known : Known) (pick : Nat × Nat → Nat) : Live × List Nat × Nat :=
+    match code with
     | [] => ({}, [], 0)
     | (address, f) :: _ =>
       ((f.body.live f.offsets known.summary {})[0]?.getD {}, f.words known.summary,
-        (stacks side.code (need pick) false)[address]?.getD unknownStack)
-  let (liveA, wordsA, stackA) := start left knownA (·.1)
-  let (liveB, wordsB, stackB) := start right knownB (·.2)
+        (stacks code (need pick) false)[address]?.getD unknownStack)
+  let (liveA, wordsA, stackA) := start codeA knownA (·.1)
+  let (liveB, wordsB, stackB) := start codeB knownB (·.2)
   let live := liveA.or liveB
   -- only `a0` and `a1` are followed to the end; any other result can be what the caller put there
   let args := ((live.read ||| (live.returned &&& returned)) &&& argumentRegs) ||| RegSet.without returned resultRegs
@@ -606,8 +689,8 @@ def claimWithCalls (name : String) (a b : Program) (l r : Symbol) (left right : 
       results := RegSet.regs returned
       memory := stackParts (wordsA ++ wordsB)
       stack := max stackA stackB }
-    left := left.code.flatMap (·.2.body.pieces)
-    right := right.code.flatMap (·.2.body.pieces)
+    left := left.code.flatMap (·.2.pieces)
+    right := right.code.flatMap (·.2.pieces)
     calls }
   (ClaimFile.fits (a.places.file.compressed || b.places.file.compressed) claim).mapError
     fun e => s!"a claim about these calls would not be valid: {e}"
@@ -660,11 +743,11 @@ def claimOf (left right : System.FilePath) (a b : Program) (name : String) (retu
   let r ← inFile right (b.symbol name)
   let codeA ← inFile left (a.places.file.code l)
   let codeB ← inFile right (b.places.file.code r)
-  let bodyA ← inFile left (a.body (a.places.file.space l) l.address)
-  let bodyB ← inFile right (b.body (b.places.file.space r) r.address)
+  let bodyA ← inFile left (a.bodies.read (a.places.file.space l) l.address)
+  let bodyB ← inFile right (b.bodies.read (b.places.file.space r) r.address)
   let processor := "rv32i" ++ (if a.multiply || b.multiply then "m" else "") ++
     (if a.places.file.compressed || b.places.file.compressed then "c" else "")
-  if bodyA.body.leaves || bodyB.body.leaves then
+  if bodyA.leaves || bodyB.leaves then
     let sideA ← inFile left (a.side b.places (a.places.file.space l) (b.places.file.space r) l.address)
     let sideB ← inFile right (b.side a.places (b.places.file.space r) (a.places.file.space l) r.address)
     return .calls processor (← claimWithCalls name a b l r sideA sideB returned)
