@@ -1,4 +1,4 @@
-# Runs every check of tools/check.sh, in three parts at the same time. `all-green` is the one result
+# Runs every check of tools/check.sh, in parts at the same time. `all-green` is the one result
 # that a change needs. macOS and Windows run weekly and by hand; GitHub has so few Macs that a job
 # sometimes never gets one.
 name: check
@@ -25,7 +25,8 @@ jobs:
       matrix:
         os: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name)
           && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
-        checks: [tests, examples, audit kernel tools links tasks readings skills]
+        checks: [tests-1-of-4, tests-2-of-4, tests-3-of-4, tests-4-of-4, examples,
+          audit kernel tools links tasks readings skills]
         exclude:
           - os: windows-latest
             checks: audit kernel tools links tasks readings skills
