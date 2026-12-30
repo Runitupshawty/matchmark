@@ -365,12 +365,17 @@ to a place of their own.
 *image*, and runs the RISC-V search on it: following all paths (`Sat/Paths.lean`), places and memory
 (`Sat/Place.lean`, `Sat/Memory.lean`, `Sat/Bytes.lean`), lookups in tables, separate parts, loops by rounds and
 loops in step. Each Arm instruction becomes the RISC-V calculations that `Sat/Arm.lean` writes for it and proves
-right in `calculations_run`; a load, a store or a branch becomes the RISC-V instructions that do the same. In the
-image, r0 to r14 are `x2` to `x16`, the flags are in `x17` to `x20` as `flagBit` places them, `x21` and above
-hold values in between, and `x1` holds the target of a return, which the image leaves with `ret`. A Lean theorem
-turns every run of the image into a run of the Arm code that ends in the same way, so a proof about the image is
-one about the Arm code. The conditions on a bit or a flag, which RISC-V claims do not have, enter the search as
-known bits, as in `Sat/ArmCheck.lean`, and so does the lowest bit of the target of each return.
+right in `calculations_run`; a load, a store or a branch becomes the RISC-V instructions that do the same. In
+the image, r0 to r14 are `x2` to `x16`, the flags are in `x17` to `x20` as `flagBit` places them, `x21` and
+above hold values in between, and `x1` holds the target of a return, which the image leaves with `ret`. A
+constant that is too long for one instruction takes `lui` and `addi` into `x31`. A branch with a condition works
+out the condition in the highest bit of one register, where N, C and V are already, and needs one RISC-V branch
+on the sign of that register and one jump. A branch to a place where no instruction begins goes to a word that
+the RISC-V model does not decode, and so does code that the Arm model does not cover. The theorem
+`returns_of_image` in `ArmImage.lean` turns every run of the image that returns to an odd address into a run of
+the Arm code that ends in the same way, so a proof about the image is one about the Arm code. The conditions on
+a bit or a flag, which RISC-V claims do not have, enter the search as known bits, as in `Sat/ArmCheck.lean`, and
+so does the lowest bit of the target of each return.
 
 The search for a difference also runs on the image, with the RISC-V searches for inputs with and without memory.
 Every input that it finds is run on the Arm model, and only an input that shows the difference there is an

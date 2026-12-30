@@ -31,5 +31,9 @@ gets `equivalent` where RISC-V code of the same shape does.
 
 ## Notes
 
+A proof that imports `ArmImage.lean` needs it in the list of `Matchmark/Prove/Library.lean`, after `Sat/Arm.lean`. The
+kernel works out the image, so measure how long that takes for the longest Arm example: `lineOf` adds up all parts
+before a goal for every branch.
+
 Loops by rounds and loops in step (`Prove/Loops.lean`, `Prove/InStep.lean`) take RISC-V code. Try one Arm loop
 with each.

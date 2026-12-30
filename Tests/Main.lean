@@ -5,6 +5,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import Tests.Apart
 import Tests.ArmDifferent
 import Tests.ArmEquivalent
+import Tests.ArmImage
 import Tests.ArmClaim
 import Tests.ArmModelCheck
 import Tests.ArmDecode
@@ -55,7 +56,7 @@ namespace Tests
 /-- Every group of checks, in parts that take about the same time. GitHub runs the parts on different
 computers, so a group that takes long belongs in the part with the least work. -/
 def parts : List (List Suite) := [
-  [InStep.pairsSuite],
+  [InStep.pairsSuite, ArmImage.suite],
   [Cli.suite, ArmModelCheck.suite, ModelCheck.suite, ArmDecode.suite, Decode.suite, ArmStep.suite,
     Step.suite, CallRuns.suite],
   [Rounds.suite, Little.suite],
