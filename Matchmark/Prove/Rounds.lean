@@ -235,9 +235,21 @@ def search (w : Workshop) (seconds : Nat) : IO Outcome := do
   let used := ((← IO.monoMsNow) - began) / 1000
   match first, ← prove w (seconds - used) with
   | _, .proved exported => return .proved exported
-  | .failed one, .failed two => return .failed s!"{one}\nLoops in step, with the SAT solver: {two}."
+  | .failed one, .failed two =>
+    -- both ways take the statement from the same test runs
+    return .failed <| if one = s!"Loops in step: {two}." then one else s!"{one}\nLoops in step, with the SAT solver: {two}."
   | .failed one, _ => return .failed one
   | _, .failed two => return .failed s!"Loops in step, with the SAT solver: {two}."
   | _, other => return other
+
+/-- Why these loops have no proof, for the answer `unknown`. -/
+def reasonText (c : Claim) (outcome : Outcome) : String :=
+  let why := match outcome with
+    | .proved _ => ""
+    | .failed why => why
+    | .notCovered why => s!"Loops in step: {why}."
+  match unmatched c with
+  | some loops => s!"{loops}\n{why}"
+  | none => why
 
 end Matchmark.Prove.Rounds

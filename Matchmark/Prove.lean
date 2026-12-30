@@ -104,8 +104,7 @@ def proposeRv (claim : Claim) (dir : FilePath) (seconds : Nat) : IO Proposal := 
   if trials.late > 0 && trials.outside = 0 then
     match ← Rounds.search workshop ((← left) / 1000) with
     | .proved exported => return .equivalent exported
-    | .failed why => reason := s!"{reason}\n{why}"
-    | .notCovered why => reason := s!"{reason}\nLoops in step: {why}."
+    | other => reason := s!"{reason}\n{Rounds.reasonText claim other}"
   return .none s!"{Different.text trials} There is no proof that the results are always the same.\n{reason}"
 
 /-- The same for Arm code. -/
