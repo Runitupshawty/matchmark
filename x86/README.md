@@ -24,10 +24,10 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 
 | File | Contents |
 |---|---|
-| [`Claim.lean`](MatchmarkX86/Claim.lean) | `decode` and `run` for a list of instructions, and what `Equivalent` and `Different` mean |
+| [`Claim.lean`](MatchmarkX86/Claim.lean) | `decode`, what it means that code `Finishes`, and what `Equivalent` and `Different` mean |
 | [`Memory.lean`](MatchmarkX86/Memory.lean) | What aligned loads and stores of 1, 2, 4 and 8 bytes do to memory |
 | [`Jump.lean`](MatchmarkX86/Jump.lean) | What `jmp` and conditional jumps by a fixed distance do |
-| [`Examples.lean`](MatchmarkX86/Examples.lean) | Seven claims with proofs |
+| [`Examples.lean`](MatchmarkX86/Examples.lean) | Nine claims with proofs |
 
 | Left | Right | Proved |
 |---|---|---|
@@ -38,6 +38,8 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 | `mov [rdi], rax` | nothing | different, because memory differs |
 | `mov rax, rdi; cmp rdi, rsi; je end; mov rax, rsi; end:` | `cmp rdi, rsi; mov rax, rsi` | equivalent, with all flags, if the target of the jump is canonical |
 | the same with `jne` | `cmp rdi, rsi; mov rax, rsi` | different |
+| `again: sub rdi, 1; jne again` | `mov edi, 0` | equivalent, without flags, if the start of the code is canonical |
+| the same loop | `mov edi, 1` | different |
 
 `Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet `Usual`
 and what the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end all of
@@ -50,26 +52,29 @@ choice.
 2. Show what each instruction decodes to, with `by decide +kernel`. `#eval reprStr (decode [0x48, 0x01, 0xF0])` prints it.
 3. If the code uses memory, set `assume` to say that each address fits (`Fits`). If it jumps, say there that each target
    is canonical (`Reachable`), as `room` does in the examples.
-4. Go through both runs with `ends_run`, one instruction at a time, as in the examples. `ends_readMem` and
-   `ends_writeMem` give the result of a load and of a store, `ends_jmp` and `ends_jcc` that of a jump. `ends_skip`
-   leaves out an instruction that a jump passes over, and `ends_end` ends a side.
-5. Prove that the registers and memory agree.
+4. Go through both runs with `finishes_step`, one instruction at a time, as in the examples. Its number says how many
+   bytes into the code the instruction starts. `ends_readMem` and `ends_writeMem` give the result of a load and of a
+   store, `ends_jmp` and `ends_jcc` that of a jump. `finishes_end` ends a side.
+5. For a loop, go through one round and use induction on a number that gets smaller in each round, as
+   `countDown_left` does.
+6. Prove that the registers and memory agree.
 
 ## Limits
 
-- A run has to end. `Equivalent` is false if an allowed input leads to a run that does not, and no such input shows
-  `Different`. What a jump passes over does not matter. A run does not end if it reaches
-  - a jump that is taken and leads back, as in a loop, into the middle of an instruction or out of the code,
+- A run has to end. It may go through a loop any number of times. `Equivalent` is false if an allowed input leads to a run
+  that does not end, and no such input shows `Different`. What a jump passes over does not matter. A run does not end if
+  it stays in a loop forever, or if it reaches
+  - a jump that is taken and leads into the middle of an instruction or out of the code,
   - a fault, a locked instruction, or one that needs an optional processor feature, such as AVX,
   - bytes that mean different instructions on different processors, such as those of `lzcnt`,
-  - an instruction that stops half done, as a repeated string instruction can,
+  - a repeated string instruction, such as `rep movsb`, unless RCX is 0,
   - an instruction after the code has left 64-bit mode.
 - The code is not part of memory. A result holds only if no store hits the code of either side.
 - Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
   a byte. No page is missing or protected, and no other thread or device changes memory. Two sides that are equivalent
   here can still differ for another thread, or in which accesses fault.
 - The lemmas in `Memory.lean` cover aligned accesses that do not go through FS or GS.
-- `run` leaves out traps, breakpoints and the check of branch targets.
+- A run leaves out traps, breakpoints and the check of branch targets.
 - Both sides start at the same address. RIP is not compared at the end, because the two sides can have different lengths.
 - Proofs are written by hand. There is no search, no claim file and no judge.
 - The model is a research preview that is not maintained. Its authors say that its agreement with real processors is
