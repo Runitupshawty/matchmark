@@ -26,7 +26,8 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 |---|---|
 | [`Claim.lean`](MatchmarkX86/Claim.lean) | `decode` and `run` for a list of instructions, and what `Equivalent` and `Different` mean |
 | [`Memory.lean`](MatchmarkX86/Memory.lean) | What aligned loads and stores of 1, 2, 4 and 8 bytes do to memory |
-| [`Examples.lean`](MatchmarkX86/Examples.lean) | Five claims with proofs |
+| [`Jump.lean`](MatchmarkX86/Jump.lean) | What `jmp` and conditional jumps by a fixed distance do |
+| [`Examples.lean`](MatchmarkX86/Examples.lean) | Seven claims with proofs |
 
 | Left | Right | Proved |
 |---|---|---|
@@ -35,6 +36,8 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 | `xor eax, eax` | `mov eax, 0` | different, if the carry flag matters |
 | `mov rax, [rdi]; mov [rdi], rax` | `mov rax, [rdi]` | equivalent, with all flags, if RDI is canonical and a multiple of 8 |
 | `mov [rdi], rax` | nothing | different, because memory differs |
+| `mov rax, rdi; cmp rdi, rsi; je end; mov rax, rsi; end:` | `cmp rdi, rsi; mov rax, rsi` | equivalent, with all flags, if the target of the jump is canonical |
+| the same with `jne` | `cmp rdi, rsi; mov rax, rsi` | different |
 
 `Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet `Usual`
 and what the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end all of
@@ -47,14 +50,17 @@ choice.
 2. Show what each instruction decodes to, with `by decide +kernel`. `#eval reprStr (decode [0x48, 0x01, 0xF0])` prints it.
 3. If the code uses memory, set `assume` to say that each address fits (`Fits`).
 4. Go through both runs with `ends_run`, one instruction at a time, as in the examples. `ends_readMem` and
-   `ends_writeMem` give the result of a load and of a store.
+   `ends_writeMem` give the result of a load and of a store, `ends_jmp` and `ends_jcc` that of a jump. `ends_skip`
+   leaves out an instruction that a jump passes over, and `ends_end` ends a side.
 5. Prove that the registers and memory agree.
 
 ## Limits
 
-- Not covered: jumps that are taken, calls, faults, locked instructions, and instructions that need an optional processor
-  feature, such as AVX. Such code makes both `Equivalent` and `Different` false. So do bytes that mean different
-  instructions on different processors, such as those of `lzcnt`. A conditional jump that is not taken does nothing.
+- A jump may lead to a later instruction of the same side or to its end. A jump back, as in a loop, into the middle of an
+  instruction or out of the code makes both `Equivalent` and `Different` false.
+- Not covered: faults, locked instructions, and instructions that need an optional processor feature, such as AVX. Such
+  code makes both `Equivalent` and `Different` false. So do bytes that mean different instructions on different
+  processors, such as those of `lzcnt`.
 - An instruction that stops half done, as a repeated string instruction can, makes both false as well.
 - The code is not part of memory. A result holds only if no store hits the code of either side.
 - Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
@@ -62,7 +68,7 @@ choice.
   here can still differ for another thread, or in which accesses fault.
 - The lemmas in `Memory.lean` cover aligned accesses that do not go through FS or GS.
 - `run` leaves out traps, breakpoints and the check of branch targets.
-- RIP is not compared, because the two sides can have different lengths.
+- Both sides start at the same address. RIP is not compared at the end, because the two sides can have different lengths.
 - Proofs are written by hand. There is no search, no claim file and no judge.
 - The model is a research preview that is not maintained. Its authors say that its agreement with real processors is
   tested, not proved.

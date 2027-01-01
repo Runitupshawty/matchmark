@@ -78,6 +78,8 @@ theorem split_eq {la : Bits 64} (h : la.toNat % sz.bytes = 0) (cpu : CpuModel) (
   simp only [Physical.split, first, List.length_range', Physical.tears, whole]
   rfl
 
+theorem zext_self (x : Bits 64) : Bits.zext 64 x = x := by simp [Bits.zext]
+
 theorem wrap_eq (x : Bits 64) : Size32Up.b64.wrap x = x := by
   simp [Size32Up.wrap, Size32Up.size, Bits.zext]
 
