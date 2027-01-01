@@ -1,0 +1,16 @@
+{"version": "1.3.0",
+ "packagesDir": ".lake/packages",
+ "packages":
+ [{"url": "https://github.com/anthropics/rattle",
+   "type": "git",
+   "subDir": "x86-model/x86/lean",
+   "scope": "",
+   "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+   "name": "x86",
+   "manifestFile": "lake-manifest.json",
+   "inputRev": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+   "inherited": false,
+   "configFile": "lakefile.toml"}],
+ "name": "«matchmark-x86»",
+ "lakeDir": ".lake",
+ "fixedToolchain": false}
