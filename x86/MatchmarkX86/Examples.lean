@@ -4,7 +4,7 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import MatchmarkX86.Jump
 
-/-! Seven small claims with their proofs. -/
+/-! Nine small claims with their proofs. -/
 namespace MatchmarkX86.Examples
 open X86 X86.Insn
 
@@ -54,6 +54,15 @@ def needlessIf : Claim where
 def wrongIf : Claim :=
   { needlessIf with left := [[0x48, 0x89, 0xF8], [0x48, 0x39, 0xF7], [0x75, 3], [0x48, 0x89, 0xF0]] }
 
+/-- `again: sub rdi, 1; jne again` against `mov edi, 0` -/
+def countDown : Claim where
+  left := [[0x48, 0x83, 0xEF, 1], [0x75, 0xFA]]
+  right := [[0xBF, 0, 0, 0, 0]]
+  assume := fun r => Reachable r r.rip
+
+/-- The same against `mov edi, 1` -/
+def countWrong : Claim := { countDown with right := [[0xBF, 1, 0, 0, 0]] }
+
 def mov64 (a b : Gpr) : Instr := .move (.mov .b64 (.reg (.low a) (.reg (.low b))))
 def add64 (a b : Gpr) : Instr :=
   .arithmetic (.alu .add .b64 (.inPlace (.reg (.low a) (.reg (.low b)))) .set)
@@ -79,17 +88,33 @@ theorem cmp_rdi_rsi : decode [0x48, 0x39, 0xF7] = some (.arithmetic
 theorem je_3 : decode [0x74, 3] = some (.branch (.jcc .equal .b64 3#64)) := by decide +kernel
 theorem jne_3 : decode [0x75, 3] = some (.branch (.jcc .notEqual .b64 3#64)) := by decide +kernel
 
+theorem sub_rdi_1 : decode [0x48, 0x83, 0xEF, 1] = some (.arithmetic (.alu .sub .b64
+    (.inPlace (.reg (.low .rdi) (.imm 1#64))) .set)) := by decide +kernel
+theorem jne_back : decode [0x75, 0xFA] = some (.branch (.jcc .notEqual .b64 (-6#64))) := by
+  decide +kernel
+theorem mov_edi_0 : decode [0xBF, 0, 0, 0, 0] =
+    some (.move (.mov .b32 (.reg (.low .rdi) (.imm 0#32)))) := by decide +kernel
+theorem mov_edi_1 : decode [0xBF, 1, 0, 0, 0] =
+    some (.move (.mov .b32 (.reg (.low .rdi) (.imm 1#32)))) := by decide +kernel
+
+theorem jmp_back : decode [0xEB, 0xFE] = some (.branch (.jmp .b64 (-2#64))) := by decide +kernel
+theorem jmp_1 : decode [0xEB, 1] = some (.branch (.jmp .b64 1#64)) := by decide +kernel
+
 /-- `lzcnt rax, rdi` is `bsr rax, rdi` on a processor without LZCNT, so it is refused. -/
 example : decode [0xF3, 0x48, 0x0F, 0xBD, 0xC7] = none := by decide +kernel
 /-- So is `tzcnt rax, rdi`, which is `bsf rax, rdi` without BMI1. -/
 example : decode [0xF3, 0x48, 0x0F, 0xBC, 0xC7] = none := by decide +kernel
 
+/-- Shows where RIP is, by adding up the lengths of the instructions so far. -/
+macro "rip" : tactic => `(tactic| first
+  | rfl
+  | (simp only [BitVec.add_assoc]; rfl)
+  | exact (BitVec.add_zero _).symm)
+
 /-- Each instruction ends the delay of interrupts that the one before it has asked for. -/
 example (cpu : CpuModel) (r : Regs) (u : Usual r) (m : Contents) :
-    Ends (fun a _ => a.interruptShadow = .none) (run cpu [[0xB8, 0, 0, 0, 0]] r) m := by
-  have mode := u.in64BitMode
-  refine (ends_run mov_eax_0 rfl (by exact mode)).2 ((ends_end rfl).2 ?_)
-  exact rfl
+    Runs (fun a _ => a.interruptShadow = .none) cpu [[0xB8, 0, 0, 0, 0]] r m :=
+  finishes_step 0 mov_eax_0 rfl (by rip) (by exact u.in64BitMode) (finishes_end (by rip) rfl)
 
 theorem addFlags_comm {n : Nat} (a b : Bits n) (f : Flags) :
     addFlags a b (a + b) f = addFlags b a (b + a) f := by
@@ -122,10 +147,10 @@ theorem sum_equivalent : sum.Equivalent := by
   refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
   intro cpu r m u _
   have mode := u.in64BitMode
-  refine (ends_run mov_rax_rdi rfl (by exact mode)).2
-    ((ends_run add_rax_rsi rfl (by exact mode)).2 ((ends_end rfl).2 ?_))
-  refine (ends_run mov_rax_rsi rfl (by exact mode)).2
-    ((ends_run add_rax_rdi rfl (by exact mode)).2 ((ends_end rfl).2 ?_))
+  refine finishes_step 0 mov_rax_rdi rfl (by rip) (by exact mode)
+    (finishes_step 3 add_rax_rsi rfl (by rip) (by exact mode) (finishes_end (by rip) ?_))
+  refine finishes_step 0 mov_rax_rsi rfl (by rip) (by exact mode)
+    (finishes_step 3 add_rax_rdi rfl (by rip) (by exact mode) (finishes_end (by rip) ?_))
   refine And.intro ?_ ⟨?_, rfl, rfl, fun _ => rfl⟩
   · intro g _
     cases g <;> first | rfl | exact BitVec.add_comm _ _
@@ -140,35 +165,37 @@ theorem zero_equivalent : zero.Equivalent := by
   refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
   intro cpu r m u _
   have mode := u.in64BitMode
-  refine (ends_run xor_eax_eax rfl (by exact mode)).2 ?_
+  have right {x : Regs} {mx : Contents} (h : zero.Agree x _ mx m) :
+      Runs (fun b mb => zero.Agree x b mx mb) cpu zero.right r m :=
+    finishes_step 0 mov_eax_0 rfl (by rip) (by exact mode) (finishes_end (by rip) h)
+  refine finishes_step 0 xor_eax_eax rfl (by rip) (by exact mode) ?_
   intro free
   cases free
   case false =>
-    refine (ends_end (cpu := cpu) rfl).2
-      ((ends_run mov_eax_0 rfl (by exact mode)).2 ((ends_end (cpu := cpu) rfl).2 ?_))
+    refine finishes_end (by rip) (right ?_)
     refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
     intro g _
     cases g <;> first | rfl | exact zeroed (Bits.zext 32 (r.gpr.get .rax))
   case true =>
     intro n _
-    refine (ends_end (cpu := cpu) rfl).2
-      ((ends_run mov_eax_0 rfl (by exact mode)).2 ((ends_end (cpu := cpu) rfl).2 ?_))
+    refine finishes_end (by rip) (right ?_)
     refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
     intro g _
     cases g <;> first | rfl | exact zeroed (Bits.zext 32 (r.gpr.get .rax))
 
 theorem zeroCarry_different : zeroCarry.Different := by
   refine ⟨plain.cpu, start, default, start_usual, trivial, ?_⟩
-  refine (ends_run xor_eax_eax rfl (by exact start_mode)).2 ?_
+  have right {x : Regs} {mx : Contents} (h : ¬ zeroCarry.Agree x _ mx default) :
+      Runs (fun b mb => ¬ zeroCarry.Agree x b mx mb) plain.cpu zeroCarry.right start default :=
+    finishes_step 0 mov_eax_0 rfl (by rip) (by exact start_mode) (finishes_end (by rip) h)
+  refine finishes_step 0 xor_eax_eax rfl (by rip) (by exact start_mode) ?_
   intro free
   cases free
-  · refine (ends_end (cpu := plain.cpu) rfl).2
-      ((ends_run mov_eax_0 rfl (by exact start_mode)).2 ((ends_end (cpu := plain.cpu) rfl).2 ?_))
+  · refine finishes_end (by rip) (right ?_)
     intro h
     exact Bool.false_ne_true (h.2.1 .cf (.head _))
   · intro n _
-    refine (ends_end (cpu := plain.cpu) rfl).2
-      ((ends_run mov_eax_0 rfl (by exact start_mode)).2 ((ends_end (cpu := plain.cpu) rfl).2 ?_))
+    refine finishes_end (by rip) (right ?_)
     intro h
     exact Bool.false_ne_true (h.2.1 .cf (.head _))
 
@@ -233,17 +260,17 @@ theorem storeBack_equivalent : storeBack.Equivalent := by
   have mode := u.in64BitMode
   have u1 := usual_next u [0x48, 0x8B, 0x07]
   have h1 := aligned_next h [0x48, 0x8B, 0x07]
-  refine (ends_run load_rax rfl (by exact mode)).2 ((ends_load_rax u1 h1).2 ?_)
-  refine (ends_run store_rax rfl (by exact mode)).2 ((ends_store_rax (usual_next (usual_rax u1 _) _)
-    (aligned_next (aligned_rax h1 _) _)).2 ((ends_end rfl).2 ?_))
-  refine (ends_run load_rax rfl (by exact mode)).2 ((ends_load_rax u1 h1).2 ((ends_end rfl).2 ?_))
+  refine finishes_step 0 load_rax rfl (by rip) (by exact mode) ((ends_load_rax u1 h1).2 ?_)
+  refine finishes_step 3 store_rax rfl (by rip) (by exact mode) ((ends_store_rax
+    (usual_next (usual_rax u1 _) _) (aligned_next (aligned_rax h1 _) _)).2 (finishes_end (by rip) ?_))
+  refine finishes_step 0 load_rax rfl (by rip) (by exact mode) ((ends_load_rax u1 h1).2 (finishes_end (by rip) ?_))
   exact ⟨fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, write_read rfl⟩
 
 theorem storeLost_different : storeLost.Different := by
   refine ⟨plain.cpu, start, default, start_usual, start_aligned, ?_⟩
-  refine (ends_run store_rax rfl (by exact start_mode)).2
-    ((ends_store_rax (usual_next start_usual _)
-    (aligned_next start_aligned _)).2 ((ends_end rfl).2 ((ends_end rfl).2 ?_)))
+  refine finishes_step 0 store_rax rfl (by rip) (by exact start_mode)
+    ((ends_store_rax (usual_next start_usual _) (aligned_next start_aligned _)).2
+      (finishes_end (by rip) (finishes_end (by rip) ?_)))
   intro h
   exact absurd (h.2.2.2.2 0) (by decide +kernel)
 
@@ -265,19 +292,13 @@ theorem compare_equal {a b : Bits 64} {f : Flags} : (compareFlags a b f).zf = tr
   rw [h]
   exact ⟨fun e => by rw [← BitVec.sub_add_cancel a b, e, BitVec.zero_add], fun e => e ▸ BitVec.sub_self a⟩
 
-/-- RIP is behind the jump and its target is 3 bytes further. -/
-theorem ahead (a : Bits 64) : a + 3#64 ≠ a := by
-  intro h
-  have := congrArg (· - a) h
-  simp [BitVec.add_comm a, BitVec.add_sub_cancel] at this
-
 theorem target_eq (a : Bits 64) : a + 3#64 + 3#64 + 2#64 + 3#64 = a + 11#64 := by
   simp only [BitVec.add_assoc]; rfl
 
 /-- The left side of `needlessIf` and `wrongIf`: RAX gets RDI if the jump is taken and RSI if not. -/
-theorem ends_if {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs} {m : Contents}
-    {cond : Cond} {jump : List Byte} (size : jump.length = 2)
-    (d : decode jump = some (.branch (.jcc cond .b64 3#64))) (u : Usual r) (h : room r)
+theorem finishes_if {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs} {m : Contents}
+    {cond : Cond} {op : Byte} (d : decode [op, 3] = some (.branch (.jcc cond .b64 3#64)))
+    (u : Usual r) (h : room r)
     (taken : cond.holds (compareFlags (r.gpr.get .rdi) (r.gpr.get .rsi) r.flags) = true →
       ∀ rip, P { next r [] with
         rip := rip
@@ -288,74 +309,186 @@ theorem ends_if {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs} {m 
         rip := rip
         gpr := (r.gpr.set .rax (r.gpr.get .rdi)).set .rax (r.gpr.get .rsi)
         flags := compareFlags (r.gpr.get .rdi) (r.gpr.get .rsi) r.flags } m) :
-    Ends P (run cpu [[0x48, 0x89, 0xF8], [0x48, 0x39, 0xF7], jump, [0x48, 0x89, 0xF0]] r) m := by
+    Runs P cpu [[0x48, 0x89, 0xF8], [0x48, 0x39, 0xF7], [op, 3], [0x48, 0x89, 0xF0]] r m := by
   have mode := u.in64BitMode
-  refine (ends_run mov_rax_rdi rfl (by exact mode)).2 ((ends_mov64 _ _).2 ?_)
-  refine (ends_run cmp_rdi_rsi rfl (by exact mode)).2 (ends_cmp.2 ?_)
-  refine (ends_run d rfl (by exact mode)).2 ((ends_jcc ?_ ?_).2 ?_)
+  refine finishes_step 0 mov_rax_rdi rfl (by rip) (by exact mode) ((ends_mov64 _ _).2 ?_)
+  refine finishes_step 3 cmp_rdi_rsi rfl (by rip) (by exact mode) (ends_cmp.2 ?_)
+  refine finishes_step 6 d rfl (by rip) (by exact mode) ((ends_jcc ?_ ?_).2 ?_)
   · exact ⟨u.1, u.2, u.3, u.4⟩
-  · dsimp only
-    rw [size]
-    change Segmentation.canonicalRange r (r.rip + 3#64 + 3#64 + 2#64 + 3#64) 1 = true
+  · change Segmentation.canonicalRange r (r.rip + 3#64 + 3#64 + 2#64 + 3#64) 1 = true
     rw [target_eq]; exact h
   · dsimp only
     split
+    · next c => exact finishes_end (by rip) (taken c _)
     · next c =>
-      refine (ends_skip ?_).2 ((ends_end rfl).2 (taken c _))
-      dsimp only
-      rw [size]; exact ahead _
-    · next c =>
-      refine (ends_run mov_rax_rsi rfl (by exact mode)).2 ((ends_mov64 _ _).2 ((ends_end rfl).2 ?_))
+      refine finishes_step 8 mov_rax_rsi rfl (by rip) (by exact mode) ((ends_mov64 _ _).2
+        (finishes_end (by rip) ?_))
       exact passed (Bool.eq_false_iff.2 c) _
 
 theorem needlessIf_equivalent : needlessIf.Equivalent := by
   refine ⟨⟨start, start_usual, by unfold needlessIf room; decide +kernel⟩, ?_⟩
   intro cpu r m u h
   have mode := u.in64BitMode
-  refine ends_if rfl je_3 u h (fun c rip => ?_) (fun c rip => ?_) <;>
-    refine (ends_run cmp_rdi_rsi rfl (by exact mode)).2 (ends_cmp.2
-      ((ends_run mov_rax_rsi rfl (by exact mode)).2
-      ((ends_mov64 _ _).2
-        ((ends_end rfl).2 ⟨fun g _ => ?_, fun _ _ => rfl, rfl, rfl, fun _ => rfl⟩))))
+  refine finishes_if je_3 u h (fun c rip => ?_) (fun c rip => ?_) <;>
+    refine finishes_step 0 cmp_rdi_rsi rfl (by rip) (by exact mode) (ends_cmp.2
+      (finishes_step 3 mov_rax_rsi rfl (by rip) (by exact mode) ((ends_mov64 _ _).2
+        (finishes_end (by rip) ⟨fun g _ => ?_, fun _ _ => rfl, rfl, rfl, fun _ => rfl⟩))))
   · cases g <;> first | rfl | exact compare_equal.1 c
   · cases g <;> rfl
-
-theorem jmp_back : decode [0xEB, 0xFE] = some (.branch (.jmp .b64 (-2#64))) := by decide +kernel
-theorem jmp_1 : decode [0xEB, 1] = some (.branch (.jmp .b64 1#64)) := by decide +kernel
-
-/-- Outside 64-bit mode the bytes can mean something else, so the run does not go on. -/
-example {cpu : CpuModel} {r : Regs} {m : Contents} (mode : r.in64BitMode = false) :
-    ¬ Ends (fun _ _ => True) (run cpu [[0x48, 0x89, 0xC0]] r) m := by
-  simp [run, runFrom, mode, Ends]
-
-/-- A jump to itself has no end. -/
-example : ¬ Ends (fun _ _ => True) (run plain.cpu [[0xEB, 0xFE]] start) default := by
-  intro h
-  have h := (ends_jmp (usual_next start_usual _) (by decide +kernel)).1
-    ((ends_run jmp_back rfl (by exact start_mode)).1 h)
-  dsimp only at h
-  rw [runFrom, ite_eq_right (by decide +kernel)] at h
-  exact h
-
-/-- Neither has a jump into the middle of an instruction. -/
-example : ¬ Ends (fun _ _ => True) (run plain.cpu [[0xEB, 1], [0x48, 0x89, 0xF0]] start) default := by
-  intro h
-  have h := (ends_jmp (usual_next start_usual _) (by decide +kernel)).1
-    ((ends_run jmp_1 rfl (by exact start_mode)).1 h)
-  have h := (ends_skip (by decide +kernel)).1 h
-  dsimp only at h
-  rw [runFrom, ite_eq_right (by decide +kernel)] at h
-  exact h
 
 theorem wrongIf_different : wrongIf.Different := by
   have h : room start := by unfold room; decide +kernel
   refine ⟨plain.cpu, start, default, start_usual, h, ?_⟩
-  refine ends_if rfl jne_3 start_usual h (fun _ rip => ?_) (fun c _ => absurd c (by decide +kernel))
-  refine (ends_run cmp_rdi_rsi rfl (by exact start_mode)).2 (ends_cmp.2
-    ((ends_run mov_rax_rsi rfl (by exact start_mode)).2
-    ((ends_mov64 _ _).2 ((ends_end rfl).2 fun same => ?_))))
+  refine finishes_if jne_3 start_usual h (fun _ rip => ?_) (fun c _ => absurd c (by decide +kernel))
+  refine finishes_step 0 cmp_rdi_rsi rfl (by rip) (by exact start_mode) (ends_cmp.2
+    (finishes_step 3 mov_rax_rsi rfl (by rip) (by exact start_mode) ((ends_mov64 _ _).2
+      (finishes_end (by rip) fun same => ?_))))
   have rax : start.gpr.get .rdi = start.gpr.get .rsi := same.1 .rax (List.not_mem_nil)
   exact absurd rax (by decide +kernel)
+
+theorem ends_sub {P : Unit × Regs → Contents → Prop} {env : Sem.Env} {r : Regs} {m : Contents} :
+    Ends P ((Instr.arithmetic (.alu .sub .b64
+      (.inPlace (.reg (.low .rdi) (.imm 1#64))) .set)).dispatch env r) m ↔
+      P ((), { r with
+        gpr := r.gpr.set .rdi (r.gpr.get .rdi - 1#64)
+        flags := subFlags (r.gpr.get .rdi) 1#64 (r.gpr.get .rdi - 1#64) r.flags }) m := by
+  change P ((), { r with
+    gpr := r.gpr.set .rdi (Bits.zext 64 (Bits.zext 64 (r.gpr.get .rdi) - 1#64))
+    flags := subFlags (Bits.zext 64 (r.gpr.get .rdi)) 1#64
+      (Bits.zext 64 (r.gpr.get .rdi) - 1#64) r.flags }) m ↔ _
+  rw [zext_self, zext_self]
+
+theorem back (a : Bits 64) : a + 4#64 + 2#64 + -6#64 = a := by
+  rw [BitVec.add_assoc, BitVec.add_assoc]; exact BitVec.add_zero a
+
+theorem less {a : BitVec 64} (h : a ≠ 0#64) : (a - 1#64).toNat < a.toNat := by
+  have : a.toNat ≠ 0 := fun e => h (BitVec.eq_of_toNat_eq e)
+  have := a.isLt
+  rw [BitVec.toNat_sub]
+  simp only [BitVec.toNat_ofNat]
+  omega
+
+/-- What a round of the loop leaves as it was in `r` -/
+structure Kept (r s : Regs) : Prop where
+  rip : s.rip = r.rip
+  gpr : ∀ g, g ≠ .rdi → s.gpr.get g = r.gpr.get g
+  df : s.flags.df = r.flags.df
+  others : { next s [] with rip := r.rip, gpr := r.gpr, flags := r.flags } =
+    { next r [] with rip := r.rip }
+
+/-- The loop comes to its end, after as many rounds as it takes RDI to get to zero. -/
+theorem countDown_left {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs} {m : Contents}
+    (h : ∀ s f rip, Kept r s → f.df = r.flags.df →
+      P { next s [] with rip := rip, gpr := s.gpr.set .rdi 0#64, flags := f } m) :
+    ∀ (n : Nat) (s : Regs), Usual s → Reachable s r.rip → Kept r s →
+      (s.gpr.get .rdi - 1#64).toNat = n →
+      Finishes cpu countDown.left r.rip P s m := by
+  intro n
+  induction n using Nat.strongRecOn with
+  | ind n ih =>
+    intro s u t k count
+    have mode := u.in64BitMode
+    refine finishes_step 0 sub_rdi_1 rfl (by rw [k.rip]; rip) (by exact mode) (ends_sub.2 ?_)
+    refine finishes_step 4 jne_back rfl (by dsimp only; rw [k.rip]; rfl) (by exact mode)
+      ((ends_jcc ?_ ?_).2 ?_)
+    · exact ⟨u.1, u.2, u.3, u.4⟩
+    · change Segmentation.canonicalRange s (s.rip + 4#64 + 2#64 + -6#64) 1 = true
+      rw [back, k.rip]; exact t
+    · dsimp only
+      split
+      · next c =>
+        have more : s.gpr.get .rdi - 1#64 ≠ 0#64 := by
+          simpa [Cond.holds, subFlags, resultFlags] using c
+        refine ih _ ?_ _ ⟨u.1, u.2, u.3, u.4⟩ t ⟨?_, ?_, k.df, k.others⟩ rfl
+        · change (s.gpr.get .rdi - 1#64 - 1#64).toNat < n
+          rw [← count]
+          exact less more
+        · exact (back s.rip).trans k.rip
+        · intro g other
+          exact (Table.get_set' ..).trans ((ite_eq_right other).trans (k.gpr g other))
+      · next c =>
+        have zero : s.gpr.get .rdi - 1#64 = 0#64 := by
+          simpa [Cond.holds, subFlags, resultFlags] using c
+        refine finishes_end (by dsimp only; rw [k.rip]; rip) ?_
+        have := h s (subFlags (s.gpr.get .rdi) 1#64 (s.gpr.get .rdi - 1#64) s.flags)
+          (s.rip + 4#64 + 2#64) k k.df
+        rw [← zero] at this
+        exact this
+
+/-- Registers other than RDI agree if both sides give RDI the same value. -/
+theorem countDown_agree {c : Claim} (none : c.flags = []) {r s : Regs} {m : Contents} {f : Flags}
+    {rip : Bits 64} {v : Bits 64} (k : Kept r s) (df : f.df = r.flags.df) {b : Regs}
+    (e : b = { next r [] with rip := b.rip, gpr := r.gpr.set .rdi v }) :
+    c.Agree { next s [] with rip := rip, gpr := s.gpr.set .rdi v, flags := f } b m m := by
+  rw [e]
+  refine ⟨fun g _ => ?_, fun f h => ?_, df, ?_, fun _ => rfl⟩
+  · by_cases other : g = .rdi
+    · rw [other]; exact (Table.get_set_self ..).trans (Table.get_set_self ..).symm
+    · exact (Table.get_set' ..).trans ((ite_eq_right other).trans ((k.gpr g other).trans
+        ((Table.get_set' ..).trans (ite_eq_right other)).symm))
+  · rw [none] at h; cases h
+  · exact congrArg (fun x : Regs => { x with rip := b.rip, gpr := r.gpr.set .rdi v }) k.others
+
+theorem countDown_equivalent : countDown.Equivalent := by
+  refine ⟨⟨start, start_usual, by unfold countDown; decide +kernel⟩, ?_⟩
+  intro cpu r m u h
+  have mode := u.in64BitMode
+  refine countDown_left (fun s f rip k df => ?_) _ r u h ⟨rfl, fun _ _ => rfl, rfl, rfl⟩ rfl
+  exact finishes_step 0 mov_edi_0 rfl (by rip) (by exact mode)
+    (finishes_end (by rip) (countDown_agree rfl k df rfl))
+
+theorem countWrong_different : countWrong.Different := by
+  have h : Reachable start start.rip := by decide +kernel
+  refine ⟨plain.cpu, start, default, start_usual, h, ?_⟩
+  refine countDown_left (fun s f rip _ _ => ?_) _ start start_usual h
+    ⟨rfl, fun _ _ => rfl, rfl, rfl⟩ rfl
+  refine finishes_step 0 mov_edi_1 rfl (by rip) (by exact start_mode) (finishes_end (by rip) ?_)
+  intro same
+  have rdi : 0#64 = Bits.zext 64 1#32 := (Table.get_set_self ..).symm.trans
+    ((same.1 .rdi (List.not_mem_nil)).trans (Table.get_set_self ..))
+  exact absurd rdi (by decide)
+
+/-- A jump to itself never finishes. -/
+example {m : Contents} : ¬ Runs (fun _ _ => True) plain.cpu [[0xEB, 0xFE]] start m := by
+  have stays : ∀ {a : Bits 64} {r : Regs} {m : Contents},
+      Finishes plain.cpu [[0xEB, 0xFE]] a (fun _ _ => True) r m →
+      Usual r → Reachable r a → r.rip = a → False := by
+    intro a r m p
+    induction p with
+    | done e => intro _ _ here; rw [here, BitVec.sub_self] at e; exact absurd e (by decide)
+    | @step r m bytes i Q found d mode one _ ih =>
+      intro u t here
+      rw [here, BitVec.sub_self] at found
+      cases found
+      cases d.symm.trans jmp_back
+      have again : r.rip + 2#64 + -2#64 = a := by
+        rw [here, BitVec.add_assoc]; exact BitVec.add_zero a
+      have u' : Usual (next r [0xEB, 0xFE]) := ⟨u.1, u.2, u.3, u.4⟩
+      have t' : Reachable (next r [0xEB, 0xFE]) a := t
+      exact ih _ _ ((ends_jmp u' (by rw [← again] at t'; exact t')).1 one) (u'.at _) (t'.at _) again
+  exact fun p => stays p start_usual (by decide +kernel) rfl
+
+/-- Neither does a jump into the middle of an instruction. -/
+example {m : Contents} :
+    ¬ Runs (fun _ _ => True) plain.cpu [[0xEB, 1], [0x48, 0x89, 0xF0]] start m := by
+  intro p
+  cases p with
+  | done e => exact absurd e (by decide +kernel)
+  | step found d mode one rest =>
+    cases found.symm.trans (show _ = some [0xEB, 1] by decide +kernel)
+    cases d.symm.trans jmp_1
+    have u : Usual (next start [0xEB, 1]) := ⟨rfl, rfl, rfl, rfl⟩
+    cases rest _ _ ((ends_jmp u (by decide +kernel)).1 one) with
+    | done e => exact absurd e (by decide +kernel)
+    | step found => cases found.symm.trans (show _ = none by decide +kernel)
+
+/-- Outside 64-bit mode the bytes can mean something else, so the run does not go on. -/
+example {cpu : CpuModel} {r : Regs} {m : Contents} (mode : r.in64BitMode = false) :
+    ¬ Runs (fun _ _ => True) cpu sum.left r m := by
+  intro p
+  cases p with
+  | done e => rw [offset_of (k := 0) (by rip) (by decide)] at e; exact absurd e (by decide)
+  | step _ _ on => rw [mode] at on; cases on
 
 end MatchmarkX86.Examples
 
@@ -393,3 +526,11 @@ info: 'MatchmarkX86.Examples.needlessIf_equivalent' depends on axioms: [propext,
 info: 'MatchmarkX86.Examples.wrongIf_different' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms MatchmarkX86.Examples.wrongIf_different
+/--
+info: 'MatchmarkX86.Examples.countDown_equivalent' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms MatchmarkX86.Examples.countDown_equivalent
+/--
+info: 'MatchmarkX86.Examples.countWrong_different' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms MatchmarkX86.Examples.countWrong_different

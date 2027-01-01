@@ -14,6 +14,9 @@ variable {P : Unit × Regs → Contents → Prop} {r : Regs} {m : Contents} {env
 abbrev Reachable (r : Regs) (target : Bits 64) : Prop :=
   Segmentation.canonicalRange r target 1 = true
 
+theorem Reachable.at {target : Bits 64} (c : Reachable r target) (rip : Bits 64) :
+    Reachable { r with rip := rip } target := c
+
 theorem ends_jump (u : Usual r) {target : Bits 64} (c : Reachable r target) :
     Ends P (Sem.jump target env r) m ↔ P ((), { r with rip := target }) m := by
   have l : Sem.linearAddress .cs target 1 .execute env r = .ret (target, r) :=

@@ -4,9 +4,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import X86
 
-/-! What it means that two pieces of x86-64 code do the same. A jump
-may lead to a later instruction or to the end. A run in which one leads back or elsewhere does not
-end, and no verdict follows from it. No verdict rests on this file. -/
+/-! What it means that two pieces of x86-64 code do the same. Both may
+jump and loop, but they have to come to their end. No verdict rests on this file. -/
 namespace MatchmarkX86
 open X86
 
@@ -50,23 +49,35 @@ abbrev next (r : Regs) (bytes : List Byte) : Regs :=
     interruptShadow := .none
     systemFlags.rf := false }
 
-/-- Carry out the instructions, the first of which is at `pc`. RIP says which one is next, and those
-that a jump passes over are left out. An instruction that leads back, or to an address where none
-of the rest starts, has no meaning here. So has one that stops half done, as a repeated one can,
-and one that is reached outside 64-bit mode, where the bytes can mean something else. -/
-def runFrom (cpu : CpuModel) (pc : Bits 64) : Code → Regs → Prog Regs
-  | [], r => if r.rip = pc then .ret r else .exit (.stuck .instruction)
-  | bytes :: rest, r =>
-    if r.rip = pc then
-      match r.in64BitMode, decode bytes with
-      | false, _ | true, none => .exit (.stuck .instruction)
-      | true, some i => (i.dispatch ⟨cpu, r⟩ (next r bytes)).bind fun x =>
-          runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest x.2
-    else runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest r
+/-- The instruction that starts `k` bytes into the code. There is none at the end of the code or in
+the middle of an instruction. -/
+def find : Code → Nat → Option (List Byte)
+  | [], _ => none
+  | bytes :: rest, k =>
+    if k = 0 then some bytes else if k < bytes.length then none else find rest (k - bytes.length)
 
-/-- Carry out the code, which is where RIP points. Traps, breakpoints and the check of branch
-targets are left out. The code is not read from memory, so a store into it goes unnoticed. -/
-def run (cpu : CpuModel) (code : Code) (r : Regs) : Prog Regs := runFrom cpu r.rip code r
+def size (code : Code) : Nat := (code.map List.length).sum
+
+/-- `Finishes cpu code start P r m`: from registers `r` and memory `m`, the code that lies at `start`
+comes to its end after finitely many instructions, and `P` holds there, whatever the processor does
+where the model leaves a result open. RIP says which instruction is next, so the code can jump and
+loop. Traps, breakpoints and the check of branch targets are left out. The code is not read from
+memory, so a store into it goes unnoticed. -/
+inductive Finishes (cpu : CpuModel) (code : Code) (start : Bits 64) (P : Regs → Contents → Prop) :
+    Regs → Contents → Prop
+  | done {r : Regs} {m : Contents} (atEnd : (r.rip - start).toNat = size code) (h : P r m) :
+    Finishes cpu code start P r m
+  /-- `Q` holds after the instruction, and from there the code finishes. Outside 64-bit mode the bytes
+  can mean something else. -/
+  | step {r : Regs} {m : Contents} {bytes : List Byte} {i : Instr}
+    {Q : Unit × Regs → Contents → Prop} (found : find code (r.rip - start).toNat = some bytes)
+    (decoded : decode bytes = some i) (mode : r.in64BitMode = true)
+    (one : Ends Q (i.dispatch ⟨cpu, r⟩ (next r bytes)) m)
+    (rest : ∀ x m, Q x m → Finishes cpu code start P x.2 m) : Finishes cpu code start P r m
+
+/-- The code, which is where RIP points, finishes with `P`. -/
+abbrev Runs (P : Regs → Contents → Prop) (cpu : CpuModel) (code : Code) (r : Regs) (m : Contents) :
+    Prop := Finishes cpu code r.rip P r m
 
 /-- 64-bit mode as programs usually find it: no check of alignment, and no address tags or LASS. -/
 structure Usual (r : Regs) : Prop where
@@ -77,6 +88,9 @@ structure Usual (r : Regs) : Prop where
 
 theorem Usual.in64BitMode {r : Regs} (u : Usual r) : r.in64BitMode = true := by
   simp [Regs.in64BitMode, u.mode, Mode.is64Bit]
+
+theorem Usual.at {r : Regs} (u : Usual r) (rip : Bits 64) : Usual { r with rip := rip } :=
+  ⟨u.1, u.2, u.3, u.4⟩
 
 structure Claim where
   left : Code
@@ -99,7 +113,7 @@ def Claim.Agree (c : Claim) (a b : Regs) (ma mb : Contents) : Prop :=
 /-- `P` holds of the ends of both sides, whatever each does where the model leaves a result open. -/
 def Claim.Both (c : Claim) (P : Regs → Regs → Contents → Contents → Prop) (cpu : CpuModel)
     (r : Regs) (m : Contents) : Prop :=
-  Ends (fun a ma => Ends (fun b mb => P a b ma mb) (run cpu c.right r) m) (run cpu c.left r) m
+  Runs (fun a ma => Runs (fun b mb => P a b ma mb) cpu c.right r m) cpu c.left r m
 
 /-- There is an input, and from each one both sides end and agree, on every processor. -/
 structure Claim.Equivalent (c : Claim) : Prop where
@@ -174,31 +188,81 @@ theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog 
 end
 
 section
-variable {P : Regs → Contents → Prop} {cpu : CpuModel} {pc : Bits 64} {bytes : List Byte}
-  {rest : Code} {r : Regs} {m : Contents}
+variable {P Q : Regs → Contents → Prop} {cpu : CpuModel} {code : Code} {start : Bits 64}
+  {r : Regs} {m : Contents}
 
-/-- One step of `run` -/
-theorem ends_run {i : Instr} (h : decode bytes = some i) (here : r.rip = pc)
-    (mode : r.in64BitMode = true) :
-    Ends P (runFrom cpu pc (bytes :: rest) r) m ↔
-      Ends (fun x m => Ends P (runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest x.2) m)
-        (i.dispatch ⟨cpu, r⟩ (next r bytes)) m := by
-  simp only [runFrom, h, mode, ite_eq_left here, Ends.bind]
+/-- RIP is `k` bytes into the code. -/
+theorem offset_of {k : Nat} (here : r.rip = start + Bits.ofNat 64 k) (small : k < 2 ^ 64) :
+    (r.rip - start).toNat = k := by
+  rw [here, BitVec.add_comm, BitVec.add_sub_cancel]
+  exact Nat.mod_eq_of_lt small
 
-/-- An instruction that a jump passes over -/
-theorem ends_skip (passed : r.rip ≠ pc) :
-    Ends P (runFrom cpu pc (bytes :: rest) r) m ↔
-      Ends P (runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest r) m := by
-  simp only [runFrom, ite_eq_right passed]
+/-- Carry out the instruction that is `k` bytes into the code. -/
+theorem finishes_step {bytes : List Byte} {i : Instr} (k : Nat) (d : decode bytes = some i)
+    (found : find code k = some bytes) (here : r.rip = start + Bits.ofNat 64 k)
+    (mode : r.in64BitMode = true)
+    (one : Ends (fun x m => Finishes cpu code start P x.2 m) (i.dispatch ⟨cpu, r⟩ (next r bytes)) m)
+    (small : k < 2 ^ 64 := by decide) : Finishes cpu code start P r m :=
+  .step (by rw [offset_of here small]; exact found) d mode one fun _ _ h => h
 
-theorem ends_end (here : r.rip = pc) : Ends P (runFrom cpu pc [] r) m ↔ P r m := by
-  simp only [runFrom, ite_eq_left here, Ends]
+theorem finishes_end (here : r.rip = start + Bits.ofNat 64 (size code)) (h : P r m)
+    (small : size code < 2 ^ 64 := by first | decide | simp [size]) : Finishes cpu code start P r m :=
+  .done (offset_of here small) h
+
+theorem find_lt {code : Code} {k : Nat} {bytes : List Byte} (h : find code k = some bytes) :
+    k + bytes.length ≤ size code := by
+  induction code generalizing k with
+  | nil => cases h
+  | cons b code ih =>
+    have total : size (b :: code) = b.length + size code := by simp [size]
+    rw [find] at h
+    split at h
+    · cases h; omega
+    · split at h
+      · cases h
+      · have := ih h; omega
+
+/-- No instruction starts at the end. -/
+theorem not_at_end {bytes : List Byte} {i : Instr} (found : find code (size code) = some bytes)
+    (d : decode bytes = some i) : False := by
+  have := find_lt found
+  have empty : bytes = [] := List.eq_nil_of_length_eq_zero (by omega)
+  have none : decode [] = none := by decide +kernel
+  rw [empty, none] at d
+  cases d
+
+theorem Finishes.and (p : Finishes cpu code start P r m) (q : Finishes cpu code start Q r m) :
+    Finishes cpu code start (fun r m => P r m ∧ Q r m) r m := by
+  induction p with
+  | done e h =>
+    cases q with
+    | done _ h' => exact .done e ⟨h, h'⟩
+    | step found d => exact (not_at_end (e ▸ found) d).elim
+  | step found d mode one _ ih =>
+    cases q with
+    | done e => exact (not_at_end (e ▸ found) d).elim
+    | step found' d' _ one' rest' =>
+      cases found.symm.trans found'
+      cases d.symm.trans d'
+      exact .step found d mode (one.and one') fun x m h => ih x m h.1 (rest' x m h.2)
+
+theorem Finishes.mono (h : ∀ r m, P r m → Q r m) (p : Finishes cpu code start P r m) :
+    Finishes cpu code start Q r m := by
+  induction p with
+  | done e x => exact .done e (h _ _ x)
+  | step found d mode one _ ih => exact .step found d mode one ih
+
+theorem Finishes.not_false : ¬ Finishes cpu code start (fun _ _ => False) r m := by
+  intro p
+  induction p with
+  | done _ h => exact h
+  | step _ _ _ one _ ih => exact Ends.not_false (one.mono ih)
 end
 
 /-- No claim is both. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
   rintro ⟨cpu, r, m, hr, ha, hd⟩
-  exact Ends.not_false (((h.sameResult cpu r m hr ha).and hd).mono fun _ _ x =>
-    Ends.not_false ((x.1.and x.2).mono fun _ _ y => y.2 y.1))
+  exact Finishes.not_false (((h.sameResult cpu r m hr ha).and hd).mono fun _ _ x =>
+    Finishes.not_false ((x.1.and x.2).mono fun _ _ y => y.2 y.1))
 
 end MatchmarkX86
