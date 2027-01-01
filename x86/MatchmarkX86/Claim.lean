@@ -4,15 +4,16 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import X86
 
-/-! What it means that two pieces of x86-64 code do the same. Jumps that are taken and calls
-are not covered: they make both `Equivalent` and `Different` false. No verdict rests on this file. -/
+/-! What it means that two pieces of x86-64 code do the same. A jump
+may lead to a later instruction or to the end. A run in which one leads back or elsewhere does not
+end, and no verdict follows from it. No verdict rests on this file. -/
 namespace MatchmarkX86
 open X86
 
 /-- `p` started with memory `m` ends with `P`, whatever the processor does where the model leaves a
 result open. Every address leads to the byte of the same number, no access faults, and nobody else
 changes memory meanwhile. False if `p` raises a fault itself, leaves the model, or asks for
-anything but ordinary loads and stores. -/
+anything but ordinary loads and stores and the request of every jump to fetch its target anew. -/
 def Ends {α : Type} (P : α → Contents → Prop) : Prog α → Contents → Prop
   | .ret a, m => P a m
   | .ask (.any bound) k, m => ∀ n : Nat, n ≤ bound → Ends P (k n) m
@@ -20,6 +21,7 @@ def Ends {α : Type} (P : α → Contents → Prop) : Prog α → Contents → P
   | .ask (.translate la _) k, m => Ends P (k (.ok la.toNat)) m
   | .ask (.load loc) k, m => Ends P (k (m.read _ loc)) m
   | .ask (.store .plain bytes) k, m => Ends P (k ()) (m.write bytes)
+  | .ask (.fence .discardRewritten) k, m => Ends P (k ()) m
   | _, _ => False
 
 /-- The bytes of each instruction. -/
@@ -39,6 +41,7 @@ theorem decode_everywhere {bytes : List Byte} {i : Instr} (h : decode bytes = so
     {d : Decode.Dialect} (x : d.Extends plain) : decodeBytes d bytes = some i :=
   portableEncodingsDecode plain d i bytes x
     (List.contains_iff_mem.1 (Option.filter_eq_some_iff.1 h).2)
+
 /-- The registers when an instruction of these bytes starts. RIP is already behind it, and two marks
 left by the instruction before are gone. -/
 abbrev next (r : Regs) (bytes : List Byte) : Regs :=
@@ -47,17 +50,23 @@ abbrev next (r : Regs) (bytes : List Byte) : Regs :=
     interruptShadow := .none
     systemFlags.rf := false }
 
-/-- Carry out one instruction after the other. One that jumps, or stops half done as a repeated one
-can, has no meaning here. Traps, breakpoints and the check of branch targets are left out. The code
-is not read from memory, so a store into it goes unnoticed. -/
-def run (cpu : CpuModel) : Code → Regs → Prog Regs
-  | [], r => .ret r
+/-- Carry out the instructions, the first of which is at `pc`. RIP says which one is next, and those
+that a jump passes over are left out. An instruction that leads back, or to an address where none
+of the rest starts, has no meaning here. So has one that stops half done, as a repeated one can,
+and one that is reached outside 64-bit mode, where the bytes can mean something else. -/
+def runFrom (cpu : CpuModel) (pc : Bits 64) : Code → Regs → Prog Regs
+  | [], r => if r.rip = pc then .ret r else .exit (.stuck .instruction)
   | bytes :: rest, r =>
-    match decode bytes with
-    | none => .exit (.stuck .instruction)
-    | some i =>
-      (i.dispatch ⟨cpu, r⟩ (next r bytes)).bind fun x =>
-        if x.2.rip = (next r bytes).rip then run cpu rest x.2 else .exit (.stuck .instruction)
+    if r.rip = pc then
+      match r.in64BitMode, decode bytes with
+      | false, _ | true, none => .exit (.stuck .instruction)
+      | true, some i => (i.dispatch ⟨cpu, r⟩ (next r bytes)).bind fun x =>
+          runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest x.2
+    else runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest r
+
+/-- Carry out the code, which is where RIP points. Traps, breakpoints and the check of branch
+targets are left out. The code is not read from memory, so a store into it goes unnoticed. -/
+def run (cpu : CpuModel) (code : Code) (r : Regs) : Prog Regs := runFrom cpu r.rip code r
 
 /-- 64-bit mode as programs usually find it: no check of alignment, and no address tags or LASS. -/
 structure Usual (r : Regs) : Prop where
@@ -65,6 +74,9 @@ structure Usual (r : Regs) : Prop where
   alignment : Sem.checksAlignment r = false
   tags : r.ignoresTags = false
   lass : r.cr4.lass = false
+
+theorem Usual.in64BitMode {r : Regs} (u : Usual r) : r.in64BitMode = true := by
+  simp [Regs.in64BitMode, u.mode, Mode.is64Bit]
 
 structure Claim where
   left : Code
@@ -109,7 +121,8 @@ theorem Ends.not_false {p : Prog α} {m : Contents} : ¬ Ends (fun _ _ => False)
   | case4 _ _ _ _ ih => exact ih
   | case5 _ _ _ ih => exact ih
   | case6 _ _ _ ih => exact ih
-  | case7 => exact id
+  | case7 _ _ ih => exact ih
+  | case8 => exact id
 
 theorem Ends.mono {p : Prog α} {m : Contents} (h : ∀ a m, P a m → Q a m) :
     Ends P p m → Ends Q p m := by
@@ -120,7 +133,8 @@ theorem Ends.mono {p : Prog α} {m : Contents} (h : ∀ a m, P a m → Q a m) :
   | case4 _ _ _ _ ih => exact ih
   | case5 _ _ _ ih => exact ih
   | case6 _ _ _ ih => exact ih
-  | case7 => exact False.elim
+  | case7 _ _ ih => exact ih
+  | case8 => exact False.elim
 
 theorem Ends.and {p : Prog α} {m : Contents} :
     Ends P p m → Ends Q p m → Ends (fun a m => P a m ∧ Q a m) p m := by
@@ -131,7 +145,8 @@ theorem Ends.and {p : Prog α} {m : Contents} :
   | case4 _ _ _ _ ih => exact ih
   | case5 _ _ _ ih => exact ih
   | case6 _ _ _ ih => exact ih
-  | case7 => exact fun x _ => x.elim
+  | case7 _ _ ih => exact ih
+  | case8 => exact fun x _ => x.elim
 
 /-- One computation after another -/
 theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog β} {m : Contents} :
@@ -143,7 +158,8 @@ theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog 
   | case4 _ _ _ _ ih => exact ih
   | case5 _ _ _ ih => exact ih
   | case6 _ _ _ ih => exact ih
-  | case7 p m h1 h2 h3 h4 h5 h6 =>
+  | case7 _ _ ih => exact ih
+  | case8 p m h1 h2 h3 h4 h5 h6 h7 =>
     rcases p with a | x | ⟨q, k⟩
     · exact (h1 _ rfl).elim
     · exact Iff.rfl
@@ -153,23 +169,31 @@ theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog 
       | translate => exact (h4 _ _ _ rfl).elim
       | load => exact (h5 _ _ rfl).elim
       | store kind => cases kind <;> first | exact (h6 _ _ rfl).elim | exact Iff.rfl
+      | fence f => cases f <;> first | exact (h7 _ rfl).elim | exact Iff.rfl
       | _ => exact Iff.rfl
 end
 
+section
+variable {P : Regs → Contents → Prop} {cpu : CpuModel} {pc : Bits 64} {bytes : List Byte}
+  {rest : Code} {r : Regs} {m : Contents}
+
 /-- One step of `run` -/
-theorem ends_run {P : Regs → Contents → Prop} {cpu : CpuModel} {bytes : List Byte} {rest : Code}
-    {r : Regs} {m : Contents} {i : Instr} (h : decode bytes = some i) :
-    Ends P (run cpu (bytes :: rest) r) m ↔
-      Ends (fun x m => x.2.rip = (next r bytes).rip ∧ Ends P (run cpu rest x.2) m)
+theorem ends_run {i : Instr} (h : decode bytes = some i) (here : r.rip = pc)
+    (mode : r.in64BitMode = true) :
+    Ends P (runFrom cpu pc (bytes :: rest) r) m ↔
+      Ends (fun x m => Ends P (runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest x.2) m)
         (i.dispatch ⟨cpu, r⟩ (next r bytes)) m := by
-  have step (x : Unit × Regs) (m : Contents) :
-      Ends P (if x.2.rip = (next r bytes).rip then run cpu rest x.2
-        else .exit (.stuck .instruction)) m ↔
-      x.2.rip = (next r bytes).rip ∧ Ends P (run cpu rest x.2) m := by
-    split
-    · next e => exact (and_iff_right e).symm
-    · next e => exact ⟨False.elim, fun y => e y.1⟩
-  simp only [run, h, Ends.bind, step]
+  simp only [runFrom, h, mode, ite_eq_left here, Ends.bind]
+
+/-- An instruction that a jump passes over -/
+theorem ends_skip (passed : r.rip ≠ pc) :
+    Ends P (runFrom cpu pc (bytes :: rest) r) m ↔
+      Ends P (runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest r) m := by
+  simp only [runFrom, ite_eq_right passed]
+
+theorem ends_end (here : r.rip = pc) : Ends P (runFrom cpu pc [] r) m ↔ P r m := by
+  simp only [runFrom, ite_eq_left here, Ends]
+end
 
 /-- No claim is both. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
