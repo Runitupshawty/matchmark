@@ -5,8 +5,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 import X86
 
 /-! What it means that two pieces of x86-64 code do the same. A jump
-may lead to a later instruction or to the end. One that leads back or elsewhere makes both
-`Equivalent` and `Different` false. No verdict rests on this file. -/
+may lead to a later instruction or to the end. A run in which one leads back or elsewhere does not
+end, and no verdict follows from it. No verdict rests on this file. -/
 namespace MatchmarkX86
 open X86
 
@@ -52,14 +52,15 @@ abbrev next (r : Regs) (bytes : List Byte) : Regs :=
 
 /-- Carry out the instructions, the first of which is at `pc`. RIP says which one is next, and those
 that a jump passes over are left out. An instruction that leads back, or to an address where none
-of the rest starts, has no meaning here. So has one that stops half done, as a repeated one can. -/
+of the rest starts, has no meaning here. So has one that stops half done, as a repeated one can,
+and one that is reached outside 64-bit mode, where the bytes can mean something else. -/
 def runFrom (cpu : CpuModel) (pc : Bits 64) : Code → Regs → Prog Regs
   | [], r => if r.rip = pc then .ret r else .exit (.stuck .instruction)
   | bytes :: rest, r =>
     if r.rip = pc then
-      match decode bytes with
-      | none => .exit (.stuck .instruction)
-      | some i => (i.dispatch ⟨cpu, r⟩ (next r bytes)).bind fun x =>
+      match r.in64BitMode, decode bytes with
+      | false, _ | true, none => .exit (.stuck .instruction)
+      | true, some i => (i.dispatch ⟨cpu, r⟩ (next r bytes)).bind fun x =>
           runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest x.2
     else runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest r
 
@@ -73,6 +74,9 @@ structure Usual (r : Regs) : Prop where
   alignment : Sem.checksAlignment r = false
   tags : r.ignoresTags = false
   lass : r.cr4.lass = false
+
+theorem Usual.in64BitMode {r : Regs} (u : Usual r) : r.in64BitMode = true := by
+  simp [Regs.in64BitMode, u.mode, Mode.is64Bit]
 
 structure Claim where
   left : Code
@@ -174,11 +178,12 @@ variable {P : Regs → Contents → Prop} {cpu : CpuModel} {pc : Bits 64} {bytes
   {rest : Code} {r : Regs} {m : Contents}
 
 /-- One step of `run` -/
-theorem ends_run {i : Instr} (h : decode bytes = some i) (here : r.rip = pc) :
+theorem ends_run {i : Instr} (h : decode bytes = some i) (here : r.rip = pc)
+    (mode : r.in64BitMode = true) :
     Ends P (runFrom cpu pc (bytes :: rest) r) m ↔
       Ends (fun x m => Ends P (runFrom cpu (pc + Bits.ofNat 64 bytes.length) rest x.2) m)
         (i.dispatch ⟨cpu, r⟩ (next r bytes)) m := by
-  simp only [runFrom, h, ite_eq_left here, Ends.bind]
+  simp only [runFrom, h, mode, ite_eq_left here, Ends.bind]
 
 /-- An instruction that a jump passes over -/
 theorem ends_skip (passed : r.rip ≠ pc) :

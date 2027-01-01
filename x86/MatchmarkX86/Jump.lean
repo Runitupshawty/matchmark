@@ -43,7 +43,7 @@ theorem ends_jcc (u : Usual r) {cond : Cond} {distance : Bits 64}
   rw [e]
   cases cond.holds r.flags
   · exact Iff.rfl
-  · have l : r.in64BitMode = true := by simp [Regs.in64BitMode, u.mode, Mode.is64Bit]
+  · have l := u.in64BitMode
     have j : jumpIf true .b64 distance env r =
         Sem.jump (Bits.zext 64 (Bits.zext 64 (r.rip + distance))) env r := by
       simp [jumpIf, Sem.when, sem_bind, sem_pure, Sem.regs, Prog.bind, l, Sem.whenShownIf, jumpTo,

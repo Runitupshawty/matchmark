@@ -48,7 +48,8 @@ choice.
 
 1. Write the bytes of each instruction into a `Claim`.
 2. Show what each instruction decodes to, with `by decide +kernel`. `#eval reprStr (decode [0x48, 0x01, 0xF0])` prints it.
-3. If the code uses memory, set `assume` to say that each address fits (`Fits`).
+3. If the code uses memory, set `assume` to say that each address fits (`Fits`). If it jumps, say there that each target
+   is canonical (`Reachable`), as `room` does in the examples.
 4. Go through both runs with `ends_run`, one instruction at a time, as in the examples. `ends_readMem` and
    `ends_writeMem` give the result of a load and of a store, `ends_jmp` and `ends_jcc` that of a jump. `ends_skip`
    leaves out an instruction that a jump passes over, and `ends_end` ends a side.
@@ -56,12 +57,13 @@ choice.
 
 ## Limits
 
-- A jump may lead to a later instruction of the same side or to its end. A jump back, as in a loop, into the middle of an
-  instruction or out of the code makes both `Equivalent` and `Different` false.
-- Not covered: faults, locked instructions, and instructions that need an optional processor feature, such as AVX. Such
-  code makes both `Equivalent` and `Different` false. So do bytes that mean different instructions on different
-  processors, such as those of `lzcnt`.
-- An instruction that stops half done, as a repeated string instruction can, makes both false as well.
+- A run has to end. `Equivalent` is false if an allowed input leads to a run that does not, and no such input shows
+  `Different`. What a jump passes over does not matter. A run does not end if it reaches
+  - a jump that is taken and leads back, as in a loop, into the middle of an instruction or out of the code,
+  - a fault, a locked instruction, or one that needs an optional processor feature, such as AVX,
+  - bytes that mean different instructions on different processors, such as those of `lzcnt`,
+  - an instruction that stops half done, as a repeated string instruction can,
+  - an instruction after the code has left 64-bit mode.
 - The code is not part of memory. A result holds only if no store hits the code of either side.
 - Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
   a byte. No page is missing or protected, and no other thread or device changes memory. Two sides that are equivalent
