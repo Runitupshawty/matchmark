@@ -4,18 +4,23 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import X86
 
-/-! What it means that two pieces of x86-64 code do the same. Only code without memory, jumps and
-calls: anything else makes both `Equivalent` and `Different` false. No verdict rests on this file. -/
+/-! What it means that two pieces of x86-64 code do the same. Only code without jumps and calls:
+anything else makes both `Equivalent` and `Different` false. No verdict rests on this file. -/
 namespace MatchmarkX86
 open X86
 
-/-- `p` ends in a state with `P`, whatever the processor does where the model leaves a result open.
-False if `p` faults, leaves the model, or uses memory or anything else outside the registers. -/
-def Always {α : Type} (P : α → Prop) : Prog α → Prop
-  | .ret a => P a
-  | .ask (.any _) k => ∀ n : Nat, Always P (k n)
-  | .ask (.choice _) k => ∀ b : Bool, Always P (k b)
-  | _ => False
+/-- `p` started with memory `m` ends with `P`, whatever the processor does where the model leaves a
+result open. Every address leads to the byte of the same number, no access faults, and nobody else
+changes memory meanwhile. False if `p` raises a fault itself, leaves the model, or asks for
+anything but ordinary loads and stores. -/
+def Ends {α : Type} (P : α → Contents → Prop) : Prog α → Contents → Prop
+  | .ret a, m => P a m
+  | .ask (.any bound) k, m => ∀ n : Nat, n ≤ bound → Ends P (k n) m
+  | .ask (.choice _) k, m => ∀ b : Bool, Ends P (k b) m
+  | .ask (.translate la _) k, m => Ends P (k (.ok la.toNat)) m
+  | .ask (.load loc) k, m => Ends P (k (m.read _ loc)) m
+  | .ask (.store .plain bytes) k, m => Ends P (k ()) (m.write bytes)
+  | _, _ => False
 
 /-- The bytes of each instruction. -/
 abbrev Code := List (List Byte)
@@ -34,68 +39,107 @@ def run (cpu : CpuModel) : Code → Regs → Prog Regs
       (i.dispatch ⟨cpu, r⟩ { r with rip := r.rip + Bits.ofNat 64 bytes.length }).bind fun x =>
         run cpu rest x.2
 
+/-- 64-bit mode as programs usually find it: no check of alignment, and no address tags or LASS. -/
+structure Usual (r : Regs) : Prop where
+  mode : r.mode = .long64
+  alignment : Sem.checksAlignment r = false
+  tags : r.ignoresTags = false
+  lass : r.cr4.lass = false
+
 structure Claim where
   left : Code
   right : Code
+  /-- What holds of the registers at the start. -/
+  assume : Regs → Prop := fun _ => True
   /-- General registers that may differ at the end. All others have to agree. -/
   mayDiffer : List Gpr := []
   /-- Flags that have to agree at the end. -/
   flags : List Flag := []
 
-/-- All registers agree, but for RIP and what the claim lets differ. -/
-def Claim.Agree (c : Claim) (a b : Regs) : Prop :=
+/-- Memory and all registers agree, but for RIP and what the claim lets differ. -/
+def Claim.Agree (c : Claim) (a b : Regs) (ma mb : Contents) : Prop :=
   (∀ g, g ∉ c.mayDiffer → a.gpr.get g = b.gpr.get g) ∧
     (∀ f ∈ c.flags, a.flags.get f = b.flags.get f) ∧
     a.flags.df = b.flags.df ∧
-    { a with rip := b.rip, gpr := b.gpr, flags := b.flags } = b
+    { a with rip := b.rip, gpr := b.gpr, flags := b.flags } = b ∧
+    ∀ x, ma.get x = mb.get x
 
-/-- On every processor and from all registers in 64-bit mode, both sides end and agree. -/
-def Claim.Equivalent (c : Claim) : Prop :=
-  ∀ cpu r, r.in64BitMode = true →
-    Always (fun a => Always (c.Agree a) (run cpu c.right r)) (run cpu c.left r)
+/-- `P` holds of the ends of both sides, whatever each does where the model leaves a result open. -/
+def Claim.Both (c : Claim) (P : Regs → Regs → Contents → Contents → Prop) (cpu : CpuModel)
+    (r : Regs) (m : Contents) : Prop :=
+  Ends (fun a ma => Ends (fun b mb => P a b ma mb) (run cpu c.right r) m) (run cpu c.left r) m
 
-/-- From some registers both sides end and never agree. -/
+/-- There is an input, and from each one both sides end and agree, on every processor. -/
+structure Claim.Equivalent (c : Claim) : Prop where
+  someInput : ∃ r, Usual r ∧ c.assume r
+  sameResult : ∀ cpu r m, Usual r → c.assume r → c.Both c.Agree cpu r m
+
+/-- From some input both sides end and never agree. -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ cpu r, r.in64BitMode = true ∧
-    Always (fun a => Always (fun b => ¬ c.Agree a b) (run cpu c.right r)) (run cpu c.left r)
+  ∃ cpu r m, Usual r ∧ c.assume r ∧ c.Both (fun a b ma mb => ¬ c.Agree a b ma mb) cpu r m
 
-theorem Always.not_false {α : Type} {p : Prog α} : ¬ Always (fun _ => False) p := by
-  intro h
-  induction p with
-  | ret => exact h
-  | exit => exact h
-  | ask q k ih =>
-    cases q with
-    | any => exact ih (0 : Nat) (h 0)
-    | choice => exact ih Bool.false (h Bool.false)
-    | _ => exact h
+section
+variable {α β : Type} {P Q : α → Contents → Prop}
 
-theorem Always.and {α : Type} {P Q : α → Prop} {p : Prog α} (hp : Always P p) (hq : Always Q p) :
-    Always (fun a => P a ∧ Q a) p := by
-  induction p with
-  | ret => exact ⟨hp, hq⟩
-  | exit => exact hp
-  | ask q k ih =>
-    cases q with
-    | any => exact fun n => ih n (hp n) (hq n)
-    | choice => exact fun b => ih b (hp b) (hq b)
-    | _ => exact hp
+theorem Ends.not_false {p : Prog α} {m : Contents} : ¬ Ends (fun _ _ => False) p m := by
+  fun_induction Ends (fun _ _ => False) p m with
+  | case1 => exact id
+  | case2 m bound k ih => exact fun h => ih 0 (h 0 (Nat.zero_le _))
+  | case3 m d k ih => exact fun h => ih true (h true)
+  | case4 _ _ _ _ ih => exact ih
+  | case5 _ _ _ ih => exact ih
+  | case6 _ _ _ ih => exact ih
+  | case7 => exact id
 
-theorem Always.mono {α : Type} {P Q : α → Prop} {p : Prog α} (h : ∀ a, P a → Q a)
-    (hp : Always P p) : Always Q p := by
-  induction p with
-  | ret => exact h _ hp
-  | exit => exact hp
-  | ask q k ih =>
-    cases q with
-    | any => exact fun n => ih n (hp n)
-    | choice => exact fun b => ih b (hp b)
-    | _ => exact hp
+theorem Ends.mono {p : Prog α} {m : Contents} (h : ∀ a m, P a m → Q a m) :
+    Ends P p m → Ends Q p m := by
+  fun_induction Ends P p m with
+  | case1 => exact h _ _
+  | case2 m bound k ih => exact fun x n l => ih n (x n l)
+  | case3 m d k ih => exact fun x b => ih b (x b)
+  | case4 _ _ _ _ ih => exact ih
+  | case5 _ _ _ ih => exact ih
+  | case6 _ _ _ ih => exact ih
+  | case7 => exact False.elim
+
+theorem Ends.and {p : Prog α} {m : Contents} :
+    Ends P p m → Ends Q p m → Ends (fun a m => P a m ∧ Q a m) p m := by
+  fun_induction Ends P p m with
+  | case1 => exact And.intro
+  | case2 m bound k ih => exact fun x y n l => ih n (x n l) (y n l)
+  | case3 m d k ih => exact fun x y b => ih b (x b) (y b)
+  | case4 _ _ _ _ ih => exact ih
+  | case5 _ _ _ ih => exact ih
+  | case6 _ _ _ ih => exact ih
+  | case7 => exact fun x _ => x.elim
+
+/-- One computation after another -/
+theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog β} {m : Contents} :
+    Ends P (p.bind f) m ↔ Ends (fun a m => Ends P (f a) m) p m := by
+  fun_induction Ends (fun a m => Ends P (f a) m) p m with
+  | case1 => exact Iff.rfl
+  | case2 m bound k ih => exact forall_congr' fun n => forall_congr' fun _ => ih n
+  | case3 m d k ih => exact forall_congr' ih
+  | case4 _ _ _ _ ih => exact ih
+  | case5 _ _ _ ih => exact ih
+  | case6 _ _ _ ih => exact ih
+  | case7 p m h1 h2 h3 h4 h5 h6 =>
+    rcases p with a | x | ⟨q, k⟩
+    · exact (h1 _ rfl).elim
+    · exact Iff.rfl
+    · cases q with
+      | any => exact (h2 _ _ rfl).elim
+      | choice => exact (h3 _ _ rfl).elim
+      | translate => exact (h4 _ _ _ rfl).elim
+      | load => exact (h5 _ _ rfl).elim
+      | store kind => cases kind <;> first | exact (h6 _ _ rfl).elim | exact Iff.rfl
+      | _ => exact Iff.rfl
+end
 
 /-- No claim is both. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
-  rintro ⟨cpu, r, hr, hd⟩
-  exact Always.not_false (((h cpu r hr).and hd).mono fun _ x =>
-    Always.not_false ((x.1.and x.2).mono fun _ y => y.2 y.1))
+  rintro ⟨cpu, r, m, hr, ha, hd⟩
+  exact Ends.not_false (((h.sameResult cpu r m hr ha).and hd).mono fun _ _ x =>
+    Ends.not_false ((x.1.and x.2).mono fun _ _ y => y.2 y.1))
 
 end MatchmarkX86

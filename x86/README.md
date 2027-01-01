@@ -25,27 +25,39 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 | File | Contents |
 |---|---|
 | [`Claim.lean`](MatchmarkX86/Claim.lean) | `decode` and `run` for a list of instructions, and what `Equivalent` and `Different` mean |
-| [`Examples.lean`](MatchmarkX86/Examples.lean) | Three claims with proofs |
+| [`Memory.lean`](MatchmarkX86/Memory.lean) | What aligned loads and stores of 1, 2, 4 and 8 bytes do to memory |
+| [`Examples.lean`](MatchmarkX86/Examples.lean) | Five claims with proofs |
 
 | Left | Right | Proved |
 |---|---|---|
 | `mov rax, rdi; add rax, rsi` | `mov rax, rsi; add rax, rdi` | equivalent, with all flags |
 | `xor eax, eax` | `mov eax, 0` | equivalent, without flags |
 | `xor eax, eax` | `mov eax, 0` | different, if the carry flag matters |
+| `mov rax, [rdi]; mov [rdi], rax` | `mov rax, [rdi]` | equivalent, with all flags, if RDI is aligned to 8 bytes |
+| `mov [rdi], rax` | nothing | different, because memory differs |
 
-`Equivalent` holds for every processor of the model and for all registers in 64-bit mode. Where the model leaves a
-result open, as with the auxiliary flag after `xor`, it holds for every choice.
+`Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet `Usual`
+and what the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end all of
+memory has to agree. Where the model leaves a result open, as with the auxiliary flag after `xor`, it holds for every
+choice.
 
 ## Add a pair
 
 1. Write the bytes of each instruction into a `Claim`.
 2. Show what each instruction decodes to, with `by decide +kernel`. `#eval reprStr (decode [0x48, 0x01, 0xF0])` prints it.
-3. Unfold both runs with `simp only`, as in the examples, and prove that the registers agree.
+3. If the code uses memory, set `assume` to say that each address fits (`Fits`).
+4. Unfold both runs with `simp only`, as in the examples. `ends_readMem` and `ends_writeMem` give the result of a load
+   and of a store.
+5. Prove that the registers and memory agree.
 
 ## Limits
 
-- Not covered: memory, jumps, calls, faults, and instructions that need an optional processor feature, such as AVX. Such
-  code makes both `Equivalent` and `Different` false.
+- Not covered: jumps, calls, faults, locked instructions, and instructions that need an optional processor feature, such
+  as AVX. Such code makes both `Equivalent` and `Different` false.
+- Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
+  a byte. No page is missing or protected, and no other thread or device changes memory. Two sides that are equivalent
+  here can still differ for another thread, or in which accesses fault.
+- The lemmas in `Memory.lean` cover aligned accesses that do not go through FS or GS.
 - `run` leaves out traps, breakpoints and the check of branch targets.
 - RIP is not compared, because the two sides can have different lengths.
 - Proofs are written by hand. There is no search, no claim file and no judge.
