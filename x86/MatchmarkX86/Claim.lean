@@ -4,8 +4,8 @@ Licensed under the Apache License, Version 2.0. See LICENSE.
 -/
 import X86
 
-/-! What it means that two pieces of x86-64 code do the same. Only code without jumps and calls:
-anything else makes both `Equivalent` and `Different` false. No verdict rests on this file. -/
+/-! What it means that two pieces of x86-64 code do the same. Jumps that are taken and calls
+are not covered: they make both `Equivalent` and `Different` false. No verdict rests on this file. -/
 namespace MatchmarkX86
 open X86
 
@@ -25,9 +25,20 @@ def Ends {α : Type} (P : α → Contents → Prop) : Prog α → Contents → P
 /-- The bytes of each instruction. -/
 abbrev Code := List (List Byte)
 
-/-- The instruction that exactly these bytes encode on every processor in 64-bit mode. -/
-def decode (bytes : List Byte) : Option Instr := decodeBytes (Encode.baseline .long64 []) bytes
+/-- A processor in 64-bit mode without optional features -/
+abbrev plain : Decode.Dialect := Encode.baseline .long64 []
 
+/-- The instruction that exactly these bytes encode on every processor in 64-bit mode. Bytes that
+mean something else on a processor with more features have none: those of LZCNT are BSR on an old
+processor. -/
+def decode (bytes : List Byte) : Option Instr :=
+  (decodeBytes plain bytes).filter fun i => (portableEncodings plain i).contains bytes
+
+/-- Other processors read the bytes in the same way. -/
+theorem decode_everywhere {bytes : List Byte} {i : Instr} (h : decode bytes = some i)
+    {d : Decode.Dialect} (x : d.Extends plain) : decodeBytes d bytes = some i :=
+  portableEncodingsDecode plain d i bytes x
+    (List.contains_iff_mem.1 (Option.filter_eq_some_iff.1 h).2)
 /-- Carry out one instruction after the other. Traps, breakpoints and the check of branch targets
 are left out. -/
 def run (cpu : CpuModel) : Code → Regs → Prog Regs

@@ -33,7 +33,7 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 | `mov rax, rdi; add rax, rsi` | `mov rax, rsi; add rax, rdi` | equivalent, with all flags |
 | `xor eax, eax` | `mov eax, 0` | equivalent, without flags |
 | `xor eax, eax` | `mov eax, 0` | different, if the carry flag matters |
-| `mov rax, [rdi]; mov [rdi], rax` | `mov rax, [rdi]` | equivalent, with all flags, if RDI is aligned to 8 bytes |
+| `mov rax, [rdi]; mov [rdi], rax` | `mov rax, [rdi]` | equivalent, with all flags, if RDI is canonical and a multiple of 8 |
 | `mov [rdi], rax` | nothing | different, because memory differs |
 
 `Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet `Usual`
@@ -52,8 +52,9 @@ choice.
 
 ## Limits
 
-- Not covered: jumps, calls, faults, locked instructions, and instructions that need an optional processor feature, such
-  as AVX. Such code makes both `Equivalent` and `Different` false.
+- Not covered: jumps that are taken, calls, faults, locked instructions, and instructions that need an optional processor
+  feature, such as AVX. Such code makes both `Equivalent` and `Different` false. So do bytes that mean different
+  instructions on different processors, such as those of `lzcnt`. A conditional jump that is not taken does nothing.
 - Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
   a byte. No page is missing or protected, and no other thread or device changes memory. Two sides that are equivalent
   here can still differ for another thread, or in which accesses fault.

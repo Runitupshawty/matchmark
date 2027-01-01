@@ -23,7 +23,7 @@ def zero : Claim where
 /-- The same, where the carry flag matters. `xor` clears it and `mov` leaves it alone. -/
 def zeroCarry : Claim := { zero with flags := [.cf] }
 
-/-- RDI holds an aligned address of 8 bytes. -/
+/-- RDI holds a canonical address that is a multiple of 8. -/
 def aligned (r : Regs) : Prop := Fits r (r.gpr.get .rdi) .b64
 
 /-- `mov rax, [rdi]; mov [rdi], rax` against `mov rax, [rdi]` -/
@@ -58,6 +58,11 @@ theorem load_rax : decode [0x48, 0x8B, 0x07] =
     some (.move (.mov .b64 (.reg (.low .rax) (.mem atRdi)))) := by decide +kernel
 theorem store_rax : decode [0x48, 0x89, 0x07] =
     some (.move (.mov .b64 (.mem atRdi (.reg (.low .rax))))) := by decide +kernel
+
+/-- `lzcnt rax, rdi` is `bsr rax, rdi` on a processor without LZCNT, so it is refused. -/
+example : decode [0xF3, 0x48, 0x0F, 0xBD, 0xC7] = none := by decide +kernel
+/-- So is `tzcnt rax, rdi`, which is `bsf rax, rdi` without BMI1. -/
+example : decode [0xF3, 0x48, 0x0F, 0xBC, 0xC7] = none := by decide +kernel
 
 theorem addFlags_comm {n : Nat} (a b : Bits n) (f : Flags) :
     addFlags a b (a + b) f = addFlags b a (b + a) f := by
@@ -217,3 +222,7 @@ info: 'MatchmarkX86.Examples.storeBack_equivalent' depends on axioms: [propext, 
 info: 'MatchmarkX86.Examples.storeLost_different' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs in #print axioms MatchmarkX86.Examples.storeLost_different
+/--
+info: 'MatchmarkX86.decode_everywhere' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs in #print axioms MatchmarkX86.decode_everywhere
