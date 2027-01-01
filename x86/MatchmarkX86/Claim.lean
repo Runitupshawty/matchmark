@@ -39,16 +39,25 @@ theorem decode_everywhere {bytes : List Byte} {i : Instr} (h : decode bytes = so
     {d : Decode.Dialect} (x : d.Extends plain) : decodeBytes d bytes = some i :=
   portableEncodingsDecode plain d i bytes x
     (List.contains_iff_mem.1 (Option.filter_eq_some_iff.1 h).2)
-/-- Carry out one instruction after the other. Traps, breakpoints and the check of branch targets
-are left out. -/
+/-- The registers when an instruction of these bytes starts. RIP is already behind it, and two marks
+left by the instruction before are gone. -/
+abbrev next (r : Regs) (bytes : List Byte) : Regs :=
+  { r with
+    rip := r.rip + Bits.ofNat 64 bytes.length
+    interruptShadow := .none
+    systemFlags.rf := false }
+
+/-- Carry out one instruction after the other. One that jumps, or stops half done as a repeated one
+can, has no meaning here. Traps, breakpoints and the check of branch targets are left out. The code
+is not read from memory, so a store into it goes unnoticed. -/
 def run (cpu : CpuModel) : Code → Regs → Prog Regs
   | [], r => .ret r
   | bytes :: rest, r =>
     match decode bytes with
     | none => .exit (.stuck .instruction)
     | some i =>
-      (i.dispatch ⟨cpu, r⟩ { r with rip := r.rip + Bits.ofNat 64 bytes.length }).bind fun x =>
-        run cpu rest x.2
+      (i.dispatch ⟨cpu, r⟩ (next r bytes)).bind fun x =>
+        if x.2.rip = (next r bytes).rip then run cpu rest x.2 else .exit (.stuck .instruction)
 
 /-- 64-bit mode as programs usually find it: no check of alignment, and no address tags or LASS. -/
 structure Usual (r : Regs) : Prop where
@@ -146,6 +155,21 @@ theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog 
       | store kind => cases kind <;> first | exact (h6 _ _ rfl).elim | exact Iff.rfl
       | _ => exact Iff.rfl
 end
+
+/-- One step of `run` -/
+theorem ends_run {P : Regs → Contents → Prop} {cpu : CpuModel} {bytes : List Byte} {rest : Code}
+    {r : Regs} {m : Contents} {i : Instr} (h : decode bytes = some i) :
+    Ends P (run cpu (bytes :: rest) r) m ↔
+      Ends (fun x m => x.2.rip = (next r bytes).rip ∧ Ends P (run cpu rest x.2) m)
+        (i.dispatch ⟨cpu, r⟩ (next r bytes)) m := by
+  have step (x : Unit × Regs) (m : Contents) :
+      Ends P (if x.2.rip = (next r bytes).rip then run cpu rest x.2
+        else .exit (.stuck .instruction)) m ↔
+      x.2.rip = (next r bytes).rip ∧ Ends P (run cpu rest x.2) m := by
+    split
+    · next e => exact (and_iff_right e).symm
+    · next e => exact ⟨False.elim, fun y => e y.1⟩
+  simp only [run, h, Ends.bind, step]
 
 /-- No claim is both. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by

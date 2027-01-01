@@ -46,8 +46,8 @@ choice.
 1. Write the bytes of each instruction into a `Claim`.
 2. Show what each instruction decodes to, with `by decide +kernel`. `#eval reprStr (decode [0x48, 0x01, 0xF0])` prints it.
 3. If the code uses memory, set `assume` to say that each address fits (`Fits`).
-4. Unfold both runs with `simp only`, as in the examples. `ends_readMem` and `ends_writeMem` give the result of a load
-   and of a store.
+4. Go through both runs with `ends_run`, one instruction at a time, as in the examples. `ends_readMem` and
+   `ends_writeMem` give the result of a load and of a store.
 5. Prove that the registers and memory agree.
 
 ## Limits
@@ -55,6 +55,8 @@ choice.
 - Not covered: jumps that are taken, calls, faults, locked instructions, and instructions that need an optional processor
   feature, such as AVX. Such code makes both `Equivalent` and `Different` false. So do bytes that mean different
   instructions on different processors, such as those of `lzcnt`. A conditional jump that is not taken does nothing.
+- An instruction that stops half done, as a repeated string instruction can, makes both false as well.
+- The code is not part of memory. A result holds only if no store hits the code of either side.
 - Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
   a byte. No page is missing or protected, and no other thread or device changes memory. Two sides that are equivalent
   here can still differ for another thread, or in which accesses fault.

@@ -64,6 +64,12 @@ example : decode [0xF3, 0x48, 0x0F, 0xBD, 0xC7] = none := by decide +kernel
 /-- So is `tzcnt rax, rdi`, which is `bsf rax, rdi` without BMI1. -/
 example : decode [0xF3, 0x48, 0x0F, 0xBC, 0xC7] = none := by decide +kernel
 
+/-- Each instruction ends the delay of interrupts that the one before it has asked for. -/
+example (cpu : CpuModel) (r : Regs) (m : Contents) :
+    Ends (fun a _ => a.interruptShadow = .none) (run cpu [[0xB8, 0, 0, 0, 0]] r) m := by
+  refine (ends_run mov_eax_0).2 (And.intro rfl ?_)
+  exact rfl
+
 theorem addFlags_comm {n : Nat} (a b : Bits n) (f : Flags) :
     addFlags a b (a + b) f = addFlags b a (b + a) f := by
   have h : b + a = a + b := BitVec.add_comm b a
@@ -92,8 +98,9 @@ theorem start_aligned : aligned start := ⟨by decide +kernel, by decide +kernel
 theorem sum_equivalent : sum.Equivalent := by
   refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
   intro cpu r m _ _
-  simp only [Claim.Both, sum, run, mov_rax_rdi, add_rax_rsi, mov_rax_rsi, add_rax_rdi]
-  refine ⟨?_, ?_, rfl, rfl, fun _ => rfl⟩
+  refine (ends_run mov_rax_rdi).2 (And.intro rfl ((ends_run add_rax_rsi).2 (And.intro rfl ?_)))
+  refine (ends_run mov_rax_rsi).2 (And.intro rfl ((ends_run add_rax_rdi).2 (And.intro rfl ?_)))
+  refine And.intro ?_ ⟨?_, rfl, rfl, fun _ => rfl⟩
   · intro g _
     cases g <;> first | rfl | exact BitVec.add_comm _ _
   · intro f _
@@ -106,27 +113,32 @@ theorem zeroed (x : Bits 32) : Bits.zext 64 (x ^^^ x) = Bits.zext 64 0#32 :=
 theorem zero_equivalent : zero.Equivalent := by
   refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
   intro cpu r m _ _
-  simp only [Claim.Both, zero, run, xor_eax_eax, mov_eax_0]
+  refine (ends_run xor_eax_eax).2 ?_
   intro free
   cases free
   case false =>
-    refine ⟨?_, fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
+    refine And.intro rfl ((ends_run mov_eax_0).2 (And.intro rfl ?_))
+    refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
     intro g _
     cases g <;> first | rfl | exact zeroed (Bits.zext 32 (r.gpr.get .rax))
   case true =>
     intro n _
-    refine ⟨?_, fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
+    refine And.intro rfl ((ends_run mov_eax_0).2 (And.intro rfl ?_))
+    refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
     intro g _
     cases g <;> first | rfl | exact zeroed (Bits.zext 32 (r.gpr.get .rax))
 
 theorem zeroCarry_different : zeroCarry.Different := by
-  refine ⟨(Encode.baseline .long64 []).cpu, start, default, start_usual, trivial, ?_⟩
-  simp only [Claim.Both, zeroCarry, zero, run, xor_eax_eax, mov_eax_0]
+  refine ⟨plain.cpu, start, default, start_usual, trivial, ?_⟩
+  refine (ends_run xor_eax_eax).2 ?_
   intro free
   cases free
-  · intro h
+  · refine And.intro rfl ((ends_run mov_eax_0).2 (And.intro rfl ?_))
+    intro h
     exact Bool.false_ne_true (h.2.1 .cf (.head _))
-  · intro n _ h
+  · intro n _
+    refine And.intro rfl ((ends_run mov_eax_0).2 (And.intro rfl ?_))
+    intro h
     exact Bool.false_ne_true (h.2.1 .cf (.head _))
 
 theorem offset_atRdi (r : Regs) : offset r atRdi = r.gpr.get .rdi := by
@@ -168,12 +180,20 @@ theorem ends_store_rax {P : Unit × Regs → Contents → Prop} {env : Sem.Env} 
     ends_writeMem u (by decide) (by decide) (fits_atRdi h), offset_atRdi, zext_self]
   rfl
 
-/-- Neither RIP nor the general registers matter to the conditions, but for RDI. -/
-theorem usual_with {r : Regs} (u : Usual r) (rip : Bits 64) (gpr : Table Gpr (Bits 64)) :
-    Usual { r with rip := rip, gpr := gpr } := ⟨u.1, u.2, u.3, u.4⟩
+/-- What the start of an instruction changes does not matter to the conditions. -/
+theorem usual_next {r : Regs} (u : Usual r) (bytes : List Byte) : Usual (next r bytes) :=
+  ⟨u.1, u.2, u.3, u.4⟩
 
-theorem aligned_with {r : Regs} (h : aligned r) (rip : Bits 64) (gpr : Table Gpr (Bits 64))
-    (same : gpr.get .rdi = r.gpr.get .rdi) : aligned { r with rip := rip, gpr := gpr } := by
+theorem aligned_next {r : Regs} (h : aligned r) (bytes : List Byte) : aligned (next r bytes) :=
+  ⟨h.1, h.2⟩
+
+/-- Nor does RAX. -/
+theorem usual_rax {r : Regs} (u : Usual r) (v : Bits 64) :
+    Usual { r with gpr := r.gpr.set .rax v } := ⟨u.1, u.2, u.3, u.4⟩
+
+theorem aligned_rax {r : Regs} (h : aligned r) (v : Bits 64) :
+    aligned { r with gpr := r.gpr.set .rax v } := by
+  have same : (r.gpr.set .rax v).get .rdi = r.gpr.get .rdi := rfl
   unfold aligned
   simp only [same]
   exact ⟨h.1, h.2⟩
@@ -181,20 +201,18 @@ theorem aligned_with {r : Regs} (h : aligned r) (rip : Bits 64) (gpr : Table Gpr
 theorem storeBack_equivalent : storeBack.Equivalent := by
   refine ⟨⟨start, start_usual, start_aligned⟩, ?_⟩
   intro cpu r m u h
-  simp only [Claim.Both, storeBack, run, load_rax, store_rax]
-  rw [Ends.bind, ends_load_rax (usual_with u _ _) (aligned_with h _ _ rfl)]
-  dsimp only
-  rw [Ends.bind, ends_store_rax (usual_with u _ _) (aligned_with h _ (r.gpr.set .rax _) rfl)]
-  dsimp only
-  rw [Ends, Ends.bind, ends_load_rax (usual_with u _ _) (aligned_with h _ _ rfl), Ends]
-  dsimp only
+  have u1 := usual_next u [0x48, 0x8B, 0x07]
+  have h1 := aligned_next h [0x48, 0x8B, 0x07]
+  refine (ends_run load_rax).2 ((ends_load_rax u1 h1).2 ⟨rfl, ?_⟩)
+  refine (ends_run store_rax).2 ((ends_store_rax (usual_next (usual_rax u1 _) _)
+    (aligned_next (aligned_rax h1 _) _)).2 ⟨rfl, ?_⟩)
+  refine (ends_run load_rax).2 ((ends_load_rax u1 h1).2 ⟨rfl, ?_⟩)
   exact ⟨fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, write_read rfl⟩
 
 theorem storeLost_different : storeLost.Different := by
-  refine ⟨(Encode.baseline .long64 []).cpu, start, default, start_usual, start_aligned, ?_⟩
-  simp only [Claim.Both, storeLost, run, store_rax]
-  rw [Ends.bind, ends_store_rax (usual_with start_usual _ _) (aligned_with start_aligned _ _ rfl), Ends,
-    Ends]
+  refine ⟨plain.cpu, start, default, start_usual, start_aligned, ?_⟩
+  refine (ends_run store_rax).2 ((ends_store_rax (usual_next start_usual _)
+    (aligned_next start_aligned _)).2 ⟨rfl, ?_⟩)
   intro h
   exact absurd (h.2.2.2.2 0) (by decide +kernel)
 
