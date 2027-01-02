@@ -47,10 +47,10 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 | `call f; jmp end; f: mov rax, rdi; ret; end:` | `mov rax, rdi` | equivalent in the same way, if all targets are canonical too and the shadow stack is off |
 | the same with `f: mov rax, rsi; ret` | `mov rax, rdi` | different |
 
-`Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet `Usual`
-and what the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end all of
-memory has to agree, but for the bytes that the claim names in `scratch`. Where the model leaves a result open, as with the auxiliary flag after `xor`, it holds for every
-choice.
+`Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet
+`Usual` and what the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end
+all of memory has to agree, but for the bytes that the claim names in `scratch`. Where the model leaves a result open,
+as with the auxiliary flag after `xor`, it holds for every choice.
 
 ## Add a pair
 
