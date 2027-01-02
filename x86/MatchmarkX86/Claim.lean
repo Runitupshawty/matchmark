@@ -58,26 +58,34 @@ def find : Code → Nat → Option (List Byte)
 
 def size (code : Code) : Nat := (code.map List.length).sum
 
-/-- `Finishes cpu code start P r m`: from registers `r` and memory `m`, the code that lies at `start`
-comes to its end after finitely many instructions, and `P` holds there, whatever the processor does
-where the model leaves a result open. RIP says which instruction is next, so the code can jump and
-loop. Traps, breakpoints and the check of branch targets are left out. The code is not read from
-memory, so a store into it goes unnoticed. -/
-inductive Finishes (cpu : CpuModel) (code : Code) (start : Bits 64) (P : Regs → Contents → Prop) :
-    Regs → Contents → Prop
-  | done {r : Regs} {m : Contents} (atEnd : (r.rip - start).toNat = size code) (h : P r m) :
-    Finishes cpu code start P r m
+/-- `Finishes cpu code start stop P r m`: from registers `r` and memory `m`, the code that lies at
+`start` comes to the address `stop` after finitely many instructions, and `P` holds there, whatever the
+processor does where the model leaves a result open. RIP says which instruction is next, so the code can
+jump and loop. Traps, breakpoints and the check of branch targets are left out. The code is not part
+of memory: a store into it goes unnoticed, and a load from it gets what `m` holds there. -/
+inductive Finishes (cpu : CpuModel) (code : Code) (start stop : Bits 64)
+    (P : Regs → Contents → Prop) : Regs → Contents → Prop
+  /-- `stop` has to lie outside the code, so that the run cannot come past it and go on. -/
+  | done {r : Regs} {m : Contents} (atEnd : r.rip = stop) (outside : size code ≤ (stop - start).toNat)
+    (h : P r m) : Finishes cpu code start stop P r m
   /-- `Q` holds after the instruction, and from there the code finishes. Outside 64-bit mode the bytes
   can mean something else. -/
   | step {r : Regs} {m : Contents} {bytes : List Byte} {i : Instr}
     {Q : Unit × Regs → Contents → Prop} (found : find code (r.rip - start).toNat = some bytes)
     (decoded : decode bytes = some i) (mode : r.in64BitMode = true)
     (one : Ends Q (i.dispatch ⟨cpu, r⟩ (next r bytes)) m)
-    (rest : ∀ x m, Q x m → Finishes cpu code start P x.2 m) : Finishes cpu code start P r m
+    (rest : ∀ x m, Q x m → Finishes cpu code start stop P x.2 m) : Finishes cpu code start stop P r m
 
-/-- The code, which is where RIP points, finishes with `P`. -/
+/-- The address behind the code, which is where RIP points -/
+abbrev behind (code : Code) (r : Regs) : Bits 64 := r.rip + Bits.ofNat 64 (size code)
+
+/-- The code, which is where RIP points, comes to its end with `P`. -/
 abbrev Runs (P : Regs → Contents → Prop) (cpu : CpuModel) (code : Code) (r : Regs) (m : Contents) :
-    Prop := Finishes cpu code r.rip P r m
+    Prop := Finishes cpu code r.rip (behind code r) P r m
+
+/-- The address on top of the stack. When a function starts, it is the one to return to. -/
+abbrev returnAddress (r : Regs) (m : Contents) : Bits 64 :=
+  m.read 64 (List.range' (r.gpr.get .rsp).toNat 8)
 
 /-- 64-bit mode as programs usually find it: no check of alignment, and no address tags or LASS. -/
 structure Usual (r : Regs) : Prop where
@@ -92,11 +100,26 @@ theorem Usual.in64BitMode {r : Regs} (u : Usual r) : r.in64BitMode = true := by
 theorem Usual.at {r : Regs} (u : Usual r) (rip : Bits 64) : Usual { r with rip := rip } :=
   ⟨u.1, u.2, u.3, u.4⟩
 
+/-- The function, which is where RIP points, returns to its caller with `P`: RIP gets to the return
+address, and RSP is then behind the place where this address was. -/
+abbrev Returns (P : Regs → Contents → Prop) (cpu : CpuModel) (code : Code) (r : Regs)
+    (m : Contents) : Prop :=
+  Finishes cpu code r.rip (returnAddress r m)
+    (fun a ma => a.gpr.get .rsp = r.gpr.get .rsp + 8#64 ∧ P a ma) r m
+
+/-- The return address is not in code of this size, which is where RIP points. -/
+def calledFromOutside (size : Nat) (r : Regs) (m : Contents) : Prop :=
+  size ≤ (returnAddress r m - r.rip).toNat
+
 structure Claim where
   left : Code
   right : Code
-  /-- What holds of the registers at the start. -/
-  assume : Regs → Prop := fun _ => True
+  /-- What holds of the registers and memory at the start. -/
+  assume : Regs → Contents → Prop := fun _ _ => True
+  /-- Both sides are functions, which end when they return to their caller (`Returns`), and not behind
+  their code (`Runs`). Then `assume` has to say that the caller lies outside both (`calledFromOutside`).
+  -/
+  returns : Bool := false
   /-- General registers that may differ at the end. All others have to agree. -/
   mayDiffer : List Gpr := []
   /-- Flags that have to agree at the end. -/
@@ -113,19 +136,27 @@ def Claim.Agree (c : Claim) (r a b : Regs) (ma mb : Contents) : Prop :=
     { a with rip := b.rip, gpr := b.gpr, flags := b.flags } = b ∧
     ∀ x, ¬ c.scratch r x → ma.get x = mb.get x
 
+/-- One side comes to its end with `P`. -/
+def Side (returns : Bool) (P : Regs → Contents → Prop) (cpu : CpuModel) (code : Code) (r : Regs)
+    (m : Contents) : Prop :=
+  match returns with
+  | false => Runs P cpu code r m
+  | true => Returns P cpu code r m
+
 /-- `P` holds of the ends of both sides, whatever each does where the model leaves a result open. -/
 def Claim.Both (c : Claim) (P : Regs → Regs → Contents → Contents → Prop) (cpu : CpuModel)
     (r : Regs) (m : Contents) : Prop :=
-  Runs (fun a ma => Runs (fun b mb => P a b ma mb) cpu c.right r m) cpu c.left r m
+  Side c.returns (fun a ma => Side c.returns (fun b mb => P a b ma mb) cpu c.right r m)
+    cpu c.left r m
 
 /-- There is an input, and from each one both sides end and agree, on every processor. -/
 structure Claim.Equivalent (c : Claim) : Prop where
-  someInput : ∃ r, Usual r ∧ c.assume r
-  sameResult : ∀ cpu r m, Usual r → c.assume r → c.Both (c.Agree r) cpu r m
+  someInput : ∃ r m, Usual r ∧ c.assume r m
+  sameResult : ∀ cpu r m, Usual r → c.assume r m → c.Both (c.Agree r) cpu r m
 
 /-- From some input both sides end and never agree. -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ cpu r m, Usual r ∧ c.assume r ∧ c.Both (fun a b ma mb => ¬ c.Agree r a b ma mb) cpu r m
+  ∃ cpu r m, Usual r ∧ c.assume r m ∧ c.Both (fun a b ma mb => ¬ c.Agree r a b ma mb) cpu r m
 
 section
 variable {α β : Type} {P Q : α → Contents → Prop}
@@ -191,12 +222,12 @@ theorem Ends.bind {P : β → Contents → Prop} {p : Prog α} {f : α → Prog 
 end
 
 section
-variable {P Q : Regs → Contents → Prop} {cpu : CpuModel} {code : Code} {start : Bits 64}
+variable {P Q : Regs → Contents → Prop} {cpu : CpuModel} {code : Code} {start stop : Bits 64}
   {r : Regs} {m : Contents}
 
-/-- RIP is `k` bytes into the code. -/
-theorem offset_of {k : Nat} (here : r.rip = start + Bits.ofNat 64 k) (small : k < 2 ^ 64) :
-    (r.rip - start).toNat = k := by
+/-- The address `a` is `k` bytes into the code. -/
+theorem offset_of {a : Bits 64} {k : Nat} (here : a = start + Bits.ofNat 64 k)
+    (small : k < 2 ^ 64) : (a - start).toNat = k := by
   rw [here, BitVec.add_comm, BitVec.add_sub_cancel]
   exact Nat.mod_eq_of_lt small
 
@@ -204,13 +235,14 @@ theorem offset_of {k : Nat} (here : r.rip = start + Bits.ofNat 64 k) (small : k 
 theorem finishes_step {bytes : List Byte} {i : Instr} (k : Nat) (d : decode bytes = some i)
     (found : find code k = some bytes) (here : r.rip = start + Bits.ofNat 64 k)
     (mode : r.in64BitMode = true)
-    (one : Ends (fun x m => Finishes cpu code start P x.2 m) (i.dispatch ⟨cpu, r⟩ (next r bytes)) m)
-    (small : k < 2 ^ 64 := by decide) : Finishes cpu code start P r m :=
+    (one : Ends (fun x m => Finishes cpu code start stop P x.2 m) (i.dispatch ⟨cpu, r⟩ (next r bytes)) m)
+    (small : k < 2 ^ 64 := by decide) : Finishes cpu code start stop P r m :=
   .step (by rw [offset_of here small]; exact found) d mode one fun _ _ h => h
 
 theorem finishes_end (here : r.rip = start + Bits.ofNat 64 (size code)) (h : P r m)
-    (small : size code < 2 ^ 64 := by first | decide | simp [size]) : Finishes cpu code start P r m :=
-  .done (offset_of here small) h
+    (small : size code < 2 ^ 64 := by first | decide | simp [size]) :
+    Finishes cpu code start (start + Bits.ofNat 64 (size code)) P r m :=
+  .done here (Nat.le_of_eq (offset_of rfl small).symm) h
 
 theorem find_lt {code : Code} {k : Nat} {bytes : List Byte} (h : find code k = some bytes) :
     k + bytes.length ≤ size code := by
@@ -225,47 +257,104 @@ theorem find_lt {code : Code} {k : Nat} {bytes : List Byte} (h : find code k = s
       · cases h
       · have := ih h; omega
 
-/-- No instruction starts at the end. -/
-theorem not_at_end {bytes : List Byte} {i : Instr} (found : find code (size code) = some bytes)
-    (d : decode bytes = some i) : False := by
+/-- No instruction starts outside the code. -/
+theorem not_outside {bytes : List Byte} {i : Instr} {k : Nat} (found : find code k = some bytes)
+    (d : decode bytes = some i) (outside : size code ≤ k) : False := by
   have := find_lt found
   have empty : bytes = [] := List.eq_nil_of_length_eq_zero (by omega)
   have none : decode [] = none := by decide +kernel
   rw [empty, none] at d
   cases d
 
-theorem Finishes.and (p : Finishes cpu code start P r m) (q : Finishes cpu code start Q r m) :
-    Finishes cpu code start (fun r m => P r m ∧ Q r m) r m := by
+theorem Finishes.and (p : Finishes cpu code start stop P r m) (q : Finishes cpu code start stop Q r m) :
+    Finishes cpu code start stop (fun r m => P r m ∧ Q r m) r m := by
   induction p with
-  | done e h =>
+  | done e out h =>
     cases q with
-    | done _ h' => exact .done e ⟨h, h'⟩
-    | step found d => exact (not_at_end (e ▸ found) d).elim
+    | done _ _ h' => exact .done e out ⟨h, h'⟩
+    | step found d => exact (not_outside (e ▸ found) d out).elim
   | step found d mode one _ ih =>
     cases q with
-    | done e => exact (not_at_end (e ▸ found) d).elim
+    | done e out => exact (not_outside (e ▸ found) d out).elim
     | step found' d' _ one' rest' =>
       cases found.symm.trans found'
       cases d.symm.trans d'
       exact .step found d mode (one.and one') fun x m h => ih x m h.1 (rest' x m h.2)
 
-theorem Finishes.mono (h : ∀ r m, P r m → Q r m) (p : Finishes cpu code start P r m) :
-    Finishes cpu code start Q r m := by
+theorem Finishes.mono (h : ∀ r m, P r m → Q r m) (p : Finishes cpu code start stop P r m) :
+    Finishes cpu code start stop Q r m := by
   induction p with
-  | done e x => exact .done e (h _ _ x)
+  | done e out x => exact .done e out (h _ _ x)
   | step found d mode one _ ih => exact .step found d mode one ih
 
-theorem Finishes.not_false : ¬ Finishes cpu code start (fun _ _ => False) r m := by
+theorem Finishes.not_false : ¬ Finishes cpu code start stop (fun _ _ => False) r m := by
   intro p
   induction p with
-  | done _ h => exact h
+  | done _ _ h => exact h
   | step _ _ _ one _ ih => exact Ends.not_false (one.mono ih)
+end
+
+section
+variable {P : Regs → Contents → Prop} {cpu : CpuModel} {code : Code} {start stop : Bits 64}
+  {r : Regs} {m : Contents}
+
+/-- Code that finishes does so at an address outside it. -/
+theorem finishes_outside (p : Finishes cpu code start stop P r m) :
+    size code ≤ (stop - start).toNat :=
+  Decidable.byContradiction fun no => by
+    induction p with
+    | done _ out _ => exact no out
+    | step _ _ _ one _ ih => exact Ends.not_false (one.mono ih)
+
+/-- `finishes_step` backwards: code that finishes still does after the instruction at `k`. -/
+theorem finishes_after {bytes : List Byte} {i : Instr} (k : Nat) (d : decode bytes = some i)
+    (found : find code k = some bytes) (here : r.rip = start + Bits.ofNat 64 k)
+    (p : Finishes cpu code start stop P r m) (small : k < 2 ^ 64 := by decide) :
+    Ends (fun x m => Finishes cpu code start stop P x.2 m)
+      (i.dispatch ⟨cpu, r⟩ (next r bytes)) m := by
+  rw [← offset_of here small] at found
+  cases p with
+  | done e out => exact (not_outside (e ▸ found) d out).elim
+  | step found' d' _ one rest =>
+    cases found.symm.trans found'
+    cases d.symm.trans d'
+    exact one.mono rest
+
+/-- Code that has come to an address outside it can only be at its end. -/
+theorem finishes_at {a : Bits 64} (p : Finishes cpu code start stop P r m) (here : r.rip = a)
+    (outside : size code ≤ (a - start).toNat) : a = stop := by
+  subst here
+  cases p with
+  | done e => exact e
+  | step found d => exact (not_outside found d outside).elim
+end
+
+section
+variable {P Q : Regs → Contents → Prop} {cpu : CpuModel} {code : Code} {r : Regs} {m : Contents}
+  {returns : Bool}
+
+theorem Side.mono (h : ∀ r m, P r m → Q r m) (p : Side returns P cpu code r m) :
+    Side returns Q cpu code r m := by
+  cases returns
+  · exact Finishes.mono h p
+  · exact Finishes.mono (fun _ _ x => ⟨x.1, h _ _ x.2⟩) p
+
+theorem Side.and (p : Side returns P cpu code r m) (q : Side returns Q cpu code r m) :
+    Side returns (fun r m => P r m ∧ Q r m) cpu code r m := by
+  cases returns
+  · exact Finishes.and p q
+  · exact (Finishes.and p q).mono fun _ _ x => ⟨x.1.1, x.1.2, x.2.2⟩
+
+theorem Side.not_false : ¬ Side returns (fun _ _ => False) cpu code r m := by
+  cases returns
+  · exact Finishes.not_false
+  · exact fun p => Finishes.not_false (Finishes.mono (fun _ _ x => x.2) p)
 end
 
 /-- No claim is both. -/
 theorem Claim.not_different_of_equivalent {c : Claim} (h : c.Equivalent) : ¬ c.Different := by
   rintro ⟨cpu, r, m, hr, ha, hd⟩
-  exact Finishes.not_false (((h.sameResult cpu r m hr ha).and hd).mono fun _ _ x =>
-    Finishes.not_false ((x.1.and x.2).mono fun _ _ y => y.2 y.1))
+  exact Side.not_false (((h.sameResult cpu r m hr ha).and hd).mono fun _ _ x =>
+    Side.not_false ((x.1.and x.2).mono fun _ _ y => y.2 y.1))
 
 end MatchmarkX86
