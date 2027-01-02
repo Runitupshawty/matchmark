@@ -65,7 +65,7 @@ theorem pushPop_both {P : Regs → Regs → Contents → Contents → Prop} {cpu
   refine finishes_step 0 push_rdi rfl (by rip) (by exact mode)
     ((ends_push (usual_next u _) .rdi ⟨f.1, f.2⟩).2 ?_)
   refine finishes_step 1 pop_rax rfl (by rip) (by exact mode) ((ends_pop ?_ .rax ?_).2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact fits_rsp f _
   refine finishes_end (by rip) (finishes_step 0 mov_rax_rdi rfl (by rip) (by exact mode)
     ((ends_mov64 _ _).2 (finishes_end (by rip) ?_)))
@@ -105,20 +105,20 @@ theorem finishes_call {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Reg
     rw [BitVec.sub_add_cancel, Table.get_set', ite_eq_right other]
     exact Table.ext _ _ fun k => by cases k <;> rfl
   refine finishes_step 0 call_2 rfl (by rip) (by exact mode) ((ends_call ?_ ?_ ?_ ?_).2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact shadow
   · exact ⟨f.1, f.2⟩
   · change Reachable r (r.rip + 5#64 + 2#64)
     rw [BitVec.add_assoc]; exact c7
   refine finishes_step 7 d rfl (by rip) (by exact mode) ((ends_mov64 _ _).2 ?_)
   refine finishes_step 10 ret_near rfl (by rip) (by exact mode) ((ends_ret ?_ ?_ ?_ ?_).2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact shadow
   · exact ⟨f.1, f.2⟩
   · exact (congrArg (Reachable r) back).mpr c5
   have atEnd := congrArg (· + 2#64 + 4#64) back
   refine finishes_step 5 jmp_4 rfl (by exact back) (by exact mode) ((ends_jmp ?_ ?_).2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · refine (congrArg (Reachable r) atEnd).mpr ?_
     rw [BitVec.add_assoc, BitVec.add_assoc]; exact c11
   rw [← gprs] at done
@@ -155,7 +155,7 @@ example : ¬ Runs (fun _ _ => True) plain.cpu [[0xC3]] start
     cases d.symm.trans ret_near
     have back : ((default : Contents).write ((bytesAt 0#64 8).place 5#64)).read 64
         (bytesAt ((next start [0xC3]).gpr.get .rsp) 8) = 5#64 := read_write 0#64 5#64
-    have u : Usual (next start [0xC3]) := ⟨rfl, rfl, rfl, rfl⟩
+    have u : Usual (next start [0xC3]) := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     have q := (ends_ret u (by decide +kernel) ⟨by decide +kernel, by decide +kernel⟩
       (by rw [back]; decide +kernel)).1 one
     rw [back] at q

@@ -54,9 +54,10 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 that the return address is canonical and outside the code, and that the shadow stack is off.
 
 `Equivalent` holds for every processor of the model, and for all registers and all memory that meet `Usual` and what
-the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end all of memory has
-to agree, but for the bytes that the claim names in `scratch`. Where the model leaves a result open, as with the
-auxiliary flag after `xor`, it holds for every choice.
+the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS, and without the two marks
+that an instruction can leave for the next one (RF and the interrupt shadow). At the end all of memory has to agree,
+but for the bytes that the claim names in `scratch`. Where the model leaves a result open, as with the auxiliary flag
+after `xor`, it holds for every choice.
 
 ## Add a pair
 

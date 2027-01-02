@@ -191,32 +191,32 @@ theorem finishes_add {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs
     (read_elsewhere f3.2 f0.2 n30).trans
       ((read_elsewhere f2.2 f0.2 n20).trans (read_elsewhere f1.2 f0.2 n10))
   refine finishes_step 0 push_rbp rfl (by rip) (by exact mode) ((ends_push ?_ .rbp ?_).2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f1.1, f1.2⟩
   refine finishes_step 1 mov_rbp_rsp rfl (by rip) (by exact mode) ((ends_mov64 _ _).2 ?_)
   refine finishes_step 4 store_rdi rfl (by rip) (by exact mode)
     (ends_store ?_ .rdi near2 ?_ rfl ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f2.1, f2.2⟩
   refine finishes_step 8 store_rsi rfl (by rip) (by exact mode)
     (ends_store ?_ .rsi near3 ?_ rfl ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f3.1, f3.2⟩
   refine finishes_step 12 load_rdx_rbp rfl (by rip) (by exact mode)
     (ends_load ?_ .rdx near2 ?_ held2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f2.1, f2.2⟩
   refine finishes_step 16 load_rax_rbp rfl (by rip) (by exact mode)
     (ends_load ?_ .rax near3 ?_ held3 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f3.1, f3.2⟩
   refine finishes_step 20 add_rax_rdx rfl (by rip) (by exact mode) ((ends_add64 _ _).2 ?_)
   refine finishes_step 23 pop_rbp rfl (by rip) (by exact mode)
     (ends_pop_to ?_ .rbp rfl ?_ held1 (BitVec.sub_add_cancel _ _) ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f1.1, f1.2⟩
   refine finishes_ret 24 ?_ rfl (by rip) shadow rfl ?_ held0 back outside ?_
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f0.1, f0.2⟩
   have gprs := add_gprs r.gpr (r.gpr.get .rsp - 8#64) (r.gpr.get .rsp) (r.gpr.get .rsp + 8#64)
     (r.gpr.get .rdi) (r.gpr.get .rsi) (r.gpr.get .rsi + r.gpr.get .rdi)
@@ -239,7 +239,7 @@ theorem finishes_lea {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs
   refine finishes_step 0 d rfl (by rip) u.in64BitMode ((ends_lea _).2 ?_)
   refine finishes_ret bytes.length ?_ found rfl h.shadow rfl ?_ rfl h.back
     (Nat.le_trans fits h.outside) done (by omega)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨h.top.1, h.top.2⟩
 
 /-- The code lies at 32, and the stack pointer and the return address are 0. -/
@@ -300,11 +300,11 @@ example {r : Regs} {m : Contents} (u : Usual r) (shadow : r.shadowActive = false
   · have q := finishes_after 2 ret_near rfl (by rip) q
     rw [ends_ret] at q
     · exact other (finishes_at q back outside)
-    · exact ⟨u.1, u.2, u.3, u.4⟩
+    · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
     · exact shadow
     · exact ⟨f'.1, f'.2⟩
     · exact (congrArg (Reachable r) back).mpr c
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · exact ⟨f'.1, f'.2⟩
 
 /-- A lone `ret` at address 0 whose caller is there too: the return address lies in the code, so
