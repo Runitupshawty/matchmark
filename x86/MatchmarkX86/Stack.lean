@@ -124,7 +124,7 @@ theorem ends_pop (u : Usual r) (g : Gpr) (f : Fits r (r.gpr.get .rsp) .b64) :
 /-- The registers once the stack pointer is `v` -/
 abbrev withRsp (r : Regs) (v : Bits 64) : Regs := { r with gpr := r.gpr.set .rsp v }
 
-theorem Usual.withRsp (u : Usual r) (v : Bits 64) : Usual (withRsp r v) := ⟨u.1, u.2, u.3, u.4⟩
+theorem Usual.withRsp (u : Usual r) (v : Bits 64) : Usual (withRsp r v) := ⟨u.1, u.2, u.3, u.4, u.5, u.6⟩
 
 /-- What is to be done before a fault is left out if there is none. -/
 theorem beforeFault_eq {check before : Sem Unit} (h : check env r = .ret ((), r)) :

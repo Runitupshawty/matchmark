@@ -87,18 +87,21 @@ abbrev Runs (P : Regs → Contents → Prop) (cpu : CpuModel) (code : Code) (r :
 abbrev returnAddress (r : Regs) (m : Contents) : Bits 64 :=
   m.read 64 (List.range' (r.gpr.get .rsp).toNat 8)
 
-/-- 64-bit mode as programs usually find it: no check of alignment, and no address tags or LASS. -/
+/-- 64-bit mode as programs usually find it: no check of alignment, no address tags or LASS, and none of
+the two marks that the instruction before can leave and every instruction clears (`next`). -/
 structure Usual (r : Regs) : Prop where
   mode : r.mode = .long64
   alignment : Sem.checksAlignment r = false
   tags : r.ignoresTags = false
   lass : r.cr4.lass = false
+  interruptShadow : r.interruptShadow = .none
+  resume : r.systemFlags.rf = false
 
 theorem Usual.in64BitMode {r : Regs} (u : Usual r) : r.in64BitMode = true := by
   simp [Regs.in64BitMode, u.mode, Mode.is64Bit]
 
 theorem Usual.at {r : Regs} (u : Usual r) (rip : Bits 64) : Usual { r with rip := rip } :=
-  ⟨u.1, u.2, u.3, u.4⟩
+  ⟨u.1, u.2, u.3, u.4, u.5, u.6⟩
 
 /-- The function, which is where RIP points, returns to its caller with `P`: RIP gets to the return
 address, and RSP is then behind the place where this address was. -/

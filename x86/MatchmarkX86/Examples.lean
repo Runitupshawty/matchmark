@@ -137,7 +137,7 @@ def start : Regs :=
     flags := { r.flags with cf := true } }
 
 theorem start_usual : Usual start :=
-  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, rfl, rfl⟩
 
 theorem start_mode : start.in64BitMode = true := start_usual.in64BitMode
 
@@ -238,14 +238,14 @@ theorem ends_store_rax {P : Unit × Regs → Contents → Prop} {env : Sem.Env} 
 
 /-- What the start of an instruction changes does not matter to the conditions. -/
 theorem usual_next {r : Regs} (u : Usual r) (bytes : List Byte) : Usual (next r bytes) :=
-  ⟨u.1, u.2, u.3, u.4⟩
+  ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
 
 theorem aligned_next {r : Regs} (h : aligned r) (bytes : List Byte) : aligned (next r bytes) :=
   ⟨h.1, h.2⟩
 
 /-- Nor does RAX. -/
 theorem usual_rax {r : Regs} (u : Usual r) (v : Bits 64) :
-    Usual { r with gpr := r.gpr.set .rax v } := ⟨u.1, u.2, u.3, u.4⟩
+    Usual { r with gpr := r.gpr.set .rax v } := ⟨u.1, u.2, u.3, u.4, u.5, u.6⟩
 
 theorem aligned_rax {r : Regs} (h : aligned r) (v : Bits 64) :
     aligned { r with gpr := r.gpr.set .rax v } := by
@@ -314,7 +314,7 @@ theorem finishes_if {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs}
   refine finishes_step 0 mov_rax_rdi rfl (by rip) (by exact mode) ((ends_mov64 _ _).2 ?_)
   refine finishes_step 3 cmp_rdi_rsi rfl (by rip) (by exact mode) (ends_cmp.2 ?_)
   refine finishes_step 6 d rfl (by rip) (by exact mode) ((ends_jcc ?_ ?_).2 ?_)
-  · exact ⟨u.1, u.2, u.3, u.4⟩
+  · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
   · change Segmentation.canonicalRange r (r.rip + 3#64 + 3#64 + 2#64 + 3#64) 1 = true
     rw [target_eq]; exact h
   · dsimp only
@@ -391,7 +391,7 @@ theorem countDown_left {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Re
     refine finishes_step 0 sub_rdi_1 rfl (by rw [k.rip]; rip) (by exact mode) (ends_sub.2 ?_)
     refine finishes_step 4 jne_back rfl (by dsimp only; rw [k.rip]; rfl) (by exact mode)
       ((ends_jcc ?_ ?_).2 ?_)
-    · exact ⟨u.1, u.2, u.3, u.4⟩
+    · exact ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
     · change Segmentation.canonicalRange s (s.rip + 4#64 + 2#64 + -6#64) 1 = true
       rw [back, k.rip]; exact t
     · dsimp only
@@ -399,7 +399,7 @@ theorem countDown_left {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Re
       · next c =>
         have more : s.gpr.get .rdi - 1#64 ≠ 0#64 := by
           simpa [Cond.holds, subFlags, resultFlags] using c
-        refine ih _ ?_ _ ⟨u.1, u.2, u.3, u.4⟩ t ⟨?_, ?_, k.df, k.others⟩ rfl
+        refine ih _ ?_ _ ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩ t ⟨?_, ?_, k.df, k.others⟩ rfl
         · change (s.gpr.get .rdi - 1#64 - 1#64).toNat < n
           rw [← count]
           exact less more
@@ -448,6 +448,16 @@ theorem countWrong_different : countWrong.Different := by
     ((same.1 .rdi (List.not_mem_nil)).trans (Table.get_set_self ..))
   exact absurd rdi (by decide)
 
+/-- `nop` does the same as no code at all. -/
+example : Claim.Equivalent { left := [[0x90]], right := [] } := by
+  refine ⟨⟨start, default, start_usual, trivial⟩, fun cpu r m u _ => ?_⟩
+  have nop : decode [0x90] = some (.move .nop) := by decide +kernel
+  refine finishes_step 0 nop rfl (by rip) (by exact u.in64BitMode)
+    (finishes_end (by rip) (finishes_end (by rip) ?_))
+  refine ⟨fun _ _ => rfl, fun _ _ => rfl, rfl, ?_, fun _ _ => rfl⟩
+  exact congr (congrArg (fun i f => { r with interruptShadow := i, systemFlags.rf := f })
+    u.interruptShadow.symm) u.resume.symm
+
 /-- A jump to itself never finishes. -/
 example {m : Contents} : ¬ Runs (fun _ _ => True) plain.cpu [[0xEB, 0xFE]] start m := by
   have stays : ∀ {a : Bits 64} {r : Regs} {m : Contents},
@@ -466,7 +476,7 @@ example {m : Contents} : ¬ Runs (fun _ _ => True) plain.cpu [[0xEB, 0xFE]] star
       cases d.symm.trans jmp_back
       have again : r.rip + 2#64 + -2#64 = a := by
         rw [here, BitVec.add_assoc]; exact BitVec.add_zero a
-      have u' : Usual (next r [0xEB, 0xFE]) := ⟨u.1, u.2, u.3, u.4⟩
+      have u' : Usual (next r [0xEB, 0xFE]) := ⟨u.1, u.2, u.3, u.4, rfl, rfl⟩
       have t' : Reachable (next r [0xEB, 0xFE]) a := t
       exact ih _ _ ((ends_jmp u' (by rw [← again] at t'; exact t')).1 one) (u'.at _) (t'.at _) again
   exact fun p => stays p start_usual (by decide +kernel) rfl
@@ -480,7 +490,7 @@ example {m : Contents} :
   | step found d mode one rest =>
     cases found.symm.trans (show _ = some [0xEB, 1] by decide +kernel)
     cases d.symm.trans jmp_1
-    have u : Usual (next start [0xEB, 1]) := ⟨rfl, rfl, rfl, rfl⟩
+    have u : Usual (next start [0xEB, 1]) := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
     cases rest _ _ ((ends_jmp u (by decide +kernel)).1 one) with
     | done e => exact absurd e (by decide +kernel)
     | step found => cases found.symm.trans (show _ = none by decide +kernel)
