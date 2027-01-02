@@ -101,14 +101,17 @@ structure Claim where
   mayDiffer : List Gpr := []
   /-- Flags that have to agree at the end. -/
   flags : List Flag := []
+  /-- Bytes of memory that may differ at the end, named by the registers at the start. -/
+  scratch : Regs → PAddr → Prop := fun _ _ => False
 
-/-- Memory and all registers agree, but for RIP and what the claim lets differ. -/
-def Claim.Agree (c : Claim) (a b : Regs) (ma mb : Contents) : Prop :=
+/-- Memory and all registers agree, but for RIP and what the claim lets differ. `r` is the registers at
+the start. -/
+def Claim.Agree (c : Claim) (r a b : Regs) (ma mb : Contents) : Prop :=
   (∀ g, g ∉ c.mayDiffer → a.gpr.get g = b.gpr.get g) ∧
     (∀ f ∈ c.flags, a.flags.get f = b.flags.get f) ∧
     a.flags.df = b.flags.df ∧
     { a with rip := b.rip, gpr := b.gpr, flags := b.flags } = b ∧
-    ∀ x, ma.get x = mb.get x
+    ∀ x, ¬ c.scratch r x → ma.get x = mb.get x
 
 /-- `P` holds of the ends of both sides, whatever each does where the model leaves a result open. -/
 def Claim.Both (c : Claim) (P : Regs → Regs → Contents → Contents → Prop) (cpu : CpuModel)
@@ -118,11 +121,11 @@ def Claim.Both (c : Claim) (P : Regs → Regs → Contents → Contents → Prop
 /-- There is an input, and from each one both sides end and agree, on every processor. -/
 structure Claim.Equivalent (c : Claim) : Prop where
   someInput : ∃ r, Usual r ∧ c.assume r
-  sameResult : ∀ cpu r m, Usual r → c.assume r → c.Both c.Agree cpu r m
+  sameResult : ∀ cpu r m, Usual r → c.assume r → c.Both (c.Agree r) cpu r m
 
 /-- From some input both sides end and never agree. -/
 def Claim.Different (c : Claim) : Prop :=
-  ∃ cpu r m, Usual r ∧ c.assume r ∧ c.Both (fun a b ma mb => ¬ c.Agree a b ma mb) cpu r m
+  ∃ cpu r m, Usual r ∧ c.assume r ∧ c.Both (fun a b ma mb => ¬ c.Agree r a b ma mb) cpu r m
 
 section
 variable {α β : Type} {P Q : α → Contents → Prop}
