@@ -151,7 +151,7 @@ theorem sum_equivalent : sum.Equivalent := by
     (finishes_step 3 add_rax_rsi rfl (by rip) (by exact mode) (finishes_end (by rip) ?_))
   refine finishes_step 0 mov_rax_rsi rfl (by rip) (by exact mode)
     (finishes_step 3 add_rax_rdi rfl (by rip) (by exact mode) (finishes_end (by rip) ?_))
-  refine And.intro ?_ ⟨?_, rfl, rfl, fun _ => rfl⟩
+  refine And.intro ?_ ⟨?_, rfl, rfl, fun _ _ => rfl⟩
   · intro g _
     cases g <;> first | rfl | exact BitVec.add_comm _ _
   · intro f _
@@ -165,28 +165,28 @@ theorem zero_equivalent : zero.Equivalent := by
   refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
   intro cpu r m u _
   have mode := u.in64BitMode
-  have right {x : Regs} {mx : Contents} (h : zero.Agree x _ mx m) :
-      Runs (fun b mb => zero.Agree x b mx mb) cpu zero.right r m :=
+  have right {x : Regs} {mx : Contents} (h : zero.Agree r x _ mx m) :
+      Runs (fun b mb => zero.Agree r x b mx mb) cpu zero.right r m :=
     finishes_step 0 mov_eax_0 rfl (by rip) (by exact mode) (finishes_end (by rip) h)
   refine finishes_step 0 xor_eax_eax rfl (by rip) (by exact mode) ?_
   intro free
   cases free
   case false =>
     refine finishes_end (by rip) (right ?_)
-    refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
+    refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ _ => rfl⟩
     intro g _
     cases g <;> first | rfl | exact zeroed (Bits.zext 32 (r.gpr.get .rax))
   case true =>
     intro n _
     refine finishes_end (by rip) (right ?_)
-    refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ => rfl⟩
+    refine And.intro ?_ ⟨fun _ h => (List.not_mem_nil h).elim, rfl, rfl, fun _ _ => rfl⟩
     intro g _
     cases g <;> first | rfl | exact zeroed (Bits.zext 32 (r.gpr.get .rax))
 
 theorem zeroCarry_different : zeroCarry.Different := by
   refine ⟨plain.cpu, start, default, start_usual, trivial, ?_⟩
-  have right {x : Regs} {mx : Contents} (h : ¬ zeroCarry.Agree x _ mx default) :
-      Runs (fun b mb => ¬ zeroCarry.Agree x b mx mb) plain.cpu zeroCarry.right start default :=
+  have right {x : Regs} {mx : Contents} (h : ¬ zeroCarry.Agree start x _ mx default) :
+      Runs (fun b mb => ¬ zeroCarry.Agree start x b mx mb) plain.cpu zeroCarry.right start default :=
     finishes_step 0 mov_eax_0 rfl (by rip) (by exact start_mode) (finishes_end (by rip) h)
   refine finishes_step 0 xor_eax_eax rfl (by rip) (by exact start_mode) ?_
   intro free
@@ -264,7 +264,7 @@ theorem storeBack_equivalent : storeBack.Equivalent := by
   refine finishes_step 3 store_rax rfl (by rip) (by exact mode) ((ends_store_rax
     (usual_next (usual_rax u1 _) _) (aligned_next (aligned_rax h1 _) _)).2 (finishes_end (by rip) ?_))
   refine finishes_step 0 load_rax rfl (by rip) (by exact mode) ((ends_load_rax u1 h1).2 (finishes_end (by rip) ?_))
-  exact ⟨fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, write_read rfl⟩
+  exact ⟨fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, fun x _ => write_read rfl x⟩
 
 theorem storeLost_different : storeLost.Different := by
   refine ⟨plain.cpu, start, default, start_usual, start_aligned, ?_⟩
@@ -272,7 +272,7 @@ theorem storeLost_different : storeLost.Different := by
     ((ends_store_rax (usual_next start_usual _) (aligned_next start_aligned _)).2
       (finishes_end (by rip) (finishes_end (by rip) ?_)))
   intro h
-  exact absurd (h.2.2.2.2 0) (by decide +kernel)
+  exact absurd (h.2.2.2.2 0 id) (by decide +kernel)
 
 theorem ends_mov64 {P : Unit × Regs → Contents → Prop} {env : Sem.Env} {r : Regs} {m : Contents}
     (a b : Gpr) : Ends P ((mov64 a b).dispatch env r) m ↔
@@ -332,7 +332,7 @@ theorem needlessIf_equivalent : needlessIf.Equivalent := by
   refine finishes_if je_3 u h (fun c rip => ?_) (fun c rip => ?_) <;>
     refine finishes_step 0 cmp_rdi_rsi rfl (by rip) (by exact mode) (ends_cmp.2
       (finishes_step 3 mov_rax_rsi rfl (by rip) (by exact mode) ((ends_mov64 _ _).2
-        (finishes_end (by rip) ⟨fun g _ => ?_, fun _ _ => rfl, rfl, rfl, fun _ => rfl⟩))))
+        (finishes_end (by rip) ⟨fun g _ => ?_, fun _ _ => rfl, rfl, rfl, fun _ _ => rfl⟩))))
   · cases g <;> first | rfl | exact compare_equal.1 c
   · cases g <;> rfl
 
@@ -419,9 +419,9 @@ theorem countDown_left {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Re
 theorem countDown_agree {c : Claim} (none : c.flags = []) {r s : Regs} {m : Contents} {f : Flags}
     {rip : Bits 64} {v : Bits 64} (k : Kept r s) (df : f.df = r.flags.df) {b : Regs}
     (e : b = { next r [] with rip := b.rip, gpr := r.gpr.set .rdi v }) :
-    c.Agree { next s [] with rip := rip, gpr := s.gpr.set .rdi v, flags := f } b m m := by
+    c.Agree r { next s [] with rip := rip, gpr := s.gpr.set .rdi v, flags := f } b m m := by
   rw [e]
-  refine ⟨fun g _ => ?_, fun f h => ?_, df, ?_, fun _ => rfl⟩
+  refine ⟨fun g _ => ?_, fun f h => ?_, df, ?_, fun _ _ => rfl⟩
   · by_cases other : g = .rdi
     · rw [other]; exact (Table.get_set_self ..).trans (Table.get_set_self ..).symm
     · exact (Table.get_set' ..).trans ((ite_eq_right other).trans ((k.gpr g other).trans
