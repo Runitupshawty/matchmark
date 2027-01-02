@@ -20,7 +20,7 @@ pointer. -/
 def pushPop : Claim where
   left := [[0x57], [0x58]]
   right := [[0x48, 0x89, 0xF8]]
-  assume := slot
+  assume r _ := slot r
   flags := [.cf, .pf, .af, .zf, .sf, .of]
   scratch := below
 
@@ -31,7 +31,7 @@ def pushPopSeen : Claim := { pushPop with scratch := fun _ _ => False }
 def callCopy : Claim where
   left := [[0xE8, 2, 0, 0, 0], [0xEB, 4], [0x48, 0x89, 0xF8], [0xC3]]
   right := [[0x48, 0x89, 0xF8]]
-  assume r := slot r ∧ r.shadowActive = false ∧ Reachable r (r.rip + 5#64) ∧
+  assume r _ := slot r ∧ r.shadowActive = false ∧ Reachable r (r.rip + 5#64) ∧
     Reachable r (r.rip + 7#64) ∧ Reachable r (r.rip + 11#64)
   flags := [.cf, .pf, .af, .zf, .sf, .of]
   scratch := below
@@ -74,7 +74,7 @@ theorem pushPop_both {P : Regs → Regs → Contents → Contents → Prop} {cpu
   exact h _ _
 
 theorem pushPop_equivalent : pushPop.Equivalent := by
-  refine ⟨⟨start, start_usual, start_slot⟩, fun cpu r m u f => pushPop_both u f fun _ _ => ?_⟩
+  refine ⟨⟨start, default, start_usual, start_slot⟩, fun cpu r m u f => pushPop_both u f fun _ _ => ?_⟩
   exact ⟨fun _ _ => rfl, fun _ _ => rfl, rfl, rfl, fun _ h => write_elsewhere h⟩
 
 /-- Memory starts with a 1 in the 8 bytes below the stack pointer, and `push` stores 0 there. -/
@@ -91,7 +91,7 @@ theorem ret_near : decode [0xC3] = some (.branch (.ret .b64 0#16)) := by decide 
 stays below the stack pointer. -/
 theorem finishes_call {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs} {m : Contents}
     {g : Gpr} {op : Byte} (d : decode [0x48, 0x89, op] = some (mov64 .rax g)) (other : g ≠ .rsp)
-    (u : Usual r) (h : callCopy.assume r)
+    (u : Usual r) (h : callCopy.assume r default)
     (done : ∀ rip, P { next r [] with rip := rip, gpr := r.gpr.set .rax (r.gpr.get g) }
       (m.write ((bytesAt (r.gpr.get .rsp - 8#64) 8).place (r.rip + 5#64)))) :
     Runs P cpu [[0xE8, 2, 0, 0, 0], [0xEB, 4], [0x48, 0x89, op], [0xC3]] r m := by
@@ -124,11 +124,11 @@ theorem finishes_call {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Reg
   rw [← gprs] at done
   exact finishes_end (by exact atEnd.trans (by rip)) (done _)
 
-theorem start_call : callCopy.assume start := by
+theorem start_call : callCopy.assume start default := by
   refine ⟨⟨?_, ?_⟩, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 theorem callCopy_equivalent : callCopy.Equivalent := by
-  refine ⟨⟨start, start_usual, start_call⟩, ?_⟩
+  refine ⟨⟨start, default, start_usual, start_call⟩, ?_⟩
   intro cpu r m u h
   refine finishes_call mov_rax_rdi (by decide) u h fun rip => ?_
   refine finishes_step 0 mov_rax_rdi rfl (by rip) (by exact u.in64BitMode) ((ends_mov64 _ _).2
@@ -143,8 +143,8 @@ theorem callWrong_different : callWrong.Different := by
   have rax : start.gpr.get .rsi = start.gpr.get .rdi := same.1 .rax (List.not_mem_nil)
   exact absurd rax (by decide +kernel)
 
-/-- A return to an address outside the code does not finish. Here the stack holds 5, and the code is
-the one byte at 0. -/
+/-- Code that has to run to its own end does not finish if it returns to an address outside.
+Here the stack holds 5, and the code is the one byte at 0. -/
 example : ¬ Runs (fun _ _ => True) plain.cpu [[0xC3]] start
     ((default : Contents).write ((bytesAt 0#64 8).place 5#64)) := by
   intro p

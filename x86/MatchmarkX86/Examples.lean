@@ -30,14 +30,14 @@ def aligned (r : Regs) : Prop := Fits r (r.gpr.get .rdi) .b64
 def storeBack : Claim where
   left := [[0x48, 0x8B, 0x07], [0x48, 0x89, 0x07]]
   right := [[0x48, 0x8B, 0x07]]
-  assume := aligned
+  assume r _ := aligned r
   flags := [.cf, .pf, .af, .zf, .sf, .of]
 
 /-- `mov [rdi], rax` against nothing. Only memory differs. -/
 def storeLost : Claim where
   left := [[0x48, 0x89, 0x07]]
   right := []
-  assume := aligned
+  assume r _ := aligned r
 
 /-- The code may jump 11 bytes ahead. -/
 def room (r : Regs) : Prop := Reachable r (r.rip + 11#64)
@@ -47,7 +47,7 @@ The copy is skipped only if both are equal. -/
 def needlessIf : Claim where
   left := [[0x48, 0x89, 0xF8], [0x48, 0x39, 0xF7], [0x74, 3], [0x48, 0x89, 0xF0]]
   right := [[0x48, 0x39, 0xF7], [0x48, 0x89, 0xF0]]
-  assume := room
+  assume r _ := room r
   flags := [.cf, .pf, .af, .zf, .sf, .of]
 
 /-- The same with `jne`. It skips the copy if they are not equal. -/
@@ -58,7 +58,7 @@ def wrongIf : Claim :=
 def countDown : Claim where
   left := [[0x48, 0x83, 0xEF, 1], [0x75, 0xFA]]
   right := [[0xBF, 0, 0, 0, 0]]
-  assume := fun r => Reachable r r.rip
+  assume r _ := Reachable r r.rip
 
 /-- The same against `mov edi, 1` -/
 def countWrong : Claim := { countDown with right := [[0xBF, 1, 0, 0, 0]] }
@@ -107,8 +107,8 @@ example : decode [0xF3, 0x48, 0x0F, 0xBC, 0xC7] = none := by decide +kernel
 
 /-- Shows where RIP is, by adding up the lengths of the instructions so far. -/
 macro "rip" : tactic => `(tactic| first
-  | rfl
   | (simp only [BitVec.add_assoc]; rfl)
+  | rfl
   | exact (BitVec.add_zero _).symm)
 
 /-- Each instruction ends the delay of interrupts that the one before it has asked for. -/
@@ -144,7 +144,7 @@ theorem start_mode : start.in64BitMode = true := start_usual.in64BitMode
 theorem start_aligned : aligned start := ⟨by decide +kernel, by decide +kernel⟩
 
 theorem sum_equivalent : sum.Equivalent := by
-  refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
+  refine ⟨⟨start, default, start_usual, trivial⟩, ?_⟩
   intro cpu r m u _
   have mode := u.in64BitMode
   refine finishes_step 0 mov_rax_rdi rfl (by rip) (by exact mode)
@@ -162,7 +162,7 @@ theorem zeroed (x : Bits 32) : Bits.zext 64 (x ^^^ x) = Bits.zext 64 0#32 :=
 
 /-- The model lets the processor choose the auxiliary flag after `xor`, so each choice is a case. -/
 theorem zero_equivalent : zero.Equivalent := by
-  refine ⟨⟨start, start_usual, trivial⟩, ?_⟩
+  refine ⟨⟨start, default, start_usual, trivial⟩, ?_⟩
   intro cpu r m u _
   have mode := u.in64BitMode
   have right {x : Regs} {mx : Contents} (h : zero.Agree r x _ mx m) :
@@ -255,7 +255,7 @@ theorem aligned_rax {r : Regs} (h : aligned r) (v : Bits 64) :
   exact ⟨h.1, h.2⟩
 
 theorem storeBack_equivalent : storeBack.Equivalent := by
-  refine ⟨⟨start, start_usual, start_aligned⟩, ?_⟩
+  refine ⟨⟨start, default, start_usual, start_aligned⟩, ?_⟩
   intro cpu r m u h
   have mode := u.in64BitMode
   have u1 := usual_next u [0x48, 0x8B, 0x07]
@@ -326,7 +326,7 @@ theorem finishes_if {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Regs}
       exact passed (Bool.eq_false_iff.2 c) _
 
 theorem needlessIf_equivalent : needlessIf.Equivalent := by
-  refine ⟨⟨start, start_usual, by unfold needlessIf room; decide +kernel⟩, ?_⟩
+  refine ⟨⟨start, default, start_usual, by unfold needlessIf room; decide +kernel⟩, ?_⟩
   intro cpu r m u h
   have mode := u.in64BitMode
   refine finishes_if je_3 u h (fun c rip => ?_) (fun c rip => ?_) <;>
@@ -382,7 +382,7 @@ theorem countDown_left {P : Regs → Contents → Prop} {cpu : CpuModel} {r : Re
       P { next s [] with rip := rip, gpr := s.gpr.set .rdi 0#64, flags := f } m) :
     ∀ (n : Nat) (s : Regs), Usual s → Reachable s r.rip → Kept r s →
       (s.gpr.get .rdi - 1#64).toNat = n →
-      Finishes cpu countDown.left r.rip P s m := by
+      Finishes cpu countDown.left r.rip (behind countDown.left r) P s m := by
   intro n
   induction n using Nat.strongRecOn with
   | ind n ih =>
@@ -430,7 +430,7 @@ theorem countDown_agree {c : Claim} (none : c.flags = []) {r s : Regs} {m : Cont
   · exact congrArg (fun x : Regs => { x with rip := b.rip, gpr := r.gpr.set .rdi v }) k.others
 
 theorem countDown_equivalent : countDown.Equivalent := by
-  refine ⟨⟨start, start_usual, by unfold countDown; decide +kernel⟩, ?_⟩
+  refine ⟨⟨start, default, start_usual, by unfold countDown; decide +kernel⟩, ?_⟩
   intro cpu r m u h
   have mode := u.in64BitMode
   refine countDown_left (fun s f rip k df => ?_) _ r u h ⟨rfl, fun _ _ => rfl, rfl, rfl⟩ rfl
@@ -451,11 +451,14 @@ theorem countWrong_different : countWrong.Different := by
 /-- A jump to itself never finishes. -/
 example {m : Contents} : ¬ Runs (fun _ _ => True) plain.cpu [[0xEB, 0xFE]] start m := by
   have stays : ∀ {a : Bits 64} {r : Regs} {m : Contents},
-      Finishes plain.cpu [[0xEB, 0xFE]] a (fun _ _ => True) r m →
+      Finishes plain.cpu [[0xEB, 0xFE]] a (a + 2#64) (fun _ _ => True) r m →
       Usual r → Reachable r a → r.rip = a → False := by
     intro a r m p
     induction p with
-    | done e => intro _ _ here; rw [here, BitVec.sub_self] at e; exact absurd e (by decide)
+    | done e =>
+      intro _ _ here
+      have := offset_of (k := 2) (here.symm.trans e) (by decide)
+      rw [BitVec.sub_self] at this; exact absurd this (by decide)
     | @step r m bytes i Q found d mode one _ ih =>
       intro u t here
       rw [here, BitVec.sub_self] at found
@@ -487,7 +490,9 @@ example {cpu : CpuModel} {r : Regs} {m : Contents} (mode : r.in64BitMode = false
     ¬ Runs (fun _ _ => True) cpu sum.left r m := by
   intro p
   cases p with
-  | done e => rw [offset_of (k := 0) (by rip) (by decide)] at e; exact absurd e (by decide)
+  | done e =>
+    have := offset_of (k := 6) e (by decide)
+    rw [BitVec.sub_self] at this; exact absurd this (by decide)
   | step _ _ on => rw [mode] at on; cases on
 
 end MatchmarkX86.Examples

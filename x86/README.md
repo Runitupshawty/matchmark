@@ -24,12 +24,13 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 
 | File | Contents |
 |---|---|
-| [`Claim.lean`](MatchmarkX86/Claim.lean) | `decode`, what it means that code `Finishes`, and what `Equivalent` and `Different` mean |
+| [`Claim.lean`](MatchmarkX86/Claim.lean) | `decode`, what it means that code `Runs` to its end or `Returns` to its caller, and what `Equivalent` and `Different` mean |
 | [`Memory.lean`](MatchmarkX86/Memory.lean) | What aligned loads and stores of 1, 2, 4 and 8 bytes do to memory |
 | [`Jump.lean`](MatchmarkX86/Jump.lean) | What `jmp` and conditional jumps by a fixed distance do |
 | [`Stack.lean`](MatchmarkX86/Stack.lean) | What `push`, `pop`, `call` by a fixed distance and `ret` do |
 | [`Examples.lean`](MatchmarkX86/Examples.lean) | Nine claims with proofs |
 | [`StackExamples.lean`](MatchmarkX86/StackExamples.lean) | Four claims about the stack with proofs |
+| [`FunctionExamples.lean`](MatchmarkX86/FunctionExamples.lean) | Two claims about a whole function that GCC compiled, with proofs |
 
 | Left | Right | Proved |
 |---|---|---|
@@ -46,11 +47,16 @@ On Windows, Git has to be allowed to make symbolic links, because the model cont
 | `push rdi; pop rax` | `mov rax, rdi` | different, if the bytes below RSP matter |
 | `call f; jmp end; f: mov rax, rdi; ret; end:` | `mov rax, rdi` | equivalent in the same way, if all targets are canonical too and the shadow stack is off |
 | the same with `f: mov rax, rsi; ret` | `mov rax, rdi` | different |
+| `long add(long a, long b) { return a + b; }` from GCC 13.3 with `-fcf-protection=none -O0`, nine instructions | the same with `-O2` in place of `-O0`: `lea rax, [rdi+rsi]; ret` | equivalent but for RDX, the flags and the 24 bytes below RSP, if `Called` holds |
+| the same | `lea rax, [rdi+rsi+1]; ret` | different |
 
-`Equivalent` holds for every processor of the model, for every content of memory, and for all registers that meet
-`Usual` and what the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end
-all of memory has to agree, but for the bytes that the claim names in `scratch`. Where the model leaves a result open,
-as with the auxiliary flag after `xor`, it holds for every choice.
+`Called` says that RSP is a multiple of 8, that the 24 bytes below it and the 8 bytes from it on have canonical addresses,
+that the return address is canonical and outside the code, and that the shadow stack is off.
+
+`Equivalent` holds for every processor of the model, and for all registers and all memory that meet `Usual` and what
+the claim assumes. `Usual` is 64-bit mode without alignment checks, address tags or LASS. At the end all of memory has
+to agree, but for the bytes that the claim names in `scratch`. Where the model leaves a result open, as with the
+auxiliary flag after `xor`, it holds for every choice.
 
 ## Add a pair
 
@@ -58,11 +64,12 @@ as with the auxiliary flag after `xor`, it holds for every choice.
 2. Show what each instruction decodes to, with `by decide +kernel`. `#eval reprStr (decode [0x48, 0x01, 0xF0])` prints it.
 3. If the code uses memory or the stack, set `assume` to say that each address fits (`Fits`). If it jumps, say there that
    each target is canonical (`Reachable`), as `room` does in the examples. For `call` and `ret`, `callCopy` is the example.
-   Name in `scratch` the bytes below RSP that a push or call may change, as `below` does.
+   Name in `scratch` the bytes below RSP that a push or call may change, as `below` does. If both sides are functions
+   with a `ret` at the end, set `returns` and take `Called` as the example.
 4. Go through both runs with `finishes_step`, one instruction at a time, as in the examples. Its number says how many
    bytes into the code the instruction starts. `ends_readMem` and `ends_writeMem` give the result of a load and of a
    store, `ends_push` and `ends_pop` that of a push and a pop, and `ends_jmp`, `ends_jcc`, `ends_call` and `ends_ret` that
-   of a jump, a call and a return. `finishes_end` ends a side.
+   of a jump, a call and a return. `finishes_end` ends a side, and `finishes_ret` ends a function.
 5. For a loop, go through one round and use induction on a number that gets smaller in each round, as
    `countDown_left` does.
 6. Prove that the registers and memory agree.
@@ -72,12 +79,15 @@ as with the auxiliary flag after `xor`, it holds for every choice.
 - A run has to end. It may go through a loop any number of times. `Equivalent` is false if an allowed input leads to a run
   that does not end, and no such input shows `Different`. What a jump passes over does not matter. A run does not end if
   it stays in a loop forever, or if it reaches
-  - a jump that is taken, a call or a return that leads into the middle of an instruction or out of the code,
+  - a jump that is taken, a call or a return that leads into the middle of an instruction or out of the
+    code, unless it is the return of a function to its caller,
+  - for a function (`returns`), the end of its code, or the return address while RSP is not 8 above its start, as after
+    `ret 8`,
   - a fault, a locked instruction, or one that needs an optional processor feature, such as AVX,
   - bytes that mean different instructions on different processors, such as those of `lzcnt`,
   - a repeated string instruction, such as `rep movsb`, unless RCX is 0,
   - an instruction after the code has left 64-bit mode.
-- The code is not part of memory. A result holds only if no store hits the code of either side.
+- The code is not part of memory. A result holds only if neither side stores to its own code or loads from it.
 - Memory is simpler than in a real machine. Every address leads to the byte of the same number, so no two addresses share
   a byte. No page is missing or protected, and no other thread or device changes memory. Two sides that are equivalent
   here can still differ for another thread, or in which accesses fault.
@@ -86,9 +96,7 @@ as with the auxiliary flag after `xor`, it holds for every choice.
   name a register, `call` has to go by a fixed distance, and `ret` takes no number.
 - `call` and `ret` need the shadow stack to be off (`shadowActive`). That is a second, protected stack on which a processor
   can keep return addresses to check them.
-- What is called has to be part of the code of the claim, and a `ret` has to return to a `call` there. A function can be
-  compared without the `ret` at its end. With it, no claim is `Equivalent`, because `assume` speaks only of registers and
-  cannot say which return address is in memory.
+- What is called has to be part of the code of the claim. A function (`returns`) has to be called from outside its code.
 - If a claim names bytes in `scratch`, as `pushPop` does with those below RSP, one side can replace the other only where
   no later code reads what these bytes held.
 - A run leaves out traps, breakpoints and the check of branch targets.
